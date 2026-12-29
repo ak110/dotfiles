@@ -1,3 +1,4 @@
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -54,16 +55,24 @@ def test_cleanup_applies_registered_legacy_paths_without_touching_current_files(
     removed: tuple[str, ...],
     kept: tuple[str, ...],
 ) -> None:
-    registered = removed_paths._REMOVED_PATHS[_IMPORT_HOME / base]  # noqa: SLF001
+    registered = removed_paths._REMOVED_PATHS_IF_CONTENT[_IMPORT_HOME / base]  # noqa: SLF001
     home_dir = tmp_path / "home"
     target_dir = home_dir / base
     monkeypatch.setenv("HOME", str(home_dir))
     monkeypatch.setenv("USERPROFILE", str(home_dir))
-    monkeypatch.setattr(removed_paths, "_REMOVED_PATHS", {target_dir: registered})
-    monkeypatch.setattr(removed_paths, "_REMOVED_PATHS_IF_CONTENT", {})
+    monkeypatch.setattr(removed_paths, "_REMOVED_PATHS", {})
+    monkeypatch.setattr(
+        removed_paths,
+        "_REMOVED_PATHS_IF_CONTENT",
+        {target_dir: [dataclasses.replace(entry, expected=b"x") for entry in registered]},
+    )
     for name in (*removed, *kept):
         (target_dir / name).parent.mkdir(parents=True, exist_ok=True)
-        (target_dir / name).write_text("x\n", encoding="utf-8")
+        (target_dir / name).write_bytes(b"mine")
+    assert not removed_paths.cleanup().changed
+    for name in removed:
+        assert (target_dir / name).read_bytes() == b"mine"
+        (target_dir / name).write_bytes(b"x")
 
     changed = removed_paths.cleanup().changed
 
@@ -94,7 +103,17 @@ def test_cleanup_removes_retired_always_on_rules_but_keeps_personal_rules(
             codex_dir: removed_paths._REMOVED_PATHS[_IMPORT_HOME / ".codex"],  # noqa: SLF001
         },
     )
-    monkeypatch.setattr(removed_paths, "_REMOVED_PATHS_IF_CONTENT", {})
+    monkeypatch.setattr(
+        removed_paths,
+        "_REMOVED_PATHS_IF_CONTENT",
+        {
+            base: [
+                dataclasses.replace(entry, expected=b"x")
+                for entry in removed_paths._REMOVED_PATHS_IF_CONTENT[_IMPORT_HOME / base.name]  # noqa: SLF001
+            ]
+            for base in (claude_dir, codex_dir)
+        },
+    )
     retired = [
         claude_dir / "rules/agent-toolkit/01-agent.md",
         claude_dir / "rules/agent-toolkit/02-agent-operations.md",
@@ -104,25 +123,94 @@ def test_cleanup_removes_retired_always_on_rules_but_keeps_personal_rules(
         claude_dir / "rules/myprojects-common.md",
         claude_dir / "rules/myprojects.md",
         codex_dir / "AGENTS.md",
+        claude_dir / "references/private.txt",
+        claude_dir / "skills/refine-prompt/SKILL.md",
+        claude_dir / "skills/refine-prompt/extra.txt",
+        codex_dir / "skills/operate-ak110-projects/SKILL.md",
     ]
     if codex_user_file:
         kept.append(codex_dir / "agent-toolkit/notes.md")
     for path in (*retired, *kept):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("x\n", encoding="utf-8")
+        path.write_bytes(b"x" if path in retired else b"mine")
 
     assert removed_paths.cleanup().changed is True
 
     assert not (claude_dir / "rules/agent-toolkit").exists()
     assert not (codex_dir / "agent-toolkit/rules").exists()
     assert (codex_dir / "agent-toolkit").exists() is codex_user_file
+    assert not removed_paths.cleanup().changed
     for path in kept:
-        assert path.read_text(encoding="utf-8") == "x\n"
+        assert path.read_bytes() == b"mine"
+
+
+@pytest.mark.parametrize("base", [".local/state/agent-toolkit", "AppData/Local/agent-toolkit"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_cleanup_preserves_custom_state_records(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base: str, *, linked: bool
+) -> None:
+    for table in ("_REMOVED_PATHS", "_REMOVED_PATHS_IF_CONTENT"):
+        registered = getattr(removed_paths, table)
+        monkeypatch.setattr(removed_paths, table, {tmp_path / k.relative_to(_IMPORT_HOME): v for k, v in registered.items()})
+    state = tmp_path / base
+    (state / "agents-server").mkdir(parents=True)
+    paths = [
+        state / "agents-server/unavailable-candidates.json",
+        state / "agents-server/.unavailable-candidates.lock",
+        state / "claude-quota-blocks.json",
+        state / "claude-quota-blocks.lock",
+    ]
+    data = b'{"custom":"my data"}'
+    target = tmp_path / "private"
+    target.write_bytes(data)
+    for path in paths:
+        if linked:
+            path.symlink_to(target)
+        else:
+            path.write_bytes(data)
+
+    for _ in range(2):
+        outcome = removed_paths.cleanup()
+        assert outcome.failure is None
+        for path in paths:
+            assert path.is_symlink() is linked
+            if linked:
+                assert path.samefile(target)
+            assert path.read_bytes() == data
+        assert not outcome.changed
+
+
+def test_cleanup_only_removes_known_skill_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    claude = tmp_path / ".claude"
+    codex = tmp_path / ".codex"
+    for table in ("_REMOVED_PATHS", "_REMOVED_PATHS_IF_CONTENT"):
+        registered = getattr(removed_paths, table)
+        monkeypatch.setattr(removed_paths, table, {base: registered[_IMPORT_HOME / base.name] for base in (claude, codex)})
+    skill = claude / "skills/followup-ledger-reviews"
+    skill.mkdir(parents=True)
+    body = skill / "SKILL.md"
+    body.write_bytes(Path("testdata/post_apply/followup-ledger-reviews.txt").read_bytes())
+    note = skill / "private.txt"
+    note.write_bytes(b"private")
+    root = tmp_path / "dotfiles"
+    monkeypatch.setattr(removed_paths.common, "find_dotfiles_root", lambda: root)
+    links = codex / "skills"
+    links.mkdir(parents=True)
+    legacy = links / skill.name
+    legacy.symlink_to(root / ".chezmoi-source/dot_claude/skills" / skill.name, target_is_directory=True)
+    custom = links / "operate-ak110-projects"
+    custom.symlink_to(skill, target_is_directory=True)
+    for changed in (True, False):
+        assert removed_paths.cleanup().changed is changed
+        assert not body.exists()
+        assert not legacy.is_symlink()
+        assert custom.samefile(skill)
+        assert note.read_bytes() == b"private"
 
 
 def test_removed_ipython_profile_is_limited_to_profile_default() -> None:
     paths = _registered_paths(Path(".ipython"))
-    assert Path("profile_default/startup/README") in paths
+    assert Path("profile_default/startup") in paths
     assert not any(path.is_relative_to("profile_ipy") for path in paths)
 
 
@@ -133,7 +221,7 @@ def test_cleanup_removes_empty_ipython_dirs_from_table(
     ipython_dir = _redirect_removed_paths_to(monkeypatch, tmp_path)
     default_readme = ipython_dir / "profile_default/startup/README"
     default_readme.parent.mkdir(parents=True)
-    default_readme.write_text("old\n", encoding="utf-8")
+    default_readme.write_bytes(Path("testdata/post_apply/ipython_startup_readme.txt").read_bytes())
 
     changed = removed_paths.cleanup().changed
 
@@ -148,7 +236,7 @@ def test_removed_ipython_profile_cleanup_preserves_user_file_in_startup(
     ipython_dir = _redirect_removed_paths_to(monkeypatch, tmp_path)
     default_readme = ipython_dir / "profile_default/startup/README"
     default_readme.parent.mkdir(parents=True)
-    default_readme.write_text("old\n", encoding="utf-8")
+    default_readme.write_bytes(Path("testdata/post_apply/ipython_startup_readme.txt").read_bytes())
     user_script = default_readme.parent / "00-user.py"
     user_script.write_text("print('user')\n", encoding="utf-8")
 
@@ -168,7 +256,7 @@ def test_removed_ipython_profile_cleanup_preserves_user_file_in_profile_root(
     ipython_dir = _redirect_removed_paths_to(monkeypatch, tmp_path)
     default_readme = ipython_dir / "profile_default/startup/README"
     default_readme.parent.mkdir(parents=True)
-    default_readme.write_text("old\n", encoding="utf-8")
+    default_readme.write_bytes(Path("testdata/post_apply/ipython_startup_readme.txt").read_bytes())
     user_config = ipython_dir / "profile_default/ipython_config.py"
     user_config.write_text("c = get_config()\n", encoding="utf-8")
     active_config = ipython_dir / "profile_ipy/ipython_config.py"

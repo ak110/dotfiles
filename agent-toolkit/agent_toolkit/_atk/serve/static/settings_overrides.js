@@ -3,7 +3,7 @@ import {confirmAction} from "./confirm_dialog.js";
 import {draftKeys, forgetDraft} from "./drafts.js";
 import {holdFocus, recordItems} from "./focus_keeper.js";
 import {createOperation, nameResult, resultElement, resultTextId, showResult, writeResult} from "./operation.js";
-import {button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, rowDirty} from "./settings_parts.js";
+import {button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, rowDirty, withSaved} from "./settings_parts.js";
 
 const RESERVE_KEY = "claude_weekly_reserve";
 const isoTime = value => value ? new Date(value).toISOString() : null;
@@ -79,35 +79,55 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       record.picker.focus();
       return;
     }
+    const addition = row.added && row.pending;
+    if (addition) {
+      // 取消後の読み直しでは保存先の値を表示する。取消の後に書き直した分は通常の編集として残す。 pyfltr: allow-comment(判断の理由)
+      const [input] = row.inputs;
+      input.value = input.dataset.initialValue;
+      addition.values[0] = input.value;
+      addition.changed[0] = false;
+      addition.cancelled = true;
+      forgetDraft(row.draftKey);
+    }
+    const removal = record.track();
     row.removing = true;
     await actions.run(host, {action: "temporary-remove", key}, row.removal, row.remove, {
-      verb: "解除", settled: () => !Object.hasOwn(valuesOf(host), key),
+      verb: "解除", removal, settled: () => !Object.hasOwn(valuesOf(host), key),
       done() {
         // 追加の保存が断られた後に解除した行は、未保存の入力として残っている。応答を待つ間に押した保存がある行は、その結果を示すために残す。
         // pyfltr: allow-comment(判断の理由)
-        if (record.hostRows.get(key) === row && !row.pending && !Object.hasOwn(valuesOf(host), key)) {
+        if (record.hostRows.get(key) === row && row.removing && !row.pending && !Object.hasOwn(valuesOf(host), key)) {
           drop(row);
           record.block.dispatchEvent(new Event("change", {bubbles: true}));
         }
         return `${record.name}の${key}を解除しました。`;
       },
       failed(message) {
+        if (addition?.conflict) {
+          writeResult(row.result, "");
+          message = `追加は保存されませんでした。${message}`;
+        }
         if (row.element.isConnected) row.removal.show(message, "error");
         else showResult(record.removed, `${key}: ${message}`, "error");
       },
     });
     row.removing = false;
+    sync(record);
   }
 
   async function removeAll(record, host, clear) {
     const size = Object.keys(valuesOf(host)).length;
     if (!size || record.clearing.running) return;
+    const removal = record.track();
     if (!await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
-      action: "全解除する", danger: true})) return;
+      action: "全解除する", danger: true})) {
+      removal.finish();
+      return;
+    }
     const rows = [...record.hostRows.values()].filter(row => !row.added);
     for (const row of rows) row.removing = true;
     await actions.run(host, {action: "temporary-clear"}, record.clearing, clear, {
-      verb: "解除", settled: () => !Object.keys(valuesOf(host)).length,
+      verb: "解除", removal, settled: () => !Object.keys(valuesOf(host)).length,
       done: () => `${record.name}をすべて解除しました。`,
     });
     for (const row of rows) row.removing = false;
@@ -143,13 +163,14 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     row.payload = () => ({action: "temporary"});
     // 値と一緒に変えた期限は、期限のない値を残さないように値の保存へ載せる。ここでは、載せて保存できなかった分だけを送る。
     // pyfltr: allow-comment(判断の理由)
-    row.followUp = ([submitted]) => {
+    row.followUp = ([submitted], {values}, conflict) => {
+      if (conflict) return {saved: false};
       if (input.dataset.initialValue === submitted) return {saved: true};
       const {settings} = data(host);
       const rank = key => Number(Boolean(settings[key]?.error)) * 2 + Number(Boolean(settings[key]?.stage));
-      const [key] = sharedKeys(host).filter(name => editable(host, name)).sort((left, right) => rank(left) - rank(right));
+      const [key] = Object.keys(values).filter(name => name !== RESERVE_KEY && editable(host, name)).sort((left, right) => rank(left) - rank(right));
       if (!key) return {reason: "期限は項目と一緒に保存します。「追加」で項目を選んでください。"};
-      return {payload: {action: "temporary", key, value: valuesOf(host)[key], expected: valuesOf(host)[key], until: isoTime(submitted)}};
+      return {payload: {action: "temporary", key, value: values[key], until: isoTime(submitted)}};
     };
     return row;
   }
@@ -167,6 +188,32 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
 
   function newTemporaryRecord(host) {
     const record = newRecord(`temporary:${host}`, hostLabel(host), "", `一時指定（${hostLabel(host)}）`);
+    // 押した時の値と期限を控え、待っている間はこの画面で成功した操作だけを反映する。再取得には他端末の変更も混ざる。
+    // pyfltr: allow-comment(判断の理由)
+    const waiting = new Set();
+    record.track = () => {
+      const edit = {
+        temporary: data(host).temporary,
+        check(request) {
+          const {values, until, claude_weekly_reserve_until: reserveUntil} = edit.temporary;
+          if (request.key) request.expected = values[request.key] ?? null;
+          if (request.action === "temporary-value") return;
+          if (request.key !== RESERVE_KEY) request.expected_until = until ?? null;
+          if (!request.key || request.key === RESERVE_KEY) request.expected_reserve_until = reserveUntil ?? null;
+          if (request.action !== "temporary-remove") request.expected_values = values;
+        },
+        finish(request, result) {
+          waiting.delete(edit);
+          if (!result) return;
+          if (request.action === "temporary" || request.action === "temporary-value") {
+            record.hostRows.get(request.key)?.removal.show("");
+          }
+          for (const next of waiting) next.temporary = withSaved(next, request, result.public_value).temporary;
+        },
+      };
+      waiting.add(edit);
+      return edit;
+    };
     record.block.dataset.temporaryHost = host;
     record.summary.removeAttribute("aria-describedby");
     record.description.remove();
@@ -203,7 +250,11 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       if (target !== record.picker) writeResult(record.removed, "");
       if (!record.clearing.running) writeResult(failure, "");
       const row = record.collect().find(({inputs}) => inputs.includes(target));
-      if (row?.removal && !row.removal.running) row.removal.show("");
+      if (row?.removal) {
+        // 解除の応答を待つ間に入力し直した行は、解除が成功しても編集を続ける。 pyfltr: allow-comment(判断の理由)
+        row.removing = false;
+        if (!row.removal.running) row.removal.show("");
+      }
     });
     record.changed = () => showUntilNote(record, host);
     record.block.addEventListener("change", () => sync(record));
@@ -223,7 +274,6 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     const {host, key} = row;
     const {errors = {}, until, [`${RESERVE_KEY}_until`]: reserveUntil} = data(host).temporary;
     const saved = valuesOf(host)[key];
-    row.expected = saved;
     if (row.inputs.length) {
       reconcileInputs(row, {raw: saved ?? null, fields: [saved ?? ""], label: saved ?? "なし"});
       const item = data(host).settings[key];
@@ -281,6 +331,8 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     const values = valuesOf(host);
     for (const row of [...record.hostRows.values()]) {
       const present = Object.hasOwn(values, row.key);
+      // 取消後の再入力は、途中で保存された同じ値ではなく解除後の空欄と比べる。 pyfltr: allow-comment(判断の理由)
+      if (!present && row.removal.running && !row.removing && row.inputs.length) row.inputs[0].dataset.initialValue = "";
       if (Boolean(row.inputs.length) !== editable(host, row.key)) drop(row);
       else if (present) row.added = false;
       else if (!row.added) {

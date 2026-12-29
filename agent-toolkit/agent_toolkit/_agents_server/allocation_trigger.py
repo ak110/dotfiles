@@ -10,6 +10,7 @@ lazy from agent_toolkit._atk import usage_control
 
 ROLES = ("allocation-review", "allocation-reset-check")
 PARENT_SETTINGS_ENV = "AGENT_TOOLKIT_REVIEW_PARENT_SETTINGS"
+DISPLAY_PARENT_ENV = "AGENT_TOOLKIT_DISPLAY_PARENT"
 _LOG = logging.getLogger(__name__)
 
 
@@ -23,7 +24,13 @@ def enabled() -> bool:
     return True
 
 
-def after_start(caller: runtime_environment.CallerContext, role: str | None, root: pathlib.Path) -> None:
+def after_start(
+    caller: runtime_environment.CallerContext,
+    role: str | None,
+    root: pathlib.Path,
+    *,
+    display_parent: str | None = None,
+) -> None:
     if role in {f"{name}.subagent.md" for name in ROLES} or not enabled():
         return
     if connection_limit.read(caller.environment) is not None:
@@ -37,6 +44,10 @@ def after_start(caller: runtime_environment.CallerContext, role: str | None, roo
             return
         environment = caller_credentials.without_agent(caller.environment)
         environment.pop(delegated_session.RERUN_CALLER, None)
+        if display_parent:
+            environment[DISPLAY_PARENT_ENV] = display_parent
+        else:
+            environment.pop(DISPLAY_PARENT_ENV, None)
         if caller.parent_settings is not None:
             environment[PARENT_SETTINGS_ENV] = caller.parent_settings
         child = steward.spawn("allocation_review", str(caller.cwd), plugin_root=root, environment=environment)

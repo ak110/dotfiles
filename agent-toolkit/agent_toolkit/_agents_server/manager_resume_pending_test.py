@@ -10,6 +10,7 @@ import pytest
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import shared_roots, state
+from agent_toolkit._common import connection_limit
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
@@ -51,6 +52,85 @@ async def test_pending_resume_does_not_block_another_session(tmp_path: pathlib.P
             resumed = await pending
         assert resumed["delivery"] == "reply_started"
         assert backend.resume_calls == [expired.session_id]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_followup_takes_over_a_cancelled_resume(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = BlockingResumeBackend(manager.sessions, "claude")
+        install_backend(manager, "claude", backend)
+        session = state.SessionState("expired", str(tmp_path), engine="claude")
+        _complete(session)
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        first = asyncio.create_task(manager.send_message(session.session_id, "先行"))
+        try:
+            await backend.resume_started.wait()
+            prompt = manager._pending_resumes[session.session_id].prompt
+            submit = prompt.submit_or_observe
+
+            def submit_then_cancel_first(body: str) -> tuple[int | None, asyncio.Event | None]:
+                ticket, changed = submit(body)
+                if changed is not None:
+                    first.cancel()
+                if ticket is not None:
+                    backend.release_resume.set()
+                return ticket, changed
+
+            monkeypatch.setattr(prompt, "submit_or_observe", submit_then_cancel_first)
+            response = await manager.send_message(session.session_id, "後続", timeout=5)
+            assert response["delivery"] == "reply_started"
+            assert first.cancelled() and backend.resume_calls == [session.session_id]
+            assert manager.sessions[session.session_id].followup_prompts == ("後続",)
+        finally:
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_kill_interrupts_the_turn_started_before_resume_returns(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = BlockingResumeBackend(manager.sessions, "claude")
+        install_backend(manager, "claude", backend)
+        session = state.SessionState("expired", str(tmp_path), engine="claude")
+        _complete(session)
+        backend.release_resume.set()
+        resume = backend.resume
+
+        async def hold_after_start(*args: Any, **kwargs: Any) -> state.SessionState:
+            current = await resume(*args, **kwargs)
+            current.record_turn_started("active")
+            await asyncio.Event().wait()
+            return current
+
+        monkeypatch.setattr(backend, "resume", hold_after_start)
+        pending, _ = manager._start_resume(state.SessionResumeState.from_session(session), "再開", None)
+        await backend.resume_finished.wait()
+        result = await manager.kill(session.session_id, timeout=0)
+        assert backend.interrupt_calls == 1
+        assert result["kill_requested"] and pending.task.cancelled()
+        assert not manager.sessions[session.session_id].terminal
+
+
+@pytest.mark.asyncio
+async def test_failed_scope_check_releases_the_pending_resume(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = BlockingResumeBackend(manager.sessions, "claude")
+        install_backend(manager, "claude", backend)
+        session = state.SessionState("expired", str(tmp_path), engine="claude")
+        _complete(session)
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        connection_limit.bind_session(session.session_id, {connection_limit.ENV: "claude:subscription"})
+        monkeypatch.setattr(connection_limit, "current", lambda: None)
+        with pytest.raises(ActionableError, match="claude:subscription"):
+            await manager.send_message(session.session_id, "再開")
+        assert not backend.resume_started.is_set()
+        monkeypatch.setattr(connection_limit, "current", lambda: connection_limit.ConnectionLimit("claude", "subscription"))
+        backend.release_resume.set()
+        assert (await manager.send_message(session.session_id, "やり直し"))["delivery"] == "reply_started"
 
 
 @pytest.mark.asyncio

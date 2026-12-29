@@ -390,7 +390,7 @@ def compose_prompt(
     return "\n".join(lines)
 
 
-_LANE_LABEL = re.compile(r"lane-[0-9]{2}-(?P<role>.+)")
+_LANE_LABEL = re.compile(r"(?:improvement-)?lane-[0-9]{2}-(?P<role>.+)")
 
 
 def successor_label(cwd: str, previous: str | None) -> str | None:

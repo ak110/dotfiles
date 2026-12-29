@@ -12,8 +12,10 @@ import json
 import math
 import pathlib
 import sqlite3
+import subprocess
 import threading
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._common import payg_budget, state_paths, usage_observation
@@ -73,18 +75,105 @@ def _shared_before(entry: object) -> bool:
     return isinstance(entry, dict) and ("fetched_at" in entry or entry.get("was_shared") is True)
 
 
-def _remember(engine: str, account: str, hosts: tuple[str, ...]) -> set[str]:
-    with usage_observation.allocation_database(store_path().parent, write=bool(hosts)) as db:
-        if db is None:
-            return set()
-        if hosts:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS payg_members(engine TEXT,account TEXT,host TEXT,PRIMARY KEY(engine,account,host))"
-            )
-            db.executemany("INSERT OR IGNORE INTO payg_members VALUES(?,?,?)", [(engine, account, host) for host in hosts])
-        elif not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
-            return set()
-        return {row[0] for row in db.execute("SELECT host FROM payg_members WHERE engine=? AND account=?", (engine, account))}
+def _members(db: sqlite3.Connection, engine: str, account: str) -> set[str]:
+    return {row[0] for row in db.execute("SELECT host FROM payg_members WHERE engine=? AND account=?", (engine, account))}
+
+
+def _remember(db: sqlite3.Connection, engine: str, account: str, hosts: set[str]) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS payg_members(engine TEXT,account TEXT,host TEXT,PRIMARY KEY(engine,account,host))")
+    db.executemany("INSERT OR IGNORE INTO payg_members VALUES(?,?,?)", [(engine, account, host) for host in hosts])
+
+
+def _required_hosts(engine: str, account: str, *, migrate: bool) -> set[str] | None:
+    try:
+        stored = _read_store()
+        accounts = (stored or {}).get(engine, {})
+        entries = accounts.get(account, {}) if isinstance(accounts, dict) else None
+        if not isinstance(entries, dict):
+            return None
+        observed = {host for host, entry in entries.items() if _shared_before(entry)}
+        with usage_observation.allocation_database(store_path().parent, write=False) as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
+                if stored is None:
+                    return None
+                known = set()
+            else:
+                known = _members(db, engine, account)
+        if migrate and observed - known:
+            _save(engine, account, payg_budget.week_start_jst().isoformat(), [], ())
+        return known | observed if stored is not None or not known else None
+    except OSError, ValueError, sqlite3.Error:
+        return None
+
+
+def _pending(db: sqlite3.Connection, engine: str, account: str, week: str) -> set[str]:
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_departures'").fetchone():
+        return set()
+    return {
+        row[0]
+        for row in db.execute(
+            "SELECT host FROM payg_departures WHERE engine=? AND account=? AND first_week<?", (engine, account, week)
+        )
+    }
+
+
+def _confirm_departures(engine: str, account: str, week: str, left: tuple[tuple[str, float], ...]) -> set[str]:
+    if not left:
+        return set()
+    with usage_observation.allocation_database(store_path().parent, write=False) as db:
+        pending = _pending(db, engine, account, week) if db is not None else set()
+    from agent_toolkit._atk.ssh import config_access  # noqa: PLC0415
+
+    confirmed = set()
+    for host, _ in left:
+        if host in pending:
+            try:
+                reply = config_access.wallet_rpc(host, {"op": "departure", "engine": engine, "account": account, "week": week})
+            except OSError, ValueError, subprocess.SubprocessError:
+                continue
+            if (
+                reply.get("clear") is True
+                and reply.get("week") == week
+                and reply.get("host") == host.rsplit("@", 1)[-1].casefold()
+            ):
+                confirmed.add(host)
+    return confirmed
+
+
+def _record_members(
+    engine: str,
+    account: str,
+    week_start: str,
+    fetched: list[payg_budget.PeerUsage],
+    left: tuple[tuple[str, float], ...],
+    entries: object,
+) -> tuple[set[str], set[str]]:
+    shared = {peer.host for peer in fetched}
+    if isinstance(entries, dict):
+        shared.update(host for host, entry in entries.items() if _shared_before(entry))
+    with usage_observation.allocation_database(store_path().parent, write=True) as db:
+        assert db is not None
+        _remember(db, engine, account, shared)
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS payg_departures(engine TEXT,account TEXT,host TEXT,first_week TEXT,"
+            "PRIMARY KEY(engine,account,host))"
+        )
+        db.executemany(
+            "DELETE FROM payg_departures WHERE engine=? AND account=? AND host=?",
+            [(engine, account, peer.host) for peer in fetched],
+        )
+        if not isinstance(entries, dict):
+            return set(), set()
+        known = _members(db, engine, account)
+        db.executemany(
+            "INSERT OR IGNORE INTO payg_departures VALUES(?,?,?,?)",
+            [
+                (engine, account, host, week_start)
+                for host, at in left
+                if host in known and _observed_at(entries.get(host)) < at
+            ],
+        )
+        return known, _pending(db, engine, account, week_start)
 
 
 def _save(
@@ -94,29 +183,30 @@ def _save(
     fetched: list[payg_budget.PeerUsage],
     left: tuple[tuple[str, float], ...],
 ) -> None:
-    if not fetched and not left:
-        return
+    confirmed = _confirm_departures(engine, account, week_start, left)
     path = store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
         acquire_lock(lock)
         try:
             state = _read_store()
-            if fetched:
-                _remember(engine, account, tuple(peer.host for peer in fetched))
-            if state is None:
-                return
-            accounts = state.setdefault(engine, {})
-            if not isinstance(accounts, dict):
-                return
-            entries = accounts.setdefault(account, {})
+            accounts = state.setdefault(engine, {}) if state is not None else None
+            entries = accounts.setdefault(account, {}) if isinstance(accounts, dict) else None
+            known, pending = _record_members(engine, account, week_start, fetched, left, entries)
             if not isinstance(entries, dict):
                 return
+            confirmed &= pending
             changed = False
+            retired = []
             for host, observed_at in left:
                 if _observed_at(entries.get(host)) < observed_at:
-                    old = entries.get(host, {})
-                    entries[host] = {"left_at": observed_at, "week_start": week_start, "was_shared": _shared_before(old)}
+                    if host in confirmed:
+                        retired.append((engine, account, host))
+                    entries[host] = {
+                        "left_at": observed_at,
+                        "week_start": week_start,
+                        "was_shared": host in known and host not in confirmed,
+                    }
                     changed = True
             for peer in fetched:
                 if _observed_at(entries.get(peer.host)) < peer.fetched_at:
@@ -130,6 +220,18 @@ def _save(
                     changed = True
             if changed:
                 atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
+            if retired:
+                with usage_observation.allocation_database(path.parent, write=True) as db:
+                    assert db is not None
+                    if (
+                        db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_claim'").fetchone()
+                        and db.execute(
+                            "SELECT 1 FROM payg_claim WHERE engine=? AND expires>?", (engine, time.time())
+                        ).fetchone()
+                    ):
+                        return
+                    db.executemany("DELETE FROM payg_members WHERE engine=? AND account=? AND host=?", retired)
+                    db.executemany("DELETE FROM payg_departures WHERE engine=? AND account=? AND host=?", retired)
         finally:
             release_lock(lock)
 
@@ -139,13 +241,20 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
     # pyfltr: allow-comment(判断の理由)
     from agent_toolkit._atk.ssh import config_access  # noqa: PLC0415
 
+    observed_at = time.time()
     snapshot, _runner = config_access.remote_snapshot(host, read_only=True)
+    return _parse_peer(host, engine, account, week_start, snapshot, observed_at)
+
+
+def _parse_peer(
+    host: str, engine: str, account: str, week_start: str, snapshot: Mapping[str, Any], observed_at: float
+) -> payg_budget.PeerUsage | float:
     budgets = snapshot.get("payg_budget")
     budget: Any = budgets.get(engine) if isinstance(budgets, dict) else None
     if not isinstance(budget, dict) or not isinstance(budget.get("account"), str):
         raise ValueError(Check.AUTHORITY.explain(f"{host}の財布の名前を確認できない"))
     if budget["account"] != account:
-        return time.time()
+        return observed_at
     if budget.get("week_start") != week_start:
         raise ValueError(Check.AUTHORITY.explain(f"{host}の集計週が一致しない"))
     used = budget.get("own_used_usd", budget.get("used_usd"))
@@ -191,8 +300,9 @@ def peer_usage(
                     fetched.append(peer)
                 else:
                     left.append((host, peer))
-    with contextlib.suppress(OSError, ValueError, sqlite3.Error):
-        _save(engine, account, week_start, fetched, tuple(left))
+    if fetched or left:
+        with contextlib.suppress(OSError, ValueError, sqlite3.Error):
+            _save(engine, account, week_start, fetched, tuple(left))
     stored = stored_peers(engine, account, week_start) if failures else {}
     peers = [*fetched, *(stored[host] for host in failures if host in stored)]
     missing = tuple(host for host in failures if host not in stored)
@@ -210,31 +320,43 @@ def shared_status(
     if hosts:
         peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts, refresh=refresh)
         status = payg_budget.with_peers(status, peers, missing)
-    stored = _read_store()
-    accounts = (stored or {}).get(status.engine, {})
-    entries = accounts.get(status.account, {}) if isinstance(accounts, dict) else None
-    if not isinstance(entries, dict):
-        return dataclasses.replace(status, shared_unresolved=True)
-    observed = tuple(host for host, entry in entries.items() if _shared_before(entry))
-    try:
-        if stored is None:
-            with usage_observation.allocation_database(store_path().parent, write=False) as db:
-                if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
-                    return dataclasses.replace(status, shared_unresolved=True)
-        known = _remember(status.engine, status.account, ())
-        if set(observed) - known:
-            known = _remember(status.engine, status.account, observed)
-    except OSError, ValueError, sqlite3.Error:
-        return dataclasses.replace(status, shared_unresolved=True)
+    known = _required_hosts(status.engine, status.account, migrate=True)
     if (
-        stored is not None
-        and known
+        known
         and known == set(status.shared_hosts)
         and not status.missing_hosts
         and not status.stale_hosts
         and all(peer.wallet_protocol for peer in peers)
     ):
         return dataclasses.replace(status, wallet_protocol=True)
-    if known:
+    if known is None or known or peers:
         return dataclasses.replace(status, shared_unresolved=True)
     return status
+
+
+SHARING_REASON = "共有財布の参加端末を確認できないため、従量課金を使えません。"
+
+
+def for_display(status: payg_budget.PaygBudgetStatus) -> payg_budget.PaygBudgetStatus:
+    if status.requires_shared_authority and not status.wallet_protocol:
+        return dataclasses.replace(status, allowed=False, reason=status.reason + SHARING_REASON)
+    return status
+
+
+def cached_unresolved(engine: str, account: str, snapshots: Mapping[str, Mapping[str, Any] | None]) -> bool:
+    known = _required_hosts(engine, account, migrate=False)
+    if known is None or known - snapshots.keys():
+        return True
+    for host, snapshot in snapshots.items():
+        if snapshot is None:
+            continue
+        try:
+            peer = _parse_peer(host, engine, account, payg_budget.week_start_jst().isoformat(), snapshot, time.time())
+        except ValueError, TypeError:
+            return True
+        if isinstance(peer, payg_budget.PeerUsage):
+            if not peer.wallet_protocol:
+                return True
+        elif host in known:
+            return True
+    return False

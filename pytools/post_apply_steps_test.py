@@ -7,9 +7,9 @@ import pytest
 
 from pytools import post_apply
 from pytools._internal import apply_dotfiles_plugins, post_apply_outcome
+from pytools._internal.post_apply_test_helpers import _isolate_default_steps, _make_broken_step, _make_plugin_step, _make_step
 from pytools._internal.post_apply_test_helpers import _isolate_sync_report as _isolate_sync_report
 from pytools._internal.post_apply_test_helpers import _isolate_update_log as _isolate_update_log
-from pytools._internal.post_apply_test_helpers import _make_plugin_step, _make_step
 
 
 class TestDefaultSteps:
@@ -24,9 +24,9 @@ class TestDefaultSteps:
         "Codex 古いセッションの削除": {"Codex の共有デーモンの再起動"},
         "Claude Code CLI の導入": {"mise セットアップ"},
         "OpenCode CLI の導入": {"mise セットアップ", "Codex CLI の導入", "Claude Code CLI の導入"},
-        "OpenCode toolkit の同期": {"OpenCode CLI の導入"},
+        "OpenCode toolkit の同期": {"OpenCode CLI の導入", "Codexプラグインスナップショットの生成"},
         "Antigravityプラグインの生成と登録": {"Antigravity CLI の導入", "Codexプラグインスナップショットの生成", "Gemini 設定"},
-        "Antigravity Web品質ガイド": {"Antigravity CLI の導入"},
+        "Antigravity Web品質ガイド": {"Antigravity CLI の導入", "mise セットアップ", "npm/pnpm サプライチェーン対策"},
         "Codexプラグインのインストール": {
             "Codexプラグインスナップショットの生成",
             "Codex リンクの同期",
@@ -91,6 +91,21 @@ class TestDefaultSteps:
     def test_predecessor_declarations(self) -> None:
         declared = {step.name: set(step.after) for step in post_apply.DEFAULT_STEPS if step.after}  # noqa: SLF001
         assert declared == self._EXPECTED_PREDECESSORS
+
+    def test_failed_snapshot_preserves_installed_plugins(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[str] = []
+        snapshot = "Codexプラグインスナップショットの生成"
+        _isolate_default_steps(
+            monkeypatch,
+            {
+                snapshot: _make_broken_step("snapshot", calls),
+                "OpenCode toolkit の同期": _make_step("opencode", calls),
+                "Antigravityプラグインの生成と登録": _make_step("agy", calls),
+            },
+        )
+        results, _ = post_apply.run(post_apply.DEFAULT_STEPS)
+        assert [result.name for result in results if not result.ok] == [snapshot]
+        assert calls == ["snapshot"]
 
     # test-copy-contract: schedulerが全先行工程へ展開する宣言を保ち、PATH整理を他工程のPATH追加後へ限定する。
     def test_user_path_cleanup_follows_all_other_steps(self) -> None:

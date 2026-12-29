@@ -321,7 +321,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
             raise ValueError("SSH先に接続できません")
         account, used = ("team", 6) if host == "peer-a" else ("", 2)
         budget = {"week_start": period, "used_usd": used, "own_used_usd": used, "budget_usd": 20, "account": account}
-        return {"settings": {}, "payg_budget": {"claude": budget}}, None
+        return {"settings": {}, "payg_protocol": payg_budget.WALLET_PROTOCOL, "payg_budget": {"claude": budget}}, None
 
     monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     assert not config.payg_budget_status("claude").allowed
@@ -343,10 +343,14 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
             await page.reload()
         else:
             await press_usage_refresh(page)
-        await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
+        await expect(team.get_by_role("status")).to_contain_text("再取得を試してください。", timeout=10_000)
         await expect(team).to_contain_text(re.compile(r"120%\s*USD\s+12\s*/\s*10"))
         await expect(
-            team.get_by_text(re.compile(r"^peer-aは確認不能（最終取得 .+）。最後に取得した使用額で合算しています。$"))
+            team.get_by_text(
+                re.compile(
+                    r"^peer-aは確認不能（最終取得 .+）。最後に取得した使用額で合算しています。.*再取得を試してください。$"
+                )
+            )
         ).to_be_visible()
         await expect(claude.locator(".payg-host-row")).to_have_count(2)
 
@@ -358,7 +362,9 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     current = period
     period = (payg_budget.week_start_jst() + datetime.timedelta(days=1)).isoformat()
     await press_usage_refresh(page)
-    await expect(team.locator(".payg-share-note")).to_have_text(["peer-aは週の起点が異なるため、合計に含めていません。"])
+    await expect(team.locator(".payg-share-note")).to_have_text(
+        [re.compile("browser-test: .*従量課金を使えません"), "peer-aは週の起点が異なるため、合計に含めていません。"]
+    )
     await expect(team).to_contain_text(re.compile(r"USD\s+6\s*/\s*10"))
     await expect(_status(page, "peer-a")).to_be_empty()
     await expect(_row(page, "claude", "peer-b")).to_contain_text("週の起点が異なります。")
@@ -420,7 +426,7 @@ def _same_account_peer(monkeypatch: pytest.MonkeyPatch, *, store: bool) -> None:
     def snapshot(host: str, **_options: bool):
         assert host == "peer-a"
         budget = {"week_start": period, "used_usd": 6, "own_used_usd": 6, "budget_usd": 20, "account": "team"}
-        return {"settings": {}, "payg_budget": {"claude": budget}}, None
+        return {"settings": {}, "payg_protocol": payg_budget.WALLET_PROTOCOL, "payg_budget": {"claude": budget}}, None
 
     monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     if store:
@@ -510,8 +516,14 @@ async def test_weekly_payg_same_account_failure_without_value_is_not_loading(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
-    await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
-    await expect(team.locator(".payg-share-note")).to_have_text(["peer-aの使用額を取得できないため、合計に含めていません。"])
+    await expect(team.get_by_role("status")).to_contain_text("再取得を試してください。", timeout=10_000)
+    await expect(_status(page, "peer-a")).to_be_empty()
+    await expect(team.locator(".payg-share-note")).to_have_text(
+        [
+            re.compile("browser-test: .*従量課金を使えません"),
+            "peer-aの使用額を取得できないため、合計に含めていません。再取得を試してください。",
+        ]
+    )
     await expect(team).to_contain_text(re.compile(r"60%\s*USD\s+6\s*/\s*10"))
     await expect(team).not_to_contain_text("取得中")
 
@@ -541,3 +553,4 @@ async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_store
     local = _row(page, "claude", "")
     await expect(local).to_contain_text(re.compile(r"60%\s*USD\s+6\s*/\s*10"))
     await expect(claude).not_to_contain_text(re.compile(r"USD\s+1[24]\s*/"))
+    await expect(local).to_contain_text("従量課金を使えません")

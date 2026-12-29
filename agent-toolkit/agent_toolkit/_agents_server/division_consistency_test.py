@@ -58,7 +58,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
         (lanes / "lane-01.json", {"wis": [running]}, {"worker_running": True, "delete_action": "retained"}),
         (lanes / "lane-02.json", {"wis": [stopped]}, {"worker_running": False, "delete_action": "retained"}),
         (lanes / "lane-03.json", {"wis": [done], "processed_wis": [done]}, {"delete_action": "removable"}),
-        (lanes / "lane-51.json", {"wis": [], "subscription_only": "claude"}, {"worker_running": True}),
+        (lanes / "improvement-lane-01.json", {"wis": [], "subscription_only": "claude"}, {"worker_running": True}),
     ]
     listed = [
         {
@@ -172,12 +172,21 @@ def test_lane_limit_with_no_candidates_matches_lane_create(
     assert (lanes["used"], lanes["limit"]) == (0, lane_records.lane_limit(repo, "main")) == (0, 1)
 
 
+@pytest.mark.parametrize("via_submit", [True, False])
 def test_a_returned_wi_leaves_its_unfinished_lane_at_once(
-    tmp_path: pathlib.Path, place: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    place: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    via_submit: bool,
 ) -> None:
     running, stopped = _name(3), _name(4)
     rows = assignments.list_resources()["records"]
-    rows[0]["record"].update(wis=[running, stopped], treatments={running: "return"})
+    rows[0]["record"]["wis"] = [running, stopped]
+    if via_submit:
+        rows[0]["record"]["treatments"] = {running: "return"}
+    else:
+        rows[0]["record"][assignments.RETURNED_KEY] = [{"wi": running, "at": 100.0}]
     rows[1]["record"]["wis"] = []
 
     candidates = _run(tmp_path, capsys, "wi", "process-loop", "candidates")

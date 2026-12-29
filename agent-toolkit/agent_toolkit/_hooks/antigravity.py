@@ -363,7 +363,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
                 # pyfltr: allow-comment(判断の理由)
                 recorded = _pending_texts(session_state.read_state(session_id).get(PENDING_CONTEXTS))
                 for text in recorded:
-                    notice.record_delivery(text)
+                    notice.record_delivery(text, immediate=True)
                 _enqueue(session_id, _invoke("user_prompt_submit", normalized).contexts())
                 session_activity.record_activity(normalized)
         return _injections(_consume(session_id, recorded=recorded))

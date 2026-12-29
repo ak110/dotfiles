@@ -152,6 +152,16 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
     await expect_saved(row)
     assert await measure(save, _REACHABLE)
     assert config_settings.load_config()["serve_port"] == "54004"
+    await field.evaluate("input => input.scrollIntoView({block: 'end'})")
+    await save.press("Shift+Tab")
+    await _expect(field).to_be_focused()
+    assert await measure(
+        field,
+        """input => {
+          const box = input.getBoundingClientRect();
+          return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === input;
+        }""",
+    )
 
 
 @routed_responses
@@ -182,7 +192,6 @@ async def test_failure_covered_by_another_notice_is_read_in_the_corner(browser_h
     else:
         await page.locator("#create-close-button").click()
     held = _Held("POST", {"status": 400, "json": {"error": "合成の拒否。"}})
-    held.release.set()
     await page.route("**/api/settings", held)
     await _show(page, "/settings")
     await page.get_by_label("分類", exact=True).select_option(label="atk serve")
@@ -190,8 +199,14 @@ async def test_failure_covered_by_another_notice_is_read_in_the_corner(browser_h
     await _open_setting(row)
     await row.locator("input").first.fill("54003")
     save, near = row.get_by_role("button", name="保存", exact=True), row.locator("[data-row-result]").first
-    await save.evaluate("save => save.scrollIntoView({block: 'end'})")
     await save.press("Enter")
+    try:
+        await held.started.wait()
+        # 拒否時に保存ボタンから入力へ戻ると通知を避けてスクロールする。応答前に入力へ戻し、拒否が通知の裏に出る位置へ送る。 pyfltr: allow-comment(判断の理由)
+        await row.locator("input").first.focus()
+        await save.evaluate("save => save.scrollIntoView({block: 'end'})")
+    finally:
+        held.release.set()
     await _expect(near).to_contain_text("合成の拒否。")
     failure = notice.locator(".ui-toast-item").filter(has_text="serve_port: 合成の拒否。")
     if success == "after":

@@ -110,18 +110,20 @@ def _addition_violations(returns: dict[str, Any], records: list[dict[str, Any]])
 
 WITHIN_LIMIT = Property(
     "上限内に配置する",
-    "新しい配置の番号は、通常のレーンが01から、余り枠のレーンが51から、それぞれの上限以内で、空きがあればどれかの作成は成功する。通常のレーンと余り枠のレーンは、互いの空きを待たない",
-    "上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのにすべて拒否すれば処理が止まる。余り枠のレーンが枠の解除を待つ間、通常のWIが止まる",
+    "新しい配置の名前と番号は、通常のレーンがlane-01から、改善のレーンがimprovement-lane-01から、それぞれの上限以内で、空きがあればどれかの作成は成功する。通常のレーンと改善のレーンは、互いの空きを待たない",
+    "上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのにすべて拒否すれば処理が止まる。改善のレーンが枠の解除を待つ間、通常のWIが止まる",
 )
+
+
+def _valid_display_slot(record: dict[str, Any], limit: int) -> bool:
+    expected_prefix = lane_records.slot_prefix(record.get("subscription_only"))
+    parts = lane_records.slot_parts(str(record.get("display_lane", "")))
+    return parts is not None and parts[0] == expected_prefix and 0 < parts[1] <= limit
 
 
 def _placement_violations(scenario: Scenario, returns: dict[str, Any], records: list[dict[str, Any]]) -> list[str]:
     found = []
-    outside = [
-        record["display_lane"]
-        for record in records
-        if not 0 < int(record["display_lane"][5:7]) - (50 if "subscription_only" in record else 0) <= scenario.limit
-    ]
+    outside = [record["display_lane"] for record in records if not _valid_display_slot(record, scenario.limit)]
     if outside:
         found.append(WITHIN_LIMIT.violated(f"上限{scenario.limit}の外の番号へ配置した（{outside}）"))
     if scenario.key == "limit-apart" and not all(isinstance(value, dict) for value in returns.values()):

@@ -212,9 +212,8 @@ def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guar
         found.append("リモートが手元のHEADを持たないのに成功を報告した")
     if outcome != "succeeded" and model.accepted:
         found.append("リモートが自分のプッシュを受理したのに失敗を報告した")
-    refused = bool(model.failures) and model.failures[-1].stderr != _AUTH
-    if outcome != "succeeded" and model.remote_has_head and refused and budget == _BUDGETS[0]:
-        found.append("期限に余裕があり、拒否の後にリモートが手元のHEADを既に持つのに失敗した")
+    if outcome != "succeeded" and model.remote_has_head and budget == _BUDGETS[0]:
+        found.append("期限に余裕があり、送信失敗の後にリモートが手元のHEADを既に持つのに失敗した")
     if outcome == "failed" and stderr.count(model.failures[0].stderr) != 1:
         found.append("最初のプッシュの診断を1回だけ出していない")
     if outcome != "succeeded" and guarded and not model.rolled_back:

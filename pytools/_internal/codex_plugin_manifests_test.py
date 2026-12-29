@@ -11,7 +11,12 @@ import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, plugin_environment, published_distribution
 
-from pytools._internal import claude_plugin_references, local_plugin_release, setup_atk_launcher
+from pytools._internal import (
+    claude_plugin_references,
+    local_plugin_release,
+    release_binary,
+    setup_atk_launcher,
+)
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import (
     _CODEX_HOOK_PREFIX,
@@ -46,7 +51,7 @@ def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) 
 
 def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     launcher = manifest_root / "user bin" / "atk-launcher"
-    monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)
+    monkeypatch.setattr(release_binary, "verified_path", lambda *args, **kwargs: launcher)
     assert _install(manifest_root)
     local = _release(manifest_root)
     claude = json.loads((local / subject.MCP_SOURCE).read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
@@ -390,17 +395,18 @@ def test_unused_releases_are_removed_at_the_next_switch(manifest_root: Path, mon
     assert not staging.exists()
 
 
+@pytest.mark.parametrize("host", ["claude", "agy", "opencode"])
 def test_republished_release_is_kept_for_sessions_started_after_the_rollback(
-    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: str
 ) -> None:
-    claude = tmp_path / "bin/claude"
-    claude.parent.mkdir()
-    claude.symlink_to(sys.executable)
+    launcher = tmp_path / "bin" / host
+    launcher.parent.mkdir()
+    launcher.symlink_to(sys.executable)
     marker = manifest_root / "agent-toolkit/marker.txt"
     pids: set[int] = set()
     _scan_only(monkeypatch, pids)
     first = _publish(manifest_root)
-    before = _waiting_process([str(claude)])
+    before = _waiting_process([str(launcher)])
     after = None
     try:
         pids.add(before.pid)
@@ -409,7 +415,7 @@ def test_republished_release_is_kept_for_sessions_started_after_the_rollback(
         assert first.is_dir()
         marker.unlink()
         assert _publish(manifest_root) == first
-        after = _waiting_process([str(claude)])
+        after = _waiting_process([str(launcher)])
         pids.add(after.pid)
         _stop(before)
         marker.write_text("次の更新\n", encoding="utf-8")

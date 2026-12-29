@@ -9,7 +9,7 @@ import {
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
-  api, detailFailureMessage, resolveFailure, runPending, setGlobalError, showCopyFailure
+  api, detailFailureMessage, resolveFailure, runPending, scrollAreaOf, setGlobalError, showCopyFailure
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -371,7 +371,7 @@ function initializeApp() {
 async function init() {
   bindEvents();
   const detailBody = byId("detail-dialog-body");
-  attachScrollEdges(detailBody, byId("detail-scroll-actions"), detailBody, {icons: true});
+  attachScrollEdges(detailBody, byId("detail-scroll-actions"), detailBody, {icons: true, scrollArea: () => scrollAreaOf(detailBody)});
   resyncWhenVisible(() => {
     refreshCooldownDisplays();
     return initialization.then(() => reloadFromExternalChange());

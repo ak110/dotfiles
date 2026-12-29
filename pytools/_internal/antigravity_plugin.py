@@ -7,9 +7,9 @@ import subprocess
 from pathlib import Path
 
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import plugin_environment, plugin_manifest, published_distribution
+from agent_toolkit._common import plugin_manifest, published_distribution
 
-from pytools._internal import common, post_apply_outcome
+from pytools._internal import common, local_plugin_release, post_apply_outcome, setup_agy_cli, setup_atk_launcher
 
 PLUGIN_DIRECTORY = "agent-toolkit-agy"
 PLUGIN_NAMES = ("agent-toolkit", "agent-basics")
@@ -138,11 +138,13 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
         )
         result[Path("agents") / f"{name}.md"] = (definition.encode("utf-8"), 0o644)
     handlers = {}
-    native = plugin_environment.native_launcher()
+    mcp = json.loads((source / ".mcp.json").read_text(encoding="utf-8"))
+    servers = {"agents_server": mcp["mcpServers"]["agents_server"]}
+    native = str(setup_atk_launcher.BINARY.install_path)
     for event in EVENTS:
         args = (
-            [str(native), str(target), "--hook", "agent_toolkit/hook.py", "antigravity", event]
-            if native is not None
+            [native, str(target), "--hook", "agent_toolkit/hook.py", "antigravity", event]
+            if servers["agents_server"]["command"] == native
             else [str(target / ("scripts/atk-hook.cmd" if os.name == "nt" else "scripts/atk-hook")), "antigravity", event]
         )
         handler = {
@@ -152,12 +154,6 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
         }
         handlers[event] = [{"matcher": "*", "hooks": [handler]}] if event.endswith("ToolUse") else [handler]
     result[Path("hooks.json")] = (_json({"agent-toolkit": handlers}), 0o644)
-    mcp = json.loads((source / ".mcp.json").read_text(encoding="utf-8"))
-    servers = {"agents_server": mcp["mcpServers"]["agents_server"]}
-    if native is not None:
-        servers["agents_server"]["command"] = str(native)
-        servers["agents_server"]["args"] = [str(target), "agent_toolkit/agents_server_mcp.py"]
-
     servers = _project_paths(servers, target)
     result[Path("mcp_config.json")] = (_json({"mcpServers": servers}), 0o644)
     result[PROJECTION_MANIFEST] = projection_manifest(target.name, result)
@@ -224,16 +220,23 @@ def sync(root: Path, plugin_name: str = "agent-toolkit") -> bool:
 
 
 def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApplyOutcome:
-    if common.resolve_executable("agy") is None:
+    if not setup_agy_cli.is_installed() and common.resolve_executable("agy") is None:
         return post_apply_outcome.PostApplyOutcome()
     root = common.find_dotfiles_root()
     if root is None:
         raise FileNotFoundError("Antigravityプラグインの生成元を解決できません")
+    release = local_plugin_release.local_release(root)
+    if release is None:
+        return post_apply_outcome.PostApplyOutcome()
+    registry = Path.home() / ".gemini/config/plugins.json"
+    return _install(root.resolve(), release.resolve(), plugins, registry)
+
+
+def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Path) -> post_apply_outcome.PostApplyOutcome:
     changed = False
     for plugin_name in plugins:
         if sync(root, plugin_name):
             changed = True
-    registry = Path.home() / ".gemini/config/plugins.json"
     source, value = common.read_settings(registry)
     original = copy.deepcopy(value)
     if not isinstance(value.get("entries", []), list):
@@ -241,14 +244,16 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
     entries = value.setdefault("entries", [])
     selected = [plugin_directory(name) for name in plugins]
     managed = {plugin_directory(name) for name in PLUGIN_NAMES}
-    selected_path = str(root.resolve())
+    selected_path = str(root)
+    releases = checkout / local_plugin_release.LOCAL_MARKETPLACE / local_plugin_release.LOCAL_RELEASES
     previous = next(
         (
             item
             for item in entries
             if isinstance(item, dict)
             and set(item) == {"path", "include_only"}
-            and item["path"] == selected_path
+            and isinstance(item["path"], str)
+            and (Path(item["path"]) == checkout or Path(item["path"]).parent == releases)
             and isinstance(item["include_only"], list)
             and all(isinstance(name, str) and name in managed for name in item["include_only"])
         ),
@@ -259,6 +264,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
         "path": selected_path,
         "include_only": [plugin_directory(name) for name in PLUGIN_NAMES if plugin_directory(name) in names],
     }
+    local_plugin_release.record_registration_target(root, registry)
     if previous != entry:
         if previous is None:
             entries.append(entry)

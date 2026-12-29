@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
+    config_approvals,
     config_descriptions,
     config_resolution,
     config_settings,
@@ -36,7 +37,11 @@ def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
         reserved = payg_spending.default().reserved_usd(budget.engine) + budget.peer_reserved_usd
     except OSError, ValueError:
         return "、未計上の見込み=取得不明"
-    available = max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
+    available = (
+        0.0
+        if budget.requires_shared_authority and not budget.wallet_protocol
+        else max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
+    )
     return f"、未計上の見込み=${reserved:.2f}、新しい起動に使える額=${available:.2f}"
 
 
@@ -301,8 +306,9 @@ def update_temporary(
     until: str | None,
     *,
     keep_until: bool = False,
+    approved_budgets: config_approvals.BudgetApproval | None = None,
     settings_form: bool = False,
-    check_current: Callable[[str | None], None] | None = None,
+    check_current: Callable[[dict[str, str], object, object], None] | None = None,
 ) -> tuple[str | None, tuple[str, ...]] | None:
     validate_temporary(key, value, until, settings_form=settings_form)
     if key is not None and value is not None:
@@ -318,16 +324,19 @@ def update_temporary(
             values: dict[str, str] = {}
             errors: dict[str, str] = {}
             shared_until = release = None
-            if key is not None:
-                if settings_form:
-                    values, errors = temporary_for_edit(state)
-                    if "until" in errors and value is not None and (not until or (values and key not in values)):
-                        raise ValueError(errors["until"])
-                else:
-                    values = temporary_settings(state)
-                shared_until, _ = usage_settings.temporary_deadlines(state)
+            if settings_form:
+                values, errors = temporary_for_edit(state)
+                shared_until, reserve_until = usage_settings.temporary_deadlines(state)
                 if check_current is not None:
-                    check_current(values.get(key))
+                    check_current(values, shared_until, reserve_until)
+                if "until" in errors and value is not None and (not until or (values and key not in values)):
+                    raise ValueError(errors["until"])
+            if key is None:
+                values = {}
+            else:
+                if not settings_form:
+                    values = temporary_settings(state)
+                    shared_until, _ = usage_settings.temporary_deadlines(state)
                 release = usage_settings.claude_reserve_release(state) if usage_settings.CLAUDE_RESERVE_KEY in values else None
                 values.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
             if key == usage_settings.CLAUDE_RESERVE_KEY:
@@ -343,6 +352,8 @@ def update_temporary(
                 )
                 new_time = deadline(until) if until is not None else None
                 if others and old_time != new_time:
+                    if approved_budgets is not None:
+                        approved_budgets.check(values, others, shared_until)
                     changed_deadline = (shared_until, others)
                 values[key] = config_settings.normalize_setting(key, value)
                 shared_until = until
@@ -545,7 +556,7 @@ def payg_share_lines(budget: payg_budget.PaygBudgetStatus) -> list[str]:
         at = display_time.format_display_time(fetched_at)
         lines.append(f"{prefix}: {host}は確認不能（最終取得 {at}）。最後に取得した使用額で合算")
     if budget.missing_hosts:
-        lines.append(f"{prefix}: {'・'.join(budget.missing_hosts)}の使用額を一度も取得できていないため、合計から除いて判定")
+        lines.append(f"{prefix}: {'・'.join(budget.missing_hosts)}の使用額を取得できないため、合計に含めていません。")
     return lines
 
 

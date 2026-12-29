@@ -100,6 +100,7 @@ export function enterEdit() {
   openInputMode('edit');
   offerEditDraft();
   byId('edit-content').focus();
+  byId('edit-panel').querySelector('[data-draft-notice]:not([hidden])')?.scrollIntoView({block: 'nearest', behavior: 'instant'});
 }
 
 function resetEditInput() {
@@ -191,14 +192,15 @@ export function offerAnswerDraft() {
   const entry = wiState.currentEntry;
   const draft = answerDraft.read();
   if (!draft) return;
-  if (answerDraftSaved(entry, draft)) answerDraft.forget();
-  else answerDraft.offer();
+  if (!answerDraftSaved(entry, draft)) answerDraft.offer();
+  else if (!entry.thread) answerDraft.forget();
 }
 
 export function enterAnswerEdit() {
   const entry = wiState.currentEntry;
   if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || pendingDetailButton()) return;
   wiState.editingPostId = entry.posts.at(-1).id;
+  wiState.editingEntry = entry;
   wiState.detailNews.lostPost = false;
   resetAnswerInput();
   offerAnswerDraft();

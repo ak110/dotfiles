@@ -21,6 +21,10 @@ class Record:
     answered: bool
     closed_at: str | None
     evidence: str
+    extra_fields: dict[str, Any] = dataclasses.field(default_factory=dict, init=False, compare=False, repr=False)
+
+
+_FIELDS = frozenset(field.name for field in dataclasses.fields(Record) if field.init)
 
 
 def ledger_path(notes: Path, month: str) -> Path:
@@ -55,7 +59,7 @@ def encode(items: dict[str, Record]) -> bytes:
         month = next(iter(items))[:6]
         for name, record in items.items():
             _validate(name, month, record)
-    data = {name: dataclasses.asdict(record) for name, record in items.items()}
+    data = {name: record.extra_fields | {key: getattr(record, key) for key in _FIELDS} for name, record in items.items()}
     return (json.dumps(data, ensure_ascii=False, sort_keys=True, indent=1) + "\n").encode()
 
 
@@ -73,7 +77,10 @@ def decode(raw: bytes, month: str, wanted: set[str] | None = None) -> dict[str, 
     result = {}
     for name, fields in sorted(data.items()):
         if wanted is None or name in wanted:
-            result[name] = Record(**fields)
+            if not isinstance(fields, dict):
+                raise ValueError(f"退避記録の形式が不正: {name}")
+            result[name] = Record(**{key: value for key, value in fields.items() if key in _FIELDS})
+            result[name].extra_fields.update({key: value for key, value in fields.items() if key not in _FIELDS})
             _validate(name, month, result[name])
     return result
 

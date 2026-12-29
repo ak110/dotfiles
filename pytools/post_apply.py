@@ -357,6 +357,7 @@ _CLAUDE_CLI = "Claude Code CLI の導入"
 _AGY_CLI = "Antigravity CLI の導入"
 _AGY_PLUGIN = "Antigravityプラグインの生成と登録"
 _OPENCODE_CLI = "OpenCode CLI の導入"
+_OPENCODE_TOOLKIT = "OpenCode toolkit の同期"
 _GEMINI_SETTINGS = "Gemini 設定"
 _CLAUDE_PLUGIN = "Claude Codeプラグインのインストール"
 _CODEX_PLUGIN = "Codexプラグインのインストール"
@@ -393,7 +394,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(_CLAUDE_CLI, setup_claude_cli.run, after=(_MISE,), full_only=True),
     _StepSpec(_AGY_CLI, setup_agy_cli.run, full_only=True),
     _StepSpec(_OPENCODE_CLI, setup_opencode_cli.run, after=(_MISE, _CODEX_CLI, _CLAUDE_CLI), full_only=True),
-    _StepSpec("OpenCode toolkit の同期", install_opencode_toolkit.run, after=(_OPENCODE_CLI,), full_only=True),
+    _StepSpec(_OPENCODE_TOOLKIT, install_opencode_toolkit.run, after=(_OPENCODE_CLI, _CODEX_SNAPSHOT), full_only=True),
     _StepSpec("Herdr CLI の導入", setup_herdr_cli.run, full_only=True),
     _StepSpec(_CODEX_LINKS, setup_codex_links.run, full_only=True),
     _StepSpec("Git のバージョンの確認 (Linux)", setup_git_linux.run, platforms=_LINUX),
@@ -428,7 +429,12 @@ DEFAULT_STEPS: list[_StepSpec] = [
         after=(_AGY_CLI, _CODEX_SNAPSHOT, _GEMINI_SETTINGS),
         full_only=True,
     ),
-    _StepSpec("Antigravity Web品質ガイド", _install_antigravity_web_guidance, after=(_AGY_CLI,), full_only=True),
+    _StepSpec(
+        "Antigravity Web品質ガイド",
+        _install_antigravity_web_guidance,
+        after=(_AGY_CLI, _MISE, _NPM_SUPPLY_CHAIN),
+        full_only=True,
+    ),
     _StepSpec("libarchive (Windows)", install_libarchive.run, after=(_MISE,), platforms=_WINDOWS),
     _StepSpec("claude-statusline バイナリの取得", setup_statusline_binary.run, after=(_CODEX_CLI,), full_only=True),
     # サービスは、直前の工程が公開した配布物へ移って動く。
@@ -892,6 +898,11 @@ def run(
                             progressed = True
                             continue
                         reason = _skip_reason(step, home_substituted=home_substituted)
+                        if step.name in {_AGY_PLUGIN, _OPENCODE_TOOLKIT} and any(
+                            outcomes[i].result.name == _CODEX_SNAPSHOT and not outcomes[i].result.ok
+                            for i in predecessors[index]
+                        ):
+                            reason = "配布物の生成に失敗したため同期を見送る"
                         if reason is None:
                             running[executor.submit(_execute_captured_step, labels[index], step)] = index
                             started_at[index] = time.monotonic()

@@ -105,5 +105,12 @@ async def switch(manager: ManagerStart, session: SessionState) -> SessionState |
     if successor is not None:
         successor.switched_from_candidates = response.get("excluded_candidates")
         successor.unstarted_switch_excluded = excluded
-    await manager._abandon_unavailable_session(session)
+    try:
+        await manager._abandon_unavailable_session(session)
+    except Exception:  # noqa: BLE001  # 起動済みの後任へ切り替え、旧セッションの解放失敗を残す
+        if successor is None:
+            raise
+        if manager.sessions.get(session.session_id) is session:
+            manager.sessions.pop(session.session_id)
+        _LOG.warning("切り替え前のセッションの解放に失敗: session_id=%s", session.session_id, exc_info=True)
     return successor

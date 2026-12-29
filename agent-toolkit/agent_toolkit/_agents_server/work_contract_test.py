@@ -125,7 +125,7 @@ async def test_lightweight_start_does_not_allocate_record(
     explicit_contract: bool,
 ) -> None:
     result = {"session_id": "child", "status": "running", "label": "軽量"}
-    manager = SimpleNamespace(start=AsyncMock(return_value=result))
+    manager = SimpleNamespace(start=AsyncMock(return_value=result), launcher_session_id=lambda: None)
     manager_conversation.use(monkeypatch, manager)
     inputs: dict[str, Any] = (
         {"command": "pwd", "summary_policy": "終了状態"} if mode == "shell" else {"prompt": "自己完結した作業"}

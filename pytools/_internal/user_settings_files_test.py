@@ -24,6 +24,7 @@ from pytools._internal import (
     update_npmrc,
     update_vscode_settings,
 )
+from pytools._internal.warmup_agents_server_test_support import _publish_release
 
 _KEY = "ssh-ed25519 " + "A" * 40
 _CLAUDE_SETTINGS = '{"enabledPlugins": {"sample@market": false}, "extraKnownMarketplaces": {"ak110-dotfiles": {"source": {}}}}'
@@ -43,6 +44,11 @@ def _claude_settings(home: Path) -> object:
     managed = home / "managed.json"
     managed.write_text('{"language": "japanese"}', encoding="utf-8")
     return update_claude_settings.update_claude_settings(managed, home / ".claude/settings.json")
+
+
+def _antigravity(home: Path) -> object:
+    _publish_release(home / "dotfiles")
+    return antigravity_plugin.run(())
 
 
 def _opencode(home: Path) -> object:
@@ -105,7 +111,7 @@ _CASES = (
         "antigravity",
         ".gemini/config/plugins.json",
         '{"entries": [{"path": "/other"}]}',
-        lambda _: antigravity_plugin.run(()),
+        _antigravity,
         output=".gemini/config/plugins.json",
     ),
     _Case("opencode", "opencode/opencode.json", '{"theme": "dark"}', _opencode, output="opencode/opencode.json"),

@@ -115,11 +115,13 @@ def main(argv: list[str]) -> int:
 
     if argv[0] != "session_activity":
         _record_activity(payload, returncode=2 if argv[0] in {"stop", "subagent_stop_advisor"} else 0)
+    if argv[0] == "antigravity" and len(argv) == 2 and isinstance(payload, dict):
+        payload["hook_event_name"] = argv[1]
     try:
         module = importlib.import_module(f"agent_toolkit._hooks.{argv[0]}")
     except Exception as exc:  # noqa: BLE001 -- 読込障害でも操作を継続する
         timing.record(payload, argv[0], started, "import-error")
-        _failure_response(argv[0], exc, payload=payload, warning_event=warning_event)
+        _failure_response(argv, exc, payload=payload, warning_event=warning_event)
         return 0
     cycle: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
     if isinstance(payload, dict) and payload.get("session_id") and argv[0] != "pretooluse":
@@ -132,7 +134,7 @@ def main(argv: list[str]) -> int:
         return result
     except Exception as exc:  # noqa: BLE001 -- フック障害でも操作を継続する
         timing.record(payload, argv[0], started, "error")
-        _failure_response(argv[0], exc, payload=payload, warning_event=warning_event)
+        _failure_response(argv, exc, payload=payload, warning_event=warning_event)
         return 0
 
 
@@ -157,17 +159,20 @@ def _append_warning(result: dict, event: str | None, warning: str) -> None:
 
 
 def _failure_response(
-    subcommand: str,
+    argv: list[str],
     error: Exception,
     response: dict | None = None,
     *,
     payload: object,
     warning_event: str | None,
 ) -> dict:
+    subcommand = argv[0]
+    agy_event = argv[1] if subcommand == "antigravity" and len(argv) == 2 else None
     result = response if response is not None else {}
-    if warning_event is not None:
+    if warning_event is not None or agy_event in {"PreToolUse", "Stop", "PreInvocation", "PostInvocation"}:
+        operation = f"{subcommand} {agy_event}" if agy_event else subcommand
         warning = _notice_formatter("hook")(
-            f"agent-toolkitの自動処理{subcommand}で想定外のエラーが起きた: {type(error).__name__}: {error}。"
+            f"agent-toolkitの自動処理{operation}で想定外のエラーが起きた: {type(error).__name__}: {error}。"
             "この診断は元の操作の成否を示さない。",
             tag="warn",
             fix=(
@@ -175,7 +180,12 @@ def _failure_response(
                 "直せなければ`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従ってください。"
             ),
         )
-        _append_warning(result, warning_event, warning)
+        if agy_event in {"PreToolUse", "Stop"}:
+            result = {"decision": "allow", "reason": warning}
+        elif agy_event:
+            result.setdefault("injectSteps", []).append({"ephemeralMessage": warning})
+        else:
+            _append_warning(result, warning_event, warning)
     if response is None and result:
         _bound_pretooluse_context(result, payload, subcommand, ())
         output_budget.bound_response(result, _budget_session(payload))
@@ -214,7 +224,6 @@ def _bound_pretooluse_context(
         full,
         session_id=_budget_session(payload),
         reserved_bytes=len(short_reason.encode("utf-8")) + (2 if short_reason else 0),
-        agent_id=_agent_id.resolve_hook_agent_id(payload),
         operation_denied=denied,
         generated=generated,
     )
@@ -283,7 +292,7 @@ def _invoke_module(
             response = parsed
     if error is not None:
         with _common_message_format.record_generated() as failure_notices:
-            response = _failure_response(argv[0], error, response or {}, payload=payload, warning_event=warning_event)
+            response = _failure_response(argv, error, response or {}, payload=payload, warning_event=warning_event)
         generated.extend(failure_notices)
         raw = json.dumps(response, ensure_ascii=False) if response else ""
     if input_warning and warning_event is not None:
@@ -302,6 +311,7 @@ def _invoke_module(
         response = response if response is not None else {}
         _append_warning(response, warning_event, warning)
         raw = json.dumps(response, ensure_ascii=False)
+    original_system_message = response.get("systemMessage") if response is not None else None
     changed = False
     if response is not None:
         with contextlib.suppress(Exception):
@@ -320,11 +330,10 @@ def _invoke_module(
             logging.getLogger(__name__).error("フックの応答を標準出力へ書き出せません: %s", exc)
             return 1
         if response is not None:
-            system_message = response.get("systemMessage")
             with contextlib.suppress(Exception):
                 _notice.record_delivery(_notice.output_text(response))
-                if isinstance(system_message, str):
-                    _notice.record_delivery(system_message)
+                if isinstance(original_system_message, str):
+                    _notice.record_delivery(original_system_message)
     if argv[0] in {"stop", "subagent_stop_advisor"}:
         _record_activity(payload, output=raw, returncode=result)
     timing.record(

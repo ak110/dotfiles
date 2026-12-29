@@ -453,7 +453,7 @@ def test_worker_failure_for_a_delivered_commit_does_not_report_a_later_local_com
 
     def push(transfer: background_sync._Transfer) -> None:
         pause.stop()
-        raise subprocess.CalledProcessError(128, ["git", "push"], stderr=f"{transfer.head}: 認証に失敗")
+        raise subprocess.TimeoutExpired(["git", "push", transfer.head], timeout=1)
 
     monkeypatch.setattr(background_sync._Transfer, "push", push)
     with pause.during(lambda: background_sync.run(notes)):

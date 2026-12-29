@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_records, place
+from agent_toolkit._atk import config_repositories, lane_merge_queue, lane_records, place
 from agent_toolkit._atk.help_text import HELP
-from agent_toolkit._atk.wi import entries, frontmatter, partial_record, readiness, rework, sync, user_comment
+from agent_toolkit._atk.wi import branches, entries, frontmatter, partial_record, readiness, rework, sync, user_comment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
@@ -98,6 +98,21 @@ class _Queue:
 @pytest.fixture(name="queue")
 def _queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Queue:
     return _Queue(flow, monkeypatch)
+
+
+def test_remote_url_uses_registered_default_branch(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, branch, _ = queue.add("other", {"a": "1"})
+
+    def change(data: dict[str, Any], body: str) -> str:
+        data["target_repo"] = "https://GitHub.com/Test/Repo.git"
+        return body
+
+    _edit_elsewhere(queue.flow, wi, change)
+    settings = config_repositories.BranchSettings(("main", "stable"), "stable", {})
+    monkeypatch.setattr(branches, "registry", lambda: {"github.com/test/repo": settings})
+    assert lane_merge_queue.waiting_branches("github.com/test/repo", "stable") == [branch]
+    assert not lane_merge_queue.waiting_branches("github.com/test/repo", "main")
+    assert not queue.listed()["entries"]
 
 
 def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
@@ -396,6 +411,31 @@ def test_refused_push_is_retried_with_the_same_candidate(queue: _Queue, monkeypa
     assert queue.land(branch)[0] == 0
 
 
+@pytest.mark.parametrize("branch", ["main", "stable", "release/test"])
+def test_landed_shared_branch_is_neither_adopted_nor_deleted(
+    queue: _Queue, monkeypatch: pytest.MonkeyPatch, branch: str
+) -> None:
+    wi, _, head = queue.add("protected", {"a": "1"})
+    queue.git("push", "origin", f"{head}:refs/heads/main")
+    if branch != "main":
+        queue.git("push", "origin", f"{head}:refs/heads/{branch}")
+
+    def change(data: dict[str, Any], body: str) -> str:
+        data["merge_branch"] = branch
+        return body
+
+    _edit_elsewhere(queue.flow, wi, change)
+    settings = config_repositories.BranchSettings(("main", "stable"), "main", {})
+    monkeypatch.setattr(branches, "registry", lambda: {"github.com/test/repo": settings})
+    deleted = []
+    monkeypatch.setattr(lane_merge_queue, "_delete_branch", lambda _tree, item: deleted.append(item["branch"]))
+    code, _, _ = queue.land(branch)
+    assert deleted == []
+    assert code == 2 and queue.wi(wi)[0]["state"] == "inbox"
+    listed = queue.listed()
+    assert not listed["entries"] and "共有ブランチ" in listed["unfit"][0]["reason"]
+
+
 def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
     candidate = queue.merge(first[2], second[2])
@@ -414,6 +454,7 @@ def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatc
     assert code == 0, err
     assert json.loads(out)["pushed"] is False and queue.tip() == candidate
     assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
+    assert not queue.git("ls-remote", "--refs", "origin", "refs/heads/handoff/*")
 
 
 def test_reopened_change_is_not_adopted_again(queue: _Queue) -> None:

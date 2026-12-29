@@ -89,13 +89,14 @@ class _Turn:
         return compacted and not any(step.ended and step.text.strip() for step in self.steps if not step.summary)
 
     def fail(self, error: Any) -> None:
-        self.error = {"message": error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)}
         self.continuing = False
-        self.compacting |= isinstance(error, dict) and error.get("name") == "ContextOverflowError"
+        if self.error is None or self.compacting:
+            self.error = {"message": error if isinstance(error, str) else json.dumps(error, ensure_ascii=False)}
+            self.compacting = isinstance(error, dict) and error.get("name") == "ContextOverflowError"
 
     def start_step(self) -> None:
-        self.continuing = True
-        if self.error is not None and self.steps and self.steps[-1].reason is None:
+        self.continuing = self.compacting
+        if self.compacting and self.steps and self.steps[-1].reason is None:
             self.steps.pop()
         self.steps.append(_Step(summary=self.compacting))
 
@@ -113,9 +114,10 @@ class _Turn:
         if not self.steps:
             self.steps.append(_Step())
         self.steps[-1].reason = str(reason)
-        self.recovered |= self.error is not None
-        self.error = None
-        self.compacting = False
+        if self.compacting:
+            self.recovered = True
+            self.error = None
+            self.compacting = False
 
     def succeeded(self, returncode: int | None) -> bool:
         return returncode == 0 or returncode == 1 and self.recovered and self.steps[-1].ended

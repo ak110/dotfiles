@@ -4,6 +4,8 @@ lazy from typing import Literal
 
 from agent_toolkit._hooks import notice_text as templates
 from agent_toolkit._hooks.notice import NoticeText
+lazy from agent_toolkit._atk.config_descriptions import setting_description
+lazy from agent_toolkit._atk.config_keys import PAYG_BUDGET_KEYS
 lazy from agent_toolkit._common.next_action import recover_from_failure
 lazy from agent_toolkit._common.persisted_output_reference import CODEX_NOTICE_REFERENCE_PREFIX
 lazy from agent_toolkit._common.response_language_check import WARNING_FIX
@@ -18,6 +20,63 @@ def language_completion(*, plain_text: str) -> NoticeText:
         templates.ASSEMBLY["LANGUAGE_COMPLETION_BODY"].format(plain_text=plain_text[:80]),
         templates.ASSEMBLY["LANGUAGE_COMPLETION_FIX"],
     )
+
+
+def _setting_change(change: Mapping[str, object]) -> str:
+    text = templates.ASSEMBLY
+    operation = change.get("operation")
+    if isinstance(operation, dict):
+        fields = operation
+        action = fields.get("action")
+        temporary = action in ("temporary", "temporary-value", "temporary-clear", "temporary-remove")
+        clear = action in ("clear", "temporary-clear", "temporary-remove")
+    else:
+        fields = change
+        temporary = change.get("config_subcommand") == "temporary"
+        clear = change.get("temporary_action") == "clear" if temporary else change.get("clear") is True
+    key = fields.get("key")
+    if temporary and clear and (not key or fields.get("action") == "temporary-clear"):
+        return text["SETTING_CLEAR_ALL"]
+    if not isinstance(key, str):
+        return text["SETTING_UNKNOWN"]
+    item = setting_description(key)
+    if clear:
+        return text["SETTING_CLEAR" if temporary else "SETTING_RESET"].format(item=item)
+    value = str(fields.get("value", ""))
+    if key == "claude_code_mode" and value in ("true", "false"):
+        item = text["CODE_MODE_ON" if value == "true" else "CODE_MODE_OFF"]
+    elif key in PAYG_BUDGET_KEYS and (value.replace(".", "", 1).isdecimal() or value == "unlimited"):
+        item += f" → {value}"
+    if temporary:
+        until = fields.get("until")
+        result = text["SETTING_TEMPORARY"].format(item=item) + (text["SETTING_UNTIL"].format(until=until) if until else "")
+        if isinstance(budgets := change.get("shared_budgets"), dict):
+            for name, amount in budgets.items():
+                result += "\n" + text["SETTING_BUDGET_DEADLINE"].format(
+                    item=setting_description(name),
+                    amount=amount,
+                    before=change.get("previous_until") or text["SETTING_INDEFINITE"],
+                    after=until or text["SETTING_INDEFINITE"],
+                )
+        return result
+    return text["SETTING_SAVED"].format(item=item)
+
+
+def setting_change_question(changes: Sequence[Mapping[str, object]]) -> str:
+    return "\n".join([templates.ASSEMBLY["SETTING_ASK"], *map(_setting_change, changes)])
+
+
+def shell_not_executed(*, chained: bool, file_output: bool) -> str:
+    body = templates.SHELL_NOT_EXECUTED
+    if file_output:
+        body += templates.SHELL_NO_OUTPUT
+    if chained:
+        body += "\n" + templates.SHELL_CHAIN_NOT_EXECUTED
+    return body
+
+
+def private_term(location: str, term: str) -> str:
+    return templates.ASSEMBLY["PRIVATE_TERM"].format(location=location, term=term)
 
 
 def posted_content_not_checked(locations: Sequence[str]) -> NoticeText:

@@ -50,19 +50,22 @@ def list_local_sessions(context: SessionsContext) -> list[SessionSummary]:
     全件の走査は記録数千件で1秒前後かかるためである。 pyfltr: allow-comment(判断の理由)
     """
     tracker = context.state.record_watch.tracker if context.state.record_watch is not None else None
-    if tracker is not None:
-        saved, context.state.saved_local_list = context.state.saved_local_list, None
-        if context.state.local_list is None and saved is not None:
-            context.state.local_list = _LocalListCache(tracker=tracker, entries=saved, scanned_at=-math.inf)
-        reused = _reuse_local_list(context, tracker)
-        if reused is not None:
-            return reused
+    with context.state.local_list_lock:
+        if tracker is not None:
+            saved, context.state.saved_local_list = context.state.saved_local_list, None
+            if context.state.local_list is None and saved is not None:
+                context.state.local_list = _LocalListCache(tracker=tracker, entries=saved, scanned_at=-math.inf)
+            reused = _reuse_local_list(context, tracker)
+            if reused is not None:
+                return reused
     with context.state.local_scan_lock:
         return _scan_local_sessions(context, tracker)
 
 
 def _scan_local_sessions(context: SessionsContext, tracker: session_watch.RecordChangeTracker | None) -> list[SessionSummary]:
     index = context.state.record_index
+    with context.state.local_list_lock:
+        context.state.appended_during_scan.clear()
     collected = index.collect(
         context.claude_home,
         context.codex_home,
@@ -117,9 +120,12 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
                 label=label,
             )
         )
-    context.state.local_list = (
-        _LocalListCache(tracker=tracker, entries=result, scanned_at=index.listed_at) if tracker is not None else None
-    )
+    with context.state.local_list_lock:
+        if context.state.appended_during_scan:
+            result, _ = _refresh_appended(result, context.state.appended_during_scan)
+        context.state.local_list = (
+            _LocalListCache(tracker=tracker, entries=result, scanned_at=index.listed_at) if tracker is not None else None
+        )
     _save_local_list(context.state.local_list_path, result)
     if context.state.cost_warmer is not None:
         context.state.cost_warmer.request([(entry.engine, entry.path) for entry in result if entry.warning is None])
@@ -153,9 +159,21 @@ def _reuse_local_list(context: SessionsContext, tracker: session_watch.RecordCha
     cache = state.local_list
     if cache is None or cache.tracker is not tracker or (invalid and state.watch_loop is None):
         return None
+    if state.local_scan_lock.locked():
+        state.appended_during_scan.update(appended)
+    entries, unreadable = _refresh_appended(cache.entries, appended)
+    if unreadable and state.watch_loop is None:
+        return None
+    if invalid or unreadable or time.monotonic() - cache.scanned_at >= LOCAL_LIST_REUSE_SEC:
+        _start_background_rescan(context, tracker, changed=invalid or unreadable)
+    cache.entries = entries
+    return list(entries)
+
+
+def _refresh_appended(previous: list[SessionSummary], appended: set[str] | frozenset[str]) -> tuple[list[SessionSummary], bool]:
     entries = []
     unreadable = False
-    for entry in cache.entries:
+    for entry in previous:
         if entry.path not in appended:
             entries.append(entry)
             continue
@@ -170,12 +188,7 @@ def _reuse_local_list(context: SessionsContext, tracker: session_watch.RecordCha
             continue
         unreadable = unreadable or entry.warning is not None
         entries.append(dataclasses.replace(entry, updated_at=_isoformat(st.st_mtime), size=st.st_size))
-    if unreadable and state.watch_loop is None:
-        return None
-    if invalid or unreadable or time.monotonic() - cache.scanned_at >= LOCAL_LIST_REUSE_SEC:
-        _start_background_rescan(context, tracker, changed=invalid or unreadable)
-    cache.entries = entries
-    return list(entries)
+    return entries, unreadable
 
 
 def _start_background_rescan(context: SessionsContext, tracker: session_watch.RecordChangeTracker, *, changed: bool) -> None:
@@ -192,8 +205,9 @@ def _start_background_rescan(context: SessionsContext, tracker: session_watch.Re
     def run() -> None:
         try:
             while True:
-                previous = state.local_list.entries if state.local_list is not None else None
                 with state.local_scan_lock:
+                    with state.local_list_lock:
+                        previous = state.local_list.entries if state.local_list is not None else None
                     scanned = _scan_local_sessions(context, tracker)
                 loop = state.watch_loop
                 if scanned != previous and loop is not None:

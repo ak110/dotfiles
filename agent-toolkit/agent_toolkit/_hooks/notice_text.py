@@ -1,7 +1,7 @@
 from agent_toolkit._common import output_policy, user_utterance
 from agent_toolkit._hooks.notice import NoticeText
 
-APPROVED_SETTING_CHANGE = "接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。"
+APPROVED_SETTING_CHANGE = "設定の変更は、ユーザーが承認したUWIの内容と一致している。"
 LANGUAGE_FINAL_REPLY = NoticeText(
     "最後の本文を日本語の説明として判定できない。",
     "次の回答は通常のテキストで日本語で書いてください。"
@@ -86,9 +86,10 @@ SUBAGENT_MONITOR_LAUNCHED = NoticeText(
     "委譲先が`Monitor`を起動した。結果を返した後も`Monitor`の通知が委譲先を再開させ、委譲元へ同じ結果が重ねて届く。",
     "待つ対象を止めた時と結果を返す前に、この`Monitor`を`TaskStop`で止めるか完了を回収してください。",
 )
-SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
-    "このコマンドは全体が実行されていない。連結した他のコマンドの実行も、"
-    "リダイレクトや出力オプションによるファイルの作成も行われていない。\n"
+SHELL_NOT_EXECUTED = "このコマンドは全体が実行されていない。"
+SHELL_NO_OUTPUT = "リダイレクトや出力オプションによるファイルの作成も行われていない。"
+SHELL_CHAIN_NOT_EXECUTED = (
+    "連結した他のコマンドも実行されていない。"
     "分割して再実行する場合は、前段が作るはずだったファイルの有無を確認してから後段を実行してください。"
 )
 _UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
@@ -247,7 +248,22 @@ TASK_COMPLETION_RESUMED = NoticeText(
 _PERMISSION_DENIAL_COMMON = "`agent-toolkit:handle-permission-denial/SKILL.md`「共通判断」から始めてください。"
 
 
+PRIVATE_TERM_FIX = "指摘した語を一般的な表現に直してから投稿してください。"
+
 ASSEMBLY: dict[str, str] = {
+    "SETTING_ASK": "次の設定変更を許可しますか？",
+    "CODE_MODE_ON": "対話中の`Claude Code`で`Code Mode`を有効にする",
+    "CODE_MODE_OFF": "対話中の`Claude Code`で`Code Mode`を無効にする",
+    "SETTING_SAVED": "保存する設定：{item}",
+    "SETTING_TEMPORARY": "一時指定：{item}",
+    "SETTING_UNTIL": "（{until}まで）",
+    "SETTING_BUDGET_DEADLINE": "{item}（{amount}）の期限：{before} → {after}",
+    "SETTING_INDEFINITE": "明示解除まで",
+    "SETTING_RESET": "保存値を削除して既定値に戻す：{item}",
+    "SETTING_CLEAR": "一時指定を解除：{item}",
+    "SETTING_CLEAR_ALL": "すべての一時指定を解除",
+    "SETTING_UNKNOWN": "コマンドで指定した設定",
+    "PRIVATE_TERM": "{location}: 非公開の語 {term!r} が含まれています。",
     "EXCERPT_BODY": "（残りは省略）",
     "LANGUAGE_COMPLETION_BODY": "今回の完了本文を日本語の説明として判定できない。判定対象の冒頭: {plain_text}\n",
     "LANGUAGE_COMPLETION_FIX": "検出された箇所が自身の説明なら、成果・判断・未達と指定の返却形式、引用・入力素材を保って次の"

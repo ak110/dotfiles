@@ -11,7 +11,14 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._atk import config_resolution, config_settings, help_text, launch_admission_port, payg_peers
+from agent_toolkit._atk import (
+    config_approvals,
+    config_resolution,
+    config_settings,
+    help_text,
+    launch_admission_port,
+    payg_peers,
+)
 from agent_toolkit._atk.config_usage_view import MODEL_ORDER_POLICY as MODEL_ORDER_POLICY
 from agent_toolkit._atk.config_usage_view import USAGE_WINDOW_FIELDS as USAGE_WINDOW_FIELDS
 from agent_toolkit._atk.config_usage_view import CodexReserve as CodexReserve
@@ -318,6 +325,7 @@ def dispatch(
     *,
     resolve: Callable[..., str],
     refresh: Callable[..., None] | None,
+    approved_budgets: config_approvals.BudgetApproval | None,
 ) -> None:
     if args.config_subcommand == "usage" and args.removed_allocation is not None:
         raise ActionableError(
@@ -364,7 +372,7 @@ def dispatch(
     if args.config_subcommand == "temporary":
         change = None
         if args.temporary_action == "set":
-            change = update_temporary(args.key, args.value, args.until)
+            change = update_temporary(args.key, args.value, args.until, approved_budgets=approved_budgets)
         elif args.temporary_action == "clear":
             update_temporary(args.key, None, None)
         state = read_settings()
@@ -408,14 +416,16 @@ def dispatch(
     metadata = {engine: read_metadata(engine) for engine in ("claude", "codex")}
     remote_hosts = config_settings.parse_remote_hosts(resolve("remote_hosts"))
     budgets = [
-        payg_peers.shared_status(
-            payg_budget.check_payg_budget(
-                engine,
-                resolve(payg_budget.budget_setting_key(engine)),
-                include_usage_when_disabled=True,
-                account=payg_budget.parse_account(resolve(payg_budget.account_setting_key(engine))),
-            ),
-            remote_hosts,
+        payg_peers.for_display(
+            payg_peers.shared_status(
+                payg_budget.check_payg_budget(
+                    engine,
+                    resolve(payg_budget.budget_setting_key(engine)),
+                    include_usage_when_disabled=True,
+                    account=payg_budget.parse_account(resolve(payg_budget.account_setting_key(engine))),
+                ),
+                remote_hosts,
+            )
         )
         for engine in payg_budget.ENGINES
     ]

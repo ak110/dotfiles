@@ -20,12 +20,14 @@ lazy import psutil
 from agent_toolkit._atk import config_repositories, config_settings, managed_temp, outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi.assignments import RETURNED_KEY as RETURNED_KEY
 from agent_toolkit._atk.wi.assignments import (
-    RETURNED_KEY,
     SETTLED_TREATMENTS,
     LaneLock,
     allocation,
+    held_wis,
     lanes_root,
+    returned_at,
     save,
 )
 from agent_toolkit._atk.wi.assignments import SUBMITTING as SUBMITTING
@@ -49,7 +51,19 @@ ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 LANE = selection.LANE_ID
 
-LANE_SLOT = re.compile(r"lane-[0-9]{2}\Z")
+LANE_SLOT = re.compile(r"(?:improvement-)?lane-[0-9]{2}\Z")
+
+_SLOT_PARTS = re.compile(r"(?P<prefix>(?:improvement-)?lane)-(?P<number>[0-9]{2})\Z")
+
+
+def slot_prefix(subscription_only: str | None) -> str:
+    return "lane" if subscription_only is None else "improvement-lane"
+
+
+def slot_parts(name: str) -> tuple[str, int] | None:
+    matched = _SLOT_PARTS.fullmatch(name)
+    return None if matched is None else (matched["prefix"], int(matched["number"]))
+
 
 TIMEOUT = 120
 
@@ -123,7 +137,9 @@ def _find_displayed(display: str, common_dir: str | None, base_branch: str | Non
 
 def find_lane(lane: str, repo: pathlib.Path | None, *, record_option: bool = False) -> pathlib.Path:
     if not LANE.fullmatch(lane):
-        raise ValueError(Check.MISTAKE.explain("レーンは割当識別子（lane-<先頭WIのID>）か表示番号（lane-NN）で指定する"))
+        raise ValueError(
+            Check.MISTAKE.explain("レーンは割当識別子（lane-<先頭WIのID>）か表示番号（lane-NN・improvement-lane-NN）で指定する")
+        )
     scope = (None, None) if repo is None else (common(repo), git(repo, "symbolic-ref", "--short", "HEAD"))
     found = find_records(lane, *scope) or _find_displayed(lane, *scope)
     if len(found) == 1:
@@ -223,7 +239,7 @@ def sweep(state_root: pathlib.Path | None = None) -> None:
                     if not directory.joinpath(item.name.removesuffix("-integration") + ".json").exists():
                         shutil.rmtree(item)
                 elif item.is_dir() and item.name == "reports":
-                    for report in sorted(item.glob("lane-*.json")):
+                    for report in sorted(item.glob("*lane-*.json")):
                         owner = _REPORT_LANE.match(report.name)
                         if owner is None or not directory.joinpath(f"{owner.group(0)}.json").exists():
                             report.unlink()
@@ -234,7 +250,7 @@ def sweep(state_root: pathlib.Path | None = None) -> None:
             directory.rmdir()
 
 
-_REPORT_LANE = re.compile(r"lane-(?:[0-9]{8}-[0-9]{6}-[0-9]{3}|[0-9]{2})(?=-[0-9])")
+_REPORT_LANE = re.compile(r"(?:improvement-)?lane-(?:[0-9]{8}-[0-9]{6}-[0-9]{3}|[0-9]{2})(?=-[0-9])")
 
 
 def target_locked(record: dict[str, typing.Any], branch: str) -> contextlib.AbstractContextManager[None]:
@@ -518,6 +534,21 @@ def _foreign_leases(
     }
 
 
+def require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis: list[str]) -> None:
+    """同じ統合先の他の割当が未処置のまま持つWIを、別の割当へ重ねて割り当てない。 pyfltr: allow-comment(判断の理由)"""
+    shared: dict[str, list[str]] = {}
+    for name, lane in sorted(held_elsewhere(common, base_branch, path, wis).items()):
+        shared.setdefault(lane, []).append(name)
+    if shared:
+        held = "; ".join(f"{lane}: {', '.join(names)}" for lane, names in sorted(shared.items()))
+        raise ValueError(
+            Check.OWNER.explain(
+                f"WIが他の割当に割り当て済み（{held}）。成果を引き継ぐなら元の割当識別子でatk lane createを実行し、"
+                "元の割当を使わないなら`atk lane delete --lane <割当識別子>`で回収してから再実行する"
+            )
+        )
+
+
 def held_elsewhere(common: str, base_branch: str, path: pathlib.Path, wis: typing.Iterable[str]) -> dict[str, str]:
     """同じ統合先の別のレーンが未処置のまま持つWIと、そのレーンを返す。
     同じ会話が作ったレーンのWIは、所有だけでは見分けられない。 pyfltr: allow-comment(判断の理由)
@@ -528,7 +559,7 @@ def held_elsewhere(common: str, base_branch: str, path: pathlib.Path, wis: typin
         for entry in list_resources()["records"]
         for record in (entry["record"],)
         if entry["record_path"] != str(path) and record.get("common_dir") == common and record.get("base_branch") == base_branch
-        for name in names & set(allocation(record)["remaining_wis"])
+        for name in names & held_wis(record)
     }
 
 
@@ -561,7 +592,8 @@ def lane_wi_ownership(
     record: dict[str, typing.Any], callers: frozenset[str]
 ) -> tuple[typing.Literal["owned", "unleased", "foreign"], list[str]]:
     notes = private_notes.default_private_notes()
-    wis = list(allocation(record)["lane_wis"])
+    returned = returned_at(record)
+    wis = [name for name in allocation(record)["lane_wis"] if name not in returned]
     leases = _lease.current_leases(notes, wis)
     if not leases:
         return "unleased", wis
@@ -571,16 +603,8 @@ def lane_wi_ownership(
 _SETTLED_STATES = frozenset({"adopted", "rejected"})
 
 
-def _returned_at(record: dict[str, typing.Any]) -> dict[str, float]:
-    return {
-        str(entry["wi"]): float(entry["at"])
-        for entry in record.get(RETURNED_KEY, [])
-        if isinstance(entry, dict) and isinstance(entry.get("wi"), str) and isinstance(entry.get("at"), (int, float))
-    }
-
-
 def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
-    returned = _returned_at(record)
+    returned = returned_at(record)
     if not returned:
         return set()
     here = _place.current()
@@ -590,7 +614,7 @@ def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
 
 def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
     notes = private_notes.default_private_notes()
-    returned = _returned_at(record)
+    returned = returned_at(record)
     settled = taken_elsewhere(record) & names
     inbox: list[pathlib.Path] = []
     for name in names:

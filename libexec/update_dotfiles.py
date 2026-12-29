@@ -371,13 +371,32 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
         return 0
 
     def chezmoi_apply(stage: update_dotfiles_stages.Stage) -> int:
+        timeout = stage.timeout_sec
+        claude = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR", ""))
+        if claude.is_absolute():
+            started = time.monotonic()
+            claude.mkdir(parents=True, exist_ok=True)
+            source = update_dotfiles_runtime.DOTFILES_ROOT / ".chezmoi-source" / "dot_claude"
+            code, _ = _run_step(
+                context.total,
+                context.total,
+                stage.name,
+                ["chezmoi", "apply", "--force", f"--source={source}", f"--destination={claude}"],
+                log_step_no=update_dotfiles_runtime.LOG_STAGE_TOTAL,
+                timeout=timeout,
+                show_heading=False,
+            )
+            if code:
+                return code
+            if timeout is not None:
+                timeout = max(0, timeout - (time.monotonic() - started))
         returncode, _ = _run_step(
             context.total,
             context.total,
             stage.name,
             ["chezmoi", "apply", "--force"],
             log_step_no=update_dotfiles_runtime.LOG_STAGE_TOTAL,
-            timeout=stage.timeout_sec,
+            timeout=timeout,
             pass_deadline=True,
         )
         if returncode == 0:

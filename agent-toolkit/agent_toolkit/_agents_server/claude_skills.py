@@ -26,7 +26,7 @@ def role_skills(launch_prompt: str) -> tuple[str, ...] | None:
 def listed_skills(declared: tuple[str, ...], cwd: str) -> list[str] | None:
     try:
         names = {*declared, *_local_names(cwd), *_plugin_names()}
-    except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as error:
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError, KeyError) as error:
         _LOG.warning("スキル名を集められないため、一覧を絞らずに起動する: %s: %s", type(error).__name__, error)
         return None
     return sorted(name for name in names if not _UNSAFE_NAME.search(name))

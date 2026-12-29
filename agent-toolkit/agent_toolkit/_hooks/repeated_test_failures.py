@@ -182,7 +182,7 @@ def _total(found: list[tuple[str, str]], *kinds: str) -> int:
 
 
 def _shows_all_failures(found: list[tuple[str, str]], failed: set[str]) -> bool:
-    return bool(found) and _total(found, "failed") <= len(failed)
+    return bool(found) and _total(found, "failed", "error", "errors") <= len(failed)
 
 
 class _Part(NamedTuple):

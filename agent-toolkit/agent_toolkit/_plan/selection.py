@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 
-LANE_ID = re.compile(r"lane-(?:[0-9]{2}|[0-9]{8}-[0-9]{6}-[0-9]{3})\Z")
+LANE_ID = re.compile(r"(?:improvement-)?lane-(?:[0-9]{2}|[0-9]{8}-[0-9]{6}-[0-9]{3})\Z")
 
 
 def host_lane_cap(cpu_count: int | None = None) -> int:

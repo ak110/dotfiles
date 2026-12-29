@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import datetime
 import json
 import os
@@ -11,7 +12,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, BinaryIO
 
 from agent_toolkit._agents_server import (
     logs_export,
@@ -325,7 +326,7 @@ def _human_list(
     )
     columns = shutil.get_terminal_size().columns
     while True:
-        tree = _human_tree(groups, columns=columns, now=now)
+        tree = _human_tree(groups, columns=columns, now=now, restrict_roots=True)
         note = _released_note(groups, omitted)
         excess = 0 if height is None else len(tree.splitlines()) + _line_count(note, columns) - height
         groups, dropped = session_listing.drop_oldest_ended(groups, -(-excess // _MAX_ROW_LINES))
@@ -364,8 +365,8 @@ def _watch_list(viewer: session_views.Viewer, *, include_terminated: bool) -> in
         return 0
 
 
-def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.datetime) -> str:
-    rows = session_listing.tree_rows(groups)
+def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.datetime, restrict_roots: bool = False) -> str:
+    rows = session_listing.tree_rows(groups, restrict_roots=restrict_roots)
     if not rows:
         return "セッションはありません"
     session_rows = [row for row in rows if isinstance(row, tuple)]
@@ -461,47 +462,53 @@ def _show_conversation(
     follow: bool,
     view: logs_export.TextView,
 ) -> bool | None:
-    session_id, engine, path = conversation.session_id, conversation.record.engine, conversation.record.paths[0]
+    session_id = conversation.session_id
     printed = False
-
-    def report_unreadable(error: OSError) -> None:
-        outcome.report_failure(
-            f"セッションの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
-        )
-
     try:
-        stream = path.open("rb")
-    except OSError as error:
-        report_unreadable(error)
-        return None
-    try:
-        with stream:
-            pending = b""
-            history = RowHistory()
+        with contextlib.ExitStack() as stack:
+            readers = [_LogReader(path) for path in conversation.record.paths]
             while True:
-                try:
-                    data = stream.read()
-                except OSError as error:
-                    report_unreadable(error)
-                    return None
-                if data:
-                    pending += data
-                    if follow:
-                        complete, _, pending = pending.rpartition(b"\n")
-                    else:
-                        complete, pending = session_record_format.split_unfinished_line(pending)
-                    if complete:
-                        records, broken = session_record_format.parse_records(complete, history=history)
-                        for item in logs_export.text_items(engine, records, path, view):
-                            if shown is not None and not printed:
-                                print(f"{logs_export.replaced_line(shown, session_id)}\n")
-                            print(f"{item}\n", flush=True)
-                            printed = True
-                        if broken:
-                            report(f"解析できない行: {broken}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)
+                for reader in readers:
+                    try:
+                        records, broken = reader.read(stack if follow else None)
+                    except OSError as error:
+                        outcome.report_failure(
+                            f"セッションの記録を読めません: {session_id}: {error}",
+                            next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION,
+                        )
+                        return None
+                    if broken:
+                        report(f"解析できない行: {broken}: {reader.path}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)
+                    if not records:
+                        continue
+                    for item in logs_export.text_items(conversation.record.engine, records, reader.path, view):
+                        if shown is not None and not printed:
+                            print(f"{logs_export.replaced_line(shown, session_id)}\n")
+                        print(f"{item}\n", flush=True)
+                        printed = True
                 if not follow:
                     break
                 time.sleep(0.2)
     except KeyboardInterrupt:
         pass
     return printed
+
+
+class _LogReader:
+    def __init__(self, path: pathlib.Path) -> None:
+        self.path = path
+        self.stream: BinaryIO | None = None
+        self.pending = b""
+        self.history = RowHistory()
+
+    def read(self, follow: contextlib.ExitStack | None) -> tuple[list[dict[str, Any]], int]:
+        if follow is None:
+            with self.path.open("rb") as stream:
+                complete, _ = session_record_format.split_unfinished_line(stream.read())
+        else:
+            if self.stream is None:
+                self.stream = follow.enter_context(self.path.open("rb"))
+            if not (data := self.stream.read()):
+                return [], 0
+            complete, _, self.pending = (self.pending + data).rpartition(b"\n")
+        return session_record_format.parse_records(complete, history=self.history)

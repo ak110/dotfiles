@@ -6,12 +6,13 @@ from typing import NamedTuple
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import branches, frontmatter, prevention, user_comment
 from agent_toolkit._git import command as git_command
+from agent_toolkit._git import remote as git_remote
 
 _SHARED_BRANCHES = frozenset({"main", "master", "develop"})
 
 
 def shared_branches(worktree: pathlib.Path, base_branch: str, repository: object) -> set[str]:
-    settings = branches.registry().get(str(repository))
+    settings = branches.registry().get(git_remote.resolve_repo_identifier(str(repository)) or str(repository))
     registered = {settings.default_branch, *settings.branches} if settings else set()
     remote = lane_records.git(worktree, "for-each-ref", "--format=%(symref:lstrip=3)", "refs/remotes/origin/HEAD")
     return {base_branch, remote, *_SHARED_BRANCHES, *registered}
@@ -40,11 +41,13 @@ class Problem(NamedTuple):
     next_action: str
 
 
-def problem(name: str, text: str, worktree: pathlib.Path, base_branch: str) -> Problem | None:
+def problem(name: str, text: str, worktree: pathlib.Path, base_branch: str, *, landed: bool = False) -> Problem | None:
     data, body = frontmatter.parse_frontmatter(text) or ({}, "")
     branch = str(data.get("merge_branch", "")).strip()
     if branch.startswith("release/") or branch in shared_branches(worktree, base_branch, data.get("target_repo")):
         return Problem(f"{name}: merge_branchが共有ブランチ: {branch}", f"{name}の変更を、共有しないブランチに移してから渡す")
+    if landed:
+        return None
     if user_comment.has_user_comment(text):
         return Problem(
             f"{name}: ユーザーコメントがある",

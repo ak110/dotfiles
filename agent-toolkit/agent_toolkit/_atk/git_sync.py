@@ -557,10 +557,10 @@ def _retry_push(
         try:
             if advanced():
                 if delay is None:
-                    return False
+                    return delivered()
                 if not integrate():
                     return True
-            elif push_refused(error) and delivered():
+            elif delivered():
                 return True
             elif delay is not None and _remote_refused(error):
                 remaining = _git_command.remaining_timeout()

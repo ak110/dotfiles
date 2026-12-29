@@ -154,9 +154,6 @@ class MuxProcess:
 
     def kill(self) -> None:
         self.send("kill", sig="kill")
-        if self.connection is not None:
-            self.connection.release(self)
-        self.finish(_SSH_FAILED)
 
     async def communicate(self, input: bytes | None = None) -> tuple[bytes, bytes]:  # noqa: A002  # asyncioの公開引数とそろえる
         if self.stdin is not None:
@@ -171,12 +168,15 @@ class MuxProcess:
 
 
 class _Connection:
-    def __init__(self, host: str, process: asyncio.subprocess.Process, idle_timeout: float) -> None:
+    def __init__(
+        self, host: str, process: asyncio.subprocess.Process, idle_timeout: float, stopping: set[asyncio.Task[None]]
+    ) -> None:
         self.host = host
         self.token = f"{TOKEN_PREFIX}{next(_tokens)}"
-        self.alive = True
+        self._stop_task: asyncio.Task[None] | None = None
         self.loop = asyncio.get_running_loop()
         self._process = process
+        self._stopping = stopping
         self._idle_timeout = idle_timeout
         self._channels: dict[int, MuxProcess] = {}
         self._numbers = itertools.count(1)
@@ -221,7 +221,7 @@ class _Connection:
             task.add_done_callback(stopping.discard)
             await asyncio.shield(task)
             raise
-        return cls(host, process, idle_timeout)
+        return cls(host, process, idle_timeout, stopping)
 
     def send(self, kind: typing.Literal["open", "in", "eof", "kill"], channel: int, **fields: object) -> None:
         if not self.alive:
@@ -245,10 +245,6 @@ class _Connection:
         self.send("open", process.number, cmd=command, stdin=use_stdin)
         return process
 
-    def release(self, channel: MuxProcess) -> None:
-        if self._channels.pop(channel.number, None) is not None:
-            self._schedule_idle()
-
     def _schedule_idle(self) -> None:
         if self.alive and not self._channels and self._idle is None:
             self._idle = self.loop.call_later(self._idle_timeout, self.close)
@@ -262,7 +258,10 @@ class _Connection:
         except ValueError, OSError:
             pass
         finally:
-            self._broken()
+            self.close()
+            for channel in self._channels.values():
+                channel.finish(_SSH_FAILED, _result_unknown(self.host, bytes(self._stderr_tail)))
+            self._channels.clear()
 
     def _dispatch(self, frame: dict[str, typing.Any]) -> None:
         channel = self._channels.get(frame["c"])
@@ -274,8 +273,9 @@ class _Connection:
         elif kind == "started":
             channel.pid = frame.get("pid")
         elif kind == "exit":
-            self.release(channel)
             channel.finish(int(frame["code"]))
+            del self._channels[channel.number]
+            self._schedule_idle()
 
     async def _read_stderr(self) -> None:
         assert self._process.stderr is not None
@@ -283,29 +283,25 @@ class _Connection:
             while chunk := await self._process.stderr.read(4096):
                 self._stderr_tail = (self._stderr_tail + chunk)[-_STDERR_TAIL:]
 
-    def _retire(self) -> None:
-        self.alive = False
+    @property
+    def alive(self) -> bool:
+        return self._stop_task is None
+
+    def close(self) -> asyncio.Task[None]:
+        if self._stop_task is not None:
+            return self._stop_task
         with _registry_lock:
             _registry.pop(self.token, None)
         if self._idle is not None:
             self._idle.cancel()
             self._idle = None
 
-    def _broken(self) -> None:
-        self._retire()
-        channels, self._channels = self._channels, {}
-        for channel in channels.values():
-            channel.finish(_SSH_FAILED, _result_unknown(self.host, bytes(self._stderr_tail)))
-        if self._process.stdin is not None and not self._process.stdin.is_closing():
-            self._process.stdin.close()
+        self._stop_task = asyncio.create_task(self._stop())
+        self._stopping.add(self._stop_task)
+        self._stop_task.add_done_callback(self._stopping.discard)
+        return self._stop_task
 
-    def close(self) -> None:
-        self._retire()
-        if self._process.stdin is not None and not self._process.stdin.is_closing():
-            self._process.stdin.close()
-
-    async def stop(self) -> None:
-        self.close()
+    async def _stop(self) -> None:
         await _stop(self._process)
         await asyncio.gather(self._reader, self._stderr_reader, return_exceptions=True)
 
@@ -421,6 +417,7 @@ async def _ssh_commands(host: str, deadline: float) -> typing.AsyncGenerator[tup
 class _Peer:
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
+        self.connecting: asyncio.Task[str] | None = None
         self.connection: _Connection | None = None
 
 
@@ -449,10 +446,17 @@ class MuxTransport:
             if peer.connection is not None and peer.connection.alive:
                 return peer.connection.token
             peer.connection = None
+            peer.connecting = asyncio.create_task(self._connect(peer, host, deadline, timeout))
             try:
-                return await self._connect(peer, host, deadline, timeout)
+                return await peer.connecting
+            except asyncio.CancelledError:
+                if self._closed:
+                    raise OSError("リモート接続の受付を終了しました") from None
+                raise
             except remote.RemoteHelperError as error:
                 raise subprocess.CalledProcessError(error.returncode, ["ssh", host], b"", str(error).encode()) from error
+            finally:
+                peer.connecting = None
 
     async def _connect(self, peer: _Peer, host: str, deadline: float, timeout: float) -> str:
         failure: subprocess.CalledProcessError | None = None
@@ -471,7 +475,7 @@ class MuxTransport:
                 if python is not None:
                     remote.remember_python(host, python)
                 if self._closed:
-                    await connection.stop()
+                    await asyncio.shield(connection.close())
                     raise OSError("リモート接続の受付を終了しました")
                 peer.connection = connection
                 return connection.token
@@ -486,6 +490,13 @@ class MuxTransport:
         _wait_from_thread(self._loop, self._stop_all(), None, ["ssh"])
 
     async def _stop_all(self) -> None:
-        connections = [peer.connection for peer in self._peers.values() if peer.connection is not None]
+        connecting = []
+        for peer in self._peers.values():
+            if peer.connecting is not None:
+                peer.connecting.cancel()
+                connecting.append(peer.connecting)
+            if peer.connection is not None:
+                peer.connection.close()
         self._peers.clear()
-        await asyncio.gather(*(connection.stop() for connection in connections), *self._stopping, return_exceptions=True)
+        await asyncio.gather(*connecting, return_exceptions=True)
+        await asyncio.gather(*self._stopping, return_exceptions=True)

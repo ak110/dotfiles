@@ -307,8 +307,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
 
         for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
             pass_excluded = metered_excluded if payg_mode == "only" else regular_excluded
-            if payg_mode == "all":
-                pass_excluded.update(recorded)
             mode = "exclude" if payg_mode == "recorded" else payg_mode
             async for candidate_index, original, candidate, scope in models.attempts(
                 pass_candidates, mode, excluded, pass_excluded, self._backend
@@ -394,12 +392,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = dict(exc.origin) if exc.origin is not None else None
                         quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
-                        if exc.scope == "launch_engine":
-                            engine_items = {
-                                item: exc.reason
-                                for item in candidates
-                                if item[0] == engine and (not quota or item == candidate)
-                            }
+                        if exc.scope == "launch_engine" and not quota:
+                            engine_items = {item: exc.reason for item in candidates if item[0] == engine}
                             excluded.update(engine_items)
                             pass_excluded.update(engine_items)
                             if exc.retain_until is not None:

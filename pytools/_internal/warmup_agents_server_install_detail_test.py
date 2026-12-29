@@ -64,7 +64,7 @@ def test_warmup_checks_only_registered_locations(
     monkeypatch.setattr(_warmup, "_is_primary_checkout", is_primary)
     project = repository / "agent-toolkit"
     _write_script(project / _warmup._SCRIPT_RELATIVE)
-    agy = primary / "agent-toolkit-agy"
+    agy = installed.parent / "agent-toolkit-agy"
     if origin == "primary":
         _write_script(agy / _warmup._SCRIPT_RELATIVE)
     monkeypatch.chdir(primary if cwd_is_primary else linked)

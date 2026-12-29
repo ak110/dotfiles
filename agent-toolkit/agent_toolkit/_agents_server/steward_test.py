@@ -99,6 +99,36 @@ def test_serve_starts_waiting_agents_and_ends_when_idle(
     assert not agents_db.held(steward.LOCK)
 
 
+def test_serve_retries_only_failed_runner_after_delay(monkeypatch, caplog) -> None:
+    _create("a2-broken")
+    _create("a2-ready")
+    now = 0.0
+    attempts = []
+
+    def spawn(module, agent_id, *, plugin_root):
+        attempts.append((agent_id, now))
+        if agent_id == "a2-broken" and len(attempts) == 1:
+            raise FileNotFoundError("missing plugin")
+        with agents_db.connect() as connection:
+            agents_db.update(connection, agent_id, state="closed")
+        return SimpleNamespace(poll=lambda: 0, pid=1)
+
+    def advance(_seconds):
+        nonlocal now
+        now += steward.RESCAN_SECONDS
+        assert now <= steward.RESPAWN_SECONDS + steward.IDLE_EXIT_SECONDS
+
+    monkeypatch.setattr(steward, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance, time=time.time))
+    monkeypatch.setattr(steward, "spawn", spawn)
+    steward._LOG.addHandler(caplog.handler)
+    try:
+        assert steward.serve() == 0
+    finally:
+        steward._LOG.removeHandler(caplog.handler)
+    assert attempts == [("a2-broken", 0), ("a2-ready", 0), ("a2-broken", steward.RESPAWN_SECONDS)]
+    assert any("a2-broken" in message and "missing plugin" in message for message in caplog.messages)
+
+
 def _release(root: pathlib.Path, version: str) -> pathlib.Path:
     (root / "agent_toolkit").mkdir(parents=True)
     (root / ".claude-plugin").mkdir()
@@ -184,6 +214,52 @@ def test_only_a_newer_ready_release_replaces_the_steward(
     other = _release(tmp_path / "other" / directory, version)
     roots = [str(own_release), str(other), str(tmp_path / "removed" / "3.0.0.12")]
     assert steward._newer_release(roots) == (other if replaces else None)
+
+
+def test_successor_releases_its_place_if_the_previous_steward_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 0.0
+
+    def advance(_seconds: float) -> None:
+        nonlocal now
+        assert agents_db.held(steward.SUCCESSOR_LOCK)
+        now += 10
+        assert now <= 120, "旧管理役の終了を待ち続けた"
+
+    monkeypatch.setattr(steward, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance))
+    with agents_db.hold(steward.LOCK):
+        assert steward.serve(successor=True) == 1
+        assert now > 0 and not agents_db.held(steward.SUCCESSOR_LOCK)
+
+
+def test_successor_retries_when_another_start_takes_the_lock(
+    spawned: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _create("a2-open")
+    monkeypatch.setattr(steward, "IDLE_EXIT_SECONDS", 0.0)
+    hold = agents_db.hold
+    raced = False
+
+    @contextlib.contextmanager
+    def compete(name: str):
+        nonlocal raced
+        if name == steward.LOCK and not raced:
+            raced = True
+            with hold(name) as other, hold(name) as handle:
+                assert other is not None and handle is None
+                yield handle
+        else:
+            with hold(name) as handle:
+                yield handle
+
+    def normal_start(_seconds: float) -> None:
+        assert agents_db.held(steward.SUCCESSOR_LOCK)
+        assert steward.serve() == 0 and not spawned
+
+    monkeypatch.setattr(agents_db, "hold", compete)
+    monkeypatch.setattr(steward, "time", SimpleNamespace(monotonic=time.monotonic, sleep=normal_start, time=time.time))
+    assert steward.serve(successor=True) == 0
+    assert raced and spawned == [("runner", "a2-open")]
+    assert not agents_db.held(steward.SUCCESSOR_LOCK)
 
 
 def test_successor_waits_and_only_one_waits(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -494,3 +570,10 @@ def test_collect_uses_one_snapshot(monkeypatch, spawned, running):
     assert len(opened) == 1
     with connect() as connection:
         assert not pending(connection, ids)
+
+
+def test_normal_start_leaves_the_last_lock_attempt_to_the_successor() -> None:
+    with agents_db.hold(steward.SUCCESSOR_LOCK), steward._claim(successor=False) as claimed:
+        assert not claimed
+        with agents_db.hold(steward.LOCK) as last_attempt:
+            assert last_attempt is not None

@@ -1,8 +1,8 @@
-import {contentShown, hurryReads, orderedRepositories} from "./common.js";
+import {BASE_PATH, contentShown, hurryReads, orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
-  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
+  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, repositoryName, wiState
 } from "./wi_state.js";
 import {
   reloadFromExternalChange
@@ -210,10 +210,6 @@ function showList(payload) {
       return item;
     }));
   }
-  const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
-  if (selected) {
-    wiState.currentEntry = {...wiState.currentEntry, ...selected, priority: wiState.currentEntry.priority};
-  }
   const shouldAnnounce = wiState.pendingListAnnouncement;
   wiState.pendingListAnnouncement = false;
   renderEntries(
@@ -318,6 +314,7 @@ async function updateKnownEntries(payload, notify) {
     : [];
   const notices = added.map(entry => ({
     filename: entry.filename,
+    tag: JSON.stringify([BASE_PATH, entry.filename, entry.notify_posts?.[0]]),
     title: Array.isArray(entry.notify_posts) && notifyKeys(entry)
       .some(key => !wiState.knownEntryFilenames.has(key) && key !== `${entry.filename}#${entry.first_post}`)
       ? 'UWIに新しい投稿' : '新規未回答UWI'

@@ -279,12 +279,21 @@ def test_claim_is_withdrawn_even_if_the_delivery_check_uses_up_its_time(
 
 
 @pytest.mark.parametrize("agent", [True, False])
-@pytest.mark.parametrize("when", ["before", "while-sending", "never"])
+@pytest.mark.parametrize(
+    ("when", "targets"),
+    [
+        (when, targets)
+        for when in ("before", "while-sending", "never")
+        for targets in ((_TARGET,), (_TARGET, "--if-inbox"), (*_ALL, "--state=inbox"))
+        if when != "before" or targets != (_TARGET,)
+    ],
+)
 def test_reject_if_inbox_leaves_a_wi_that_another_place_started(
     places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
     monkeypatch: pytest.MonkeyPatch,
     agent: bool,
     when: str,
+    targets: tuple[str, ...],
 ) -> None:
     remote, notes, peer = places
     _set_agent_environment(monkeypatch, agent=agent)
@@ -301,9 +310,9 @@ def test_reject_if_inbox_leaves_a_wi_that_another_place_started(
         _before_first_push(monkeypatch, peer, start_elsewhere)
 
     with pytest.raises(SystemExit) as result:
-        atk.main(["wi", "reject", _TARGET, "--if-inbox", "--target-repo=github.com/example/repo"], home=notes.parent)
+        atk.main(["wi", "reject", *targets, "--target-repo=github.com/example/repo"], home=notes.parent)
 
-    assert (result.value.code == 0) is (when == "never")
+    assert (result.value.code == 0) is (when == "never" or "--all" in targets)
     assert _shared(remote)["state"] == ("rejected" if when == "never" else "processing")
     assert not list(notes.rglob("conflict-*.md"))
     _assert_nothing_left(notes)
@@ -475,6 +484,7 @@ def test_refused_claim_keeps_unparsable_edit_for_recovery(
         atk.main(["wi", "show", _TARGET], home=notes.parent)
     assert shown.value.code == 0
     warning = capsys.readouterr().err
+    assert warning.count(f"atk wi detach {_TARGET} ") == 1
     assert "conflict-" in warning and "別の場所" not in warning and "-deleted.md" not in warning
     with pytest.raises(SystemExit) as committed:
         atk.main(["wi", "commit"], home=notes.parent)
@@ -499,4 +509,69 @@ def test_start_changes_nothing_when_the_index_cannot_be_read(
 
     assert "再実行" in capsys.readouterr().err
     assert _shared(remote)["state"] == "inbox"
+    _assert_nothing_left(notes)
+
+
+@pytest.mark.parametrize("action", ["adopt", "reject", "rm"])
+def test_agent_transition_checks_peer_owner_before_changing_stale_inbox(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    action: str,
+) -> None:
+    remote, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=True)
+    path = entry_path(peer, _TARGET)
+    path.write_text(path.read_text(encoding="utf-8").replace("state: inbox\n", _PEER_OWNER), encoding="utf-8")
+    git_repository.commit_all(peer, "着手")
+    git_repository.run_git(peer, "push", "--quiet")
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", action, _TARGET, "--target-repo=github.com/example/repo"], home=notes.parent)
+
+    assert result.value.code == 1
+    assert "所有" in capsys.readouterr().err
+    assert entry_path(notes, _TARGET).read_bytes() == path.read_bytes()
+    assert _shared(remote)["owner"]["session"] == "other-session"
+    _assert_nothing_left(notes)
+
+
+def test_reject_retry_names_only_the_changed_wi(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=False)
+    write_awi(peer, _OTHER)
+    git_repository.commit_all(peer, "2件目")
+    git_repository.run_git(peer, "push", "--quiet")
+
+    def start_elsewhere() -> None:
+        path = entry_path(peer, _OTHER)
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox\n", _PEER_OWNER), encoding="utf-8")
+
+    _before_first_push(monkeypatch, peer, start_elsewhere)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "reject", _TARGET, _OTHER, "--target-repo=github.com/example/repo"], home=notes.parent)
+
+    assert result.value.code == 1
+    error = capsys.readouterr().err
+    assert _OTHER in error and _TARGET not in error
+
+
+def test_reject_mixed_states_retries_when_another_place_only_changed_an_unrelated_file(
+    places: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote, notes, peer = places
+    _set_agent_environment(monkeypatch, agent=False)
+    write_awi(peer, _OTHER, state="processing")
+    git_repository.commit_all(peer, "2件目")
+    git_repository.run_git(peer, "push", "--quiet")
+    _before_first_push(monkeypatch, peer, lambda: (peer / "other.md").touch())
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "reject", _TARGET, _OTHER, "--target-repo=github.com/example/repo"], home=notes.parent)
+
+    assert result.value.code == 0
+    assert _shared(remote)["state"] == "rejected"
+    assert "state: rejected" in git_repository.git_output(remote, "show", f"main:2026/12/{_OTHER}")
     _assert_nothing_left(notes)

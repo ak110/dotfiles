@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit._agents_server import launch_prompts, record_paths, result_contract, state
-from agent_toolkit._common import task_documents
+from agent_toolkit._atk import session_record_format
+from agent_toolkit._common import session_cost, task_documents
 
 _START = "2026-11-17T00:00:00+00:00"
 _CURRENT = "2026-11-17T00:01:00+00:00"
@@ -131,3 +132,40 @@ def test_reader_fit_multiline_reason_preserves_finite_recovery(
     assert not result_contract.hold_invalid_result(session, result)
     assert (result.get("error") is None) is diagnostic
     assert result["status"] == "completed"
+
+
+def test_acp_tool_evidence_and_final_usage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = tmp_path / "acp.jsonl"
+    base = {"jsonrpc": "2.0", "timestamp": _CURRENT}
+    updates = [
+        {
+            "sessionUpdate": "tool_call",
+            "name": "run_command",
+            "status": "in_progress",
+            "rawInput": {"CommandLine": "service ping"},
+        },
+        {"sessionUpdate": "tool_call_update", "status": "in_progress"},
+        {"sessionUpdate": "tool_call_update", "status": "failed", "rawOutput": _DIAGNOSTIC},
+    ]
+    entries: list[dict] = [
+        {**base, "method": "session/update", "params": {"update": {"toolCallId": "call-1", **update}}} for update in updates
+    ]
+    usage = {"inputTokens": 20, "outputTokens": 10, "thoughtTokens": 3, "cachedReadTokens": 50, "cachedWriteTokens": 2}
+    entries.append({**base, "id": 1, "result": {"stopReason": "end_turn", "usage": usage}})
+    path.write_text("\n".join(json.dumps(record) for record in entries), encoding="utf-8")
+    monkeypatch.setattr(record_paths, "find_session_record", lambda _id: record_paths.SessionRecord("agy", (path,)))
+    session = state.SessionState("runtime-test", str(tmp_path), started_at=_START)
+    assert result_contract.invalid_result_reason(session, _result(_DIAGNOSTIC)) is None
+    events = session_record_format.record_events("agy", entries)
+    assert [(event.kind, event.call_id) for event in events if event.call_id] == [
+        ("tool_call", "call-1"),
+        ("tool_result", "call-1"),
+    ]
+    cost = session_cost.estimate_record(session_cost.CostRecord("acp", "agy", entries)).to_json()
+    assert cost["unknown_responses"] == 1
+    assert cost["unknown_tokens"] == {
+        "input_tokens": 20,
+        "output_tokens": 10,
+        "cache_read_input_tokens": 50,
+        "cache_creation_input_tokens": 2,
+    }

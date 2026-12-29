@@ -14,6 +14,15 @@ KILL_NOT_DELIVERED_NEXT_ACTION = (
 )
 
 
+class OpeningTimeout(ActionableError):
+    def __init__(self, agent_id: str) -> None:
+        self.agent_id = agent_id
+        super().__init__(
+            f"依頼は保存済みですが、期限内に起動の結果を確認できませんでした: {agent_id}",
+            next_action=f"同じ依頼を再発行せず、`atk agents show {agent_id}`で状態を確かめる",
+        )
+
+
 class ProcessIdentityMismatch(PermissionError):
     pass
 

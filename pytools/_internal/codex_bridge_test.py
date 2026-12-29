@@ -284,3 +284,14 @@ def test_run_interactive_prints_timed_out_stage_to_stderr(
     assert codex_launcher.run_interactive(tmp_path / "codex", []) == 1
     captured = capsys.readouterr()
     assert "復旧の応答待機が設定した期限に達した（会話開始 / agents_serverの再接続: mcpServerStatus/list）" in captured.err
+
+
+@pytest.mark.parametrize("error", [RuntimeError("reload"), TimeoutError("timeout")])
+@pytest.mark.asyncio
+async def test_reconnect_failure_warns(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, error: Exception) -> None:
+    bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
+    bridge.state = Mock(thread_id="thread")
+    bridge._request = AsyncMock(side_effect=[{"data": [{"name": "agents_server", "runtimeStatus": "failed"}]}, error])
+    await bridge._reconnect_agents_server(Mock(), Mock())
+    assert "agents_server" in caplog.text
+    assert type(error).__name__ in caplog.text

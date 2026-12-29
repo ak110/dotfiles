@@ -14,6 +14,7 @@ from agent_toolkit._agents_server.session_errors import (
     START_NOT_CREATED_KEY,
     START_NOT_CREATED_NEXT_ACTION_KEY,
     CandidatesQuotaExhausted,
+    OpeningTimeout,
     StartInputError,
     start_failure,
     start_not_created_evidence,
@@ -78,6 +79,8 @@ class OperationResult:
         if "次の操作:" not in text:
             text = with_next_action(text, "`atk agents <操作> --help`で引数の受理形式を確かめて再発行する")
         detail: dict[str, Any] = {}
+        if isinstance(error, OpeningTimeout):
+            detail["pending_start_id"] = error.agent_id
         if (failure := start_failure(error)) is not None:
             detail[START_FAILURE_KEY] = failure
         if (evidence := start_not_created_evidence(error)) is not None:

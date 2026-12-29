@@ -11,6 +11,8 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from agent_toolkit._common import host_homes
+
 from pytools._internal import (
     cleanup_paths,
     common,
@@ -26,12 +28,12 @@ logger = logging.getLogger(__name__)
 RULES = Path(".agents/rules")
 SKILLS = Path(".agents/skills")
 _NAME = "agent-toolkit-personal"
-_CLAUDE_RULES = Path(".claude/rules")
-_CLAUDE_SKILLS = Path(".claude/skills")
+_CLAUDE_RULES = Path("rules")
+_CLAUDE_SKILLS = Path("skills")
 _CODEX_AGENTS = Path(".codex/AGENTS.md")
 _AGY_RULES = Path(".gemini/config/rules")
 
-# 期限を過ぎたら、`OLD_RULES`・`_replace_moved_skill`・`_LEGACY_CODEX_AGENTS`を使う処理と一緒に消し、
+# 期限を過ぎたら、`OLD_RULES`・`_distributed_skill`・`_LEGACY_CODEX_AGENTS`を使う処理と一緒に消し、
 # 端末に残る写し`_OLD_COPIES`を`removed_paths`へ登録する。 pyfltr: allow-comment(判断の理由)
 OLD_RULES = Path(".config/agent-toolkit/rules")
 _OLD_COPIES = "agent-toolkit-copies-do-not-edit"
@@ -45,9 +47,72 @@ MOVED_SKILLS = [
     cleanup_paths.RemovedPath(Path("operate-ak110-projects"), datetime.date(2026, 12, 27)),
 ]
 
+# masterの第一親fb3387d79e〜e559c5168cと移行直前のe4260217c9の親。 pyfltr: allow-comment(判断の理由)
+# ssh-peer-hosts.local.mdは私用3ホストとその他の出力。 pyfltr: allow-comment(判断の理由)
+_SKILL_FILES = {
+    "apply-followup-ledger": {
+        "SKILL.md": {"82cffc31630a0f89939c0c5dc2534c0251025a81afb3475416cb54cfb0d7b3ab"},
+        "agents/openai.yaml": {"25edc5be7b887945ceb799a58e995e538b97235d65fd5628fe10c784ce971737"},
+        "references/followup-ledger-reviews-runtime.md": {
+            "7fe8ad09da85ce5f99c5e4d350506d8c63359d1e8cdbd34a4dc34cd1dfa887bf",
+            "c2a3b7fab7f452d371197d7355fbd1614405cd3457b57e751d82cae81495fc94",
+            "c80796736cad4a9b95b61c388f8c832ec82feb29271d771aac8d995d7ef887eb",
+        },
+        "references/followup-ledger-reviews.md": {
+            "ae8ed6892411370e1bf8bd12cd9dc01ba910923a536bb9a04787e2fce89f934e",
+            "d6e1e38eb64990cb3dd22bded8732a18652571bfbfba44ca0339e3fe8a341d63",
+        },
+        "references/followup-ledger-settings-dependencies.md": {
+            "6d5901a428044d910f0ee03965e8dc6f37c91578dd5bd0b2496e88d1d839ec2d",
+            "be6ce44241c19ffb68872cff4153d9e32487a8104abb4d4521f3ca2d4b7f7329",
+            "dde905c8f9656dc571d60c21f3646cc038dfb9220092af552da9eb338a7cd315",
+        },
+        "references/followup-ledger-settings-markdown.md": {"12944ce6592abefbc65bd36f8d2238521fc59fa6c1248d6221812708d3315de1"},
+        "references/followup-ledger-settings-skills.md": {"74051f228e716e574bac03c00e905ed732e08aa675bd3885b81efa1452b4b921"},
+        "references/followup-ledger-settings-testing.md": {
+            "0fa29b34747b72e8851d9189fd9b67235445b92fe5f1fde48294a05a64fdf531",
+            "1fcdac8a15d9bc998b2ac013c6fe9af12bb97d1554f099c0f28ab3437bed4ac6",
+        },
+        "references/followup-procedure.md": {"94764f7c001dd15ce25df1d339518c0ac50a82def5b04a7b67cb44897d3128d4"},
+    },
+    "operate-ak110-projects": {
+        "SKILL.md": {
+            "11e9bf5b2e65ebb28367192493f8eb101c8fa36fd6c1976e921f689d8dc7ddee",
+            "2a0a4593c6c251a19d52102b9c1a09f410d4faa28b1e635b1800ce16ada3702b",
+            "3adace7e8cd4f6457820ff463be5bc153fad376113844dcb919cd4dc152a4d5e",
+            "9517b37639a8b2a92186eb96b4b95fb5949ebe542c811f5d4997e115e7ac67de",
+            "fecaa84903fc8242703ebed3fed2b6d80a19ddd0d26a3154ebaba323794110ac",
+        },
+        "references/ci-and-tooling.md": {
+            "01210a0e39c822130a79ac93b79454d2116cd23808627525464c49901da7c4d8",
+            "6799e4e150bb3b8aa03d5e772f17046cd7bab8413fdfffa8757305b91904da23",
+        },
+        "references/doc-structure.md": {
+            "25269940389fcdfbce27e2a0adf313a2fa98878667f03a5788bc3c453ae25241",
+            "6e4071b12344da1f633fcaa632e5543a3ac1497fd8afcc8c3d049330da90c933",
+        },
+        "references/project-synchronization.md": {
+            "51df8ff454c1077c9a1682fb783835f615430bc372e85ba82c7b5ff2787a0b05",
+            "c3d26c94e1fb0e62a76c16d589fec6b48fe0c65cf0360436026d32def2e0e640",
+        },
+        "references/release-operations.md": {
+            "85a8cd0fb0d1652a41b0b431338ef9fe8fd8371bbfe1fa085edebc0f0142f0f4",
+            "ee939172ec6059639d7c2021a670304d8f0cd89bb378aff2ac54fa85d416bcd1",
+        },
+        "references/ssh-peer-hosts.local.md": {
+            "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "83e8d04157dd7e50b2cee52ff09288931d56f410f44f4f7de40be5d465ec07d1",
+            "8f746f6a4671f54273c108a49d28c8caca857e9e0d1f01d6b52d95aee09738e8",
+            "a5abc078995ac39828f23983fce932e3a21aa14d480bdc5e65bd21135bf1a208",
+            "f01ea9ce941747f06365b4d24a2889d0566828c6e18108f11a419048bcef9a2b",
+            "fdd5453f793f5f3ff4ddcb84eb53d629251cfba5a8501afea687a93067b58e11",
+        },
+    },
+}
+
 _START = f"<!-- {_NAME}:start ~/{RULES.as_posix()}/からupdate-dotfilesが作る。変更は元のファイルに書く。 -->"
 _END = f"<!-- {_NAME}:end -->"
-_CODEX_BLOCK = re.compile(rf"\n*<!-- {_NAME}:start[^\n]*\n.*\n{re.escape(_END)}\n?", re.DOTALL)
+_CODEX_BLOCK = re.compile(rf"^<!-- {_NAME}:start[^\n]*\n.*?^{re.escape(_END)}$", re.DOTALL | re.MULTILINE)
 _LEGACY_CODEX_AGENTS = re.compile(
     r"\A<!-- dotfilesリポジトリの\.chezmoi-source/dot_codex/AGENTS\.md[^\n]*\n\n<atk-auto [^\n]*\n.*?\n</atk-auto>\n?",
     re.DOTALL,
@@ -272,7 +337,7 @@ def _remove_moved_rules(home: Path, failures: list[str]) -> bool:
 
 
 def _claude_directory(home: Path, relative: Path) -> Path:
-    directory = home / relative
+    directory = host_homes.claude_config_dir(home=home) / relative
     directory.mkdir(parents=True, exist_ok=True)
     # 置き場所の途中がリンクだと、字面から求めた相対リンクが別の場所を指す。 pyfltr: allow-comment(判断の理由)
     return directory.resolve()
@@ -313,40 +378,85 @@ def _connect_claude_skills(home: Path, notices: list[post_apply_outcome.PostAppl
 
 def release_skill_links(targets: set[str]) -> None:
     """Windowsのchezmoiは、配布先の途中にジャンクションがあると失敗する（2.74.2で確認）。 pyfltr: allow-comment(外部制約)"""
-    claude = Path.home() / _CLAUDE_SKILLS
+    claude = host_homes.claude_config_dir() / _CLAUDE_SKILLS
     names = {Path(target).relative_to(claude).parts[0] for target in targets if Path(target).is_relative_to(claude)}
     for name in names:
         if common.is_link_like(claude / name) and setup_codex_links.points_to(claude / name, Path.home() / SKILLS / name):
             common.remove_link_like(claude / name)
 
 
-def _connect_skill(dest: Path, source: Path, notices: list[post_apply_outcome.PostApplyNotice]) -> bool:
-    aside = dest.with_name(f".{dest.name}.{_NAME}")
-    if aside.exists():
-        if dest.exists():
-            common.remove_tree(aside)
-        else:
-            aside.rename(dest)
-    moved = dest.name in {entry.path.name for entry in MOVED_SKILLS}
-    if moved and dest.exists() and not common.is_link_like(dest) and not dest.samefile(source):
-        _replace_moved_skill(dest, source, aside)
+def _distributed_skill(directory: Path, name: str, *, remove: bool = False) -> bool:
+    if common.is_link_like(directory) or not directory.is_dir() or (not remove and not (directory / "SKILL.md").is_file()):
+        return False
+    files = _SKILL_FILES[name]
+    directories = {Path(path).parent.as_posix() for path in files}
+
+    def matches(parent: Path, *, delete: bool) -> bool:
+        for path in sorted(parent.iterdir()):
+            relative = path.relative_to(directory).as_posix()
+            if common.is_link_like(path):
+                return False
+            if path.is_dir():
+                if relative not in directories or not matches(path, delete=delete):
+                    return False
+            elif (
+                relative not in files
+                or not path.is_file()
+                or hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() not in files[relative]
+            ):
+                return False
+            elif delete:
+                path.unlink()
+        if delete:
+            parent.rmdir()
         return True
-    return _link_or_notify(
-        dest,
-        source,
-        notices,
-        f"Claude Codeではそちらが使われ、{log_format.home_short(source)}は使われない。このままでよければ対応不要。切り替えるには",
-    )
+
+    return matches(directory, delete=False) and (not remove or matches(directory, delete=True))
 
 
-def _replace_moved_skill(dest: Path, source: Path, aside: Path) -> None:
-    dest.rename(aside)
-    try:
-        setup_codex_links.sync_directory_link(dest, source)
-    except OSError:
+def _connect_skill(dest: Path, source: Path, notices: list[post_apply_outcome.PostApplyNotice]) -> bool:
+    moved = dest.name in {entry.path.name for entry in MOVED_SKILLS}
+    aside = dest.with_name(f".{dest.name}.{_NAME}")
+    changed = False
+    if moved and aside.exists() and not dest.exists() and not common.is_link_like(dest):
         aside.rename(dest)
-        raise
-    common.remove_tree(aside)
+        changed = True
+    if (
+        moved
+        and not aside.exists()
+        and not common.is_link_like(aside)
+        and _distributed_skill(dest, dest.name)
+        and not dest.samefile(source)
+    ):
+        dest.rename(aside)
+        try:
+            setup_codex_links.sync_directory_link(dest, source)
+        except OSError:
+            if not dest.exists() and not common.is_link_like(dest):
+                aside.rename(dest)
+            raise
+        changed = True
+    if moved and aside.exists():
+        if (
+            common.is_link_like(dest)
+            and dest.exists()
+            and dest.samefile(source)
+            and _distributed_skill(aside, dest.name, remove=True)
+        ):
+            changed = True
+        else:
+            notices.append(
+                post_apply_outcome.PostApplyNotice(f"スキルの退避先を残しました。{aside}と{dest}の内容を確認してください。")
+            )
+    return (
+        _link_or_notify(
+            dest,
+            source,
+            notices,
+            f"Claude Codeではそちらが使われ、{log_format.home_short(source)}は使われない。このままでよければ対応不要。切り替えるには",
+        )
+        or changed
+    )
 
 
 def _connect_claude_rules(home: Path, notices: list[post_apply_outcome.PostApplyNotice], failures: list[str]) -> bool:
@@ -371,11 +481,14 @@ def _connect_claude_rules(home: Path, notices: list[post_apply_outcome.PostApply
 def _connect_codex_rules(home: Path, rules: dict[str, str]) -> bool:
     path = home / _CODEX_AGENTS
     current = path.read_text(encoding="utf-8") if path.exists() else ""
-    kept = _CODEX_BLOCK.sub("\n", _LEGACY_CODEX_AGENTS.sub("", current)).strip("\n")
-    parts = [kept] if kept else []
-    if rules:
-        parts.append("\n\n".join([_START, *sections(rules), _END]))
-    updated = "\n\n".join(parts) + "\n" if parts else ""
+    kept = _LEGACY_CODEX_AGENTS.sub("", current)
+    block = "\n\n".join([_START, *sections(rules), _END]) if rules else ""
+    updated, replaced = _CODEX_BLOCK.subn(lambda _: block, kept, count=1)
+    if not replaced and block:
+        updated = "\n\n".join(filter(None, (kept.rstrip("\n"), block)))
+    updated = updated.rstrip("\n")
+    if updated:
+        updated += "\n"
     if updated == current:
         return False
     if updated:

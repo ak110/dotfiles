@@ -63,6 +63,10 @@ async def test_resume_receives_only_delivered_results(
         sent = AsyncMock(side_effect=send)
         monkeypatch.setattr(manager, "_send_with_resources", sent)
         await manager._advance_child_session_wait(session)
+        if delivery == "reply_failed":
+            assert session.status == "failed" and session.result_available
+            assert session.error["unobservedSessions"] == children
+            await manager._advance_child_session_wait(session)
         sent.assert_awaited_once()
         prompt = sent.call_args.args[1]
         for child in children:
@@ -264,9 +268,15 @@ async def test_a_child_stopped_without_a_result_is_told_until_delivered(
         elif fails is not None:
             sent.return_value = {"delivery": fails}
             await manager._advance_child_session_wait(session)
+            assert session.status == "failed" and session.result_available
+            await manager._advance_child_session_wait(session)
             sent.assert_awaited_once()
             sent.reset_mock()
             sent.return_value = {"delivery": "reply_started"}
+            state.begin_reply(session)
+            resume_waits.begin_auto_resume_wait(
+                session, {"status": "completed", "agent_message": "待機中: a2-child", "error": None}
+            )
         assert session.awaiting_auto_resume
         await manager._advance_child_session_wait(session)
         await manager._advance_child_session_wait(session)
@@ -676,7 +686,10 @@ async def test_a_followup_turn_ending_ahead_of_the_resume_keeps_the_undelivered_
         if failed_before:
             sent.side_effect = fail_after_the_turn_begins
             await manager._advance_child_session_wait(session)
-            assert session.awaiting_auto_resume
+            assert session.status == "failed" and session.result_available
+            resume_waits.begin_auto_resume_wait(
+                session, {"status": "completed", "agent_message": "待機中: a2-child", "error": None}
+            )
             sent.reset_mock()
         sent.side_effect = lose_the_lock
         await manager._advance_child_session_wait(session)

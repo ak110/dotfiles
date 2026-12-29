@@ -142,9 +142,15 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     errors: list[BaseException] = []
 
     def racing_free_slot(
-        repo: pathlib.Path, scope: str | None, occupied: dict[str, str], numbers: range
+        repo: pathlib.Path,
+        scope: str | None,
+        occupied: dict[str, str],
+        prefix: str,
+        numbers: range,
+        *,
+        same_kind: list[str] | None = None,
     ) -> tuple[str, pathlib.Path]:
-        chosen = original(repo, scope, occupied, numbers)
+        chosen = original(repo, scope, occupied, prefix, numbers, same_kind=same_kind)
         with choosing:
             first = not entered.is_set()
             entered.set()

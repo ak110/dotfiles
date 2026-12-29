@@ -70,6 +70,17 @@ def _apply_plugin(
     *,
     deadline: float,
 ) -> bool:
+    if (plugin / ".git").exists():
+        remaining = _command_deadline(deadline) - time.monotonic()
+        result = (
+            common.run_subprocess(["git", "ls-files", "--unmerged"], cwd=plugin, timeout=remaining) if remaining > 0 else None
+        )
+        if result is None or result.returncode:
+            failures.append(f"{plugin.name}: Gitの競合を確認できません: {common.format_cli_error(result)}")
+            return False
+        if result.stdout:
+            failures.append(f"{plugin.name}: Gitの競合を解消するまで配布を見送ります")
+            return False
     source = plugin / ".chezmoi-source"
     changed = False
     if source.is_dir():

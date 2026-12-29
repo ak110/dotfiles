@@ -75,7 +75,11 @@ def export_logs(
     verbose: bool = False,
 ) -> int:
     if session_id is not None:
-        targets = [_target(item.record.engine, item.record.paths[0], item.session_id) for item in conversations_of(session_id)]
+        targets = [
+            _target(item.record.engine, path, item.session_id)
+            for item in conversations_of(session_id)
+            for path in item.record.paths
+        ]
         if not targets:
             return 2
     else:
@@ -98,6 +102,7 @@ def export_logs(
             outcome.report_failure(f"出力先を準備できません: {error}", next_action=_OUTPUT_DIR_NEXT_ACTION)
             return 2
 
+    parts: list[tuple[pathlib.Path, list[dict[str, typing.Any]]]] = []
     for index, target in enumerate(targets):
         try:
             records, broken = session_record_format.parse_records(
@@ -111,22 +116,32 @@ def export_logs(
         if broken:
             report(f"解析できない行: {broken}: {target.path}", next_action=BROKEN_LINES_NEXT_ACTION)
         if output_format == "markdown":
+            parts.append((target.path, records))
+            if (
+                destinations is None
+                and session_id is not None
+                and index + 1 < len(targets)
+                and targets[index + 1].session_id == target.session_id
+            ):
+                continue
             rendered = logs_markdown.render_session(
                 target.engine,
-                records,
+                parts[0][1],
                 target.session_id,
-                target.path,
+                parts[0][0],
+                additional=parts[1:],
                 include_thinking=include_thinking,
                 include_subagents=include_subagents,
                 tool_details=tool_details,
             )
+            parts.clear()
         else:
             rendered = _render_text(target, records, bulk=session_id is None, verbose=verbose)
         if destinations is None:
             sys.stdout.write(rendered)
             if index + 1 < len(targets):
                 sys.stdout.write("\n")
-                if session_id is not None:
+                if session_id is not None and target.session_id != targets[index + 1].session_id:
                     sys.stdout.write(f"{replaced_line(target.session_id, targets[index + 1].session_id)}\n\n")
         else:
             destination = destinations[index]
@@ -208,8 +223,13 @@ def _destinations(output_dir: pathlib.Path, targets: list[RecordTarget]) -> list
         )
         primary = output_dir / f"{stem}.md"
         if primary.exists() or primary in chosen:
-            primary = output_dir / f"{stem}_{_safe_stem(target.session_id)}.md"
-        if primary.exists() or primary in chosen:
+            base = f"{stem}_{_safe_stem(target.session_id)}"
+            primary = output_dir / f"{base}.md"
+            suffix = 2
+            while primary in chosen:
+                primary = output_dir / f"{base}_{suffix}.md"
+                suffix += 1
+        if primary.exists():
             raise FileExistsError(primary)
         chosen.add(primary)
         destinations.append(primary)

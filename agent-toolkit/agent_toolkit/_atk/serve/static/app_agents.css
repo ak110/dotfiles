@@ -24,10 +24,10 @@
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
-.agent-row:not(:has(> .agent-status)) > .agent-metrics { grid-column: metrics / -1; }
 .agent-status { grid-area: status; justify-self: end; }
 .agent-status .status-chip { overflow: clip; }
 @container agents (inline-size >= 42rem) {
+  .agent-row { grid-template-columns: minmax(0, 1fr) auto 6.5rem; }
   .agent-metrics > :is(.agent-reset, .agent-elapsed) { min-inline-size: 5rem; }
   .agent-metrics > .agent-usage { min-inline-size: 6.5rem; }
 }

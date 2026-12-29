@@ -33,7 +33,7 @@ def answer(line: str, stores: Stores) -> str:
             state_dir=pathlib.Path(job["state_dir"]) if job["state_dir"] else None,
             slim=slim,
         )
-    except sessions.SessionNotFoundError as error:
+    except (sessions.SessionNotFoundError, OSError, ValueError) as error:
         return json.dumps({"path": job["path"], "error": str(error)}) + "\n"
     result = {
         "path": job["path"],

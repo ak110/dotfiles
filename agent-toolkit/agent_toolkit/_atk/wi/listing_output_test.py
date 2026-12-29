@@ -8,6 +8,7 @@ import pytest
 from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
 from agent_toolkit._testing.wi_listing_support import _AGENT_ENVIRONMENT_VARIABLES
@@ -247,6 +248,21 @@ def test_list_summary_only_outputs_filename_and_summary(
         {"filename": "z-awi.md", "summary": "AWIの要約"},
     ]
     assert not captured.err
+
+
+def test_list_includes_update_during_read(tmp_path, capsys, monkeypatch):
+    notes = _setup_notes(tmp_path)
+    _write_awi_file(notes, "item.md", body="変更前")
+    parse = frontmatter.parse_frontmatter
+
+    def update_during_parse(text):
+        if "変更前" in text:
+            _write_awi_file(notes, "item.md", body="更新後の本文")
+        return parse(text)
+
+    monkeypatch.setattr(frontmatter, "parse_frontmatter", update_during_parse)
+    captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--summary-only", "--skip-pull"])
+    assert json.loads(captured.out) == {"filename": "item.md", "summary": "更新後の本文"}
 
 
 def test_list_warns_about_undecodable_entry_and_lists_the_rest(

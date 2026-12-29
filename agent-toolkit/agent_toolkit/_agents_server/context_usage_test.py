@@ -67,9 +67,9 @@ async def test_public_cli_connects_shared_fixture_parent_ids_and_formats_usage(
         atk.main(["agents", "list"])
     lines = capsys.readouterr().out.splitlines()[1:]
     assert len(lines) == len(contract["tree_order"])
-    assert [line.split()[1] for line in lines] == contract["tree_order"]
-    assert lines[1].startswith("   └─ child")
-    assert lines[2].startswith("      └─ deep")
+    assert [line.lstrip("│├└─ ").split()[0] for line in lines] == contract["tree_order"]
+    assert lines[1].startswith("│  └─ child")
+    assert lines[2].startswith("│     └─ deep")
     assert lines[-1].startswith("   └─ orphan-deep")
     assert all("1m5s · 53.5k/5% · running" in line for line in lines)
     for error_type, diagnostic in [("rate_limit_error", "HTTP 429"), ("usage_limit", "解除時刻確認中")]:

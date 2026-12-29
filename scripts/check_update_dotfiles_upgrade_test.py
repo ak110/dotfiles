@@ -318,6 +318,7 @@ def test_windows_job_warning_requires_published_mcp_from_same_run(
     ("case", "accepted"),
     [
         ("mixed", True),
+        ("released", True),
         ("isolated_warnings_only", True),
         ("isolated_missing", False),
         ("isolated_other_run", False),
@@ -333,12 +334,13 @@ def test_grouped_windows_job_warning_checks_each_distribution(
 ) -> None:
     home = tmp_path / "profile, with comma"
     cache = pathlib.Path("plugins/cache/ak110-dotfiles/agent-toolkit/2.340.1")
+    release = pathlib.Path("dotfiles/.local-plugin-marketplace/releases/0123456789abcdef")
     scripts = [
         home / path / "agent_toolkit" / "agents_server_mcp.py"
         for path in (
-            pathlib.Path(".claude") / cache,
+            release / "agent-toolkit" if case == "released" else pathlib.Path(".claude") / cache,
             pathlib.Path(".codex") / cache if case != "uninstalled_origin" else pathlib.Path("elsewhere"),
-            pathlib.Path("dotfiles/agent-toolkit-agy"),
+            release / "agent-toolkit-agy" if case == "released" else pathlib.Path("dotfiles/agent-toolkit-agy"),
             pathlib.Path("dotfiles/agent-toolkit"),
         )
     ]

@@ -40,11 +40,14 @@ async def _row_boxes(row: playwright.async_api.Locator) -> list[typing.Any]:
 
 
 async def _assert_row_readable(row: playwright.async_api.Locator, original: list[typing.Any]) -> None:
-    assert await _row_boxes(row) == original
-    assert await measure(row.locator(".entry-copy"), "element => element.scrollWidth <= element.clientWidth")
     metrics = await measure(
         row,
         """row => {
+      const box = selector => {
+        const rect = row.querySelector(selector).getBoundingClientRect();
+        return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
+      };
+      const copy = row.querySelector('.entry-copy');
       const summary = row.querySelector('.summary-cell');
       const summaryRect = summary.getBoundingClientRect();
       const statusRect = row.querySelector('.status-cell').getBoundingClientRect();
@@ -52,6 +55,9 @@ async def _assert_row_readable(row: playwright.async_api.Locator, original: list
       const context = canvas.getContext('2d');
       context.font = getComputedStyle(summary).font;
       return {
+        boxes: [box('.entry-select'), box('.summary-cell')],
+        copyFits: copy.scrollWidth <= copy.clientWidth,
+        docFits: document.documentElement.scrollWidth <= window.innerWidth,
         width: summaryRect.width,
         prefixWidth: context.measureText(summary.textContent.slice(0, 6) + '…').width,
         summaryLeft: summaryRect.left,
@@ -61,8 +67,10 @@ async def _assert_row_readable(row: playwright.async_api.Locator, original: list
       };
     }""",
     )
+    assert metrics["boxes"] == original
+    assert metrics["copyFits"], metrics
     assert metrics["width"] >= metrics["prefixWidth"], metrics
-    assert await row.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert metrics["docFits"], metrics
     assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
 
 
@@ -190,9 +198,9 @@ async def test_detail_header_actions_are_one_evenly_spaced_group(screen_harness:
             header = page.locator("#detail-dialog .dialog-header")
             await playwright.async_api.expect(header.get_by_role("button", name="末尾へ")).to_be_visible()
             groups = await measure(header, ACTION_GAPS_SCRIPT)
-            assert [group["labels"] for group in groups] == [["元の依頼", "ファイル名をコピー", "先頭へ", "末尾へ"]]
+            assert [group["labels"] for group in groups] == [["ファイル名をコピー", "先頭へ", "末尾へ"]]
             gaps = groups[0]["gaps"]
-            assert gaps == [0, 0, 0], groups
+            assert gaps == [0, 0], groups
             assert len(set(groups[0]["tops"])) == 1, groups
             close = await measured_box(header.get_by_role("button", name="閉じる"))
             last = await measured_box(header.get_by_role("button", name="末尾へ"))

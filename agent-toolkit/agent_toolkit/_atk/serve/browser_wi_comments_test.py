@@ -12,14 +12,20 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _BrowserHarness,
+    _observe_screen_requests,
     _wait_connected,
+    _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
+    _AGENT_AWI,
     _entry_path,
+    _Held,
+    _open,
     _open_detail_more_if_needed,
     _release_save_when_waiting,
     _set_entry_state,
+    _start_input,
     _wait_and_close_operation_notice,
 )
 
@@ -313,6 +319,9 @@ async def test_user_comment_ui_keeps_input_when_sse_moves_entry_to_processing(
     await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
     comment_input = detail.locator("#user-comment-input")
     await comment_input.fill("processing移動後も保持する入力")
+    cancel = detail.locator("#cancel-detail-comment-button")
+    position = await measured_box(cancel)
+    assert position is not None
 
     _set_entry_state(path, "processing")
     harness.current_state.publish()
@@ -320,5 +329,71 @@ async def test_user_comment_ui_keeps_input_when_sse_moves_entry_to_processing(
     await detail.get_by_role("alert").filter(has_text="processingへ移動したため").wait_for(state="visible")
     await playwright.async_api.expect(detail).to_be_visible()
     await playwright.async_api.expect(comment_input).to_have_value("processing移動後も保持する入力")
+    assert await measured_box(cancel) == position
     await playwright.async_api.expect(comment_input).to_be_focused()
     await playwright.async_api.expect(detail.locator("#save-user-comment-button")).to_be_disabled()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_external_comment_change_blocks_overwriting_it(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "awi.md")
+    original = (
+        "---\ntype: awi\nstate: inbox\nsource: session-review\n---\n\n# 設定の保存\n\n## ユーザーコメント\n\n最初のコメント\n"
+    )
+    path.write_text(original, encoding="utf-8")
+    await page.goto(browser_harness.base_url + "/?filename=awi.md")
+    await _wait_connected(page)
+    await _open_detail_more_if_needed(page, "#user-comment-button")
+    await page.locator("#user-comment-button").press("Enter")
+    field = page.locator("#user-comment-input")
+    await field.fill("手元の入力")
+    latest = original.replace("最初のコメント", "別端末のコメント")
+    path.write_text(latest, encoding="utf-8")
+    browser_harness.current_state.publish()
+    await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("詳細を開き直して")
+    await playwright.async_api.expect(field).to_have_value("手元の入力")
+    await playwright.async_api.expect(page.locator("#save-user-comment-button")).to_be_disabled()
+    assert path.read_text(encoding="utf-8") == latest
+
+
+@routed_responses
+@pytest.mark.parametrize("send", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_comment_uses_the_state_read_with_the_detail(browser_harness: _BrowserHarness, send: bool) -> None:
+    harness, page = browser_harness, browser_harness.page
+    expect = playwright.async_api.expect
+    path = harness.root / "inbox" / "target.md"
+    moved = harness.root / "processing" / path.name
+    for folder in (path.parent, moved.parent):
+        folder.mkdir(exist_ok=True)
+    content = _AGENT_AWI.replace("state: inbox\n", "")
+    path.write_text(content, encoding="utf-8")
+    await _observe_screen_requests(page, "/api/entries/target.md")
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, path.name)
+    field = await _start_input(page, "comment")
+    await _wait_screen_requests_consumed(page, ("wi",))
+    save = detail.locator("#save-user-comment-button")
+    latest = _Held("GET")
+    await page.route("**/api/entries/target.md", latest)
+    path.rename(moved)
+    harness.current_state.publish()
+    try:
+        await expect(page.locator('.entry-row:has([data-key="target.md"])')).to_contain_text("processing")
+        await latest.started.wait()
+        await expect(detail.locator("#detail-state")).to_have_text("inbox")
+        if send:
+            async with page.expect_request("**/api/entries/user-comment") as request:
+                await save.click()
+            payload = (await request.value).post_data_json
+            assert isinstance(payload, dict)
+            assert payload["state"] == "inbox"
+            assert payload["expected_content"] == content
+    finally:
+        latest.release.set()
+    await expect(detail.locator("#detail-state")).to_have_text("processing")
+    await expect(field).to_have_value("書いている途中の文")
+    await expect(save).to_be_disabled()
+    assert moved.read_text(encoding="utf-8") == content

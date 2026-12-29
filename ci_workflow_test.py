@@ -431,7 +431,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert steps[install]["if"] == steps[lint]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
     assert steps[verify]["if"] == "${{ !cancelled() && steps.install.outcome == 'success' }}"
     limits = [str(steps[index]["run"]) for index in (upgrade, install, verify)]
-    assert ["ci_linux_phase.sh upgrade 6m" in limits[0], "ci_linux_phase.sh install 2m" in limits[1]] == [True, True]
+    assert ["ci_linux_phase.sh upgrade 6m" in limits[0], "ci_linux_phase.sh install 4m" in limits[1]] == [True, True]
     assert "ci_linux_phase.sh verify-install 45s" in limits[2]
     assert "ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh" in str(steps[lint]["run"])
     assert steps[vm_tests]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
@@ -440,7 +440,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert command.index("--junitxml=") < command.index('[[ -f "$junit" ]]') < command.index('echo "junit=$junit"')
     for step in steps[vm_tests + 1 : vm_tests + 3]:
         assert "steps.vm-tests.outputs.junit != ''" in str(step["if"])
-    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 2 * 60 + 45 + 2 * 60 + 5 * 60 + 120
+    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 4 * 60 + 45 + 2 * 60 + 5 * 60 + 120
 
 
 def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:

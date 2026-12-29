@@ -429,6 +429,7 @@
     overflow-y: auto;
   }
   .ui-dialog-body > * { flex-shrink: 0; margin-block: 0; }
+  .ui-dialog-body > [data-grow] { flex-grow: 1; }
   .ui-dialog-footer {
     display: flex;
     flex-wrap: wrap;

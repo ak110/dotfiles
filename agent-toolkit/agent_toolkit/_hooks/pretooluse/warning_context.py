@@ -31,12 +31,11 @@ def format_warning_context(warnings: Sequence[str]) -> str:
     return f"警告: {count}件\n\n{body}"
 
 
-def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキーワードで受け取る
+def bounded_codex_context(
     context: str,
     *,
     session_id: str,
     reserved_bytes: int = 0,
-    agent_id: str = "main",
     operation_denied: bool = False,
     generated: Sequence[_message_format.GeneratedMessage] = (),
 ) -> str:
@@ -44,37 +43,33 @@ def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキ
     limit = CODEX_CONTEXT_BYTES - reserved_bytes
     if len(encoded) <= limit:
         return context
-    with notice.notice_cycle(session_id, "codex-pretooluse-context", agent_id):
-        format_notice = notice.formatter("pretooluse")
-        field = output_budget.CodexField(context, generated)
+    format_warning = notice.warning_formatter("pretooluse")
+    field = output_budget.CodexField(context, generated)
 
-        def notice_bytes(item: notice.NoticeText) -> int:
-            return len(llm_notice(f"{item.body}\n{item.fix}", "pretooluse", tag="warn").encode("utf-8"))
+    def notice_bytes(item: notice.NoticeText) -> int:
+        return len(llm_notice(f"{item.body}\n{item.fix}", "pretooluse", tag="warn").encode("utf-8"))
 
-        def unavailable(problem: Literal["session", "path", "storage"], error_type: str = "") -> str:
-            item = notice_render.codex_notice_unavailable(
-                problem=problem, operation_denied=operation_denied, error_type=error_type
-            )
-            output_budget.shrink_codex(field, limit - notice_bytes(item) - 2)
-            return "\n\n".join(filter(None, (field.inline(), format_notice(item, tag="warn"))))
+    def unavailable(problem: Literal["session", "path", "storage"], error_type: str = "") -> str:
+        item = notice_render.codex_notice_unavailable(problem=problem, operation_denied=operation_denied, error_type=error_type)
+        output_budget.shrink_codex(field, limit - notice_bytes(item) - 2)
+        return "\n\n".join(filter(None, (field.inline(), format_warning(item, cause="unavailable", session_id=""))))
 
-        if not session_id:
-            return unavailable("session")
+    if not session_id:
+        return unavailable("session")
 
-        try:
-            directory = managed_temp.resolve_session_temp(session_id)
-            probe = notice_render.codex_notice_reference(path=str(directory / f"codex-pretooluse-notices-{'0' * 64}.md"))
-            reference_bytes = notice_bytes(probe)
-            if reference_bytes > limit:
-                return unavailable("path")
-            output_budget.shrink_codex(field, limit - reference_bytes - 2)
-            saved = field.saved()
-            path = directory / f"codex-pretooluse-notices-{hashlib.sha256(saved.encode('utf-8')).hexdigest()}.md"
-            reference = format_notice(notice_render.codex_notice_reference(path=str(path)), tag="warn")
-            if reference:
-                output_budget.save_if_missing(path, saved, atomic_write)
-        except (OSError, ValueError, managed_temp.ManagedTempError) as error:
-            return unavailable("storage", type(error).__name__)
-        bounded = "\n\n".join(filter(None, (field.inline(), reference)))
-        notice.transfer_delivery(context, bounded)
-        return bounded
+    try:
+        directory = managed_temp.resolve_session_temp(session_id)
+        probe = notice_render.codex_notice_reference(path=str(directory / f"codex-pretooluse-notices-{'0' * 64}.md"))
+        reference_bytes = notice_bytes(probe)
+        if reference_bytes > limit:
+            return unavailable("path")
+        output_budget.shrink_codex(field, limit - reference_bytes - 2)
+        saved = field.saved()
+        path = directory / f"codex-pretooluse-notices-{hashlib.sha256(saved.encode('utf-8')).hexdigest()}.md"
+        output_budget.save_if_missing(path, saved, atomic_write)
+        reference = format_warning(notice_render.codex_notice_reference(path=str(path)), cause="reference", session_id="")
+    except (OSError, ValueError, managed_temp.ManagedTempError) as error:
+        return unavailable("storage", type(error).__name__)
+    bounded = "\n\n".join(filter(None, (field.inline(), reference)))
+    notice.transfer_delivery(context, bounded)
+    return bounded

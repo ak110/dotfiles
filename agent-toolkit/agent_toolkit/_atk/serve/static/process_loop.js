@@ -7,7 +7,7 @@ import {showGlatasks} from "./process_loop_glatasks.js";
 import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, keptLoading, placeFailure, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
 import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
-import {followHost, keepTail, loadIfEmpty, loadOlderNearTop, refresh} from "./process_loop_transcript.js";
+import {followHost, keepTail, loadIfEmpty, loadOlderNearTop, refresh, showLogState} from "./process_loop_transcript.js";
 
 const REFRESH_MS = 10_000;
 const scroller = document.getElementById("process-loop-app");
@@ -208,6 +208,7 @@ function showTab(name) {
     tab.button.setAttribute("aria-selected", String(selected));
     tab.button.tabIndex = selected ? 0 : -1;
   }
+  showLogState();
   scroller.scrollTop = tabTops[name];
   if (name === "intervene") void showGlatasks();
   if (name === "log") {

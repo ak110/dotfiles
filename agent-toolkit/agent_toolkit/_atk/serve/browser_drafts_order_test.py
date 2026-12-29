@@ -1,3 +1,4 @@
+import shutil
 import typing
 
 import playwright.async_api
@@ -10,6 +11,7 @@ from agent_toolkit._atk.serve.browser_drafts_test import _AWI, _offer, _open_tar
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held, _open, _reopen_while_answering, _write
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -21,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_connected,
     _wait_screen_requests_consumed,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -226,15 +229,38 @@ async def test_restored_field_blocks_the_reload_for_new_assets(screen_harness: _
     await _expect(field).to_have_value(value)
 
 
+@pytest.mark.cpu_limit(2.5, reason="3〜4通りの追記位置と種別を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.parametrize("unsynced", [False, True], ids=["saved", "unsynced"])
 @pytest.mark.parametrize(
-    ("reply", "position"),
-    [(True, "fill"), (True, "start"), (True, "middle"), (True, "end"), (False, "end"), (True, ""), (False, "")],
-    ids=["fill-answer", "start-answer", "middle-answer", "append-answer", "append-edit", "unchanged-answer", "unchanged-edit"],
+    "cases",
+    [
+        ((True, "fill"), (True, "start"), (True, "middle"), (True, "end")),
+        ((False, "end"), (True, ""), (False, "")),
+    ],
+    ids=["answer-edits", "edit-and-unchanged"],
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_draft_during_attachment_read(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, reply: bool, unsynced: bool, position: str
+    browser_harness: _BrowserHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    unsynced: bool,
+    cases: tuple[tuple[bool, str], ...],
+) -> None:
+    for reply, position in cases:
+        shutil.rmtree(browser_harness.root / "attachments" / "target", ignore_errors=True)
+        try:
+            await _verify_draft_during_attachment_read(
+                browser_harness, monkeypatch, reply=reply, unsynced=unsynced, position=position
+            )
+            await assert_screen_layout(browser_harness.page)
+        except BaseException as error:
+            error.add_note(f"reply={reply}, unsynced={unsynced}, position={position!r}")
+            raise
+        await browser_harness.page.evaluate("localStorage.clear()")
+
+
+async def _verify_draft_during_attachment_read(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, *, reply: bool, unsynced: bool, position: str
 ) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")
@@ -314,3 +340,162 @@ async def test_draft_during_attachment_read(
         assert [file.name for file in (browser_harness.root / "attachments/target").iterdir()] == ["note.txt"]
     else:
         await _expect(_offer(detail)).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ("mode", "drop"), [("edit", "a"), ("edit", "b"), ("reply", "a"), ("reply", "b"), ("new", "b"), ("unsynced", "b")]
+)
+@pytest.mark.cpu_limit(3.0, reason="添付の読み込みを止め、実ブラウザーで保存後に再読み込みして再度保存する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_attachment_changes_after_save(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, mode: str, drop: str
+) -> None:
+    reply = mode in {"reply", "new"}
+    if mode == "unsynced":
+        operations = browser_harness.operations
+        edit_entry = operations.edit
+
+        def local_save(*args: typing.Any, **kwargs: typing.Any) -> None:
+            monkeypatch.setattr(operations, "edit", edit_entry)
+            edit_entry(*args, **kwargs)
+            raise wi_operations.SyncIncompleteError("保存しましたが、同期を終えていません")
+
+        monkeypatch.setattr(operations, "edit", local_save)
+
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    folder = browser_harness.root / "attachments/target"
+    folder.mkdir(parents=True)
+    (folder / "a.txt").write_bytes(b"a")
+    body = "元の文 attachment:a.txt"
+    if mode == "new":
+        _thread(path)
+    elif reply:
+        _thread(path, uwi_thread.user_post(body))
+    else:
+        path.write_text(_AWI + body, encoding="utf-8")
+    prefix = "answer" if reply else "edit"
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    edit = detail.locator("#edit-answer-button" if reply else "#edit-button")
+    save = detail.locator("#save-answer-button" if reply else "#save-entry-button")
+    control = detail.locator("#answer-input" if reply else "#edit-content")
+
+    async def attach(name: str) -> None:
+        await control.press("Control+End")
+        await detail.locator(f"#{prefix}-attachment-input").set_input_files(
+            {"name": name + ".txt", "mimeType": "text/plain", "buffer": name.encode()}
+        )
+        await _expect(control).to_have_attribute("data-draft-kept", "")
+
+    if mode == "new":
+        await control.fill(body)
+    else:
+        await edit.click()
+    await attach("b")
+    await page.evaluate("""() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+      };
+    }""")
+    await save.press("Enter")
+    await page.wait_for_function("!!window.resumeRead")
+    await _expect(save).to_have_attribute("aria-busy", "true")
+    await detail.get_by_role("button", name=f"{drop}.txtを外す").click()
+    add_later = reply or drop == "a"
+    if add_later:
+        await attach("c")
+    await page.evaluate("window.resumeRead()")
+
+    async def check(names: str) -> None:
+        if mode == "unsynced" and names == "ab":
+            await _expect(detail.locator("#detail-alert")).to_contain_text("同期を終えていません")
+        elif reply:
+            await _expect(detail.locator(".uwi-post-user")).to_contain_text(names[-1] + ".txt")
+        else:
+            await _expect(detail).to_be_hidden()
+        assert {file.name: file.read_bytes() for file in folder.iterdir()} == {name + ".txt": name.encode() for name in names}
+        text = path.read_text(encoding="utf-8")
+        for name in "abc":
+            assert text.count(f"attachment:{name}.txt") == int(name in names)
+
+    await check("ab")
+    await _open_target(browser_harness)
+    await _wait_connected(page)
+    await edit.click()
+    await _restore_draft(detail)
+    await save.click()
+    await check(("abc" if add_later else "ab").replace(drop, ""))
+
+
+@pytest.mark.parametrize("when", ["held", "released", "reading"])
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(2.0, reason="2タブの送信と競合の応答を実ブラウザーで確かめる。")
+async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness, when: str) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    folder = browser_harness.root / "attachments/target"
+    folder.mkdir(parents=True)
+    (folder / "a.txt").write_bytes(b"a")
+    original = "最初の回答 attachment:a.txt"
+    _thread(path, uwi_thread.user_post(original))
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    other = await page.context.new_page()
+    held = _Held("POST")
+    try:
+        await other.goto(page.url)
+        await _wait_connected(other)
+        await detail.locator("#edit-answer-button").click()
+        await detail.get_by_role("button", name="a.txtを外す").click()
+        await detail.locator("#answer-input").fill("修正した文")
+        if when == "reading":
+            await detail.locator("#answer-attachment-input").set_input_files(
+                {"name": "c.txt", "mimeType": "text/plain", "buffer": b"c"}
+            )
+            await page.evaluate("""() => {
+              const read = FileReader.prototype.readAsDataURL;
+              FileReader.prototype.readAsDataURL = function(file) {
+                FileReader.prototype.readAsDataURL = read;
+                window.resumeRead = () => read.call(this, file);
+              };
+            }""")
+            await detail.locator("#save-answer-button").click()
+            await page.wait_for_function("!!window.resumeRead")
+        typed = await detail.locator("#answer-input").input_value()
+        await other.route("**/api/entries/answer", held)
+        await other.locator("#answer-input").fill("別の回答")
+        await other.locator("#save-answer-button").click()
+        await held.started.wait()
+        assert "別の回答" in path.read_text(encoding="utf-8")
+        if when == "released":
+            held.release.set()
+            await _expect(other.locator("#answer-input")).to_have_value("")
+            await other.locator("#answer-input").fill("別の回答")
+        await page.bring_to_front()
+        browser_harness.current_state.publish()
+        await page.evaluate(_RESYNC)
+        await _expect(detail.get_by_text("別の回答", exact=True)).to_be_visible()
+        await _expect(detail.locator("#detail-status")).to_contain_text("新しい投稿として送れます")
+        if when == "reading":
+            await page.evaluate("window.resumeRead()")
+        await _expect(detail.locator("#answer-input")).to_have_value(typed)
+        await _expect(detail.locator("#cancel-answer-edit-button")).to_be_hidden()
+        await detail.locator("#save-answer-button").click()
+        await _expect(detail.locator(".uwi-post-user").filter(has_text="修正した文")).to_be_visible()
+        if when == "released":
+            await _restore_draft(detail)
+            await _expect(detail.locator("#answer-input")).to_have_value("別の回答")
+        else:
+            await _expect(_offer(detail)).to_have_count(0)
+        posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
+        assert [post.body for post in posts if post.is_user] == [original, "別の回答", typed.strip("\n")]
+        assert (folder / "a.txt").read_bytes() == b"a"
+        if when == "reading":
+            assert (folder / "c.txt").read_bytes() == b"c"
+    finally:
+        held.release.set()
+        await other.close()

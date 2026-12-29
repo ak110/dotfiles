@@ -1,4 +1,4 @@
-import {mergeDocument, setText} from "./common.js";
+import {mergeDocument, setBusy, setText} from "./common.js";
 import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {AWI_SETTINGS, changedSettings, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
@@ -70,9 +70,8 @@ function showAnswerEditControl(content, entry) {
   header.append(button);
 }
 
-export function rememberReadingPosition(trackParagraph = false) {
-  const panel = scrollAreaOf(byId("detail-dialog-body"));
-  const content = byId("detail-content");
+export function rememberReadingPosition(trackParagraph = false, content = byId("detail-content")) {
+  const panel = scrollAreaOf(content);
   const top = panel.scrollTop;
   const offset = content.getBoundingClientRect().top - panel.getBoundingClientRect().top;
   const width = panel.clientWidth;
@@ -88,128 +87,87 @@ export function rememberReadingPosition(trackParagraph = false) {
   const previous = paragraph?.getBoundingClientRect();
   const fraction = previous ? Math.max(0, (bounds.top - previous.top) / previous.height) : 0;
   return () => {
-    const current = scrollAreaOf(byId("detail-dialog-body"));
+    const current = scrollAreaOf(content);
     if (paragraph?.isConnected && (current !== panel || width !== current.clientWidth)) {
       const rect = paragraph.getBoundingClientRect();
       const within = Math.max(0, fraction * rect.height - current.clientHeight / 8);
       current.scrollTop += rect.top - current.getBoundingClientRect().top + within;
-    } else if (offset > 0) current.scrollTop = top;
+    } else if (offset >= bounds.height) current.scrollTop = top;
     else current.scrollTop += content.getBoundingClientRect().top - current.getBoundingClientRect().top - offset;
   };
 }
 
-function requestHistory(entry) {
-  const details = document.createElement("div");
-  details.id = "request-history";
-  details.hidden = true;
-  const label = document.createElement("button");
-  label.type = "button";
-  label.id = "request-history-toggle";
-  label.className = "button-secondary";
-  label.setAttribute("aria-controls", details.id);
-  label.setAttribute("aria-expanded", "false");
-  byId("detail-scroll-actions").prepend(label);
-  label.textContent = "元の依頼";
-  const body = document.createElement("div");
-  body.className = "ui-stack ui-divided";
-  body.dataset.density = "loose";
-  const stale = document.createElement("div");
-  stale.className = "ui-notice";
-  stale.dataset.tone = "error";
-  stale.dataset.pinned = "end";
-  stale.setAttribute("role", "alert");
-  stale.hidden = true;
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.className = "button-secondary";
-  retry.textContent = "再取得";
-  retry.addEventListener("click", () => {
-    if (!retry.hasAttribute("aria-disabled")) void load(true);
-  });
-  stale.append("元の依頼を更新できず、前の内容を表示しています。 ", retry);
-  details.append(body, stale);
-  let generation = 0;
+export function renderOrigins(entry, content, reopened = false) {
+  const body = content.parentElement.querySelector(".wi-origins");
+  const error = content.parentElement.querySelector(".origin-error");
+  const retry = error.querySelector("button");
+  const query = new URLSearchParams();
+  for (const name of entry.origin_parents ?? []) query.append("parent", name);
+  const path = "/api/wi-origins?" + query;
+  if (reopened || body.path !== path) {
+    body.path = path;
+    body.replaceChildren();
+    body.hidden = error.hidden = true;
+    body.failed = false;
+    body.sections = [];
+    body.load = null;
+    setBusy(retry, false);
+  }
+  content.closest("dialog")?.toggleAttribute("data-stable-height", Boolean(query.size));
+  if (!query.size) return;
+
   async function load(prompt = false) {
-    const request = ++generation;
-    if (prompt) {
-      retry.setAttribute("aria-disabled", "true");
-      retry.textContent = "取得中";
+    if (prompt) setBusy(retry, true);
+    const request = api(path, {prompt}).catch(() => null);
+    body.load = request;
+    const result = await request;
+    if (body.load !== request || !body.isConnected) return;
+    setBusy(retry, false);
+    const restore = body.editing ? null : rememberReadingPosition(false, content);
+    const missing = result?.missing ?? entry.origin_parents;
+    const failed = missing.length > 0;
+    if (!failed && document.activeElement === retry) content.closest(".dialog-body").focus({preventScroll: true});
+    const stale = body.sections
+      .filter(item => !result || missing.includes(item.filename))
+      .map(item => ({...item, previous: true}));
+    if (failed) {
+      setText(error.querySelector("span"), stale.length ? "更新失敗。前回分を表示" : "元のAWIを取得できません");
+      setText(error.querySelector(".ui-notice-text"), missing.join("\n"));
     }
-    body.setAttribute("aria-busy", "true");
-    if (!body.children.length) body.textContent = "元の依頼と続きの取得中";
-    let restore;
-    try {
-      const {sections} = await api("/api/request-thread/" + encodeURIComponent(entry.filename), {prompt});
-      if (request !== generation || !details.isConnected) return;
-      if (!details.hidden) restore = rememberReadingPosition();
-      if (document.activeElement === retry) byId("detail-dialog-body").focus({preventScroll: true});
-      stale.hidden = true;
-      label.hidden = !sections.length && details.hidden;
-      if (!sections.length) {
-        body.textContent = "この本文が最初の依頼です。続きはありません。";
-        return;
-      }
-      if (!body.children.length) body.replaceChildren();
-      mergeDocument(body, sections.map(({title, html, filename, attachments}) => {
+    const sections = [...(result?.sections ?? []), ...stale];
+    if (JSON.stringify(sections) !== JSON.stringify(body.sections)) {
+      body.sections = sections;
+      mergeDocument(body, sections.map(({html, filename, attachments, previous}) => {
         const item = document.createElement("section");
         item.className = "ui-stack";
-        const heading = document.createElement("h2");
+        item.dataset.density = "compact";
+        const heading = document.createElement("h3");
         heading.className = "section-heading";
-        heading.textContent = title;
-        const content = document.createElement("div");
-        content.className = "entry-content markdown-body";
-        content.dataset.density = "compact";
-        content.innerHTML = html;
-        content.querySelector("#uwi-latest-post")?.removeAttribute("id");
-        renderAttachmentReferences(content, {filename, attachments});
-        item.append(heading, content);
+        heading.textContent = (previous ? "元のAWI（前回分）: " : "元のAWI: ") + filename;
+        const requestBody = document.createElement("div");
+        requestBody.className = "entry-content markdown-body";
+        requestBody.dataset.density = "compact";
+        requestBody.innerHTML = html;
+        renderAttachmentReferences(requestBody, {filename, attachments});
+        item.append(heading, requestBody);
         linkWiReferences(item, entry);
         return item;
       }));
-    } catch {
-      if (request !== generation || !details.isConnected) return;
-      if (body.children.length) {
-        stale.hidden = false;
-        return;
-      }
-      label.hidden = false;
-      body.textContent = "元の依頼と続きを取得できません。閉じてもう一度開いてください。";
-    } finally {
-      if (request === generation) {
-        body.removeAttribute("aria-busy");
-        retry.removeAttribute("aria-disabled");
-        retry.textContent = "再取得";
-      }
-      restore?.();
-      if (entry.kind !== "uwi" && !byId("edit-panel").hidden) label.hidden = true;
     }
+    body.failed = failed;
+    setOriginVisibility(body, body.editing);
+    restore?.();
   }
-  label.addEventListener("click", () => {
-    details.hidden = !details.hidden;
-    byId("detail-content").classList.toggle("ui-divided", !details.hidden);
-    label.setAttribute("aria-expanded", String(!details.hidden));
-    label.textContent = details.hidden ? "元の依頼" : "依頼を閉じる";
-    if (!details.hidden) {
-      if (!body.children.length && !body.hasAttribute("aria-busy")) void load(true);
-      details.scrollIntoView({block: "start", behavior: "instant"});
-    } else {
-      generation++;
-      body.removeAttribute("aria-busy");
-      stale.hidden = true;
-      body.replaceChildren();
-      byId("detail-content").scrollIntoView({block: "start", behavior: "instant"});
-    }
-  });
-  details.refresh = latest => {
-    entry = latest;
-    details.requestText = entry.content;
-    if (label.getAttribute("aria-expanded") === "true") void load();
+  retry.onclick = () => {
+    if (!retry.hasAttribute("aria-disabled")) void load(true);
   };
-  if (entry.kind === "uwi" && !entry.content.includes("origin_awi:")) {
-    label.hidden = true;
-    void load();
-  }
-  return details;
+  void load();
+}
+
+function setOriginVisibility(body, editing) {
+  body.editing = editing;
+  body.hidden = editing || !body.children.length;
+  body.parentElement.querySelector(".origin-error").hidden = editing || !body.failed;
 }
 
 export function renderDetailView(entry, part) {
@@ -220,20 +178,7 @@ export function renderDetailView(entry, part) {
   status.dataset.state = entry.state;
   status.textContent = entryStateText(entry);
   part('detail-view').hidden = false;
-  if (part === byId) {
-    const previous = document.getElementById("request-history");
-    if (!reopened && previous && entry.kind === "awi") {
-      if (previous.requestText !== entry.content) previous.refresh(entry);
-    } else if (reopened || !previous || (previous.hidden && previous.requestText !== entry.content)) {
-      byId("request-history-toggle")?.remove();
-      const history = requestHistory(entry);
-      history.requestText = entry.content;
-      previous?.remove();
-      part("detail-content").classList.remove("ui-divided");
-      part("detail-content").parentElement.classList.add("ui-stack");
-      part("detail-content").before(history);
-    }
-  }
+  renderOrigins(entry, part("detail-content"), reopened);
   const content = document.createElement('div');
   content.innerHTML = entry.body_html ?? entry.content_html ?? '';
   if (entry.source === 'process-loop' && entry.kind === 'uwi') {
@@ -286,11 +231,8 @@ export function setDetailMode(mode) {
   const held = wiState.currentEntry?.state === 'hold';
   const terminal = wiState.currentEntry && TERMINAL_STATES.has(wiState.currentEntry.state);
   byId('edit-panel').hidden = !editing;
-  const historyToggle = byId('request-history-toggle');
-  if (historyToggle && wiState.currentEntry?.kind !== 'uwi') {
-    byId("request-history").hidden = editing || historyToggle.getAttribute("aria-expanded") !== "true";
-    historyToggle.hidden = editing;
-  }
+  const origins = byId("detail-view")?.querySelector(".wi-origins");
+  if (origins) setOriginVisibility(origins, editing);
   if (!editing) editAttachments.reset();
   byId('cancel-detail-edit-button').hidden = !editing;
   const answering = !mutating && answerableEntry(wiState.currentEntry);
@@ -325,6 +267,8 @@ export function setDetailMode(mode) {
   setHint('confirm-report-hint', waitText);
   document.querySelector('.detail-footer-end').hidden = waiting;
   byId('user-comment-panel').hidden = !commenting;
+  byId('detail-dialog').toggleAttribute('data-stable-height', commenting || Boolean(wiState.currentEntry?.origin_parents?.length));
+  byId('detail-view').toggleAttribute('data-grow', commenting);
   setHint('user-comment-input-hint', wiState.currentEntry?.user_comment == null ? '' : '空にして保存すると、ユーザーコメント節を削除する。');
   byId('decision-panel').hidden = decisionAction === '';
   byId('decision-panel').dataset.action = decisionAction;

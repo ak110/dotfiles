@@ -38,10 +38,11 @@ pytestmark = [pytest.mark.browser]
 
 
 @routed_responses
+@pytest.mark.parametrize("recover", [False, True])
 @pytest.mark.cpu_limit(1.0, reason="2か所の発話・報告・指示・件数を描画し、場所を切り替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_switching_places_shows_prepared_content_without_waiting(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, recover: bool
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {"euryale": _host_records(tmp_path, "host-a", 7, 2), "stheno": _host_records(tmp_path, "host-b", 1, 3)}
@@ -59,7 +60,11 @@ async def test_switching_places_shows_prepared_content_without_waiting(
     async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
         return _places(*hosts)
 
+    failing = False
+
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if failing and host == "euryale" and op == process_loop_remote.TRANSCRIPT:
+            raise OSError("取得失敗")
         if op == process_loop_remote.STATUS:
             display = {"euryale": "動作中", "stheno": "待機中"}[host]
             return {"status": {"at": args["at"], "orchestrator_status": display, "actions": {"スーパーバイザーの停止": False}}}
@@ -81,6 +86,7 @@ async def test_switching_places_shows_prepared_content_without_waiting(
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     async with _serve(app, browser) as (_context, page, port):
+        await page.clock.install()
         consumed: set[str] = set()
         page.on("requestfinished", lambda request: consumed.add(request.url.split("/api/process-loop/")[-1]))
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
@@ -95,6 +101,18 @@ async def test_switching_places_shows_prepared_content_without_waiting(
         write("stheno", "新しい報告")
         async with page.expect_request_finished(lambda request: request.url.endswith("/reports?place=stheno")):
             store.request("loop-reports", "stheno")
+        await page.locator("#process-loop-log-button").press("Enter")
+        await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
+        notice = page.locator("#process-loop-log-state")
+        failing = True
+        store.request("loop-log", "euryale")
+        await page.clock.fast_forward(11_000)
+        await expect(notice).to_be_visible()
+        if recover:
+            failing = False
+            store.request("loop-log", "euryale")
+            await page.clock.fast_forward(11_000)
+            await expect(notice).to_be_hidden()
         await page.route("**/api/process-loop/**", hold)
         try:
             await places.select_option("stheno")
@@ -112,6 +130,9 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             await expect(page.locator("#process-loop-drain-place")).to_have_text("euryale")
             await page.locator("#process-loop-log-button").click()
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
+            await expect(notice).to_be_visible(visible=not recover)
+            if directory_name := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-recovered-{recover}.png")
         finally:
             release.set()
 

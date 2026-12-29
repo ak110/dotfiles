@@ -44,7 +44,7 @@ async def _start(tmp_path, *, claude_limited: bool = False) -> dict:
             response = await manager.start("execute", "作業", str(tmp_path))
         except session_errors.ActionableRuntimeError:
             return {"engine": None, "status": "failed", "claude_modes": claude.payg_modes}
-        return {"engine": response.get("engine"), "status": response["status"], "claude_modes": claude.payg_modes}
+        return {**response, "claude_modes": claude.payg_modes}
 
 
 def _displayed() -> tuple[str | None, list[str]]:
@@ -59,6 +59,7 @@ def _displayed() -> tuple[str | None, list[str]]:
         ("payg-pass", "claude:opus[1m]/medium（従量課金）", "claude", ["only"]),
         ("all-recorded", "claude:opus[1m]/medium", "claude", ["exclude"]),
         ("connection-limit", "claude:opus[1m]/medium", "claude", ["all"]),
+        ("connection-limit-recorded", "claude:opus[1m]/medium", "claude", ["all"]),
     ],
 )
 @pytest.mark.asyncio
@@ -87,6 +88,9 @@ async def test_display_names_the_candidate_the_start_uses(
         _record(_CODEX, "usageLimitExceeded")
     else:
         candidates = [_CODEX, _CLAUDE]
+        if scenario == "connection-limit-recorded":
+            candidates.append(("claude", "sonnet[1m]", "medium"))
+            _record(_CLAUDE, "429:five_hour")
         monkeypatch.setenv(connection_limit.ENV, "claude:subscription")
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
     _atk_config.save_mutable_settings(settings)
@@ -95,6 +99,8 @@ async def test_display_names_the_candidate_the_start_uses(
     started = await _start(tmp_path)
 
     assert displayed == expected_next
+    if scenario == "connection-limit-recorded":
+        assert started["model"] == _CLAUDE[1]
     assert (started["engine"], started["status"]) == (expected_engine, "running")
     assert started["claude_modes"] == expected_modes
     assert supervisor_audit._execution_exhausted(0.0) is False  # noqa: SLF001

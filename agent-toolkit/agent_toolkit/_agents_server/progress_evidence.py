@@ -104,11 +104,10 @@ def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment |
     selected = record.get("wis", [])
     if not isinstance(selected, list) or not all(isinstance(name, str) and DATED_NAME.fullmatch(name) for name in selected):
         return None
-    allocation = lane_records.allocation(dict(record))
     return _LaneAssignment(
         lane_records.display_lane(record),
         pathlib.Path(record["common_dir"]).resolve(),
-        frozenset(allocation["remaining_wis"]),
+        frozenset(lane_records.held_wis(record)),
         record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
         record.get("lane_started_at"),
     )
@@ -153,14 +152,11 @@ def assignments(
         owner, live = progress_coverage(
             session_id, activity=result.last_activity, sessions=result.session_rows, environment=environment
         )
+    if live is None and not _managed_workers():
+        live = {}
     result.complete = live is not None
     if live is None:
         result.missing = "担当の稼働の記録を読めない" if session_id else "オーケストレーターの会話を1つに決められない"
-    if live is None and not _managed_workers():
-        live = {}
-        result.complete = settled = True
-    else:
-        settled = False
     agents: list[RunnerAgent] = []
     unread = None
     try:
@@ -195,7 +191,6 @@ def assignments(
         covered = _lane_reviews(assign, {session for _, session in result.lane_worktrees})
         if live.keys() - covered_records - grants.keys() - covered:
             result.complete = False
-    result.complete |= settled
     _runner_agents(assign, agents)
     if unread is not None:
         result.complete, result.missing = False, unread

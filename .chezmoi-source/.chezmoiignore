@@ -1,4 +1,7 @@
 *___*
+{{ if osIsAbs (env "CLAUDE_CONFIG_DIR") }}
+.claude
+{{ end }}
 
 # OSに合わない設定と後処理をスキップ（run scriptはプレフィックス除去後の名前）
 {{ if eq .chezmoi.os "windows" }}

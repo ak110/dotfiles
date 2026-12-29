@@ -364,10 +364,15 @@ export function renderEntries(warnings = [], announce = false) {
   refreshCooldownDisplays();
   renderPagination();
   renderEffectiveConditions();
-  renderListWarnings(warnings.map(item => diagnostic(
-    'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
-    withNextAction(`一覧から除外したファイル: ${item.reason}`, item.next_action)
-  )));
+  renderListWarnings(warnings.map(item => {
+    const target = item.path || `${WI_ROOT} / ${item.state}/${item.filename}`;
+    const reason = item.reason.replace(`: ${target}`, '');
+    const action = item.next_action?.replace(target, item.unreadable_directory ? 'このディレクトリ' : 'このファイル');
+    return diagnostic('WI', SERVE_HOST, target, withNextAction(reason, action));
+  }));
+  if (!warnings.length && byId('list-warning-box').contains(focused)) {
+    (list.querySelector('.entry-select') || emptyListTarget()).focus();
+  }
   if (pressedEmptyAction && !focused.checkVisibility()) byId('search-input').focus();
   if (announce) {
     byId('result-status').textContent = wiState.entries.length ? `${wiState.entries.length}件を表示` : '一致する項目はありません';

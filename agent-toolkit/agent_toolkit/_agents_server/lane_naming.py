@@ -6,7 +6,7 @@ import typing
 from collections.abc import Mapping
 
 from agent_toolkit._atk import lane_records
-from agent_toolkit._common import json_file, wi_layout
+from agent_toolkit._common import agents_db, json_file, session_registry, wi_layout
 
 OWNER_RECORD_INPUT = "所有登録"
 
@@ -62,15 +62,44 @@ def role_label(cwd: str, role: str, inputs: Mapping[str, str]) -> str | None:
     return f"{lane}-{role}" if lane_records.LANE_SLOT.fullmatch(lane) else None
 
 
-_NUMBERED = re.compile(r"lane-[0-9]{2}-(?P<name>.+)")
+_NUMBERED = re.compile(r"(?:improvement-)?lane-[0-9]{2}-(?P<name>.+)")
 
 
-def write_label(cwd: str, explicit: str | None = None) -> str | None:
+def caller_in_same_lane(
+    cwd: str,
+    caller_session_id: str | None,
+    *,
+    caller_cwd: str | None = None,
+    delegated: bool = False,
+) -> bool:
+    target = lane_record(cwd)
+    if target is None:
+        return False
+    target_key = target.get("record_path") or target.get("lane")
+    source_cwd = _session_cwd(caller_session_id) if caller_session_id else None
+    if source_cwd is None and delegated and caller_cwd:
+        source_cwd = caller_cwd
+    if not source_cwd:
+        return False
+    caller_lane = lane_record(source_cwd)
+    return caller_lane is not None and (caller_lane.get("record_path") or caller_lane.get("lane")) == target_key
+
+
+def _session_cwd(session_id: str) -> str | None:
+    if (seat := agents_db.seat(session_id)) is not None and (row := agents_db.read(seat)) is not None:
+        cwd = row.get("cwd")
+        if isinstance(cwd, str) and cwd:
+            return cwd
+    info = session_registry.resolve(session_id).resume_info
+    return info.cwd if info is not None and info.cwd else None
+
+
+def write_label(cwd: str, explicit: str | None = None, *, caller_in_same_lane: bool = False) -> str | None:
     record = lane_record(cwd)
     if record is None or _is_wi_name(explicit):
         return explicit
     if not explicit:
-        return label(record, WRITE_ROLE)
+        return None if caller_in_same_lane else label(record, WRITE_ROLE)
     numbered = _NUMBERED.fullmatch(explicit)
     return label(record, numbered["name"] if numbered is not None else explicit)
 

@@ -252,6 +252,12 @@ def _actual_request(request: object, operation: _Operation) -> operation_approva
     return {**request, **operation}
 
 
+def _still_pending(state: dict, key: str, request: operation_approvals.OperationRequest) -> bool:
+    pending = state.get(_PENDING)
+    denial = pending.get(key) if isinstance(pending, dict) else None
+    return isinstance(denial, dict) and denial.get("revoked") is not True and denial.get("request") == request
+
+
 def pretooluse(payload: dict[str, Any]) -> Authorization | None:
     if payload.get("agent_id") is not None or delegated_session.is_delegated(os.environ):
         return None
@@ -324,7 +330,8 @@ def pretooluse(payload: dict[str, Any]) -> Authorization | None:
                 direct_now = state_now.get(_DIRECT)
                 current = direct_now.get(key) if isinstance(direct_now, dict) else None
                 if (
-                    not isinstance(current, dict)
+                    not _still_pending(state_now, key, request)
+                    or not isinstance(current, dict)
                     or not isinstance(current.get("metadata"), dict)
                     or current.get("question") != saved["question"]
                     or current.get("answer") != saved["answer"]
@@ -439,26 +446,20 @@ def _consume_uwi(
                     return None
                 frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter(metadata, body))
                 mutation.commit("chore: 操作承認を消費する", [str(path.relative_to(root))])
-            grant_ongoing = not legacy and metadata["operation_approval"].get("state") == "approved"
 
-            def remember(
-                state: dict,
-                request_value: operation_approvals.OperationRequest = request,
-                source_name: str = path.name,
-                ongoing: bool = grant_ongoing,
-            ) -> dict:
-                _remember_use(
-                    state,
-                    key,
-                    payload,
-                    request_value,
-                    source=source_name,
-                    ongoing=ongoing,
-                )
-                return state
+                def remember(
+                    state: dict,
+                    request_value: operation_approvals.OperationRequest = request,
+                    source_name: str = path.name,
+                    ongoing: bool = not legacy and metadata["operation_approval"].get("state") == "approved",
+                ) -> dict | None:
+                    if not _still_pending(state, key, request_value):
+                        return None
+                    _remember_use(state, key, payload, request_value, source=source_name, ongoing=ongoing)
+                    return state
 
-            if not update_state(session, remember):
-                return Authorization(context="承認の消費を実行記録へ対応付けられないため、通常の権限確認へ戻す。")
+                if not update_state(session, remember):
+                    return Authorization(context="承認の消費を実行記録へ対応付けられないため、通常の権限確認へ戻す。")
             return Authorization(
                 allow=True,
                 context=(

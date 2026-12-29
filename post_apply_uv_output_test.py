@@ -25,8 +25,11 @@ _ERROR = "error: cannot install the tool"
 @pytest.mark.linux_vm
 @pytest.mark.windows
 @pytest.mark.parametrize("shell", ["bash", "powershell"])
-@pytest.mark.parametrize(("code", "save"), [(0, True), (19, True), (0, False), (19, False), (130, True), (130, False)])
-def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) -> None:
+@pytest.mark.parametrize(
+    ("code", "save", "missing"),
+    [(code, save, False) for code in (0, 19, 130) for save in (True, False)] + [(19, True, True)],
+)
+def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool, missing: bool) -> None:
     if code == 130 and os.name == "nt":
         pytest.skip("隔離したPOSIX前景プロセス群へのSIGINTを使う")
     powershell = shell == "powershell"
@@ -132,15 +135,20 @@ function Invoke-DesktopCommanderMcpStart {
             installer.write_text("param([string]$Documents)\n", encoding="utf-8-sig")
         if os.name != "nt":
             rendered = POSIX_UPDATE_STAGE_JOB + rendered.removeprefix("\ufeff")
-        rendered = rendered.replace(".local\\bin\\dotfiles-post-apply.exe", ".local\\bin\\consumer.ps1")
-        (binary / "consumer.ps1").write_text("if ($env:DOTFILES_PYTOOLS_INSTALL_STATE -eq 'failed') { exit 23 }; exit 0\n")
-    else:
+        if not missing:
+            rendered = rendered.replace(".local\\bin\\dotfiles-post-apply.exe", ".local\\bin\\consumer.ps1")
+            (binary / "consumer.ps1").write_text("if ($env:DOTFILES_PYTOOLS_INSTALL_STATE -eq 'failed') { exit 23 }; exit 0\n")
+    elif not missing:
         consumer = binary / "dotfiles-post-apply"
         consumer.write_text('#!/bin/sh\n[ "$DOTFILES_PYTOOLS_INSTALL_STATE" != failed ] || exit 23\n')
         consumer.chmod(0o755)
     script = tmp_path / ("apply.ps1" if powershell else "apply.sh")
     script.write_text(rendered.removeprefix("\ufeff"), encoding="utf-8-sig" if powershell else "utf-8")
     state = tmp_path / "state"
+    if powershell and missing:
+        marker = state / "dotfiles/update-stopped/DesktopCommanderBridge"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
     log = state / "agent-toolkit" / ("uv-pytools-failed.log" if code else "uv-pytools.log")
     if not save:
         log.mkdir(parents=True)
@@ -175,7 +183,10 @@ function Invoke-DesktopCommanderMcpStart {
     stderr = (tmp_path / "stderr").read_text(encoding="utf-8")
     screen = result.stdout + stderr
     assert "Set-StrictMode:" not in screen
-    if code == 130:
+    if missing:
+        assert result.returncode == 1, screen
+        assert "dotfiles-post-apply" in stderr and "uv tool install" in stderr and "update-dotfiles" in stderr
+    elif code == 130:
         assert result.returncode == 130, screen
         assert stderr.count(_LAST_WARNING) == 1
         lines.append(_LAST_WARNING)
@@ -184,7 +195,10 @@ function Invoke-DesktopCommanderMcpStart {
     assert (state / "dotfiles/pytools.hash").exists() is (not code)
     if powershell:
         calls = tmp_path / "calls"
-        assert not calls.exists()
+        if missing:
+            assert calls.read_text(encoding="utf-8").splitlines() == ["resume"]
+        else:
+            assert not calls.exists()
         assert not (state / "dotfiles/update-stopped/DesktopCommanderBridge").exists()
     if powershell and sys.platform == "linux":
         for edition in ("WindowsPowerShell", "PowerShell"):

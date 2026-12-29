@@ -291,6 +291,7 @@ async def _open_page_with_undecided_first_item(
                 """window.pageNotices = [];
                 ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
                   window.pageNotices.push(options.body);
+                  window.pageTag = options.tag;
                 };"""
             )
             await _observe_screen_requests(page)
@@ -352,6 +353,7 @@ async def test_unsubscribing_shows_the_item_left_to_web_push(
         decide.set()
         await page.wait_for_function("window.pageNotices.length > 0")
         assert await page.evaluate("window.pageNotices") == [item]
+        assert await page.evaluate("window.pageTag")
 
 
 @pytest.mark.asyncio(loop_scope="session")

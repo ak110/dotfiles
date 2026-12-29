@@ -2,6 +2,26 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
+## agent-basics/skills/coding-standards/references/github-actions.md：検証・依存・CIと公開の設計：2026年12月29日
+
+GitHub.comの[ワークフロー構文](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsparallel)で`parallel`・`background`・`wait`の待ち方と複合アクションの制約を確かめた。
+Linuxのactionlint 1.7.12は、次の入力に構文の診断を3件出し、未定義のプロパティは`background`の行に続く`run`だけで検出した。
+再検証では`actionlint -version`を確かめ、次の内容を`actionlint -oneline -`の標準入力へ渡して両方の`run`の診断を比べる。
+
+```yaml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - parallel:
+          - run: echo "${{ github.invalid_field }}"
+      - id: prep
+        background: true
+        run: echo "${{ github.invalid_field }}"
+      - wait: prep
+```
+
 ## agent-toolkit/skills/publish-changes/SKILL.md：CI失敗の証拠と対処：2026年10月1日
 
 2026年10月1日、LinuxのGitHub CLI 2.101.0で`ak110/dotfiles`を対象に確認した。

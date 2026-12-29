@@ -7,7 +7,7 @@ from agent_toolkit._atk import git_sync, outcome, wi_save
 from agent_toolkit._atk.wi import archive, filenames, frontmatter, sync
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command
 
@@ -68,7 +68,11 @@ def save_interrupted(notes: Path) -> None:
         return
     try:
         saved = _save(notes, months)
-    except ValueError, TypeError:
+    except (ValueError, TypeError) as error:
+        outcome.report_warning(
+            f"前の操作で残ったWIの変更を保存できません: {error}",
+            next_action=for_error(error, known="private-notesのGit履歴と退避台帳を比較し、破損した台帳を復旧してください"),
+        )
         return
     if saved:
         names = "、".join(sorted(saved))
@@ -82,10 +86,14 @@ def _save(notes: Path, months: set[str]) -> set[str]:
     settled = resolve_duplicates(notes, months)
     saved: set[str] = set()
     for month in months:
-        previous = command.run(["show", f"HEAD:wi-archive/{month}.json"], notes, capture_output=True)
+        revision = f"HEAD:wi-archive/{month}.json"
+        previous = command.run(["show", revision], notes, capture_output=True)
         if previous.returncode:
             continue
-        before = wi_archive.decode(previous.stdout, month)
+        try:
+            before = wi_archive.decode(previous.stdout, month)
+        except (ValueError, TypeError, RecursionError) as error:
+            raise ValueError(f"{revision}: {error}") from error
         after = {name: item for name, item in wi_archive.records(notes).items() if name[:6] == month}
         saved |= {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
     names = settled | saved

@@ -127,12 +127,12 @@ def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str,
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
     notes = locations.private_notes_root()
-    for path, repo, text, state, _ in entries.iter_entries(
+    for path, _, text, state, _ in entries.iter_entries(
         notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True, archive_states=()
     ):
         data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
         branch = str(data.get("merge_branch") or "").strip()
-        if branch and branches.effective(text, repo, registry) in {None, base_branch}:
+        if branch and branches.effective(text, repository, registry) in {None, base_branch}:
             groups.setdefault(branch, []).append((path.name, state, text))
     return groups
 
@@ -159,7 +159,7 @@ def _read_watched(
         if not branch or row.kind != WI_TYPE_AWI:
             continue
         repo = parse_target_repo(row.text)
-        if matcher.matches(repo) and branches.effective(row.text, repo, registry) in {None, base_branch}:
+        if matcher.matches(repo) and branches.effective(row.text, repository, registry) in {None, base_branch}:
             groups.setdefault(branch, []).append((row.path.name, row.state, row.text))
     return groups
 
@@ -201,14 +201,18 @@ def _waits(groups: dict[str, list[tuple[str, str, str]]], index: entry_index.Ent
     return {name: reasons.get(name, "まだ始められない") for name in names if name not in ready}
 
 
-def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str, str, str]], tip: str) -> str | None:
+def _unfit_reason(
+    tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str, str, str]], tip: str, *, landed: bool
+) -> str | None:
     notes = locations.private_notes_root()
     for name, _, text in rows:
-        if copies := conflict_copy.pending(notes, name):
+        if not landed and (copies := conflict_copy.pending(notes, name)):
             kept = "、".join(copies)
             return f"{name}: 変更の写しが添付に残る（{kept}）。{conflict_copy.next_action(name, copies)}"
-        if (problem := lane_merge_preflight.problem(name, text, tree, base_branch)) is not None:
+        if (problem := lane_merge_preflight.problem(name, text, tree, base_branch, landed=landed)) is not None:
             return problem.reason
+        if landed:
+            continue
         recorded = _recorded_head(text)
         if recorded is None:
             return f"{name}: レビューを通した先端（`先端: <完全OID>`の行）が本文にない"
@@ -244,13 +248,12 @@ def queue(tree: pathlib.Path, base_branch: str | None) -> Queue:
         recorded = {_recorded_head(text) for _, _, text in rows}
         head = recorded.pop() if len(recorded) == 1 else None
         landed = head is not None and _contains(tree, branch, head, base, tips)
-        if not landed:
-            if waits := [f"{name}（{blocked[name]}）" for name in names if name in blocked]:
-                result["waiting"].append({"branch": branch, "wis": names, "reason": f"待ちがある: {'、'.join(waits)}"})
-                continue
-            if (reason := _unfit_reason(tree, base_branch, rows, tips.get(branch, ""))) is not None:
-                result["unfit"].append({"branch": branch, "wis": names, "reason": reason})
-                continue
+        if not landed and (waits := [f"{name}（{blocked[name]}）" for name in names if name in blocked]):
+            result["waiting"].append({"branch": branch, "wis": names, "reason": f"待ちがある: {'、'.join(waits)}"})
+            continue
+        if (reason := _unfit_reason(tree, base_branch, rows, tips.get(branch, ""), landed=landed)) is not None:
+            result["unfit"].append({"branch": branch, "wis": names, "reason": reason})
+            continue
         assert head is not None
         texts = [text for _, _, text in rows]
         result["entries"].append(
