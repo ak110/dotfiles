@@ -204,7 +204,7 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
         metavar="STATE",
         action="append",
         default=None,
-        help="対象状態（--all指定時はカンマ区切りまたは反復で複数指定可、省略時はactive。個別指定ではhold/return-to-inbox/rmの遷移元状態を指定する）。",
+        help="対象状態（--all指定時はカンマ区切りまたは反復で複数指定可、省略時はactive。個別指定ではコマンドが受け付ける遷移元の状態を1つ指定する）。",
     )
     parser.add_argument(
         "--answered",

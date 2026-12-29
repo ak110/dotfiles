@@ -168,7 +168,7 @@ def _apply_transition(
         assert parsed is not None
         data, body = parsed
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
-            body = _wi_entries.without_last_result_section(body)
+            body = _wi_entries.without_last_result_section(body, entry_type=data.get("type"))
             # 閉じた時の、返事のない投稿の印を外す。読まれていないエージェントの返事の印は残す。 pyfltr: allow-comment(判断の理由)
             if _uwi_thread.leaves_user_post_unanswered(body):
                 data.pop("unconfirmed_reply", None)

@@ -40,7 +40,9 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
         week = payg_budget.week_start_jst(current)
         budget = payg_budget.parse_budget(raw[engine])
         amount = usage[engine] if week.day == 22 else 0.0
-        return payg_budget.PaygBudgetStatus(engine, raw[engine], budget, budget is None, amount, week, False)
+        return payg_budget.PaygBudgetStatus(
+            engine, raw[engine], budget, budget is None, amount, week, False, usage_measured=True
+        )
 
     monkeypatch.setattr(config, "payg_budget_status", snapshot)
 

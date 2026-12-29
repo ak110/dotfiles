@@ -145,6 +145,7 @@ def _claude_usages(
 
 
 class _NormalizedUsage(TypedDict):
+    codex_service_tier: str | None
     input_tokens: int
     cache_creation_input_tokens: int
     cache_read_input_tokens: int
@@ -169,12 +170,14 @@ def _cumulative_token_delta(total: dict[str, Any], previous: dict[str, Any] | No
 def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = False) -> list[_UsageSample]:
     samples: list[_UsageSample] = []
     model = None
+    tier = None
     previous_total = None
     for line, entry in enumerate(entries):
         payload = entry.get("payload")
         if not isinstance(payload, dict):
             continue
         if entry.get("type") == "turn_context":
+            tier = payload.get("service_tier", payload.get("serviceTier"))
             value = payload.get("model")
             model = value if isinstance(value, str) else None
         count = token_count(payload) if is_codex_event(entry) else None
@@ -197,6 +200,7 @@ def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = F
         if not any(_number(value) for value in usage.values()):
             continue
         normalized: _NormalizedUsage = {
+            "codex_service_tier": tier if isinstance(tier, str) else None,
             "input_tokens": max(_number(usage.get("input_tokens")) - _number(usage.get("cached_input_tokens")), 0),
             "cache_creation_input_tokens": _number(usage.get("cache_write_input_tokens")),
             "cache_read_input_tokens": _number(usage.get("cached_input_tokens")),
@@ -232,7 +236,10 @@ def _price_usage(model: str | None, usage: Mapping[str, Any]) -> tuple[dict[str,
     tokens = {key: _number(usage.get(key)) for key in model_pricing.TOKEN_COMPONENTS}
     creation = usage.get("cache_creation")
     short_write = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
-    return tokens, model_pricing.response_price(model, tokens, short_write_tokens=short_write)
+    price = model_pricing.response_price(model, tokens, short_write_tokens=short_write)
+    if price is not None and usage.get("codex_service_tier") == "priority":
+        price *= model_pricing.CODEX_PRIORITY_MULTIPLIER
+    return tokens, price
 
 
 _ChargeIdentity = tuple[object, ...]
@@ -349,6 +356,7 @@ class ResponsePrice:
     short_write: int
     usd: float | None
     index: int
+    tier_recorded: bool = False
 
 
 def response_prices(engine: str, entries: list[dict[str, Any]]) -> Iterator[ResponsePrice]:
@@ -364,4 +372,13 @@ def response_prices(engine: str, entries: list[dict[str, Any]]) -> Iterator[Resp
         creation = (raw or {}).get("cache_creation")
         short = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
         short = min(short, tokens["cache_creation_input_tokens"])
-        yield ResponsePrice(moment, identity, model, tokens, short, price if raw else None, index)
+        yield ResponsePrice(
+            moment,
+            identity,
+            model,
+            tokens,
+            short,
+            price if raw else None,
+            index,
+            (raw or {}).get("codex_service_tier") is not None,
+        )

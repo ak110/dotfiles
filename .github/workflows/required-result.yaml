@@ -26,20 +26,29 @@ jobs:
     # 検査の失敗や取り消しでも必ず動かし、失敗にする。
     if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
-      # Linuxでは打ち切った初回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
+      # Linuxでは打ち切った回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
       # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
       - name: 打ち切った取得の残りを止める
         if: steps.checkout.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
         if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+      - name: 打ち切った取り直しの残りを止める
+        if: steps.checkout-retry.outcome == 'failure'
+        shell: bash
+        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
       - name: 必須checkの全実行結果確認
         env:

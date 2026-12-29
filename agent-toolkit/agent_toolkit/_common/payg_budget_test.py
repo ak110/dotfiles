@@ -93,7 +93,8 @@ def test_check_payg_budget_enforces_limit_unlimited_and_zero(monkeypatch: pytest
 
 @pytest.mark.parametrize("swap_locations", [False, True])
 @pytest.mark.parametrize(
-    ("copies", "expected"), [("prefix", 1.5), ("distinct_tails", 1.5), ("distinct_charges", 3), ("same_stamp", 3)]
+    ("copies", "expected"),
+    [("prefix", 1.5), ("distinct_tails", 1.5), ("distinct_charges", 3), ("same_stamp", 3), ("priority", 3)],
 )
 def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
     tmp_path: pathlib.Path, swap_locations: bool, copies: str, expected: float
@@ -112,6 +113,8 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
         }
 
     prefix = [{"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}}, sample(before, 150_000)]
+    if copies == "priority":
+        prefix[0]["payload"]["serviceTier"] = "priority"
     entries = [*prefix, sample(now, 50_000)]
     active = codex / "sessions" / "2026" / "11" / "28" / logfile
     archived = codex / "archived_sessions" / logfile
@@ -365,7 +368,8 @@ def _gemini_status(**changes: object) -> payg_budget.PaygBudgetStatus:
         ({"usage_measured": True, "reason": ""}, True, {"usage_state": "zero"}),
         ({"usage_measured": True, "reason": ""}, False, {"usage_state": "unknown"}),
         ({"reason": payg_budget.UNREADABLE_GEMINI_RESPONSE}, True, {"usage_state": "unknown"}),
-        ({"used_usd": 0.00001}, False, {"usage_state": "positive"}),
+        ({"used_usd": 0.00001}, False, {"usage_state": "unknown"}),
+        ({"used_usd": 0.00001, "usage_measured": True, "reason": ""}, True, {"usage_state": "positive"}),
         (
             {"reason": "agyの使用量を取得できません。"},
             False,

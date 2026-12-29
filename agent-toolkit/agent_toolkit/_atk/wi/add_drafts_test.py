@@ -299,18 +299,30 @@ def test_cli_retries_seven_unkeyed_drafts_without_saving_again(
         (True, ()),
         (False, ("--target-repo=github.com/example/other",)),
         (False, ("--depends-on=20261101-000000-001.md",)),
+        (False, ("--kind=feature",)),
+        (False, ("--priority=low",)),
+        (False, ("--from-wi",)),
         (False, ("--detailed",)),
         (False, ("--hold",)),
         (False, ("--cooldown-until=2099-01-01T00:00:00+00:00", "--cooldown-reason=上流の公開待ち")),
     ],
 )
-def test_unkeyed_retry_distinguishes_saved_data(
-    drafts: tuple[pathlib.Path, Callable[..., int]], body_changes: bool, options: tuple[str, ...]
+@pytest.mark.parametrize("keyed", [False, True])
+def test_retry_distinguishes_saved_data(
+    drafts: tuple[pathlib.Path, Callable[..., int]], body_changes: bool, options: tuple[str, ...], keyed: bool
 ) -> None:
     notes, add = drafts
-    draft = _unkeyed("A")
+    draft = _draft("A") if keyed else _unkeyed("A")
     assert add(draft) == 0
-    assert add(draft.replace("確認", "確証") if body_changes else draft, options=options) == 0
+    if options == ("--from-wi",):
+        options = (*options, _saved(notes)["A"][0])
+    second = draft.replace("確認", "確証") if body_changes else draft
+    if keyed and body_changes:
+        assert add(second) == 1
+        assert len(list(layout.iter_entry_paths(notes))) == 1
+        return
+    assert add(second, options=options) == 0
+    assert add(second, options=options) == 0
     assert len(list(layout.iter_entry_paths(notes))) == 2
 
 

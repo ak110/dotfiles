@@ -685,7 +685,17 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
     monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", str(profile / "platformdirs-local"))
     monkeypatch.setenv("APPDATA", str(profile / "AppData" / "Roaming"))
     monkeypatch.setenv("HERDR_HOME", str(profile / ".herdr"))
-    monkeypatch.setenv("HERDR_INSTALL_DIR", str(profile / "herdr-bin"))
+    parent_settings = {
+        "HERDR_INSTALL_DIR",
+        "CLAUDE_CONFIG_DIR",
+        "MISE_DATA_DIR",
+        "MISE_CONFIG_DIR",
+        "PNPM_HOME",
+        "AGENT_TOOLKIT_NEW_SETTING",
+        "AGENT_TOOLKIT_PRIVATE_NOTES",
+    }
+    for name in parent_settings:
+        monkeypatch.setenv(name, str(profile / name))
     observations: list[tuple[dict[str, str], pathlib.Path, pathlib.Path]] = []
 
     def runner(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -729,7 +739,10 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
             uv_name = "uv.exe" if platform_name == "windows" else "uv"
             assert (shared_bin / uv_name).is_file()
             assert env["HERDR_HOME"] == str(home / ".herdr")
-            assert "HERDR_INSTALL_DIR" not in env
+            assert parent_settings.isdisjoint(env)
+            for name in parent_settings:
+                with pytest.raises(upgrade.UpgradeCheckError, match=name):
+                    upgrade.verify_upgrade_environment(runner_temp.resolve(), {**env, name: str(profile)}, platform_name)
             launcher, codex_visible = _resolve_consumer_paths(monkeypatch, env, platform_name)
             assert codex_visible == codex_bin
             if platform_name == "windows":

@@ -28,16 +28,23 @@ def _common_jobs() -> dict[str, dict[str, object]]:
 def test_checkout_stops_the_first_attempt_and_retries_with_the_same_inputs_after_a_timeout() -> None:
     for path in (REPO_ROOT / ".github/workflows").glob("*.y*ml"):
         for name, raw in workflow_jobs(load_workflow_file(path.name)).items():
-            steps = workflow_steps(workflow_mapping(raw))
+            job = workflow_mapping(raw)
+            steps = workflow_steps(job)
             checkouts = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/checkout@")]
             if not checkouts:
                 continue
-            assert checkouts == [0, 2], (path, name)
-            first, stop, retry = steps[:3]
-            assert (first["timeout-minutes"], retry["timeout-minutes"]) == ("1", "3")
-            assert first["continue-on-error"] == "true" and "continue-on-error" not in retry
-            assert "if" not in first and stop["if"] == retry["if"] == f"steps.{first['id']}.outcome == 'failure'"
-            assert first["uses"] == retry["uses"] and first.get("with") == retry.get("with")
+            assert checkouts == [0, 2, 4], (path, name)
+            first, stop1, second, stop2, third = steps[:5]
+            assert (first["timeout-minutes"], second["timeout-minutes"], third["timeout-minutes"]) == ("1", "1", "3")
+            assert first["continue-on-error"] == "true" and second["continue-on-error"] == "true"
+            assert "continue-on-error" not in third
+            assert "if" not in first
+            assert stop1["if"] == second["if"] == f"steps.{first['id']}.outcome == 'failure'"
+            assert stop2["if"] == third["if"] == f"steps.{second['id']}.outcome == 'failure'"
+            assert stop1["run"] == stop2["run"]
+            assert first["uses"] == second["uses"] == third["uses"]
+            assert first.get("with") == second.get("with") == third.get("with")
+            assert int(str(job["timeout-minutes"])) >= 7, (path, name)
 
 
 @pytest.mark.skipif(not Path("/proc").is_dir(), reason="procfsのあるOSだけで動く")
@@ -135,7 +142,7 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
         for name, job in {**jobs, **lint}.items()
         for step in workflow_steps(workflow_mapping(job))
         if "if" in step
-        and step["if"] != "steps.checkout.outcome == 'failure'"
+        and step["if"] not in {"steps.checkout.outcome == 'failure'", "steps.checkout-retry.outcome == 'failure'"}
         and not re.match(r"\$\{\{ (?:failure|!cancelled)\(\)(?! && inputs)", str(step["if"]))
     }
     marker = "共通CI比較元: ${{ inputs.compare_base }} (attempt ${{ github.run_attempt }})"
@@ -325,18 +332,17 @@ def test_every_junit_xml_is_annotated_on_failure() -> None:
 def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dict[str, object]) -> None:
     lint = yaml.load((REPO_ROOT / ".github/workflows/python-lint.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     jobs = {**workflow_jobs(workflow_data), **workflow_jobs(lint)}
-    installs = {"./.github/actions/prepare-python-check", "./.github/actions/ci-browser-e2e"}
     found = set()
     for name, value in jobs.items():
         job = workflow_mapping(value)
         steps = workflow_steps(job) if "steps" in job else []
-        sync = next((i for i, step in enumerate(steps) if step.get("uses") in installs), None)
+        sync = next((i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/prepare-python-check"), None)
         if sync is None:
             continue
         found.add(name)
         assert "--tmpfs /opt/pytest-env:exec,size=3g" in str(workflow_mapping(job["container"])["options"]), name
         assert "ln -s /opt/pytest-env .venv" in [step.get("run") for step in steps[:sync]], name
-    assert found == {"pytest-root", "pytest-toolkit", "browser-e2e-shards", "interleaving", "python-lint-other"}
+    assert found == {"pytest-root", "pytest-toolkit", "interleaving", "python-lint-other"}
 
 
 def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
@@ -348,10 +354,11 @@ def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
+    assert job["runs-on"] == "ubuntu-latest" and "container" not in job
     run = next(step for step in workflow_steps(job) if step.get("uses") == "./.github/actions/ci-browser-e2e")
     run_seconds = int(str(run["timeout-minutes"])) * 60
     assert 120 + 475 / 0.72 + 7 <= run_seconds <= 16 * 60
-    assert int(str(job["timeout-minutes"])) * 60 >= 365 + 120 + 475 / 0.72 + 7
+    assert int(str(job["timeout-minutes"])) * 60 >= 5 * 60 + 365 + 120 + 475 / 0.72 + 7
 
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
@@ -399,6 +406,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert summary["continue-on-error"] == "true"
     assert summary["if"] == "${{ !cancelled() }}"
     values = workflow_mapping(summary["env"])
+    assert values["UV_STATUS"] == "${{ steps.uv.outcome }}"
     assert values["DEPENDENCY_STATUS"] == "${{ steps.dependencies.outcome }}"
     assert values["CHROMIUM_STATUS"] == "${{ steps.chromium.outcome }}"
     assert values["JUNIT_ID"] == "${{ steps.junit.outputs.artifact-id }}"
@@ -440,7 +448,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert command.index("--junitxml=") < command.index('[[ -f "$junit" ]]') < command.index('echo "junit=$junit"')
     for step in steps[vm_tests + 1 : vm_tests + 3]:
         assert "steps.vm-tests.outputs.junit != ''" in str(step["if"])
-    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 4 * 60 + 45 + 2 * 60 + 5 * 60 + 120
+    assert int(str(job["timeout-minutes"])) * 60 >= 5 * 60 + 6 * 60 + 4 * 60 + 45 + 2 * 60 + 5 * 60 + 120
 
 
 def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:

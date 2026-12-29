@@ -1,13 +1,14 @@
 import datetime
 import pathlib
 import shlex
+import subprocess
 from collections.abc import Callable
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.wi import alerts, entries, frontmatter
+from agent_toolkit._atk.wi import alerts, entries, frontmatter, public_post_alerts
 from agent_toolkit._atk.wi.alerts_test import _forge_responses, _prepare_alert_cli, _saved_awis_by_heading
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_mutations_support import _init_notes_with_origin
@@ -169,7 +170,15 @@ def test_import_refreshes_and_publishes_shared_queue(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-def test_configured_alerts_continue_after_a_failed_repository(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("save_failure", [False, True])
+def test_configured_alerts_continue_after_a_failed_repository(monkeypatch, tmp_path, capsys, save_failure):
+    checked = []
+
+    def check_posts(*_args):
+        checked.append("posts")
+        return True
+
+    monkeypatch.setattr(public_post_alerts, "check", check_posts)
     repo, _ = _prepare_alert_cli(monkeypatch, tmp_path)
     other = git_repository.init_repository(tmp_path / "other", origin="https://github.com/owner/other.git")
     settings = {
@@ -189,6 +198,8 @@ def test_configured_alerts_continue_after_a_failed_repository(monkeypatch, tmp_p
 
     def check(_notes, repo_id, _local, *, branch, include_repository_alerts, failures, **_kwargs):
         calls.append((repo_id, branch, include_repository_alerts))
+        if save_failure and branch == "main":
+            raise subprocess.CalledProcessError(1, ["git", "commit"])
         if branch == "release":
             failures.extend(["CI", "定期実行"])
         return alerts.AlertCheckResult(0, tuple(failures))
@@ -207,7 +218,11 @@ def test_configured_alerts_continue_after_a_failed_repository(monkeypatch, tmp_p
     assert "github.com/owner/other" in output.out and "Issue・PR取込=無効" in output.out
     assert "github.com/owner/off" not in output.err and "github.com/owner/remote" not in output.err
     retry = f"atk wi check-alerts --target-repo {shlex.quote(str(repo))} --forge auto"
+    assert checked == ["posts"] and "単価表" in output.out
     assert output.err.count(retry) == 1
+    if save_failure:
+        assert "commit" in output.err
+        return
     with pytest.raises(SystemExit) as retried:
         atk.main(shlex.split(retry)[1:])
     assert retried.value.code == 1

@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
     WI_MERGE_KEYS,
     WI_STATES,
+    WI_TYPE_UWI,
     WI_TYPES,
     normalized_wi_type,
     unrepairable_entry_next_action,
@@ -53,18 +54,14 @@ class CommitMetadata:
     subject: str
 
 
-def _split_thread_tail(body: str) -> tuple[str, str] | None:
-    marker = f"\n{_uwi_thread.THREAD_END_MARKER}\n"
-    index = body.rfind(marker)
-    if index < 0:
-        if body.endswith(f"\n{_uwi_thread.THREAD_END_MARKER}"):
-            return body, ""
+def _split_thread_tail(body: str, entry_type: object) -> tuple[str, str] | None:
+    if entry_type != WI_TYPE_UWI or (thread := _uwi_thread.parse_or_none(body)) is None:
         return None
-    return body[: index + len(marker)], body[index + len(marker) :]
+    return body.removesuffix(thread.tail), thread.tail
 
 
-def append_result_lines(body: str, additions: list[str]) -> str:
-    if (split := _split_thread_tail(body)) is not None:
+def append_result_lines(body: str, additions: list[str], *, entry_type: object = None) -> str:
+    if (split := _split_thread_tail(body, entry_type)) is not None:
         head, tail = split
         if not tail.strip():
             return head + "\n## 処理結果\n\n" + "\n".join(additions) + "\n"
@@ -89,8 +86,8 @@ def forget_landed_branch(data: dict[str, object]) -> None:
         data.pop(key, None)
 
 
-def without_last_result_section(body: str) -> str:
-    if (split := _split_thread_tail(body)) is not None:
+def without_last_result_section(body: str, *, entry_type: object = None) -> str:
+    if (split := _split_thread_tail(body, entry_type)) is not None:
         head, tail = split
         rest = without_last_result_section(tail.lstrip("\n")) if tail.strip() else ""
         return head + ("\n" + rest if rest.strip() else "")
@@ -144,7 +141,9 @@ def stamp_result(
         lines.append(_note_line(note))
     if answer_note:
         lines.append(f"- {answer_note}" if note else f"- メモ: {answer_note}")
-    write_entry_text(path, append_result_lines(body, lines))
+    metadata, content = parse_frontmatter(body) or ({}, body)
+    result = append_result_lines(content, lines, entry_type=metadata.get("type"))
+    write_entry_text(path, body.removesuffix(content) + result)
 
 
 def is_active(private_notes: pathlib.Path, name: str) -> bool:
@@ -172,6 +171,24 @@ def entry_type_from_metadata(path: pathlib.Path, metadata: Mapping[str, object])
         )
         sys.exit(2)
     return entry_type
+
+
+def scan_entry(path: pathlib.Path, text: EntryText) -> tuple[str, str | None] | None:
+    if text.parsed is None:
+        return "inbox", None
+    metadata, _ = text.parsed
+    kind = normalized_wi_type(metadata.get("type"))
+    if kind is None:
+        _outcome.report_warning(
+            f"frontmatterのtypeが不正または欠落しているため除外した: {path}",
+            next_action=unrepairable_entry_next_action(path.name),
+        )
+        return None
+    try:
+        return entry_state_of(path, text), kind
+    except ActionableError as error:
+        _outcome.report_warning(error.reason, next_action=error.next_action)
+        return None
 
 
 def iter_entries(
@@ -234,11 +251,12 @@ def iter_entries(
         )
         rows = heapq.merge(rows, archived, key=lambda row: row[0])
     for path, text in rows:
-        state = "inbox" if parse_frontmatter(text) is None else entry_state_of(path, text)
+        if (fields := scan_entry(path, text)) is None:
+            continue
+        state, actual_type = fields
         if state not in selected_states:
             continue
         target_repo = parse_target_repo(text)
-        actual_type = entry_type_of(path, text)
         if actual_type is not None and not matcher.matches(target_repo):
             continue
         if "all" not in entry_types and actual_type not in entry_types:

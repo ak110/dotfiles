@@ -227,6 +227,8 @@ def codex_weekly_window(
     profile: Mapping[str, Any],
 ) -> MatchedWindow | None:
     for window in _matching_windows(observed, profile, "codex"):
+        if window.get("scope", "all") != "all":
+            continue
         duration = finite_number(window.get("duration_seconds"))
         kind = str(window.get("window_id") or "")
         if duration == WEEK_SECONDS or "secondary" in kind or "weekly" in kind:

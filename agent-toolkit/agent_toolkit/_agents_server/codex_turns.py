@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import datetime
 import functools
 import logging
@@ -260,6 +261,7 @@ class CodexTurnsMixin:
                         turn=reply.correlation if reply is not None else f"turn-{session.turn_seq}",
                         model=session.model,
                         role=codex_connection.role_of(session.model_type),
+                        priority=decision.tier == "priority",
                         session_id=session.session_id,
                     )
                 )
@@ -279,9 +281,12 @@ class CodexTurnsMixin:
             delivered = True
             # `turn/completed`は`turn/start`の応答より先に処理されうるため、応答を待たない。
             # pyfltr: allow-comment(外部制約)
-            if payg is not None and reply is None:
-                payg.bind(session)
             fast_mode = params.get("serviceTier") == "priority"
+            if payg is not None:
+                if payg.turn.priority != fast_mode:
+                    payg.turn = dataclasses.replace(payg.turn, priority=fast_mode)
+                if reply is None:
+                    payg.bind(session)
             if reply is None:
                 self._mark_turn_start_sent(session, fast_mode=fast_mode)
             else:

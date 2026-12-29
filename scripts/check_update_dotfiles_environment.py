@@ -102,6 +102,15 @@ def _without_entries_under(path_value: str, base: pathlib.Path, kept: Sequence[p
     return os.pathsep.join(entry for entry in path_value.split(os.pathsep) if not (entry and is_excluded(entry)))
 
 
+def _parent_tool_settings(env: Mapping[str, str]) -> set[str]:
+    return {
+        name
+        for name in env
+        if name.startswith("AGENT_TOOLKIT_")
+        or name in {"CLAUDE_CONFIG_DIR", "MISE_DATA_DIR", "MISE_CONFIG_DIR", "PNPM_HOME", "HERDR_INSTALL_DIR", "NVM_DIR"}
+    }
+
+
 def isolated_environment(
     home: pathlib.Path, uv_executable: pathlib.Path, platform_name: str, verification_root: pathlib.Path
 ) -> dict[str, str]:
@@ -133,11 +142,7 @@ def isolated_environment(
         else []
     )
 
-    env.pop("HERDR_INSTALL_DIR", None)
-
-    env.pop("NVM_DIR", None)
-
-    for name in ("NPM_CONFIG_PREFIX", "npm_config_prefix"):
+    for name in _parent_tool_settings(env) | {"NPM_CONFIG_PREFIX", "npm_config_prefix"}:
         env.pop(name, None)
     visible_bins = [str(codex_bin), str(uv_target.parent)]
     if platform_name == "windows":
@@ -303,6 +308,11 @@ def require_inside(root: pathlib.Path, label: str, value: str | pathlib.Path) ->
 
 
 def verify_upgrade_environment(root: pathlib.Path, env: Mapping[str, str], platform_name: str) -> pathlib.Path:
+    foreign = _parent_tool_settings(env)
+    if env.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1":
+        foreign.discard("AGENT_TOOLKIT_PROCESS_LOOP_SESSION")
+    if foreign:
+        raise UpgradeCheckError(Check.DATA.explain(f"検証環境に親の設定が残っている: {', '.join(sorted(foreign))}"))
     names = ["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "UV_PYTHON_INSTALL_DIR", "UV_CACHE_DIR", "UV_TOOL_BIN_DIR"]
     if platform_name == "windows":
         names.extend(("LOCALAPPDATA", "APPDATA", "WIN_PD_OVERRIDE_LOCAL_APPDATA"))

@@ -60,6 +60,14 @@ def test_closed_bodies_are_read_once_while_active_and_dependency_bodies_stay_ava
     assert [name for name, row in second.items() if row[2]] == ["003", "007"]
 
 
+def test_committed_scan_skips_unknown_state(notes, capsys):
+    path = _write(notes, 8, "future")
+    git_repository.commit_all(notes, "未知の状態")
+    records = _summary(notes)
+    assert "008" not in records and records["007"][0] == "inbox"
+    assert path.name in capsys.readouterr().err
+
+
 def test_reopened_wi_is_read_from_the_new_content(notes: pathlib.Path) -> None:
     _summary(notes)
     _write(notes, 1, "inbox")

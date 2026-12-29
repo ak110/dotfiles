@@ -11,6 +11,8 @@ import sys
 import typing
 from collections.abc import Callable
 
+import markdown_it
+
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import wi_save
 from agent_toolkit._atk.environment import is_agent_environment
@@ -69,14 +71,28 @@ def _is_structural_line(line: str) -> bool:
     return not line or _TYPE_HEADING_RE.fullmatch(line) is not None or _REPO_HEADING_RE.fullmatch(line) is not None
 
 
-def _entry_boundaries(lines: list[str]) -> list[int]:
-    return [
+def _entry_candidates(lines: list[str]) -> set[int]:
+    return {
         index
-        for index, line in enumerate(lines)
-        if _ENTRY_HEADING_RE.fullmatch(line) is not None
-        and index + 1 < len(lines)
-        and lines[index + 1].removeprefix("\ufeff") == "---"
-    ]
+        for index, line in enumerate(lines[:-1])
+        if _ENTRY_HEADING_RE.fullmatch(line) and lines[index + 1].removeprefix("\ufeff") == "---"
+    }
+
+
+def _entry_boundaries(lines: list[str]) -> list[int]:
+    candidates = _entry_candidates(lines)
+    for token in markdown_it.MarkdownIt().parse("\n".join(lines) + "\n"):
+        if token.type != "fence" or token.map is None:
+            continue
+        start, end = token.map
+        hidden = candidates.intersection(range(start, end))
+        if hidden and token.content.count("\n") + 2 != end - start:
+            raise WebInputError(
+                Check.MISTAKE.explain(f"{start + 1}行目からのコードブロックが閉じておらず、WIの境界を判定できません"),
+                next_action="コードブロックを閉じてから再投入してください",
+            )
+        candidates.difference_update(hidden)
+    return sorted(candidates)
 
 
 def _validate_entry(name: str, raw_text: str) -> BatchEntry:
@@ -149,7 +165,7 @@ def _structure_error(lines: list[str], boundaries: list[int]) -> tuple[str, str]
 
 def is_show_batch_format(text: str) -> bool:
     lines = _normalized_lines(text)
-    return _structure_error(lines, _entry_boundaries(lines)) is None
+    return _structure_error(lines, sorted(_entry_candidates(lines))) is None
 
 
 def parse_show_batch(text: str, directory: pathlib.Path | None = None) -> list[BatchEntry]:
