@@ -91,12 +91,6 @@ _BULK_TRANSITION_SUBCOMMANDS = (
     "rm",
 )
 
-_SINGLE_ITEM_STATES: dict[str, tuple[str, ...]] = {
-    "hold": ("processing", "adopted", "rejected"),
-    "return-to-inbox": ("adopted", "rejected"),
-    "rm": ("inbox", "processing", "hold", "adopted", "rejected"),
-}
-
 
 def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
     if args.command != "wi" or args.wi_subcommand not in _BULK_TRANSITION_SUBCOMMANDS:
@@ -119,9 +113,12 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
     if args.skip_pull:
         args.subparser.error("--skip-pullは--allとともに指定してください。")
     status_explicit = getattr(args, "_status_explicit", args.status != ["active"])
-    allowed_single = _SINGLE_ITEM_STATES.get(args.wi_subcommand)
+    action = "remove" if args.wi_subcommand == "rm" else args.wi_subcommand
+    allowed_single = _wi_constants.TRANSITION_EXPLICIT_STATES.get(action)
     if allowed_single is not None and status_explicit:
         if len(args.status) == 1 and args.status[0] in allowed_single:
+            if getattr(args, "if_inbox", False) and args.status[0] != "inbox":
+                args.subparser.error("--if-inboxと--state holdは同時に指定できません。")
             args.state = args.status[0]
             args.status = ["active"]
             status_explicit = False

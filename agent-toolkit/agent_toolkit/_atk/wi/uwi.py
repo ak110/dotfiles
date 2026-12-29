@@ -233,7 +233,7 @@ def _post_user_answer(
             if not allow_clear:
                 raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
             posts.pop()
-        elif answer.strip("\n") == editable.body:
+        elif answer.strip() == editable.body:
             if attachment_changes is None:
                 return False
         else:

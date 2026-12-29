@@ -248,7 +248,7 @@ def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dic
     for path in iter_entry_paths(private_notes):
         try:
             text = normalize_newlines(path.read_bytes().decode("utf-8"))
-        except OSError:
+        except OSError, UnicodeDecodeError:
             continue
         if WI_STATE_PROCESSING not in text.partition("\n---\n")[0]:
             continue

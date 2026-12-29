@@ -23,6 +23,25 @@ from agent_toolkit._testing.wi_mutations_transitions_support import _TERMINAL_DI
 from agent_toolkit.atk_test import _FIXED_DT, _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 
+@pytest.mark.parametrize(
+    ("action", "state", "target", "option"),
+    [
+        ("start-processing", "hold", "processing", "--user-instruction"),
+        ("adopt", "hold", "adopted", "--note=終了"),
+        ("reject", "hold", "rejected", "--note=終了"),
+        ("reject", "inbox", "rejected", "--note=終了"),
+    ],
+)
+def test_named_transition_with_state(action, state, target, option, tmp_path, monkeypatch):
+    notes = _setup_notes(tmp_path)
+    path = _place_awi(notes, "entry.md", state)
+    _disable_transition_git(monkeypatch)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", action, path.name, "--state", state, option], home=tmp_path)
+    assert result.value.code == 0
+    assert entry_state_of(path) == target
+
+
 def test_flat_awi_operations_are_public(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "entry.md")
@@ -76,7 +95,9 @@ def test_reopening_keeps_records_appended_before_the_result(
     following: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "entry.md", body=f"要求\n\n## 処理結果\n\n- 観測の記録\n{following}")
+    path = _write_awi_file(
+        notes, "entry.md", body=f"要求\n\n~~~\n<!-- atk-uwi-thread-end -->\n~~~\n\n## 処理結果\n\n- 観測の記録\n{following}"
+    )
     _disable_transition_git(monkeypatch)
     before = path.read_text(encoding="utf-8")
 
@@ -84,6 +105,7 @@ def test_reopening_keeps_records_appended_before_the_result(
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", *argv], home=tmp_path)
         assert exc_info.value.code == 0
+        assert path.read_text(encoding="utf-8").count("## 処理結果") == 1
 
     assert path.read_text(encoding="utf-8").rstrip("\n") == before.rstrip("\n")
 

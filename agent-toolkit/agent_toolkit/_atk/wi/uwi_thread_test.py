@@ -218,7 +218,7 @@ def test_approval_follows_latest_user_post_after_latest_question(notes: pathlib.
     assert _approval_matches(path), "許可の後の返事は承認を保つ"
     uwi_module.answer_uwi(notes, filename=path.name, answer="やはり止めてください")
     assert not _approval_matches(path), "許可の後の別の投稿で最新が有効になる"
-    uwi_module.answer_uwi(notes, filename=path.name, answer="許可する")
+    uwi_module.answer_uwi(notes, filename=path.name, answer=" \t許可する\t ")
     assert _approval_matches(path), "別の投稿の後の許可は最新の投稿として承認になる"
     assert _consume(path), "最後の許可で1回消費できる"
     assert not _approval_matches(path), "消費済みの承認は残らない"
