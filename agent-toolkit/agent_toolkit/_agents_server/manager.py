@@ -47,8 +47,6 @@ def _drop_reserved_resume(session: SessionState) -> None:
 
 
 class AgentsServerManager(manager_send.ManagerSend):
-    _close_task: asyncio.Task[None] | None = None
-
     async def __aenter__(self) -> Self:
         return self
 

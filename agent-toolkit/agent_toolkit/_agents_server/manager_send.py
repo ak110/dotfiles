@@ -317,7 +317,7 @@ class ManagerSend(manager_start.ManagerStart):
                     if changed is not None:
                         await changed.wait()
                     else:
-                        await asyncio.shield(pending.task)
+                        await asyncio.wait({pending.task})
                     continue
                 return cast(manager_types.Delivered, await self._resume_response(pending, ticket))
             if (resume_state := self.expired_sessions.get(session_id)) is not None:

@@ -325,13 +325,13 @@ class CliTurnManager:
         errors: list[Exception] = [
             error for task in tasks if not task.cancelled() and isinstance(error := task.exception(), Exception)
         ]
+        for task in tasks:
+            self._tasks.discard(task)
+            self._task_sessions.pop(task, None)
         if errors:
             for error in errors[1:]:
                 errors[0].add_note(f"停止時の別の失敗: {error!r}")
             raise errors[0]
-        for task in tasks:
-            self._tasks.discard(task)
-            self._task_sessions.pop(task, None)
 
     def _forget_task(self, task: asyncio.Task[Any]) -> None:
         if not task.cancelled() and task.exception() is not None:

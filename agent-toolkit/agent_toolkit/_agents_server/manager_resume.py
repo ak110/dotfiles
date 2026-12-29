@@ -834,6 +834,10 @@ class ManagerResume(responses.ManagerResponses):
         session_id = resume_state.session_id
         if session_id in self._force_stopping:
             raise ResumeDeferred("強制停止中のため再開は未配送です", next_action="強制停止の結果を確認してから追送する")
+        if self._close_task is not None:
+            raise ResumeDeferred(
+                "サーバーの終了中のため再開は未配送です", next_action="同じ内容で`atk agents send-message`を再送する"
+            )
         self.expired_sessions.pop(session_id, None)
         resume_prompt = ResumePrompt(prompt)
         task = asyncio.create_task(self._run_resume(resume_state, resume_prompt))

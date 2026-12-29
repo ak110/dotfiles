@@ -99,6 +99,24 @@ async def test_release_stops_all_tasks_of_the_same_session_only() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stop", ["release", "close"])
+async def test_failed_task_is_reported_only_by_the_first_stop(stop: str) -> None:
+    async def fail() -> None:
+        raise RuntimeError("後始末に失敗")
+
+    async with antigravity.AntigravityManager() as manager:
+        session = SessionState("failed", ".", engine="agy")
+        task = asyncio.create_task(fail())
+        manager._tasks.add(task)
+        manager._task_sessions[task] = session.session_id
+        await asyncio.wait({task})
+        with pytest.raises(RuntimeError, match="後始末に失敗"):
+            await (manager.release_session(session) if stop == "release" else manager.close())
+        await manager.release_session(session)
+        await manager.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("manager_type", [antigravity.AntigravityManager, opencode.OpenCodeManager], ids=["agy", "opencode"])
 @pytest.mark.parametrize("final_lf", [True, False], ids=["lf", "eof"])
 async def test_large_jsonl_event_is_preserved_through_backend(
