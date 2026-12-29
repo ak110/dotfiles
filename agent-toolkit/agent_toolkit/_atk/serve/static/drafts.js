@@ -31,6 +31,7 @@ export function forgetDraft(key, raw = known.get(key)) {
   try {
     if (!raw || localStorage.getItem(PREFIX + key) !== raw) return;
     localStorage.removeItem(PREFIX + key);
+    known.delete(key);
   } catch {
     return;
   }
@@ -41,9 +42,9 @@ export function draftSent(key) {
   let raw = known.get(key);
   return {
     forget: () => forgetDraft(key, raw),
-    revise(changes) {
+    revise(changes, {create = false} = {}) {
       const draft = readDraft(key);
-      if (!draft || known.get(key) !== raw || !writeDraft(key, {...draft, ...changes})) return false;
+      if (!draft && !create || known.get(key) !== (raw ?? null) || !writeDraft(key, {...draft, ...changes})) return false;
       raw = known.get(key);
       return true;
     },

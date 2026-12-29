@@ -342,7 +342,8 @@ export async function saveAnswer() {
     }
     if (!isCurrentMutationDetail(sent) || wiState.waitingMovePending || pendingDetailButton() ||
         wiState.editingPostId !== editing) return;
-    base = sent.entry = wiState.currentEntry;
+    const latest = wiState.currentEntry;
+    base = sent.entry = editing && (!latest.answer_editable || latest.posts.at(-1)?.id !== editing) ? wiState.editingEntry : latest;
   }
   clearDialogMessages('detail');
   const draft = prepared();

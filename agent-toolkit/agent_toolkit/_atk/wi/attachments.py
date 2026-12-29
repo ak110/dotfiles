@@ -259,6 +259,7 @@ class Changes:
     reports: bool = True
     paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
     masked: list[str] = dataclasses.field(default_factory=list, init=False)
+    added_hashes: dict[str, str] = dataclasses.field(default_factory=dict, init=False)
 
     @contextlib.contextmanager
     def applied(self, private_notes: pathlib.Path, filename: str) -> Generator[None]:
@@ -277,6 +278,7 @@ class Changes:
         kept = [item for item in existing.values() if item not in removed]
         stored = _stored(folder.parent) - sum(path.stat().st_size for path in removed)
         pending, self.masked = _checked_additions(folder, kept, self.added, stored=stored)
+        self.added_hashes = {path.name: hashlib.sha256(data).hexdigest() for path, data in pending.items()}
         self.paths = list(dict.fromkeys([*pending, *removed]))
         with contextlib.ExitStack() as stack:
             for path, expected in checked.items():

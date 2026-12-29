@@ -129,7 +129,11 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
             "removed_attachments": {"old.txt": old["sha256"]},
         },
     )
-    assert await edited.get_json() == {"changed": True, "masked_attachments": ["new.txt"]}
+    assert await edited.get_json() == {
+        "changed": True,
+        "masked_attachments": ["new.txt"],
+        "added_hashes": {"new.txt": hashlib.sha256(attachments.read_attachment(notes, _NAME, "new.txt")[0]).hexdigest()},
+    }
     assert "GH_TOKEN=[伏せた秘匿値: " in attachments.read_attachment(notes, _NAME, "new.txt")[0].decode()
     assert git.git_output(notes, "rev-list", "--count", "HEAD") == "3"
     assert git.git_output(notes, "status", "--porcelain") == ""

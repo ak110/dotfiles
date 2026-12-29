@@ -393,9 +393,10 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     onEdit(callback) { edited = callback; },
     draft,
     pendingAfterSave() {
+      const added = [...pending];
       const sent = new Set([...pending, ...removed]);
       const later = item => !sent.has(item);
-      return () => draft(pending.filter(later), removed.filter(later));
+      return () => draft(pending.filter(later), [...removed.filter(later), ...added.filter(item => !pending.includes(item))]);
     },
     async files() {
       await restoring?.lost;
@@ -429,14 +430,15 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     changed: () => pending.length > 0 || removed.length > 0,
     hasPending: () => pending.length > 0,
     async payload({clear = false} = {}) {
+      const dropped = hashes(clear ? [...saved, ...removed] : removed);
+      const additions = pending.map(item => ({item, name: item.name}));
       const lost = await restoring?.lost ?? [];
       if (lost.length) throw new Error(lostMessage(lost));
       if (owned && conflicts.length && (clear || !reviewed)) throw new Error(conflictMessage());
-      const dropped = clear ? [...saved, ...removed] : removed;
-      const attachments = await Promise.all(pending.map(async item => ({name: item.name, data: await readBase64(item)})));
+      const attachments = await Promise.all(additions.map(async ({item, name}) => ({name, data: await readBase64(item)})));
       return {
         ...(attachments.length ? {attachments} : {}),
-        ...(dropped.length ? {removed_attachments: hashes(dropped)} : {})
+        ...(Object.keys(dropped).length ? {removed_attachments: dropped} : {})
       };
     },
     showError

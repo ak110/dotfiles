@@ -77,17 +77,36 @@ export function bindFieldDraft({control, before = control, attachments = null, k
         const later = remaining();
         const value = control.value;
         if (value === (content ?? answer) && !hasFiles(later)) return this.sent();
-        if (content !== undefined) later.base = content;
-        else later.text = unsentAnswer(answer, value, inputEnd);
+        later.post = editingPost();
+        later.base = content ?? base();
+        later.text = content !== undefined || later.post ? value : unsentAnswer(answer, value, inputEnd);
         return this.sent(later);
       };
     },
     sent(later) {
       const target = key();
       const sent = offer.waiting ? null : draftSent(target);
-      const finish = () => {
+      const finish = async result => {
         if (later) {
-          if (sent?.revise(later) && !later.files.length) void writeDraftFiles(target, []).catch(() => {});
+          for (const name of later.removed) {
+            if (result?.added_hashes?.[name]) later.hashes[name] = result.added_hashes[name];
+          }
+          const entry = result?.entry;
+          const next = later.post && entry?.posts?.at(-1)?.id;
+          if (!sent?.revise(later, {create: true})) return;
+          if (!later.files.length) void writeDraftFiles(target, []).catch(() => {});
+          if (next && next !== later.post && entry.answer_editable) {
+            const destination = `answer-edit:${entry.filename}:${next}`;
+            const files = later.files.length ? await readDraftFiles(target) : [];
+            if (readDraft(destination) || !sent.revise(later)) return;
+            if (!writeDraft(destination, {...later, post: next, base: next})) return;
+            try {
+              if (files.length) await writeDraftFiles(destination, files);
+              sent.forget();
+            } catch {
+              forgetDraft(destination);
+            }
+          }
         } else sent?.forget();
         if (offer.waiting && !read()) offer.replaced();
       };
@@ -95,10 +114,10 @@ export function bindFieldDraft({control, before = control, attachments = null, k
         send: async request => {
           try {
             const result = await request();
-            finish();
+            await finish(result);
             return result;
           } catch (error) {
-            if (error.payload?.code === 'sync_incomplete') finish();
+            if (error.payload?.code === 'sync_incomplete') await finish(error.payload);
             throw error;
           }
         }

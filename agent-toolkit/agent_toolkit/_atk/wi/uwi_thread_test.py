@@ -338,7 +338,10 @@ def test_closed_thread_reply_from_screen_appends_and_reopens(notes: pathlib.Path
         assert entries.entry_state_of(path) == "inbox"
 
 
-def test_user_own_question_is_authored_by_user_and_awaits_answer() -> None:
+def test_user_own_question_is_authored_by_user_and_awaits_answer(
+    notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_toolkit import atk
     from agent_toolkit._atk.wi import add_validation
 
     body = add_validation.thread_body("今週の予定を決めますか？\n\n背景", {}, question_type="yes-no", choices=None, source=None)
@@ -350,6 +353,18 @@ def test_user_own_question_is_authored_by_user_and_awaits_answer() -> None:
     assert not thread.notifiable_agent_posts()
     answered = thread.with_posts([*thread.posts, uwi_thread.user_post("はい")])
     assert answered.answered() and answered.pending_user_posts()
+    name = "20260101-000000-011.md"
+    latest = answered.with_posts([*answered.posts, uwi_thread.question_post(_question())])
+    _write_thread(notes, name, latest)
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["wi", "show", "--skip-pull", "--thread", name], home=tmp_path)
+    assert exited.value.code == 0
+    shown = capsys.readouterr().out
+    assert [line.split(" · ")[0] for line in shown.splitlines() if " · " in line and not line.startswith("#")] == [
+        "ユーザー",
+        "ユーザー",
+        "エージェント",
+    ]
 
 
 def test_long_first_line_of_user_question_is_kept() -> None:

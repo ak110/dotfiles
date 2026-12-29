@@ -10,6 +10,7 @@ from agent_toolkit._atk.serve.browser_drafts_test import _AWI, _offer, _open_tar
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held, _open, _reopen_while_answering, _write
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -314,3 +315,102 @@ async def test_draft_during_attachment_read(
         assert [file.name for file in (browser_harness.root / "attachments/target").iterdir()] == ["note.txt"]
     else:
         await _expect(_offer(detail)).to_have_count(0)
+
+
+@pytest.mark.parametrize("reply", [False, True])
+@pytest.mark.parametrize("drop", ["a", "b"])
+@pytest.mark.cpu_limit(3.0, reason="添付の読み込みを止め、実ブラウザーで保存後に再読み込みして再度保存する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_attachment_changes_after_save(browser_harness: _BrowserHarness, reply: bool, drop: str) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    folder = browser_harness.root / "attachments/target"
+    folder.mkdir(parents=True)
+    (folder / "a.txt").write_bytes(b"a")
+    body = "元の文 attachment:a.txt"
+    if reply:
+        _thread(path, uwi_thread.user_post(body))
+    else:
+        path.write_text(_AWI + body, encoding="utf-8")
+    prefix = "answer" if reply else "edit"
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    edit = detail.locator("#edit-answer-button" if reply else "#edit-button")
+    save = detail.locator("#save-answer-button" if reply else "#save-entry-button")
+    control = detail.locator("#answer-input" if reply else "#edit-content")
+
+    async def attach(name: str) -> None:
+        await control.press("Control+End")
+        await detail.locator(f"#{prefix}-attachment-input").set_input_files(
+            {"name": name + ".txt", "mimeType": "text/plain", "buffer": name.encode()}
+        )
+        await _expect(control).to_have_attribute("data-draft-kept", "")
+
+    await edit.click()
+    await attach("b")
+    await page.evaluate("""() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+      };
+    }""")
+    await save.press("Enter")
+    await page.wait_for_function("!!window.resumeRead")
+    await detail.get_by_role("button", name=f"{drop}.txtを外す").click()
+    add_later = reply or drop == "a"
+    if add_later:
+        await attach("c")
+    await page.evaluate("window.resumeRead()")
+
+    async def check(names: str) -> None:
+        if reply:
+            await _expect(detail.locator(".uwi-post-user")).to_contain_text(names[-1] + ".txt")
+        else:
+            await _expect(detail).to_be_hidden()
+        assert {file.name: file.read_bytes() for file in folder.iterdir()} == {name + ".txt": name.encode() for name in names}
+        text = path.read_text(encoding="utf-8")
+        for name in "abc":
+            assert text.count(f"attachment:{name}.txt") == int(name in names)
+
+    await check("ab")
+    await _open_target(browser_harness)
+    await _wait_connected(page)
+    await edit.click()
+    await _restore_draft(detail)
+    await save.click()
+    await check(("abc" if add_later else "ab").replace(drop, ""))
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(2.0, reason="2タブの送信と競合の応答を実ブラウザーで確かめる。")
+async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    _thread(path, uwi_thread.user_post("最初の回答"))
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    other = await page.context.new_page()
+    held = _Held("POST")
+    try:
+        await other.goto(page.url)
+        await _wait_connected(other)
+        await detail.locator("#edit-answer-button").click()
+        await detail.locator("#answer-input").fill("修正した文")
+        await other.route("**/api/entries/answer", held)
+        await other.locator("#answer-input").fill("別の回答")
+        await other.locator("#save-answer-button").click()
+        await held.started.wait()
+        assert "別の回答" in path.read_text(encoding="utf-8")
+        await page.bring_to_front()
+        browser_harness.current_state.publish()
+        await page.evaluate(_RESYNC)
+        await _expect(detail.get_by_text("別の回答", exact=True)).to_be_visible()
+        await detail.locator("#save-answer-button").click()
+        await _expect(detail.locator("#detail-alert")).to_contain_text("更新")
+        posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
+        assert [post.body for post in posts if post.is_user] == ["最初の回答", "別の回答"]
+    finally:
+        held.release.set()
+        await other.close()

@@ -199,6 +199,7 @@ export function enterAnswerEdit() {
   const entry = wiState.currentEntry;
   if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || pendingDetailButton()) return;
   wiState.editingPostId = entry.posts.at(-1).id;
+  wiState.editingEntry = entry;
   wiState.detailNews.lostPost = false;
   resetAnswerInput();
   offerAnswerDraft();
