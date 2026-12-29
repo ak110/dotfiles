@@ -320,6 +320,7 @@ def _serve() -> int:
     scans = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     reads = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     collects = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    counts = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     interventions = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     closed = threading.Event()
 
@@ -347,6 +348,8 @@ def _serve() -> int:
                 queue = scans
             elif op == process_loop_remote.STATUS:
                 queue = collects
+            elif op == process_loop_remote.REPOSITORIES:
+                queue = counts
             elif op in (process_loop_drain.OP, process_loop_glatasks.OP):
                 queue = interventions
             else:
@@ -358,6 +361,7 @@ def _serve() -> int:
         scans.shutdown()
         reads.shutdown()
         collects.shutdown()
+        counts.shutdown()
         interventions.shutdown()
         if watch is not None:
             watch.stop()

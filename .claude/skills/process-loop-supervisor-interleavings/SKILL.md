@@ -17,7 +17,7 @@ agents_serverの操作は結果を選べる代用（`World`）にし、工程の
 起動の判定（`launch_admission.evaluate`）と停止の表は、`agent-toolkit/agent_toolkit/_testing/launch_stops_support.py`の代用に置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と点検ごとの性質の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちなど、初期値を固定した試験の性質と判定は試験ファイルにある。
-変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、提出の条件と全範囲の動かし方は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -59,9 +59,6 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
   従量課金を使える場合と使えない場合を別に調べる。
   出来事だけで上限を超える分岐は実行せず、上限に達したら同じ点検の別の結果を追加しない。
-  `Choices.alternatives`は選択済みの先頭部分を保ち、後ろの成功を1つだけ別の結果に換えるため、合計は必ず1つ増える。
-  省くのは従来も性質の判定と次の列への追加の前に捨てていた上限外の分岐だけである。
-  範囲内の全ての列と到達状態を保ち、停止・回復・交代の追加点検や候補復帰と送信期限の専用試験には上限を加えないため、性質の判定は変わらない。
 - 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`fingerprint`）。
 - 前提:
   - 点検は1つのプロセスが逐次に行う（`run.lock`）。
@@ -128,7 +125,6 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 
 `--list`と`--file`の代わりに変異の名前を渡すと、その変異を当てて検出を確かめる。
 
-性質は`docs/development/design-process-loop.md`と、過去の障害から導いた。
 監査役の終了の受け取り、担当の終了の喪失、従量課金で起動できる間の待ちだけが破れる変異は作っていない。
 `short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、監査役の従量課金の指定の欠落は判定に入らない（`wide`で確かめる）。
 
@@ -138,21 +134,11 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 点検5回・出来事と失敗2個は、時間がかかりすぎるため範囲に入れない。
 従量課金だけの起動へ移った後に従量課金を外す切替（点検5回・出来事4個が要る）と、利用上限に起因する停止が3回続く手順は、どの範囲も届かない。
 
-オーケストレーターの起動は、担当のプロセスが引き受けていない時だけ600秒で取り下げ、引き受けた後は結果まで待つ。
-取り下げずに次を起動すると、オーケストレーターが2つになる。
-長い解除待ちの会話は、渡るのを待つ伝言があっても、使える候補があれば替える。
-伝言は同じ宛先に残って後任へ渡るため、項目は失われない。
-交代の途中で前任が再開すれば、担当のプロセスが引き受けていない交代を取り下げ、前任へ配送を戻す。
-
 次はモデルが起こさないか固定するか、モデルの外にあるため、対象の関数の試験が直接確かめる。
 
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない。
 - 満員で断られた担当の空きの知らせは起こさない。
-  知らせた印は、項目として保存した後に付く。
-  保存の前に止まれば、次の点検がもう一度知らせる。
-  保存した後の配送は他の項目と同じである。
 - 回復を観測できない種類のClaudeの枠（`seven_day_overage_included`など）は起こさず、枠は5時間枠に固定する。
-  この種類では300秒ごとの確認でなく、30分ごとに起動を試し直す。
 - 実装候補の枯渇、週予算の変更の提案、配布物の更新（最小稼働時間、認証失敗の分類を含む）は起こさない。
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（受付の順序は`git-sync-interleavings`「tellの共有の受付」）。
   private-notesも渡さないため、ユーザーのAWI・コメント・先行適用の変化の知らせ（`user_awis.py`）は起こさず、`agent-toolkit/agent_toolkit/_atk/loop/user_awis_test.py`で確かめる。

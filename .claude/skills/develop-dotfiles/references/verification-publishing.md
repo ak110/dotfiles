@@ -17,7 +17,6 @@
 次の3つを実行し、成功の行を確かめてから公開する（省ける条件は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」）。
 `publish-candidate`で直接送る時だけ、2と3の`atk run-script verify-command`の`record_path`をそれぞれ`--verification`へ渡す。
 この2件はツリーだけでなく候補の完全OIDが一致する成功記録がなければ実行する。
-便の`release_dotfiles.py prepare`は自分で送るので、記録を渡す操作は要らない。
 書き方は`.claude/skills/develop-dotfiles/references/verification-execution.md`「操作例1」にある。
 公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
 
@@ -28,7 +27,6 @@
    止まった時とこの行がない時は、チェックの出力が示す操作で同じバージョンの型を用意し、再実行する。
    型は同じバージョンの`plugin-authoring`を起動した会話が作るので、既存の会話がなければ、認可と利用枠の内で新しく起動する。
    できなければ暫定の結果と理由を返す。
-   成功記録を再利用する時は、その行のバージョンが今の`claude --version`と同じことも確かめる。
 3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
@@ -50,12 +48,10 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 ## CI試験の初回結果を確認する
 
 `develop`へ送ったCIは、送り方によらず`agent-toolkit:publish-changes/SKILL.md`「CIの待機」のとおり、baselineと`--timeout 1200`で待つ。
-1200秒は、12分かかった実績（run 49299098729）と順番待ちの余裕を見込んだ待機の上限で、CIの所要の改善判断値とは別の値である。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
-CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反映日時を起点に、その後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて数える。
-各runは集約ジョブでなく、初回（`attempts/1`）のジョブとステップで見て、直下とtoolkitの両方のpytestステップが実行されたrunだけを対象にする。
-失敗の原因（製品、無関係な試験、原因不明）、時間切れ、取消、試験未実行、証拠の欠落を分け、不足や原因不明があれば無関係な失敗0件を確認済みとしない（公開は止めない）。
+CIへの対策の効果を確かめる時は、対策の反映の後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分け、直下とtoolkitの両方のpytestステップが実行されたrunの初回（`attempts/1`）のジョブとステップで数える。
+原因不明の失敗か証拠の欠落があれば、無関係な失敗0件を確認済みとしない（公開は止めない）。
 
 ## 一時ブランチの片付け
 
@@ -200,8 +196,10 @@ frontmatterには`kind: bug`と`priority: high`を書く。
   - `- 対象のWI: <全部のファイル名>`
 - `## 完成条件`
 
+対象のWIごとに`--from-wi <元のWI>`を付ける。
+
 ```sh
-atk wi add --source revert --target-repo <REPO> --body-file <本文>
+atk wi add --source revert --from-wi <元のWI> --target-repo <REPO> --body-file <本文>
 ```
 
 #### 4. コミットしてブランチを送る
@@ -265,22 +263,13 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 ## 公開前フックの仕様
 
 `make setup` はGit pre-pushフック（`scripts/check_plugin_version.py --pre-push`）を導入する。
-既存の別のpre-pushフックは上書きしない。
-フックは作業ツリーではなくGitが渡す各行の新旧OIDを使い、送信先ごとに次を確かめる。
+フックは、次のどちらかを欠くプッシュを止め、直し方を示す。
 
-- `refs/heads/master`（非削除行）: 配布物に差分があるプラグインのバージョンが上がっていることを確かめ、比較基点が無いときは失敗にする。
-- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`ci-lane/*`・`handoff/*`・`tmp/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
+- `master`: 配布物に差分があるプラグインのバージョンが上がっている。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`ci-lane/*`・`handoff/*`・`tmp/*`以外のブランチ（一時ブランチ。再プッシュを含む）: 送るコミットに対する`--review-static`の成功記録がある（統合先に含まれるコミットを除く）。
   前の成功の後に変えた分だけを調べた実行は記録を作らないため、`--whole`を足して実行する。
-  有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
-- 次は`--review-static`の成功記録を求める対象から外す。
-  - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`ci-lane/*`・`handoff/*`・`tmp/*`。
-  - ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるコミット、ブランチ以外のref。
 
-  `ci-candidate/*`と`ci-lane/*`は、`scripts/ci_candidate.py`がプッシュの前に同じ条件の成功記録があるかを確かめ、なければチェックを動かす。
-  `scripts/merge_queue_verify.py`から呼ぶ時は、この確認を省く。
-  `handoff/*`は、`atk lane submit`がプッシュの前に`scripts/merge_queue_verify.py`で先端を確かめる。
-  取り消しの手順が直接プッシュする`handoff/revert-*`は確かめる仕組みがないため、手順どおり先に`--review-static`を通す。
-  `tmp/*`は、わざと落とす変更でCIの失敗の出方を確かめるなど、取り込まない確認にだけ使い、取り込む変更には使わない。
+`tmp/*`は、わざと落とす変更でCIの失敗の出方を確かめるなど、取り込まない確認にだけ使い、取り込む変更には使わない。
 
 ## CIで持つ検証
 
@@ -306,12 +295,9 @@ Windows・更新・導入・Rust・CIの定義など、省くジョブだけが�
 ほかのrunの合否は、run全体の結論と各ジョブの結果で読む。
 
 静的チェックは`python-lint / python-lint-other (3.15)`が担い、tyを含むlint（`pyfltr ci`）と性能回帰の比較を動かす。
-`compare-base-lint`で動く時の名前は`compare-base-lint / python-lint-other (3.15)`になる。
 外すチェックは`.github/workflows/python-lint.yaml`の`--disable`にある。
 PowerShellの静的チェックは、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
 Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`が担う（分割は`--test-shard`）。
-どれもコンテナーのGitで各テストを1回実行する。
-共通の検証が動くrunは、どのブランチでも同じコマンドで全件を実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
 - `test-windows`で始まるジョブは3種類ある。
@@ -326,8 +312,6 @@ Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割�
 - `plugin-version`: リリースブランチと`master`へのプッシュ、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
 - `browser-e2e (1/4)`〜`(4/4)`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
 
-通常ブランチのプッシュは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（`rust/`と、Rustの試験が読む`rust/`の外のファイル）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
-共有設定、未知の変更、比較不能、初回プッシュ、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュは両方を実行する。
-`ci-lane/*`へのプッシュでは、`rust-lint`は`rust/`・共有設定・`scripts/ci_scope.py`の`RUST_TEST_INPUTS`を変えた時と比較不能の時だけ実行する。
-画面試験の対象は`scripts/ci_scope.py`の`_affects_browser`で確かめる。
-比較元を決められない時も画面試験を実行する。
+`common-ci-owner`は、`rust-lint`と`browser-e2e`を変更領域で選び、文書だけの変更では両方を省く。
+共有設定、未知の変更、比較不能、初回プッシュと、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュでは両方を実行する。
+条件は`scripts/ci_scope.py`にある（`ci-lane/*`の`rust-lint`は`RUST_TEST_INPUTS`、画面試験は`_affects_browser`）。

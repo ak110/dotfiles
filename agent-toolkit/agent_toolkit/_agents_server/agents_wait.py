@@ -674,7 +674,6 @@ class _Route:
             if not (
                 _may_contain(queued_in(queue_root), session_id)
                 or (grant is None and _may_contain(queued_elsewhere(), session_id))
-                or wait_status.unnotified_api_retry(retry_status.find(session_id), announced(queue_root)) is not None
                 or wait_status.unnotified_usage_limit(retry_status.find(session_id), announced(queue_root)) is not None
             ):
                 continue
@@ -767,14 +766,6 @@ class _Route:
                 _write_notice_body(response, body_writer, session_id, notices)
                 response["next_action"] = wait_output.notice_next_action(response.get("label"), self.recipient)
                 collected.append(_Collected(queue_root, notice_keys, response, None, fresh))
-            elif (seconds := wait_status.unnotified_api_retry(retry_status.find(session_id), seen)) is not None:
-                first_at, retry_seconds = seconds
-                response = wait_status.running_response(
-                    session_id, wait_status.session_output_activity(status_paths, session_id)
-                )
-                wait_status.add_session_label(response, status_paths, session_id)
-                response["next_action"] = wait_output.api_retry_next_action(retry_seconds)
-                collected.append(_Collected(queue_root, [f"api-retry:{session_id}:{first_at}"], response, None, []))
             elif (held := wait_status.unnotified_usage_limit(retry_status.find(session_id), seen)) is not None:
                 response = wait_status.running_response(
                     session_id, wait_status.session_output_activity(status_paths, session_id)

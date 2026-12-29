@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
 import os
 import pathlib
@@ -14,7 +15,7 @@ from typing import Any
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import runner_wait, steward
+from agent_toolkit._agents_server import runner_wait, state, steward
 from agent_toolkit._common import (
     agents_db,
     background_priority,
@@ -405,7 +406,8 @@ def test_each_agent_but_the_orchestrator_runs_in_its_own_light_scope(
     steward.spawn("steward")
     steward.spawn("runner", "a2-worker")
     steward.spawn("runner", "a2-orchestrator")
-    light, leaves = platform == "linux", bool(launcher)
+    light = platform == "linux"
+    leaves = launcher == steward.loop_cgroup.UNIT or launcher == steward.loop_cgroup.AGENT_SLICE and works
     assert ["--property=CPUWeight=20" in command for command in commands] == [False, light and works, False]
     assert ["--scope" in command for command in commands] == [leaves, leaves or (light and works), leaves]
     assert lowered == ([2] if light else [])
@@ -535,6 +537,27 @@ def test_scope_failure_prompts_a_new_probe(monkeypatch, tmp_path):
     for _ in range(2):
         steward._start("a2-worker", tmp_path, spawned)
     assert ["--scope" in command for command in commands] == [True, False]
+
+
+def test_wait_tells_a_long_api_retry_once_per_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(steward, "ensure_for_open_agents", lambda _connection: None)
+    _create("a2-worker")
+
+    def told(seconds: float) -> list[str]:
+        first_at = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=seconds)).isoformat()
+        error = {"type": "responseStreamDisconnected", "http_status": None, "first_at": first_at}
+        with agents_db.connect() as connection:
+            row = {"session_id": "a2-worker", "turn_seq": 1, "status": "running", "engine": "codex", "api_error": error}
+            agents_db.update(connection, "a2-worker", state="active", row=row)
+        rows: list[Any] = []
+        for _ in range(2):
+            runner_wait.collect(["a2-worker"], lambda *args: {}, rows.extend)
+        return [row["next_action"] for _keys, row in rows]
+
+    assert not told(state.API_RETRY_NOTICE_SECONDS - 60)
+    for seconds in (60, 5):
+        [action] = told(state.API_RETRY_NOTICE_SECONDS + seconds)
+        assert "kill" in action and "--handoff-from" in action
 
 
 @pytest.mark.parametrize("running", [True, False])

@@ -41,6 +41,12 @@ class _SlowRead:
             self.finished.set()
 
 
+@pytest.fixture(autouse=True)
+def _without_resident_connections(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(serve_sessions, "start_remote_clients", lambda _context: None)
+    monkeypatch.setattr(serve_plans, "start_remote_watchers", lambda _context: None)
+
+
 def _app(tmp_path: pathlib.Path) -> quart.Quart:
     return serve_app.create_app(
         tmp_path,
@@ -187,5 +193,5 @@ def test_app_server_wait_is_cut_short_by_the_cancel_signal() -> None:
     cancelled = threading.Event()
     cancelled.set()
     command = (sys.executable, "-c", "import time; time.sleep(60)")
-    with codex_models.process_tree.cancel_scope(cancelled), pytest.raises(codex_models.process_tree.ProcessCancelled):
+    with process_tree.cancel_scope(cancelled), pytest.raises(process_tree.ProcessCancelled):
         asyncio.run(codex_models.with_app_server(lambda request: request("probe", {}), command=command))

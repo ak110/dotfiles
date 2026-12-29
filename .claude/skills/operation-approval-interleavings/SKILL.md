@@ -14,7 +14,7 @@ description: >
 `agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py`は、操作承認の有界の総当たり試験である。
 実際の`operation_permissions`と`operation_approvals`のコードで、同じセッションの2つの実行要求と1回の取消の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
-変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「総当たり試験の変異と記録」に従う。
 
 ## 実行
 
@@ -52,7 +52,6 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file operati
 
 `--list`と`--file`の代わりに変異の名前を渡すと、その変異を当てて検出を確かめる。
 
-性質は`operation_permissions.py`の`pretooluse`・`_consume_uwi`・`revoke_permission`と、`operation_approvals.py`の`matches`・`consume`の契約から導いた。
 `once`を取り消した後は消費の有無が承認に残らないため、許可の件数を消費の回数と比べる判定を省く。
 
 次の変異は違反にならない。

@@ -74,7 +74,7 @@ def connection_catalog(engine: str, kind: str, *, fetch: bool) -> model_catalog.
     if not fetch:
         return model_catalog.cached(scope)
     if engine == "agy":
-        return model_catalog.get(scope, lambda: effort.fetch_agy_models(value))
+        return model_catalog.get(scope, lambda: effort.fetch_agy_api_key_models(value))
     from agent_toolkit._atk import codex_connection
     from agent_toolkit._common import runtime_environment
 

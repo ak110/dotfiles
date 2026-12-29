@@ -10,7 +10,7 @@ from collections.abc import Callable
 from agent_toolkit._atk import managed_temp, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, notices, origins, prevention
+from agent_toolkit._atk.wi import add, defect_origin, notices, origins, prevention
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
@@ -544,6 +544,7 @@ def _cmd_add(
             if args.type == WI_TYPE_AWI:
                 for (metadata, body), name in zip(parsed_messages, sources, strict=True):
                     prevention.warn(name, {"source": args.source, **metadata}, body, starting=start)
+                    defect_origin.warn(name, {"source": args.source, **metadata}, body)
             report_dry_run_result("投入前の検証", base_label)
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)

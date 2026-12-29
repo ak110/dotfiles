@@ -416,11 +416,6 @@ class RecordChangeTracker:
                 if changed is not None:
                     changed.add(path)
 
-    def directory_removed(self) -> None:
-        """監視の外へ移したディレクトリの下の記録には、削除の通知が来ない。 pyfltr: allow-comment(外部制約)"""
-        with self._lock:
-            self._changed_paths = dict.fromkeys(self._changed_paths)
-
     def _note_list_change(self, appended: str | None = None) -> None:
         with self._lock:
             if appended is None:
@@ -485,7 +480,7 @@ class RecordChangeTracker:
         if engine is None:
             # Windowsでは、ディレクトリの削除もファイルの削除として届く。 pyfltr: allow-comment(外部制約)
             if not path.suffix:
-                self.directory_removed()
+                self.structure_changed()
             return
         self._note_changed_path(path)
         key = str(path)
@@ -555,7 +550,8 @@ class RecordWatch:
             def on_any_event(self, event: watchdog.events.FileSystemEvent) -> None:
                 if event.is_directory:
                     if isinstance(event, watchdog.events.DirDeletedEvent | watchdog.events.DirMovedEvent):
-                        tracker.directory_removed()
+                        # 監視の外へ移したディレクトリの下の記録には、削除の通知が来ない。 pyfltr: allow-comment(外部制約)
+                        tracker.structure_changed()
                     return
                 src = pathlib.Path(str(event.src_path))
                 if isinstance(event, watchdog.events.FileMovedEvent):

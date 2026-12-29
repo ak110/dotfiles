@@ -9,6 +9,7 @@ import sqlite3
 from typing import Any
 
 import pytest
+import wi_stage_costs
 import wi_stage_costs_records as records
 from agent_toolkit._common import agents_db, usage_observation
 from agent_toolkit._testing.session_evidence_support import write_jsonl
@@ -858,8 +859,6 @@ def test_table_parallel_lanes_match_serial_with_missing_records(
 ) -> None:
     import os
 
-    import wi_stage_costs_records as records
-
     for number in range(32):
         sid = f"30000000-0000-4000-8000-{number:012d}"
         _register(homes["state"], sid, task_role="exec.subagent.md", launcher_session_id=SUPERVISOR)
@@ -889,3 +888,25 @@ def test_lane_event_lists_only_wis_settled_by_that_integration() -> None:
     value = {"phase": "finalized", "record_path": "/lanes/lane-01.json", "new_head": "a", "input": {"wis": rows}}
     [event], _markers = records._lane_events(None, json.dumps(value))  # noqa: SLF001
     assert event["wis"] == ["a.md", "c.md", "e.md"]
+
+
+def test_period_keeps_registration_loss_distinct_from_unreadable_sessions(homes, capsys, monkeypatch):
+    period = ("period", "--since", "2026-12-05T00:00:00Z", "--until", "2026-12-07T00:00:00Z")
+    sweep = homes["state"] / "sweeps" / "session-end.json"
+    sweep.parent.mkdir()
+    cutoff = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC).timestamp()
+    sweep.write_text(json.dumps({"started": cutoff}), encoding="utf-8")
+    assert not _run(homes, capsys, *period)["api_cost"]["registration_gap"]
+    load = wi_stage_costs.load_registry
+
+    def during_sweep(state):
+        sweep.write_text(json.dumps({"started": cutoff + 1}), encoding="utf-8")
+        return load(state)
+
+    monkeypatch.setattr(wi_stage_costs, "load_registry", during_sweep)
+    result = _run(homes, capsys, *period)
+    api = result["api_cost"]
+    assert api["registration_gap"] and api["total_usd"] is None and api["usd_per_adopted"] is None
+    assert api["methods"]["weekly_forecast_usd"] is None
+    assert any("担当の登録" in warning for warning in result["warnings"])
+    assert _run(homes, capsys, *period, "--summary")["registration_gap"]

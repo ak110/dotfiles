@@ -7,13 +7,12 @@ import pathlib
 from typing import Any
 
 import pytest
-from agent_toolkit._atk import review_quality_sources
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._testing import git_repository as git
 from cost_metrics import _new_week, _queue_metrics
 from efficiency_metrics import metrics as efficiency
 from weekly_metrics import work_items
-from wi_stage_costs import processed_wis
+from wi_stage_costs_assignment import processed_wis
 
 _ORDINARY = "20261215-000000-001.md"
 _HANDED_OFF = "20261215-000000-002.md"
@@ -49,7 +48,6 @@ def test_every_report_counts_the_same_adoptions(tmp_path: pathlib.Path) -> None:
         git.commit_all(notes, f"chore: process {name} (adopted)", env=env)
 
     expected = {_ORDINARY, _HANDED_OFF, _SOLO, _FOLLOWER}
-    assert review_quality_sources.adoptions(notes, since, until) == expected
     window = snapshot.regular_adoptions(notes, until.timestamp())
     assert window is not None and (window["adopted_regular"], window["adopted"]) == (len(expected), 6)
 

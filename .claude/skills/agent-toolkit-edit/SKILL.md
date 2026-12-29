@@ -47,8 +47,6 @@ private-notesの解決は`_common/private_notes.py`、委譲先の印と委譲�
 - `agent-toolkit/skills/`: エージェントへ届ける規範を編集する場所。
   最初に読むスキル`agent-toolkit/skills/atk-mode/SKILL.md`にすべての作業に当てはまる原則・方針・用語を置く。
   場面ごとのスキル（`delegate`、`process-wi`など）の`SKILL.md`に起動時の判断基準と手順を、各スキルの`references/`に条件付きの細則と形式定義を、`delegate/roles/`に役割文書を置く。
-  メインはSessionStartのフックの案内（OpenCodeは設定の`instructions`の案内）で`atk-mode`を起動する。
-  委譲先は`agents_server`が`agent-toolkit/skills/delegate/references/subagent.md`から組み立てた起動の本文で受け取る。
   置き場所と各起動区分への配送は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「置き場所と配送」にある。
   振り分けの基準は`agent-basics:agent-document-standards/SKILL.md`「規範追記時の判定」にある。
 - 環境変数の接頭辞は、配布物の中で完結するものを`AGENT_TOOLKIT_<PURPOSE>`、個人の環境で完結するものを`DOTFILES_`とする。

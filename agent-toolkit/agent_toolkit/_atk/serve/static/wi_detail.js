@@ -15,7 +15,7 @@ import {loadEntries, renderListLoading} from "./wi_list.js";
 import {emptyListTarget, entrySelectionFromUrl, refreshCooldownDisplays, writeListUrl} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
 import {closeWiReferences, configureWiReferences} from "./wi_reference.js";
-import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState} from "./wi_state.js";
+import {byId, deleteEntrySnapshot, entryKey, leaveDetailMutation, pendingDetailButton, preparingDetailMutation, wiState} from "./wi_state.js";
 import {noticeHeight, notifySuccess} from "./notice.js";
 import {settleUnansweredMutation} from "./wi_mutations.js";
 import {isUnanswered} from "./write_request.js";
@@ -226,7 +226,7 @@ export const detailRead = createCurrentRead({
   // 詳細から変更操作を送信している間は、開いている詳細の再読込を保留し、保留したことだけを記録する。
   // その間に届く更新通知には操作自身の書込みが含まれ、外部更新として比べると成功した操作に警告を表示する。
   // pyfltr: allow-comment(判断の理由)
-  paused: () => Boolean(pendingDetailButton() || wiState.waitingMovePending),
+  paused: () => Boolean(pendingDetailButton() && !preparingDetailMutation() || wiState.waitingMovePending),
   onBusy: ({opening}) => {
     wiState.detailRequestPending = opening;
     renderListLoading();
@@ -246,6 +246,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false}
 function showOpenedEntry(entry) {
   const {filename, state, origin} = detailRead.target;
   resolveFailure(`open:${filename}`);
+  leaveDetailMutation();
   displayEntry(entry);
   openDetailDialog(origin);
   focusLatestPost();
@@ -298,6 +299,7 @@ export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   const deleteDialog = byId('delete-dialog');
   const hadOpenDialog = detailDialog.open || deleteDialog.open;
   if (!hadOpenDialog && !wiState.currentEntry) return;
+  leaveDetailMutation();
   closeWiReferences();
   const returnTarget = detailReturnTarget();
   detailRead.leave();

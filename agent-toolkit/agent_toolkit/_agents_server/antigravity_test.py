@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     engine_types,
     launch_prompts,
     mcp_tools,
+    plugin_root,
     session_errors,
     shared_roots,
 )
@@ -94,8 +95,10 @@ async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytes
             "agent_toolkit_owner_session",
             "agent_toolkit_delegated_session",
             "agent_toolkit_status_host_session",
+            "agent_toolkit_delegated_plugin_root",
         }
         assert not forbidden.intersection(name.casefold() for name in captured)
+        assert captured["AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT"] == str(plugin_root.SERVER_PLUGIN_ROOT)
         assert captured["AGENT_TOOLKIT_OWNER_SESSION"] == "selected-owner"
         assert captured["AGENT_TOOLKIT_DELEGATED_SESSION"] == "1"
         assert captured["AI_AGENT"] == "1"

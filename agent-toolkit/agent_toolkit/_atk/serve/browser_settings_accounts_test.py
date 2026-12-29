@@ -167,11 +167,9 @@ async def test_shared_budget_field_shows_every_host_name(
             await _screenshot(page, f"budget-names-{width}")
 
 
-@routed_responses
-@pytest.mark.asyncio(loop_scope="session")
-async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
+async def _open_before_peer_a_arrives(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> tuple[playwright.async_api.Locator, asyncio.Event]:
     config_settings.save_config({"remote_hosts": json.dumps(["peer-a", "peer-b"]), _KEY: "5"})
     monkeypatch.setattr(config_screen, "_shared_settings_identity", lambda _path: "notes")
     _seed_shared_repository(tmp_path, monkeypatch, "github.com/example/project")
@@ -185,10 +183,19 @@ async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
         await route.continue_()
 
     await page.route(lambda url: "/api/settings" in url and "peer-a" in url, hold)
-    expect = playwright.async_api.expect
     await screen_harness.prepare_values()
     item = await _open_usage(page, screen_harness.base_url, 1280)
     await _open_setting(item)
+    return item, arrived
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expect = playwright.async_api.expect
+    item, arrived = await _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch)
     single = item.get_by_label("peer-b", exact=True)
     await expect(single).to_have_value("30")
     await single.fill("90")
@@ -199,6 +206,85 @@ async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
     await expect(shared).to_have_value("90")
     await expect(shared).to_be_focused()
     await expect(item.get_by_role("button", name="保存", exact=True)).to_be_enabled()
+
+
+@routed_responses
+@pytest.mark.parametrize("chosen", ["typed", "offered"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_typed_value_does_not_replace_the_draft_kept_in_the_shared_field(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chosen: str
+) -> None:
+    expect = playwright.async_api.expect
+    item, arrived = await _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch)
+    await item.get_by_label("peer-b", exact=True).fill("90")
+    page = screen_harness.page
+    await page.evaluate(
+        """() => {
+          const [source] = Object.keys(localStorage).filter(key => key.includes(':draft:'));
+          const draft = JSON.parse(localStorage.getItem(source));
+          localStorage.setItem(source.replace('peer-b', 'peer-a'), JSON.stringify({...draft, values: {0: '70'}}));
+        }"""
+    )
+
+    arrived.set()
+
+    shared = item.get_by_label("peer-a・peer-b", exact=True)
+    await expect(shared).to_have_value("90")
+    offer = item.get_by_role("button", name="前回の書きかけを戻す")
+    await expect(offer).to_be_visible()
+    kept = (
+        "Object.keys(localStorage).filter(key => key.includes(':draft:')).map(key => JSON.parse(localStorage[key]).values[0])"
+    )
+    assert sorted(await page.evaluate(kept)) == ["70", "90"]
+    if chosen == "offered":
+        await offer.click()
+        await expect(shared).to_have_value("70")
+    else:
+        await shared.press("End")
+        await shared.press_sequentially("5")
+        await expect(offer).to_be_hidden()
+        assert await page.evaluate(kept) == ["905"]
+
+
+@routed_responses
+@pytest.mark.parametrize("occupied", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_offered_draft_moves_without_replacing_the_one_kept_there(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, occupied: bool
+) -> None:
+    expect = playwright.async_api.expect
+    item, arrived = await _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch)
+    await item.get_by_label("peer-b", exact=True).fill("90")
+    await item.locator(":scope > summary").click()
+    await item.locator(":scope > summary").click()
+    offer = item.get_by_role("button", name="前回の書きかけを戻す")
+    await expect(offer).to_be_visible()
+    page = screen_harness.page
+    # 別のタブが、同じ書きかけと移動先の書きかけを書いた後を作る。 pyfltr: allow-comment(判断の理由)
+    [source] = await page.evaluate("Object.keys(localStorage).filter(key => key.includes(':draft:'))")
+    destination = source.replace("peer-b", "peer-a")
+    assert destination != source
+    await page.evaluate(
+        """([source, destination, occupied]) => {
+          const draft = JSON.parse(localStorage.getItem(source));
+          const keep = (key, value) => localStorage.setItem(key, JSON.stringify({...draft, values: {0: value}}));
+          keep(source, "95");
+          if (occupied) keep(destination, "70");
+        }""",
+        [source, destination, occupied],
+    )
+
+    arrived.set()
+
+    shared = item.get_by_label("peer-a・peer-b", exact=True)
+    await expect(shared).to_be_visible()
+    await offer.click()
+    await expect(shared).to_have_value("70" if occupied else "95")
+    kept = await page.evaluate(
+        "Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.includes(':draft:'))"
+        ".map(([key, value]) => [key, JSON.parse(value).values[0]]))"
+    )
+    assert kept == ({source: "95", destination: "70"} if occupied else {destination: "95"})
 
 
 @pytest.mark.asyncio(loop_scope="session")

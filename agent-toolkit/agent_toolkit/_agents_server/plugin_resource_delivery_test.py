@@ -160,7 +160,7 @@ class ResourceBackend(FakeBackend):
         self.delivered: list[str] = []
         self.reject_start = False
 
-    def capture(self, prompt: str, cwd: str, launch_kind: state.LaunchKind) -> None:
+    def capture(self, prompt: str, cwd: str, launch_kind: state.LaunchKind, *, starting: bool = False) -> None:
         if self.engine == "codex":
             system = codex._developer_instructions(launch_kind)  # noqa: SLF001
         elif self.engine == "claude":
@@ -170,14 +170,15 @@ class ResourceBackend(FakeBackend):
             finally:
                 claude_settings.cleanup_settings(options)
         elif self.engine == "agy":
-            system = antigravity.AntigravityManager.system_prompt(launch_kind)
+            # Antigravityは、会話を続ける時に基本の指示を送り直さない。 pyfltr: allow-comment(判断の理由)
+            system = antigravity.AntigravityManager.system_prompt(launch_kind) if starting else ""
         else:
             system = opencode.system_prompt(launch_kind)
         assert isinstance(system, str)
         self.delivered.append(system + "\n" + prompt)
 
     async def start(self, prompt: str, cwd: str, *args: Any, **kwargs: Any) -> state.SessionState:
-        self.capture(prompt, cwd, kwargs["launch_kind"])
+        self.capture(prompt, cwd, kwargs["launch_kind"], starting=True)
         if self.reject_start:
             raise backends.StartCandidateUnavailable("試験用のエンジン起動拒否", scope="launch_engine")
         session = await super().start(prompt, cwd, *args, **kwargs)

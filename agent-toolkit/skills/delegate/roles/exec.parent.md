@@ -26,7 +26,7 @@
 `固有指示`には、その仕事だけの事情（目的、確かめ済みの事実、並行する担当との境目、WIと違えて扱う点）だけを書く。
 担当が読む手順書にあることは書かない。
 `レーン担当`には`agent-toolkit:process-wi/references/lane.md`が届く。
-ほかの担当種別には`agent-toolkit:delegate/references/exec-worker.md`が届き、プッシュやレビューをしないこと、試験の絞り方、コミットの作り方もそこにある。
+ほかの担当種別には`agent-toolkit:delegate/references/exec-worker.md`が届く。
 WIごとの扱いなど取り込みの指定はレーン担当が自分で決めるため、委譲元は取り込みの前に追送しない。
 
 ## 起動

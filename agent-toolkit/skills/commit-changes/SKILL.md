@@ -32,7 +32,7 @@ POSIX環境で時間のかかるフック付きコミットを実行する時は
 
 ### 作業用ブランチと退避物の扱い
 
-- 全worktreeで共有される`git stash`は混線防止のため新設せず、一時コミット・隔離worktree・`atk worktree-stash`（`git merge`進行中は別パス複製）を使う。
+- 全worktreeで共有される`git stash`は使わず、一時コミット・隔離worktree・`atk worktree-stash`（`git merge`進行中は別パス複製）を使う。
   退避用に独自の名前のローカルブランチは作らず、一時領域に退避して同じ作業で消す。
   後任へ残す場合は`atk trial-worktree create <managed-temp内の未存在の絶対パス> --branch --hold`を使い、所有者と消費者の終了確認から7日後の掃引で変更を30日間の控えに移す。
 - 一時ブランチや退避物を消す前は統合先への反映を`git cherry -v`や`diff`で確かめる。
@@ -61,4 +61,4 @@ atk run-script history-compare -- --operation autosquash --work-dir <worktree絶
 
 ### 失敗時の扱い
 
-コミットやリベースがフックや競合で失敗した時は、`--no-verify`で迂回せず失敗原因を解消し、ステージ差分と退避物の整合を確かめてから再実行する。
+コミットやリベースが失敗した時は、原因を解消し、ステージ差分と退避物の整合を確かめてから再実行する。

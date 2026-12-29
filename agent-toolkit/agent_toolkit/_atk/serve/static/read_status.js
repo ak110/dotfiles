@@ -43,7 +43,7 @@ function updateAdvice(screen, shown) {
   const errors = outside.size ? outside : noticed;
   const keys = [...errors.keys()];
   if (keys.includes("place")) return errors.get("place").check ?? "";
-  const host = keys.every(key => key.startsWith("host:")) && keys.map(key => key.slice("host:".length)).join("・");
+  const host = [...errors.values()].every(item => item.hosts) && [...new Set([...errors.values()].flatMap(item => item.hosts))].join("・");
   const [check, ...others] = new Set([...errors.values()].map(item => item.check));
   const next = transportLost ? "書きかけがあれば控えてから、画面を読み直してください。" : check && !others.length ? check : host ? hostCheck(host) :
     keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
@@ -219,14 +219,15 @@ export function setDisplayedReadError(screen, key, message, retry, {manual = ret
   setUpdateError(screen, key, message, retryRead, {...notice, parts});
 }
 
-export function setUpdateError(screen, key, message, retry, {shown, check, settle = false, parts = message ? [{key, message}] : []} = {}) {
+export function setUpdateError(screen, key, message, retry, {shown, check, hosts, settle = false, parts = message ? [{key, message}] : []} = {}) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
   for (const [id, item] of errors) if (item.read === key && !parts.some(part => part.key === id)) errors.delete(id);
   for (const part of parts) {
     const noticeAt = settle ? errors.get(part.key)?.noticeAt ?? Date.now() + NOTICE_DELAY_MS : 0;
     const located = part.key === "place" || part.key.startsWith("host:") || check === "";
-    errors.set(part.key, {read: key, message: part.message, retry, shown, check, noticeAt, located});
+    const failed = part.key.startsWith("host:") ? [part.key.slice("host:".length)] : hosts;
+    errors.set(part.key, {read: key, message: part.message, retry, shown, check, hosts: failed, noticeAt, located});
   }
   if (!parts.length) stopDisplayedRetry(screen, key);
   renderUpdateStatus();

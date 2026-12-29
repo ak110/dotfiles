@@ -11,8 +11,9 @@ from agent_toolkit._atk.loop import cli, message_box, periodic, runner, supervis
 from agent_toolkit._atk.loop import judgment as judgment_module
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
-from agent_toolkit._common import message_format, runtime_inserted, state_paths
+from agent_toolkit._common import agents_db, message_format, runtime_inserted, state_paths
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._testing import agent_rows
 from agent_toolkit._testing.message_box_support import boxed, clone, put_former
 
 pytestmark = pytest.mark.cpu_limit(
@@ -252,6 +253,41 @@ def test_a_part_of_the_lane_reason_is_replaced_without_touching_the_others(
     assert write("--clear", "--part", "割り当て")[0] == "【調査】\n読了: 5774997b62"
     assert write("--text", "全体を書き直す")[0] == "全体を書き直す"
     assert write("--clear")[0] == ""
+
+
+def test_progress_of_a_running_agent_is_reported_without_losing_the_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
+) -> None:
+    directory = tmp_path / "supervisor"
+    monkeypatch.setattr(runner, "root", lambda: directory)
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
+    _supervisor, first = started()
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: first)
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    cli.build_judgment_parser(parser)
+    running, ended = "a2-0d1e2f30-0000-4000-8000-000000000001", "a2-0d1e2f31-0000-4000-8000-000000000002"
+    for agent_id in (running, ended):
+        agent_rows.start(agent_id, first)
+    agent_rows.finish(ended)
+    with agents_db.connect() as connection:
+        agents_db.update(connection, running, row={"turn_seq": 1, "label": "survey-gv"})
+
+    def warned(text: str) -> bool:
+        assert cli.cmd_judgment(parser.parse_args(["lane-reason", "--part", "調査", "--text", text])) == 0
+        reason = judgment_module.lane_reason(directory)
+        assert reason is not None and reason["parts"] == {"調査": text}
+        return running in capsys.readouterr().err
+
+    assert warned(f"反証の担当{running}が実行中")
+    assert warned("反証の担当a2-0d1e2f30が実行中")
+    assert not warned(f"{ended}へ続きを送る。survey-gvの返却の後に起票を頼む")
+    assert warned("publication-gmscripts(02e847a)とsurvey-gv(a37281a)が実行中(完了時にレーンも回収)。未割当なし")
+    assert not warned("survey-gv-2が実行中")
+    assert not warned("survey-gvの返却の後に起票を頼む。eco@circeのオーケストレーターが処理中のWIは割り当てない")
+    with agents_db.connect() as connection:
+        agents_db.update(connection, running, row={"turn_seq": 1, "label": "lane-51-exec"})
+    assert warned("dotfiles lane-51(358・357)は担当が処理中")
+    assert not warned("dotfiles lane-51-execの返却の後に残りを割り当てる")
 
 
 def test_retired_directives_are_not_read_and_vanish_on_the_next_write(

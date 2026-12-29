@@ -634,6 +634,25 @@ def test_nothing_is_settled_when_a_commit_is_added_after_the_judgment(flow: _Flo
     assert _states(flow, [wi]) == ["rejected"]
 
 
+@pytest.mark.parametrize("written", [True, False])
+def test_submit_asks_which_awi_brought_the_defect_without_stopping(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, *, written: bool
+) -> None:
+    wi = _add_awi(flow, "bug")
+    record = _create_lane(flow, "lane-01", wi)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, wi)
+    path = entries.entry_path(locations.private_notes_root(), wi)
+    text = path.read_text(encoding="utf-8").replace("\nstate:", "\nkind: bug\nstate:", 1)
+    lines = "\n- 再発防止: 別の入口 → 共通の検査\n" + ("- 持ち込んだAWI: 不明\n- 見つかり方: 点検\n" if written else "")
+    path.write_text(text + lines, encoding="utf-8")
+    git_repository.commit_all(locations.private_notes_root(), "test: kind")
+    code, _, err = flow.atk(*_submit(flow, head), "--check-only")
+    assert code == 0, err
+    assert (f"{wi}: 不具合のAWIに記入がない" in err) is not written
+
+
 def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
     record = _create_lane(flow, "lane-01", *wis)
@@ -646,7 +665,7 @@ def test_every_wi_without_the_prevention_record_is_named_at_once(flow: _Flow, mo
     git_repository.commit_all(locations.private_notes_root(), "test: kind")
     code, _, err = flow.atk(*_submit(flow, head), "--check-only")
     assert code == 2, err
-    failure = err.partition("次の操作:")[0]
+    failure = err.partition("失敗: ")[2].partition("次の操作:")[0]
     for wi in wis[:2]:
         assert f"{wi}: 不具合の記録の行がない" in failure
         assert f"`atk wi edit {wi} --append" in failure and "再発防止:" in failure

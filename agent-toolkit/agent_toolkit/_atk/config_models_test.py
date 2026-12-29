@@ -58,7 +58,9 @@ class _Config:
 def _config_fixture(tmp_path, monkeypatch, capsys) -> _Config:
     for stage in _STAGES:
         monkeypatch.setitem(config_settings.MODEL_DEFAULTS, f"{stage}_model", _INITIAL)
-    monkeypatch.setattr(effort, "fetch_agy_models", lambda key="": {"one": ["low", "high"], "two": ["low"]})
+    catalog = {"one": ["low", "high"], "two": ["low"]}
+    monkeypatch.setattr(effort, "fetch_agy_models", lambda: catalog)
+    monkeypatch.setattr(effort, "fetch_agy_api_key_models", lambda _key: catalog)
     return _Config(tmp_path, monkeypatch, capsys)
 
 
@@ -285,7 +287,8 @@ def test_rejected_effort_keeps_saved_and_temporary_values(tmp_path, config, stag
 def test_effort_is_checked_across_configured_connections(monkeypatch, config, setting, known):
     engine = "codex" if setting.startswith("codex") else "agy"
     extra = ["ultra"] if known else None
-    monkeypatch.setattr(effort, "fetch_agy_models", lambda key="": {"chosen": extra if key else ["low"]})
+    monkeypatch.setattr(effort, "fetch_agy_models", lambda: {"chosen": ["low"]})
+    monkeypatch.setattr(effort, "fetch_agy_api_key_models", lambda _key: {"chosen": extra})
     own = _codex_model("chosen", *extra) if extra else {"model": "chosen"}
     monkeypatch.setattr(codex_models, "list_models", lambda: [_codex_model("chosen", "low")])
     monkeypatch.setattr(codex_models, "list_models_at", lambda _command, **_: [own])

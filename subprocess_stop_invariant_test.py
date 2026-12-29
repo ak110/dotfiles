@@ -85,8 +85,8 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "_close",
     ): "共通の停止処理で子孫を回収した後、App Serverの終了状態を上限付きで回収する",
     (
-        "agent-toolkit/agent_toolkit/_common/codex_models.py",
-        "with_app_server",
+        "agent-toolkit/agent_toolkit/_common/stdio_rpc.py",
+        "connect",
     ): "共通の停止処理で子孫を回収した後、asyncioの子の終了状態を上限付きで回収する",
     (
         "agent-toolkit/agent_toolkit/_agents_server/launch_requests_preflight.py",
@@ -485,10 +485,6 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "agent-toolkit/agent_toolkit/_atk/loop_state/publication_scope.py",
         "release_due_here",
     ): "便の判定を見送り、次の点検で確かめ直す",
-    (
-        "agent-toolkit/agent_toolkit/_atk/review_quality_sources.py",
-        "candidates",
-    ): "取得できなかったことを欠けの一覧へ書き、確認済みの位置を進めない",
     (
         "agent-toolkit/agent_toolkit/_atk/run_command.py",
         "capture",

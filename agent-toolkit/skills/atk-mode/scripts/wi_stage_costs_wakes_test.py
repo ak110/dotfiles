@@ -140,7 +140,8 @@ def test_the_table_names_every_role_in_cost_order() -> None:
         },
     }
     since = datetime.datetime(2026, 12, 16, 1, tzinfo=datetime.UTC)
-    table = cost_table(api, {"claude": 20.0}, since, since + datetime.timedelta(days=1)).splitlines()
+    complete = {**api, "missing_sessions": [], "pruned": False}
+    table = cost_table(complete, {"claude": 20.0}, since, since + datetime.timedelta(days=1)).splitlines()
     assert "| claude | 20.0% | 60.00 | 0.33 | 6.00 | 18.0倍 |" in table
     assert "| codex | 不明 | 20.00 | 不明 | 2.00 | 不明 |" in table
     assert "| 合計 |  | 80.00 | 0.33 | 8.00 | 24.0倍 |" in table
@@ -156,6 +157,7 @@ def test_the_table_names_every_role_in_cost_order() -> None:
         "| 自分の出力 | 20.00 | 25.0% | 20.00 | 0.00 |",
     ]
     assert "| 担当の通知 | 2 | 10 | 150,000 | 20.00 | 25.0% |" in table
+    table = cost_table(api, {}, since, since).splitlines()
     assert any(line.startswith("欠測: 費用を読めない会話1件、保持期間") for line in table)
     assert not any("process-loopの記録がない" in line for line in table)
 

@@ -107,8 +107,8 @@ def _registered(private_notes: pathlib.Path, proposals: set[str], *, reject_dupl
     return result
 
 
-def registered_filename(private_notes: pathlib.Path, proposal: str) -> str | None:
-    item = _registered(private_notes, {proposal}, reject_duplicates=True).get(proposal)
+def registered_filename(private_notes: pathlib.Path, proposal: str, *, reject_duplicates: bool = True) -> str | None:
+    item = _registered(private_notes, {proposal}, reject_duplicates=reject_duplicates).get(proposal)
     return item[0] if item else None
 
 

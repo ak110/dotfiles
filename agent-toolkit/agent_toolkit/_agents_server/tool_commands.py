@@ -78,6 +78,10 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     return 1 if result.is_error else 0
 
 
+def send_message(**arguments: Any) -> dict[str, Any]:
+    return asyncio.run(_until_terminated(agent_operations.send_message(**arguments)))
+
+
 async def _until_terminated[T](operation: Coroutine[Any, Any, T]) -> T:
     """途中で止められた起動と追送を取りやめるよう、SIGTERMをSIGINTと同じく取り消しとして渡す。
     Windowsでは、外から止められたプロセスは後始末をできない。 pyfltr: allow-comment(外部制約)

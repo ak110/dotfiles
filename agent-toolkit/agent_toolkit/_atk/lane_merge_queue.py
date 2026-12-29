@@ -596,11 +596,14 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         raise ValueError(Check.MISTAKE.explain(f"マージキューにないブランチは戻せない: {branch}"))
     now = datetime.datetime.now().astimezone()
     stamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
+    wis = found[branch]
+    together = f"同じブランチのWI（1人の担当がまとめて直す）: {'、'.join(wis)}\n" if len(wis) > 1 else ""
 
     def update(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:
         section = (
             f"{_RETURN_HEADING}（{stamp}）\n\n{reason.strip()}\n\n"
             f"{_CONTINUED.format(branch=branch)}（`origin`に残してある。このブランチから直し、レビューと検証を受けて渡し直す）\n"
+            f"{together}"
         )
         # ユーザーコメントは本文の最後の節でなければ読めない。 pyfltr: allow-comment(外部制約)
         before, comment = user_comment.split_before_user_comment(body)
@@ -614,8 +617,8 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         return updated, returned
 
     with sync.local_save(False):
-        _edit(found[branch], f"chore: {len(found[branch])}件をマージキューから担当へ戻す", update, branch=branch)
-    return {"returned": found[branch], "returns": (entry["returns"] if entry else 0) + 1}
+        _edit(wis, f"chore: {len(wis)}件をマージキューから担当へ戻す", update, branch=branch)
+    return {"returned": wis, "returns": (entry["returns"] if entry else 0) + 1}
 
 
 def _edit(

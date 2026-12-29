@@ -13,11 +13,11 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop_state import drain as _drain
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import bulk as _bulk
+from agent_toolkit._atk.wi import defect_origin, prevention, unattended_returns
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import prevention, unattended_returns
 from agent_toolkit._atk.wi import show as _wi_show
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
@@ -151,7 +151,9 @@ def _bulk_transition(
     return filenames
 
 
-def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, starting: bool = False) -> None:
+def _report_user_fields(
+    private_notes: pathlib.Path, filenames: list[str], *, starting: bool = False, adopting: bool = False
+) -> None:
     agent = is_agent_environment()
     if not agent and not starting:
         return
@@ -161,6 +163,8 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, st
         parsed = _frontmatter.parse_frontmatter(text)
         if starting and parsed is not None:
             prevention.warn(filename, *parsed, starting=True)
+        if (starting or adopting) and parsed is not None:
+            defect_origin.warn(filename, *parsed, settling=adopting)
         if not agent:
             continue
         kind = normalized_wi_type(parsed[0].get("type")) if parsed is not None else None
@@ -220,7 +224,7 @@ def _transition(
             print(_wi_entries.entry_path(private_notes, filename))
     if action == "return-to-inbox":
         _report_next_step(private_notes, filenames)
-    _report_user_fields(private_notes, filenames, starting=action == "start-processing")
+    _report_user_fields(private_notes, filenames, starting=action == "start-processing", adopting=action == "adopt")
 
 
 def _closing_options(args: argparse.Namespace, *, resolve_worktree: bool) -> dict[str, typing.Any]:

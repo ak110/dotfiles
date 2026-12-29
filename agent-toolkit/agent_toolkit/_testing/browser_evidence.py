@@ -8,7 +8,9 @@ import shutil
 import stat
 import sys
 import tempfile
+import threading
 import time
+import traceback
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -74,6 +76,17 @@ def record_served_requests(app: Any) -> None:
             del active[id(row)]
 
     app.asgi_app = recorded
+
+
+def _server_state() -> str:
+    """試験用のサーバーは試験と同じプロセスで動くため、応答しない要求が待つ箇所は、ここのタスクとスレッドに出る。
+    pyfltr: allow-comment(判断の理由)
+    """
+    names = {thread.ident: thread.name for thread in threading.enumerate()}
+    # 途中の関数を止めずに全スレッドの位置を読む手段は、ほかにない。 pyfltr: allow-comment(外部制約)
+    frames = sys._current_frames()  # noqa: SLF001
+    threads = [f"## スレッド {names.get(ident, ident)}\n{''.join(traceback.format_stack(at))}" for ident, at in frames.items()]
+    return "\n".join([*(f"## {asyncio.format_call_graph(task)}\n" for task in asyncio.all_tasks()), *threads])
 
 
 def root_for_session(pytestconfig: pytest.Config) -> pathlib.Path:
@@ -209,6 +222,7 @@ async def recorded(
             index = len(contexts)
 
             async def save_evidence(errors: dict[str, str], *, screens: bool) -> None:
+                (evidence / f"{index}-server.txt").write_text(_server_state(), encoding="utf-8")
                 images = []
                 for number, page in enumerate(context.pages if screens else ()):
                     with contextlib.suppress(playwright.async_api.Error, TimeoutError):

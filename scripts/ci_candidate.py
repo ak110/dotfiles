@@ -169,6 +169,17 @@ def _record_last_failure(repository: str, prefix: str, candidate: str) -> None:
     )
 
 
+def _show_failed_jobs(repository: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> None:
+    logs_dir = state_dir() / "ci-candidate" / f"{candidate}.json.logs"
+    with wait_ci_failed_tests.enabled(repository, lambda: logs_dir):
+        details = wait_ci_failed_tests.describe_failures([(job, "job") for job in jobs], "github")
+    for job in jobs:
+        job_id = job["databaseId"]
+        print(f"- ジョブ: {job.get('name', job_id)}（{job.get('conclusion')}）", flush=True)
+        for line in details.lines.get(job_id, ()):
+            print(line, flush=True)
+
+
 def _check_previous_failures(repository: str, candidate: str) -> int:
     path = _last_failure_path()
     if not path.is_file():
@@ -225,21 +236,13 @@ def _check_previous_failures(repository: str, candidate: str) -> int:
     ]
     if not unseen:
         return 0
-    logs_dir = state_dir() / "ci-candidate" / f"{prev_candidate}.json.logs"
-    with wait_ci_failed_tests.enabled(repository, lambda: logs_dir):
-        details = wait_ci_failed_tests.describe_failures([(job, "job") for job in unseen], "github")
     url = run.get("url") or record.get("url", "")
     print(
         f"ci-candidate: 前の候補 {prev_candidate} のCI（{url}）で、前回の終了後に次のジョブが落ちていたため、新しいCIを始めなかった。",
         flush=True,
     )
-    for job in unseen:
-        job_id = job["databaseId"]
-        print(f"- ジョブ: {job.get('name', job_id)}（{job.get('conclusion')}）", flush=True)
-        for line in details.lines.get(job_id, ()):
-            print(line, flush=True)
-        shown.add(job_id)
-    record["shown_job_ids"] = sorted(shown)
+    _show_failed_jobs(repository, prev_candidate, unseen)
+    record["shown_job_ids"] = sorted(shown | {job["databaseId"] for job in unseen})
     _write_last_failure(record)
     print(
         "次の操作: 上の失敗を確認・修正したうえで、もう一度同じ提出を実行する（確認済みのため次は新しいCIへ進む）。",
@@ -365,7 +368,7 @@ def _settled(repository: str, number: int, attempt: int, deadline: float) -> dic
         time.sleep(min(failures.pause(_POLL_SECONDS, rest), rest))
 
 
-def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) -> int | None:
+def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, *, record_failure: bool) -> int | None:
     """頼んだやり直しを記録し、待ちが時間切れになった後の起動が、続きの待機か次のやり直しかを見分ける。
     pyfltr: allow-comment(判断の理由)
     """
@@ -405,8 +408,20 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float) 
         return _passed(candidate, run["url"], prefix)
     if run["conclusion"] not in {"failure", "timed_out"}:
         return None
-    failed = [job["name"] for job in run["jobs"] if job["conclusion"] in {"failure", "timed_out"}]
-    print(f"ci-candidate: 候補 {candidate} は、動かし直しても落ちた（{'、'.join(failed)}）: {run['url']}")
+    failed = [job for job in run["jobs"] if job["conclusion"] in {"failure", "timed_out"}]
+    print(f"ci-candidate: 候補 {candidate} は、動かし直しても次のジョブが落ちた: {run['url']}", flush=True)
+    _show_failed_jobs(repository, candidate, failed)
+    if record_failure:
+        _write_last_failure(
+            {
+                "branch": _current_branch(),
+                "candidate": candidate,
+                "prefix": prefix,
+                "run_id": number,
+                "url": run["url"],
+                "shown_job_ids": [job["databaseId"] for job in failed],
+            }
+        )
     return wait_ci.EXIT_CI_FAILED
 
 
@@ -643,7 +658,9 @@ def verify(
             return wait_ci.EXIT_TIMEOUT
         if share:
             started = time.monotonic()
-            if (code := _rerun_failed(repository, prefix, candidate, timeout)) is not None:
+            if (
+                code := _rerun_failed(repository, prefix, candidate, timeout, record_failure=check_previous_failures)
+            ) is not None:
                 return code
             timeout -= time.monotonic() - started
         if timeout <= 0:

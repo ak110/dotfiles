@@ -1,5 +1,6 @@
 import {BASE_PATH, contentShown, hurryReads, orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
+import {focusStayedOn} from "./focus_keeper.js";
 import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
   ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, repositoryName, wiState
@@ -345,7 +346,7 @@ export async function enableNotifications() {
   await (Notification.requestPermission());
   syncNotificationButton();
   await recheckPush();
-  if (!focused || !button.hidden) return;
+  if (!focused || !button.hidden || !focusStayedOn(button)) return;
   const subscribe = byId('push-subscribe-button');
   (subscribe.hidden ? byId('refresh-button') : subscribe).focus();
 }

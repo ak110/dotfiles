@@ -10,7 +10,7 @@ import typing
 
 lazy import psutil
 
-from agent_toolkit._atk import help_text, managed_temp, outcome, run_command
+from agent_toolkit._atk import help_text, lane_workers, managed_temp, outcome, run_command
 from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 from agent_toolkit._atk import lane_create as _lane_create
 from agent_toolkit._atk import lane_records as _lane_records
@@ -91,7 +91,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         choices=("claude", "codex"),
         help=(
             "余った利用枠だけで進めるレーンにする。担当は指定した製品のサブスクリプションの枠だけで動き、"
-            "割り当ての表は通常のWIをこのレーンへ足さない。上限は通常のレーンと別に数え、名前はimprovement-lane-01から付ける。新しい割当だけで指定でき、WIを足す時は省略できる。"
+            "割り当ての表は通常のWIをこのレーンへ足さない。上限は通常のレーンと別に数え、名前はimprovement-lane-01から付ける。WIを足す時は省略できる。余り枠のレーンに別の製品を指定すると、担当がいない時に限り、続きをその製品で進めるよう替える（通常のレーンには後から付けられない）。"
         ),
     )
     create_parser.add_argument("--branch", help="専用ブランチ名。省略すると統合先ブランチと割当識別子から決める。")
@@ -246,7 +246,7 @@ def _print_result(result: object) -> None:
     print(json.dumps(_without_execution_conditions(result), ensure_ascii=False))
 
 
-def dispatch(args: argparse.Namespace) -> int:
+def dispatch(args: argparse.Namespace, *, send: typing.Callable[..., dict[str, typing.Any]]) -> int:
     # マージキューの担当は変更が並ぶ間ずっと動き、起動した時の配布物を使い続ける。
     # 取り込みの修正が次の1回から効くように、この3つだけは公開中の配布物で動かす。 pyfltr: allow-comment(判断の理由)
     if args.lane_subcommand in {"queue", "land", "unqueue"} and (
@@ -279,6 +279,8 @@ def dispatch(args: argparse.Namespace) -> int:
     try:
         if args.lane_subcommand == "create":
             result = _lane_create.create(args, callers)
+            if result["reused"] and result["started_wis"]:
+                result["notification"] = lane_workers.notify_started(result, args.session_id, send)
         elif args.lane_subcommand == "submit":
             result = _lane_submit.submit(args, callers)
         elif args.lane_subcommand in {"queue", "land", "unqueue"}:
@@ -327,7 +329,7 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.lane_subcommand == "create" and is_agent_environment():
             keys = ("lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
-            claim_keys = ("started_wis", "not_started_wis", "dropped_wis", "returned_wis")
+            claim_keys = ("started_wis", "not_started_wis", "dropped_wis", "returned_wis", "notification")
             shown |= {key: result[key] for key in (*claim_keys, "subscription_only") if result.get(key)}
             if "integration_worktree" in result:
                 shown["integration_worktree"] = result["integration_worktree"]

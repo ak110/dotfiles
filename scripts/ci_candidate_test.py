@@ -343,12 +343,22 @@ class _FakeRun:
                 if self.row["status"] != "completed" and self.finish_after <= 0:
                     self.row |= {"status": "completed", "conclusion": self.later}
                 self.finish_after -= 1
-                return json.dumps({**self.row, "jobs": [{"name": "browser-e2e (2/3)", "conclusion": self.row["conclusion"]}]})
+                job = {
+                    "databaseId": 100 + self.row["attempt"],
+                    "name": "browser-e2e (2/3)",
+                    "conclusion": self.row["conclusion"],
+                }
+                return json.dumps({**self.row, "jobs": [job]})
             return run(*argv, **kwargs)
 
         monkeypatch.setattr(ci_candidate, "_run", fake)
         monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{**self.row, "headBranch": "ci-candidate/x"}])
         monkeypatch.setattr(ci_candidate.time, "sleep", lambda _seconds: None)
+        monkeypatch.setattr(ci_candidate.wait_ci_failed_tests, "fetch_with_gh", self._log)
+
+    def _log(self, command: typing.Sequence[str], _timeout: float) -> bytes:
+        job_id = next(part for part in command if "/jobs/" in part).split("/jobs/")[1].split("/")[0]
+        return f"FAILED tests/browser_test.py::test_job_{job_id} - assert False\n".encode()
 
 
 @pytest.mark.parametrize(("later", "code"), [("success", 0), ("failure", ci_candidate.wait_ci.EXIT_CI_FAILED)])
@@ -360,7 +370,27 @@ def test_failed_run_of_the_same_commit_reruns_only_its_failed_jobs(
     run = _FakeRun(monkeypatch, "failure", later)
     assert ci_candidate.main([sha]) == code
     assert run.reruns == 1 and calls == [] and _branches(origin) == ""
-    assert ("browser-e2e (2/3)" in capsys.readouterr().out) is bool(code)
+    out = capsys.readouterr().out
+    log = ci_candidate.state_dir() / "ci-candidate" / f"{sha}.json.logs" / "job-102.log"
+    shown = ("browser-e2e (2/3)", "tests/browser_test.py::test_job_102", str(log))
+    assert [text in out for text in shown] == [bool(code)] * 3
+    assert "test_job_101" not in out and log.is_file() is bool(code)
+
+
+def test_failure_shown_after_the_rerun_does_not_stop_the_next_candidate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, first_sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    run = _FakeRun(monkeypatch, "failure", "failure")
+    assert ci_candidate.main([first_sha]) == ci_candidate.wait_ci.EXIT_CI_FAILED
+    record = json.loads(ci_candidate._last_failure_path().read_text(encoding="utf-8"))
+    assert (record["candidate"], record["shown_job_ids"]) == (first_sha, [102])
+    monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [])
+    (repository / "file").write_text("修正済み\n", encoding="utf-8")
+    commit_all(repository, "修正済み")
+    assert ci_candidate.main([]) == 0
+    assert run.reruns == 1 and [call[0] for call in calls] == ["--write-baseline", "--baseline"]
 
 
 def test_rerun_that_outlasts_the_wait_is_followed_without_another_rerun(

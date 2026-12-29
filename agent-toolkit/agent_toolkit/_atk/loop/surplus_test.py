@@ -79,3 +79,140 @@ def test_codex_leaves_five_percent(percent: int, monkeypatch: pytest.MonkeyPatch
     for idle in (True, False):
         found = surplus.find("sup", idle=idle)
         assert [item.percent for item in found] == ([percent] if percent < 95 else [])
+
+
+def _observe_gemini(
+    now: float,
+    points: list[tuple[float, float]],
+    *,
+    remaining_seconds: float,
+    short_percent: float | None = 50.0,
+    short_remaining_seconds: float = 3600.0,
+) -> None:
+    group = "gemini-neon,gemini-helium"
+    resets_at = now + remaining_seconds
+    windows = [
+        usage_observation.QuotaWindow(
+            "agy",
+            antigravity_cli.USAGE_ACCOUNT,
+            "gemini-weekly",
+            used,
+            resets_at,
+            observed_at,
+            duration_seconds=_WEEK,
+            group=group,
+        )
+        for observed_at, used in points
+    ]
+    if short_percent is not None:
+        windows.append(
+            usage_observation.QuotaWindow(
+                "agy",
+                antigravity_cli.USAGE_ACCOUNT,
+                "gemini-5h",
+                short_percent,
+                now + short_remaining_seconds,
+                points[-1][0],
+                duration_seconds=18000.0,
+                group=group,
+            )
+        )
+    usage_observation.observe(windows)
+
+
+def test_gemini_recent_pace_finds_surplus_even_when_period_average_is_high() -> None:
+    now = time.time()
+    remaining = 6.4 * 3600
+    _observe_gemini(now, [(now - 4200, 91.8), (now - 60, 92.0)], remaining_seconds=remaining, short_percent=65.0)
+    [item] = surplus.find("sup", now=now, idle=True)
+    assert item.engine == "agy"
+    assert item.recent is True
+    assert item.notify is False
+    assert item.percent == 93
+    [_, line] = surplus.status_lines("sup")
+    assert "直近の速さだと" in line and "約93%の見込み" in line
+
+
+def test_gemini_detects_slowdown_right_after_burst_consumption() -> None:
+    base = time.time() - 7200
+    resets_at = base + 8.3 * 3600
+    recovery = [
+        (base - 19 * 3600, 80.0),
+        (base - 18 * 3600, 0.0),
+    ]
+    points = [
+        (base + 23 * 60, 66.2),
+        (base + 38 * 60, 69.0),
+        (base + 48 * 60, 69.8),
+        (base + 69 * 60, 69.97),
+        (base + 79 * 60, 70.1),
+    ]
+    _observe_gemini(
+        base + 38 * 60,
+        [*recovery, *points[:2]],
+        remaining_seconds=resets_at - (base + 38 * 60),
+        short_percent=50.0,
+    )
+    assert not surplus.find("sup", now=base + 38 * 60, idle=True)
+
+    _observe_gemini(
+        base + 69 * 60,
+        points[2:4],
+        remaining_seconds=resets_at - (base + 69 * 60),
+        short_percent=60.0,
+    )
+    [at_0109] = surplus.find("sup", now=base + 69 * 60, idle=True)
+    assert at_0109.engine == "agy" and at_0109.recent is True and at_0109.notify is False and at_0109.percent < 95
+
+    _observe_gemini(
+        base + 79 * 60,
+        points[4:],
+        remaining_seconds=resets_at - (base + 79 * 60),
+        short_percent=65.0,
+    )
+    [at_0119] = surplus.find("sup", now=base + 79 * 60, idle=True)
+    assert at_0119.engine == "agy" and at_0119.recent is True and at_0119.notify is False and at_0119.percent < 95
+
+
+@pytest.mark.parametrize(
+    ("points", "remaining", "short_percent", "short_remaining", "stale"),
+    [
+        ([(-3660, 89.0), (-60, 92.0)], 6.4 * 3600, 50.0, 3600.0, False),
+        ([(-3660, 38.0), (-60, 40.0)], _WEEK * 0.5, 50.0, 3600.0, False),
+        ([(-3660, 40.0), (-60, 40.0)], _WEEK * 0.5, 80.0, 3600.0, False),
+        ([(-6000, 91.8), (-2400, 92.0)], 6.4 * 3600, 50.0, 3600.0, True),
+    ],
+    ids=["fast_burn_high_avg", "fast_burn_low_avg", "short_window_reserve", "stale_observation"],
+)
+def test_gemini_suppresses_surplus_when_burning_fast_or_reserve_short(
+    points: list[tuple[float, float]],
+    remaining: float,
+    short_percent: float,
+    short_remaining: float,
+    stale: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = time.time()
+    if stale:
+        monkeypatch.setattr(surplus.launch_refresh, "refresh_for_launch", lambda *_args: False)
+    _observe_gemini(
+        now,
+        [(now + offset, used) for offset, used in points],
+        remaining_seconds=remaining,
+        short_percent=short_percent,
+        short_remaining_seconds=short_remaining,
+    )
+    assert not surplus.find("sup", now=now, idle=True)
+
+
+def test_gemini_expired_short_window_and_low_average_keep_notification() -> None:
+    now = time.time()
+    _observe_gemini(
+        now,
+        [(now - 3660, 39.9), (now - 60, 40.0)],
+        remaining_seconds=_WEEK * 0.5,
+        short_percent=90.0,
+        short_remaining_seconds=-60.0,
+    )
+    [item] = surplus.find("sup", now=now, idle=True)
+    assert item.engine == "agy" and item.recent is True and item.notify is True and item.percent < 95

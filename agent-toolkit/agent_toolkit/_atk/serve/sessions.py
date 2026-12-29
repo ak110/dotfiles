@@ -125,22 +125,31 @@ async def list_sessions(context: SessionsContext) -> tuple[list[SessionSummary],
     state = context.state
     task = state.list_task
     if task is None or task.done():
-        task = asyncio.ensure_future(_collect_sessions(context))
+        task = asyncio.create_task(_collect_sessions(context))
+        _track_read(state, task)
         task.add_done_callback(_retrieve_exception)
         state.list_task = task
     entries, warnings = await asyncio.shield(task)
-    return list(entries), list(warnings)
+    # 読んでいる間に外した端末の結果を除く。 pyfltr: allow-comment(判断の理由)
+    hosts = {context.hostname, *context.remote_hosts}
+    return [entry for entry in entries if entry.host in hosts], [item for item in warnings if item["host"] in hosts]
+
+
+def _track_read(state: SessionsState, task: asyncio.Task[typing.Any]) -> None:
+    state.list_reads.add(task)
+    task.add_done_callback(state.list_reads.discard)
 
 
 async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSessions:
     kept = context.state.remote_lists.get(host)
     if kept is None:
         kept = context.state.remote_lists[host] = await _saved_remote_list(context, host)
-    if kept.late is not None and not kept.changed and time.monotonic() < kept.late_until:
+    if kept.late is not None and not (kept.changed or kept.appended) and time.monotonic() < kept.late_until:
         return kept.late
     if kept.read is None:
-        kept.changed, kept.overdue, kept.late = False, False, None
+        kept.changed, kept.appended, kept.overdue, kept.late = False, False, False, None
         kept.read = asyncio.create_task(_remote_sessions(context, host, previous=kept.shown))
+        _track_read(context.state, kept.read)
         kept.read.add_done_callback(lambda done: _finish_remote_list(context.state, kept, done))
     read = kept.read
     if kept.shown is None:
@@ -257,6 +266,7 @@ async def search_sessions(
     retry: SearchTargets = {}
     for warning in warnings:
         host = warning["host"]
+        by_host.pop(host, None)
         if targets is not None and host not in targets:
             continue
         if warning.get("retryable") == "true":
@@ -311,7 +321,12 @@ async def search_sessions(
         return [entry for entry in candidates if entry.path in paths]
 
     results = await asyncio.gather(*(search_host(host, candidates) for host, candidates in by_host.items()))
-    return [entry for matches in results for entry in matches], sorted(denied), retry
+    current = {context.hostname, *context.remote_hosts}
+    return (
+        [entry for matches in results for entry in matches if entry.host in current],
+        sorted(denied & current),
+        {host: paths for host, paths in retry.items() if host in current},
+    )
 
 
 async def session_detail(context: SessionsContext, engine: str, host: str, path: str) -> dict[str, typing.Any]:
@@ -395,7 +410,8 @@ def start_remote_clients(context: SessionsContext) -> None:
 
 
 async def stop_remote_clients(context: SessionsContext) -> None:
-    errors = await cancel_all(context.state.tasks)
+    # 取得は、待つ要求や画面がなくなっても続く。止めないと、停止の後にSSHを始める。 pyfltr: allow-comment(判断の理由)
+    _, errors = await asyncio.gather(cancel_all(context.state.list_reads), cancel_all(context.state.tasks))
     context.state.tasks.clear()
     context.state.clients.clear()
     if errors:

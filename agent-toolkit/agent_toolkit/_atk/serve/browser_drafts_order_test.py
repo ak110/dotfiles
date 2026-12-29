@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 import typing
 
@@ -18,6 +19,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
@@ -25,10 +27,12 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_screen_requests_consumed,
     looped_case,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
+    _allow_asking,
     _entry_path,
+    _hold_asking,
     _open_detail_more_if_needed,
     _restore_draft,
     _wait_create_candidates,
@@ -496,3 +500,237 @@ async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness, whe
     finally:
         held.release.set()
         await other.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_draft_kept_after_another_item_failed_to_keep_its_file(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    for name in ("target.md", "other.md"):
+        _entry_path(browser_harness.root, name).write_text(_AWI, encoding="utf-8")
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    control = detail.locator("#edit-content")
+    await detail.locator("#edit-button").click()
+    await page.evaluate("""() => {
+      window.put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = () => { window.refused = true; throw new DOMException("合成の失敗", "QuotaExceededError"); };
+    }""")
+    await detail.locator("#edit-attachment-input").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
+    )
+    await page.wait_for_function("window.refused")
+    await _expect(control).not_to_have_attribute("data-draft-kept", "")
+    await page.evaluate("() => { IDBObjectStore.prototype.put = window.put; }")
+    await detail.locator(".dialog-close").first.click()
+    await _expect(detail).to_be_hidden()
+    await _open(page, "other.md")
+    await detail.locator("#edit-button").click()
+    await control.press_sequentially("追記")
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+
+
+async def _press_while_reading(
+    harness: _BrowserHarness, *, reply: bool
+) -> tuple[playwright.async_api.Locator, playwright.async_api.Locator]:
+    page = harness.page
+    detail = page.locator("#detail-dialog")
+    await _wait_connected(page)
+    if not reply:
+        await detail.locator("#edit-button").click()
+    control = detail.locator("#answer-input" if reply else "#edit-content")
+    await control.press_sequentially("送る文")
+    await detail.locator(f"#{'answer' if reply else 'edit'}-attachment-input").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
+    )
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+    await page.evaluate("""() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+        window.failRead = () => this.onerror();
+      };
+    }""")
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+    await page.wait_for_function("!!window.resumeRead")
+    return detail, control
+
+
+@pytest.mark.parametrize("reply", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_other_operations_wait_while_the_attachment_is_read(browser_harness: _BrowserHarness, reply: bool) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    if reply:
+        _thread(path)
+        await page.goto(f"{browser_harness.base_url}/?view=waiting&filename=target.md")
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+        await _open_target(browser_harness)
+    prefix = "answer" if reply else "edit"
+    detail, control = await _press_while_reading(browser_harness, reply=reply)
+    other = detail.locator("#waiting-previous-button" if reply else "#cancel-detail-edit-button")
+    await _expect(other).to_be_disabled()
+    assert await detail.locator("button:visible:enabled:not(.dialog-close):not([aria-busy])").evaluate_all(
+        "buttons => buttons.map(button => button.id || button.getAttribute('aria-label')).sort()"
+    ) == sorted([f"{prefix}-attachment-button", "note.txtを外す"])
+    await _expect(control).to_be_enabled()
+    await page.evaluate("window.resumeRead()")
+    if reply:
+        await _expect(detail.locator(".uwi-post-user")).to_contain_text("送る文")
+        await _expect(other).to_be_enabled()
+    else:
+        await _expect(detail).to_be_hidden()
+    assert "送る文" in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("reply", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_closing_while_the_attachment_is_read_does_not_drop_the_save(
+    browser_harness: _BrowserHarness, reply: bool, fails: bool
+) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+    _entry_path(browser_harness.root, "other.md").write_text(_AWI, encoding="utf-8")
+    await _open_target(browser_harness)
+    detail, control = await _press_while_reading(browser_harness, reply=reply)
+
+    async def clipped() -> list[list[int]]:
+        return await page.evaluate("""() => [...document.querySelectorAll('.ui-toast, .ui-toast *')]
+          .filter(node => node.checkVisibility() && node.scrollHeight > node.clientHeight + 1 && node.clientHeight > 0
+            && getComputedStyle(node).overflowY !== 'visible')
+          .map(node => [node.clientHeight, node.scrollHeight])""")
+
+    await control.press("Control+End")
+    await control.press_sequentially("、続き")
+    if reply:
+        await page.keyboard.press("Escape")
+    else:
+        await detail.locator(".dialog-close").first.click()
+    await _expect(detail).to_be_hidden()
+    await _open(page, "other.md")
+    await detail.locator("#edit-button").click()
+    other = detail.locator("#edit-content")
+    await other.press_sequentially("別のWIの入力")
+    typed = await other.input_value()
+    await page.evaluate("fails => fails ? window.failRead() : window.resumeRead()", fails)
+    if fails:
+        shown = page.locator("#detail-alert, #operation-notice").filter(has_text="target.md")
+        await _expect(shown).to_contain_text("添付を読めず、")
+        await _expect(shown).to_contain_text("開き直して書きかけを戻し、添付し直してください。")
+        async with _at_viewport(page, 320, 640):
+            assert not await clipped()
+            await detail.locator(".dialog-close").first.click()
+            await _expect(detail).to_be_hidden()
+            await _expect(page.locator(".ui-toast-item").filter(has_text="target.md")).to_be_visible()
+            await page.locator(".ui-toast-item .identifier, .ui-toast-item a, .ui-toast-item .ui-toast-text").last.evaluate(
+                "node => { node.textContent = node.textContent.replace('target.md', '20261229-174418-015.md'); }"
+            )
+            assert not await clipped()
+    else:
+        result = page.locator(".ui-toast-result").filter(has_text="target.md")
+        await _expect(result).to_contain_text("回答しました。" if reply else "保存しました。")
+    await _expect(other).to_have_value(typed)
+    saved = path.read_text(encoding="utf-8")
+    assert ("送る文" in saved) is not fails
+    assert "、続き" not in saved
+    kept = await page.evaluate(f"{_DRAFTS}.map(draft => draft.text).filter(text => text.includes('、続き'))")
+    assert len(kept) == 1
+    assert ("送る文" in kept[0]) is (fails or not reply)
+
+
+@routed_responses
+@pytest.mark.parametrize("reply", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_pressing_again_while_the_lost_answer_is_asked_does_not_write_twice(
+    browser_harness: _BrowserHarness, reply: bool
+) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+    await page.clock.install()
+    detail = await _open_target(browser_harness)
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        asked.set()
+        await answer.wait()
+        await route.fulfill(response=response)
+
+    await page.route("**/api/write-answers/*", hold)
+    sent = await lose_answers(page, "**/api/entries/answer" if reply else "**/api/entries/target.md", SEND_ATTEMPTS)
+    await _hold_asking(page)
+    _detail, _control = await _press_while_reading(browser_harness, reply=reply)
+    await page.evaluate("window.resumeRead()")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "確かめられません")
+    await _allow_asking(page)
+    browser_harness.current_state.publish()
+    await asyncio.wait_for(asked.wait(), 20)
+    await page.evaluate("""() => {
+      window.resumeRead = undefined;
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+      };
+    }""")
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+    await page.wait_for_function("!!window.resumeRead")
+    async with page.expect_response("**/api/write-answers/*"):
+        answer.set()
+    await page.evaluate("window.resumeRead()")
+    if reply:
+        await _expect(detail.locator("#answer-input")).to_have_value("")
+    else:
+        await _expect(detail).to_be_hidden()
+    assert len(set(sent)) == 1
+    assert path.read_text(encoding="utf-8").count("送る文") == 1
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(2.0, reason="応答を失った訂正の結果を尋ねる間の続きを、実ブラウザーで再読み込みの後まで確かめる。")
+async def test_text_added_to_an_edited_answer_before_its_result_moves_to_the_saved_post(
+    browser_harness: _BrowserHarness,
+) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    _thread(path, uwi_thread.user_post("元の回答"))
+    await page.clock.install()
+    detail = await _open_target(browser_harness)
+    await _wait_connected(page)
+    await detail.locator("#edit-answer-button").click()
+    control = detail.locator("#answer-input")
+    await control.fill("訂正した回答")
+    await lose_answers(page, "**/api/entries/answer", SEND_ATTEMPTS)
+    asking = _Held("GET")
+    await page.route("**/api/write-answers/*", asking)
+    await detail.locator("#save-answer-button").click()
+    await wait_out_resends(page, detail.locator("#detail-alert"), "確かめられません")
+    browser_harness.current_state.publish()
+    await asyncio.wait_for(asking.started.wait(), 20)
+    await control.press("Control+End")
+    await control.press_sequentially("、続き")
+    asking.release.set()
+    await wait_out_resends(page, page.locator("body"), "target.mdへ回答しました。")
+    await _expect(control).to_have_value("訂正した回答、続き")
+    await _expect(detail.locator("#cancel-answer-edit-button")).to_be_visible()
+    saved = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts[-1]
+    assert saved.body == "訂正した回答"
+    await _open_target(browser_harness)
+    await detail.locator("#edit-answer-button").click()
+    await _restore_draft(detail)
+    await _expect(control).to_have_value("訂正した回答、続き")
+    await detail.locator("#save-answer-button").click()
+    await _expect(detail.locator(".uwi-post-user")).to_contain_text("、続き")
+    posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
+    assert [post.body for post in posts if post.is_user] == ["訂正した回答、続き"]

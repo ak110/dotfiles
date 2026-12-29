@@ -77,7 +77,6 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
      退行を述べる項目は本文を読み、原因のコミットが候補に含まれ、修正のコミットが含まれないかを`git merge-base --is-ancestor`で確かめる。
      該当したら、退行を含まない手前のプッシュ時のCI成功コミットを候補にする、`develop`で退行のコミットを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届けるときは待つ以外の案を先に比べる）。
      報告されていない不具合はプッシュ時のCIと主要な流れの試験が見つける前提とし、この確認で探すのは報告済みの退行だけとする。
-     候補を確定した後に起票された退行も見つけられるよう、`merge-pr`の手順4がマージの直前にこの確認をやり直す。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
@@ -87,18 +86,13 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
    作った作業ツリーでは、`.claude/skills/develop-dotfiles/SKILL.md`「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
    続けて、ツールのチェックアウトのルートで`uv run --frozen python scripts/release_dotfiles.py prepare`を実行する。
    引数は`--worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`とする。
-   候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のブランチは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`を取り込み、採番と生成物の同期をコミットしてから`plugin-version`のチェックを実行する。
    続けて候補の作業ツリーで、`function-hooks-types`と`claude-plugin-validate`を確かめてからプッシュする。
    手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」に従う。
    チェックごとに、同じツリーと同じ実行環境での確定成功だけを再利用する。
-   標準エラー出力にチェックの名前・ツリー・pyfltrのrun IDと、再利用できるかを決めるために保存した記録（`照合記録`）の所在が出る。
-   不正なプラグインマニフェストや型不整合の公開を防ぐため、未実行や暫定成功のままではプッシュせず原因を直して新しい作業ツリーでやり直す。
-   取得できた診断とrun IDを記録し、原因を直してから採番前の候補を使い、新しい作業ツリーでやり直す。
-   プッシュは、作ったコミットの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに`release/*`がないときだけ新しく作る。
+   未実行や暫定成功のままではプッシュせず、診断とrun IDを記録して原因を直し、採番前の候補から新しい作業ツリーでやり直す。
    このプッシュには`agent-toolkit:publish-changes/SKILL.md`「プッシュ前」のドライランと「CIの待機」のbaseline作成を適用しない。
-   送信元と宛先はコードが固定するためドライランで確かめる不確かさがなく、新しいブランチにはプッシュ前のCIのrunがないため、baselineで除くrunがない。
    - 完成条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
    - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`がないと保持される）。
      一致しない時と`prepare`が失敗したときは回収せず、工程8に従う。
@@ -111,7 +105,6 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
    CIの成功を受けて、`release-rust-binaries.yaml`が、`head`のソースに対応するatk-launcherとstatusLineのリリースをマージ前に公開する（同じソースのリリースがあれば作らない）。
    `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、なければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
    - 完成条件: `head`のプッシュ時のCIが成功し、ツールのチェックアウトのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
-     終了0は、2つのリリースがどちらも下書きでもプレリリースでもなく、それぞれLinux・Windows用の配布物を持つことを示す。
    - `release-assets`が非0なら、`release-rust-binaries.yaml`の`workflow_run`のrunを確かめる。
      runの`headBranch`と`headSha`は`master`の先端を示すので、リリースブランチのCIのrunの完了時刻以降に作られたrunから選ぶ。
      表題は`(release/<名前>, push)`で終わる。
@@ -122,15 +115,15 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 
      実行中なら完了を待って再実行し、数分待ってもrunがないか失敗していれば工程8に従う。
    - 失敗したら`agent-toolkit:publish-changes/SKILL.md`「CI修正」で修正を`develop`へ取り込み、次の便か緊急便で新しい候補から作り直す。
-     未検収差分の混入を防ぐためリリースブランチへは直接修正を積まず、`develop`経由で新しい候補から作り直す。
+     未検収の差分を混ぜないため、リリースブランチへは直接修正を積まない。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。
-   0件なら`agent-basics:writing-standards/SKILL.md`「人が読む部分」の変更説明の基準でタイトルと本文を一時領域へ書く。
-   - 本文はユーザーへの影響と必要な操作を先に短く示し、詳しい証拠は記録（計画、WI、CIのrun）の所在で示す。
-   - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつエンドユーザーが読んで分かる粒度で書く。
-   - バージョンは末尾の`## バージョン`の章にまとめる。
+   0件なら、タイトルは変更の内容が分かる表現にし（バージョンや便の時刻を入れない）、本文は`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従って`write`の担当へ起草を任せ、一時領域へ保存する（`write`の担当を起動できない時は理由を報告に残す）。
+   - 読み手は`atk`の用語と普段の`update-dotfiles`による更新を知っているユーザーとし、変更説明の基準は`agent-basics:writing-standards/SKILL.md`「人が読む部分」に従う。
+   - 本文は普段の更新と違う操作が要る時だけ冒頭へ短く示す（通常の`update-dotfiles`だけで済む時は書かず、冒頭のコミットIDやバージョンの一覧も書かない）。
+   - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつ何がどう変わったか分かる粒度で書く。
 
-   作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
+   作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含め、`投稿先と目的`へ上記の読み手を渡す）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完成条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
 6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、リリースブランチの削除、`master`のCIと配布物のReleaseの検収まで行う。
@@ -142,7 +135,6 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
    - 完成条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡ブランチに対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービス（ない時は作業ツリー）で一致を返す。
      同節の手順4で対象外と判定したサービス（常駐させない端末の`atk serve`など）は理由を記録する。
-     旧世代残留の見逃しを防ぐため、`update-dotfiles`の終了0だけでは反映成功と扱わず`atk serve versions`の一致まで確認する。
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。

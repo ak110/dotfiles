@@ -1,4 +1,4 @@
-import {BASE_PATH, beginOperation, diagnostic, mergeDocument, timedFetch} from "./common.js";
+import {BASE_PATH, SERVE_HOST, beginOperation, diagnostic, mergeDocument, timedFetch} from "./common.js";
 import {bindCopyButton, resetCopyButton} from "./copy_button.js";
 import {createCurrentRead, responseFailure} from "./current_read.js";
 import {holdFocus} from "./focus_keeper.js";
@@ -21,7 +21,7 @@ export function createPlanPreview({
   let previewObjectUrls = new Set();
   const previewRead = createCurrentRead({
     screen: "plans", key: "preview", message: "レビューの記録の本文を取得できません。",
-    read: readPreview, identity: html => html, show: showPreview, unchanged: hideSelectionStatus, refuse: refusePreview, kept: true,
+    read: readPreview, identity: html => html, show: showPreview, unchanged: hideSelectionStatus, refuse: refusePreview, beforeNotice: showUnreadPreview, kept: true,
     scroller: () => document.getElementById("preview").closest("main"),
     onBusy: ({reading}) => setPreviewLoading(reading),
   });
@@ -73,7 +73,12 @@ export function createPlanPreview({
     const response = await timedFetch(
       "plans", `${BASE_PATH}/api/review-records/file?${fileQuery(host, path, source)}`, {fresh: true, signal, kept, urgent: opening}, options.timing
     );
-    if (!response.ok) throw responseFailure(response);
+    if (!response.ok) {
+      const failure = responseFailure(response);
+      // この見出しは「atk serve」だけが付ける。付いた失敗では、応答しないのは記録を持つ別の端末である。
+      // pyfltr: allow-comment(判断の理由)
+      throw Object.assign(failure, failure.kind && host !== SERVE_HOST ? {hosts: [host]} : {});
+    }
     return response.text();
   }
 
@@ -217,6 +222,11 @@ export function createPlanPreview({
     indicator.hidden = true;
     document.getElementById("preview").setAttribute("aria-busy", String(loading));
     if (loading) previewLoadingTimer = setTimeout(() => { indicator.hidden = false; }, PREVIEW_LOADING_DELAY_MS);
+  }
+
+  function showUnreadPreview(error, {opening, replacesKept}) {
+    const alreadyShown = !document.getElementById("plans-selection-status").hidden;
+    if (opening && !replacesKept && !alreadyShown) refusePreview(error, {opening, failure: "temporary"});
   }
 
   function refusePreview(error, {opening, failure}) {

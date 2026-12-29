@@ -7,19 +7,15 @@
 ### 常時稼働サーバーへの反映
 
 対象全体の処置と検証が終わりユーザー待ちだけが残る状態を完了とする。
-協調モードでこの会話が回答を待つ間は完了とせず、`agent-toolkit:report-to-user/SKILL.md`「工程」の4に従って待つ。
 手元で開発環境が動くプロジェクトでは、報告の前に、最新の取り込みが反映済みで稼働確認も成功しているかを確かめ、結果を報告する。
 済んでいなければ、`agent-toolkit:publish-changes/SKILL.md`「ローカルの開発環境への反映」に従って済ませる。
 
 ## 報告用UWIのフォーマットと保存
 
 書く前に`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」を読み、保存前に同書「保存前の送信前レビュー」に従う。
-自律モードでは`--question-type=post-approval`、表題を`# 報告: <作業の名前>の結果（<実行日>、<対象リポジトリ名>）`として保存する。
+自律モードでは表題を`# 報告: <作業の名前>の結果（<実行日>、<対象リポジトリ名>）`として保存する。
 冒頭数行で対象・結論・対応と理由・残件（未達と持ち越し）の有無・追加の依頼の有無を示し、該当項目（`未達・持ち越し:`・`処理中のご指摘への回答:`・`曖昧な要求の解釈:`・`自ら確定した判断:`・`成果:`・`振り返り:`）だけを箇条書きで並べる。
-報告用UWIの`自ら確定した判断:`は、WIの`## 処理結果`から集める。
-書式と省略条件は`agent-toolkit:report-to-user/SKILL.md`「作業完了報告のフォーマット」と同じく変えやすさの2分類・番号ラベル・推測フラグに従う。
+`自ら確定した判断:`の集め方・書式・省略条件は`agent-toolkit:report-to-user/SKILL.md`「作業完了報告のフォーマット」に従う。
 画面の見た目を変えた時は、WIに添付した変更前後の画像を`成果:`に添える。
-新規は`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=post-approval --body-file <絶対パス> --source <source>`で保存する。
-更新は`atk wi edit`またはスレッド返信で保存する（終了コード0と`成功:`の表示で保存は終わりである）。
-`atk run-skill`の完了報告は起動元指定のリポジトリに`--source`を省いて新規保存する（`source`と`scope`は`atk wi add`が書く）。
-起動元は実行IDで保存を確かめる。
+新規は`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=post-approval --body-file <絶対パス> --source <source>`、更新は`atk wi edit`かスレッド返信で保存する。
+`atk run-skill`の完了報告は、起動元指定のリポジトリに`--source`を省いて新規保存する。

@@ -594,11 +594,15 @@ def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeyp
     assert responses[1]["agents_list_answered_during_scan"] is True
 
 
-def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_collected(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("slow", "other"),
+    [("process-loop-status", "process-loop-repositories"), ("process-loop-repositories", "process-loop-status")],
+)
+def test_remote_helper_serve_mode_answers_other_operations_while_the_process_loop_is_collected(
+    monkeypatch: pytest.MonkeyPatch, slow: str, other: str
 ) -> None:
     helper = _load_remote_helper()
-    answered = {2: threading.Event(), 3: threading.Event(), 4: threading.Event()}
+    answered = {number: threading.Event() for number in range(2, 7)}
 
     class Output(io.StringIO):
         def write(self, text: str) -> int:
@@ -608,9 +612,8 @@ def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_col
             return super().write(text)
 
     def payload(op: str, _args: object) -> dict[str, object]:
-        if op == helper.process_loop_remote.STATUS:
-            during = all(event.wait() for event in answered.values())
-            return {"status": {"reads_answered_during_collect": during}}
+        if op == slow:
+            return {"answered_during_collect": all(event.wait() for event in answered.values())}
         if op == helper.process_loop_remote.RUNNING:
             return {"running": True}
         return {"events": [], "before": None, "running": True}
@@ -618,11 +621,14 @@ def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_col
     monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
     monkeypatch.setattr(helper.process_loop_remote, "payload", payload)
     monkeypatch.setattr(helper, "_read_payload", lambda _path, **_kwargs: {"events": []})
+    monkeypatch.setattr(helper, "_agents_payload", lambda *_args: {"roots": [], "records": {}})
     requests = [
-        {"id": 1, "op": "process-loop-status", "at": 0, "previous": None},
+        {"id": 1, "op": slow, "at": 0, "previous": None},
         {"id": 2, "op": "process-loop-running"},
         {"id": 3, "op": "process-loop-transcript", "before": None, "limit": 5},
         {"id": 4, "op": "read", "path": "x"},
+        {"id": 5, "op": "agents-list"},
+        {"id": 6, "op": other, "at": 0, "previous": None},
     ]
     monkeypatch.setattr(sys, "stdin", io.StringIO("".join(json.dumps(request) + "\n" for request in requests)))
     output = Output()
@@ -632,7 +638,7 @@ def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_col
 
     responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
     assert [response["id"] for response in responses][-1] == 1
-    assert responses[-1]["status"] == {"reads_answered_during_collect": True}
+    assert responses[-1]["answered_during_collect"] is True
 
 
 @pytest.mark.asyncio

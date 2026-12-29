@@ -12,8 +12,6 @@ description: >
 # pytools・scripts・binの編集
 
 守る結果: エンドユーザーの環境と対象OS（Linux・Windows）で同じように起動・動作する配置と実装でCLI・スクリプトを届ける。
-コマンドラインツールやスクリプトを改める担当は、誰がどの環境で起動するかから配置と公開範囲を決める。
-実装時は呼び出し元、対象OS、配布した後の終了状態を、本書の対応する規約で確かめる。
 テストの配置と検証の手順は`.claude/skills/develop-dotfiles/SKILL.md`の表から選ぶ。
 
 ## 配置規約
@@ -70,7 +68,6 @@ description: >
 - 非ASCII文字を標準出力・標準エラーへ書くPythonのCLIは、開始時に両ストリームを`io.TextIOWrapper`でUTF-8かつ`errors="replace"`に再構成する（英語版Windowsなどで既定の文字コードに依存すると、日本語の出力で停止するため）。
   再構成を通さずに出すログと標準出力の文面は、`str.encode("cp932")`が成功する文字に収める（U+20BB7などの一部の漢字、em dash、en dash、`✓`、`•`は使わない）。
 - 外部コマンドの失敗をエラーメッセージ、例外、警告へ変えるときは、`format_cli_error()`の結果（標準エラーと標準出力の併記、両方が空なら終了コード、実行できなければその旨）を含める。
-  終了コードだけでは原因と復旧の操作が伝わらないためである。
   接続不能などの環境の異常（`systemctl --user`がユーザーマネージャーに接続できない、など）は、対象サービスの状態と区別して環境側の問題として復旧手順を案内する。
 
 ### post_applyによる配布・撤去
@@ -85,7 +82,9 @@ description: >
   対象OSは`_StepSpec.platforms`だけで指定する。
 - post_applyのステップで外部ツールがないことを理由にステップ全体を省く場合は、そのツールを同じか先行するステップで自動導入するか、`README.md`に手動の復旧手順を書く（導入先をユーザーが選ぶアプリケーションは除く）。
 - post_applyが配置するファイル（ランチャー、フラグファイル、systemdユニットなど）はchezmoiの管理外である。
-  配置先を変えたか処理を廃止した場合は、同じ変更で旧パスを`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`（ユーザーが編集しうるファイルは`_REMOVED_PATHS_IF_CONTENT`）へ登録する。
+  配置先を変えたか処理を廃止した場合は、同じ変更で旧パスを`pytools/_internal/removed_paths.py`へ登録する。
+  同名の自作ファイルを残すため、状態ファイルも含めて`_REMOVED_PATHS_IF_CONTENT`で旧配布物のSHA-256かバイト列と一致するか確かめる。
+  ディレクトリは`_REMOVED_PATHS`に`empty_dir_only=True`で登録する（`~/.codex`の配布元を指すリンクはリンクだけを削除する）。
   撤去テーブル（この2つと`update_claude_settings.py`の除去テーブル）の登録日と6か月後の削除は`.claude/skills/dotfiles-repo-layout/SKILL.md`「ディレクトリ構造に関する注意点」に従う。
   登録日の有無は`pytools/removed_paths_invariant_test.py`が確かめ、期限は定期実行のAuditワークフローが14日前から報告する。
 

@@ -537,7 +537,7 @@ def idle_surplus(
     queue = _queue(read(directory), snapshots, divisions, directory, here.supervisor_id)
     if queue.draining:
         return []
-    return [item for item in surplus.find(here.supervisor_id, idle=queue.idle) if item.short]
+    return [item for item in surplus.find(here.supervisor_id, idle=queue.idle) if item.short and item.notify]
 
 
 def _surplus_lines(supervisor_id: str, *, idle: bool) -> list[str]:

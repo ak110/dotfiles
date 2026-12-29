@@ -28,6 +28,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
 )
+from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
@@ -45,6 +46,7 @@ from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import (
     inherited_venv,
     mcp_environment,
+    plugin_environment,
     private_directory,
     process_tree,
     runtime_environment,
@@ -74,6 +76,10 @@ def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     env.update(_delegated_session.provisional_exclusion_environment(prompt))
     if root_session_id is not None:
         env[_delegated_session.OWNER_SESSION_ENV] = root_session_id
+    # ClaudeとCodexの委譲先と同じく、起動元の一時ディレクトリではなく保持した配布物の`atk`を使わせる。
+    # pyfltr: allow-comment(判断の理由)
+    env = plugin_environment.cli_environment(plugin_roots.SERVER_PLUGIN_ROOT, env)
+    env[_delegated_session.PLUGIN_ROOT_ENV] = str(plugin_roots.SERVER_PLUGIN_ROOT)
     return env
 
 
