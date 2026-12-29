@@ -199,8 +199,10 @@ frontmatterには`kind: bug`と`priority: high`を書く。
   - `- 対象のWI: <全部のファイル名>`
 - `## 完成条件`
 
+対象のWIごとに`--from-wi <元のWI>`を付ける。
+
 ```sh
-atk wi add --source revert --target-repo <REPO> --body-file <本文>
+atk wi add --source revert --from-wi <元のWI> --target-repo <REPO> --body-file <本文>
 ```
 
 #### 4. コミットしてブランチを送る
