@@ -330,7 +330,8 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     for path, _, _, _, kind in selected:
         if kind is None:
             _outcome.report_warning(
-                f"frontmatterを読めないため出力から除外した: {path}", next_action="ファイルの先頭の区切りと内容を確認する"
+                f"frontmatterを読めないため出力から除外した: {path}",
+                next_action="ファイルの先頭の区切りと内容を確認してください",
             )
     for header_type in WI_TYPES:
         entries: dict[str, list[tuple[str, str, str]]] = {}

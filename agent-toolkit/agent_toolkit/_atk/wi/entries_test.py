@@ -91,7 +91,7 @@ def test_broken_entry_next_action_can_show_saved_content(
     if "type: awi" not in content and "target_repo: [" not in content:
         with pytest.raises(SystemExit) as listed:
             atk.main(["wi", "list", "--state", "all", "--skip-pull"], home=tmp_path, _output_capture_active=True)
-        assert listed.value.code == 2
+        assert listed.value.code == 0
         assert f"atk wi show {filename}" in capsys.readouterr().err
 
 

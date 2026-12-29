@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_UWI,
 )
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
+from agent_toolkit._common.next_action import for_error
 
 DIRECTORY = pathlib.PurePosixPath("process-loop/notices")
 DELIVERY_HOUR = 5
@@ -172,7 +173,8 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
                 notice = _read(path)
             except (OSError, ValueError, KeyError) as error:
                 outcome.report_warning(
-                    f"お知らせの配信から除外した: {path} ({error})", next_action="ファイルの形式と読取権限を確認する"
+                    f"お知らせの配信から除外した: {path} ({error})",
+                    next_action=for_error(error, hint="ファイルの形式と読取権限を確認してください"),
                 )
                 continue
             if notice.at < at:
