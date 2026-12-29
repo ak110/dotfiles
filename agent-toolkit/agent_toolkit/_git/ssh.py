@@ -81,7 +81,6 @@ def _prune_stale_configs(
             return 0
     active_scopes: set[str] = set()
     candidates: list[tuple[str, os.DirEntry[str]]] = []
-    truncated = False
     try:
         with os.scandir(directory) as entries:
             for entry in entries:
@@ -89,15 +88,13 @@ def _prune_stale_configs(
                 if name == _PRUNE_MARKER or name == current_config.name:
                     continue
                 if name.startswith(_CONFIG_PREFIX):
-                    if len(candidates) < batch_limit:
-                        candidates.append((name.removeprefix(_CONFIG_PREFIX), entry))
-                    else:
-                        truncated = True
+                    candidates.append((name.removeprefix(_CONFIG_PREFIX), entry))
                 elif "." in name:
                     active_scopes.add(name.split(".", 1)[0])
     except OSError:
         return 0
     removed = 0
+    truncated = False
     cutoff = current_time - stale_seconds
     for scope, entry in candidates:
         if scope in active_scopes:
@@ -107,6 +104,9 @@ def _prune_stale_configs(
             if not stat.S_ISREG(info.st_mode):
                 continue
             if info.st_mtime <= cutoff:
+                if removed >= batch_limit:
+                    truncated = True
+                    break
                 os.unlink(entry.path)
                 removed += 1
         except OSError:
