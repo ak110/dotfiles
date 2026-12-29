@@ -7,7 +7,7 @@ import subprocess
 import time
 from collections.abc import AsyncIterator, Callable
 
-from agent_toolkit._agents_server import api_credits, backends, engine_availability, gemini
+from agent_toolkit._agents_server import api_credits, backends, codex_providers, engine_availability, gemini
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
@@ -35,9 +35,7 @@ def connection(engine: str, stage: str, model: str, effort: str | None) -> claud
     if config_resolution.PAYG_MODE.get() == "only":
         return "payg"
     role = codex_connection.role_of(stage)
-    if engine == "codex" and codex_connection.managed() and (entries := codex_connection.provider_entries(role)):
-        if role == "delegate":
-            entries = api_credits.order(entries, lambda item: item[0], engine=engine)
+    if engine == "codex" and codex_connection.managed() and (entries := codex_providers.ordered_entries(role)):
         return entries[0][0]
     if engine == "claude" and claude_connection.managed() and (choices := claude_connection.candidates(role).connections):
         if role == "delegate":

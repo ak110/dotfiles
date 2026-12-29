@@ -7,7 +7,14 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, launch_admission, session_errors
+from agent_toolkit._agents_server import (
+    api_credits,
+    backends,
+    codex_weekly_reserve,
+    launch_admission,
+    launch_models,
+    session_errors,
+)
 from agent_toolkit._atk import candidate_exclusions, config, config_resolution, usage_refresh, usage_review
 from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations, usage_allocation
 from agent_toolkit._common.next_action import ActionableError
@@ -549,3 +556,20 @@ def test_reset_choice_reads_the_current_weekly_window(monkeypatch, auto_reset, c
         store.commit(decision)
     choice = usage_review.reset_choice()  # noqa: SLF001
     assert choice == (None if expected is None else ("reserve-test", window_end, expected))
+
+
+@pytest.mark.parametrize(("reserve", "used", "reason"), [(5, 95, "閾値=95%"), (None, 100, codex_reserve.LIMIT_REASON_PREFIX)])
+def test_credit_shortage_applies_subscription_start_block(monkeypatch, reserve, used, reason) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "prepaid")
+    _account_settings(codex_auto_reset="false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
+    _record(used)
+    assert launch_models.connection("codex", "execute", "gpt-test", None) == "credits"
+    assert codex_weekly_reserve.start_block("execute") is None
+    try:
+        api_credits.record_shortage("codex")
+        assert launch_models.connection("codex", "execute", "gpt-test", None) == "subscription"
+        blocked = codex_weekly_reserve.start_block("execute")
+        assert blocked is not None and reason in blocked.reason
+    finally:
+        api_credits.clear()

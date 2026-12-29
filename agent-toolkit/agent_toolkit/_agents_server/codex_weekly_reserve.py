@@ -51,17 +51,10 @@ def blocking_limit() -> codex_reserve.Limit | None:
     return limit
 
 
-def subscription_first(role: str) -> bool:
-    if not codex_connection.managed():
-        return True
-    entries = codex_connection.provider_entries(role, payg_mode="exclude")
-    return bool(entries) and entries[0][0] == "subscription"
-
-
 def _check_providers(role: str) -> bool:
     if not codex_connection.managed():
         return True
-    entries = codex_connection.provider_entries(role)
+    entries = codex_providers.ordered_entries(role)
     if not entries:
         raise StartCandidateUnavailable(codex_providers.unavailable_message([]), scope="launch_engine")
     return entries[0][0] == "subscription"
