@@ -4,6 +4,7 @@ import dataclasses
 import functools
 import json
 import os
+import typing
 import urllib.parse
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -840,3 +841,31 @@ async def test_a_shared_match_stays_after_the_representative_host_is_searched_ag
     await expect(page.locator("#update-status")).to_be_hidden()
     await expect(found).to_have_count(1)
     assert searched == ["peer", "peer"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failures_of_a_stopped_host_point_to_that_host(
+    multi_root_harness: _MultiRootHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(*_args: object, **_options: object) -> typing.NoReturn:
+        raise TimeoutError
+
+    harness = multi_root_harness
+    page = harness.page
+    expect = playwright.async_api.expect
+    monkeypatch.setattr(plan_views, "search_remote_files", fail)
+    monkeypatch.setattr(plan_views, "fetch_remote_file", fail)
+    context = harness.plans_context
+    context.remote_hosts[:] = ["peer"]
+    context.allowed_remote_hosts.add("peer")
+    name = harness.new_plan.name
+    context.state.remote_files["peer"] = [FileEntry("peer", name, name, "", "", 0, 0, serve_plans.NEW_SOURCE_ID)]
+    harness.new_plan.write_text("# 計画\n\nneedle-only-here\n", encoding="utf-8")
+    await page.goto(harness.base_url + "/plans")
+    await page.locator("#files .file").first.wait_for()
+    advice = page.locator("#update-status [data-update-advice]")
+    await page.locator("#plans-filter").fill("needle-only-here")
+    await expect(advice).to_contain_text("peerの電源とSSHの接続を確かめてください。", timeout=15_000)
+    await page.locator("#files .file").click()
+    await expect(page.locator("#preview")).to_have_text("レビューの記録の本文を取得できません。", timeout=15_000)
+    await expect(advice).to_contain_text("peerの電源とSSHの接続を確かめてください。")

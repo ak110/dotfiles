@@ -320,7 +320,7 @@ function scheduleFullTextSearch() {
         lastSearchEntries = matched;
       }
       status.textContent = denied.length ? "検索できない対象があります。" : "";
-      if (targets.length && failures) setUpdateError("plans", "search", "一部のレビューの記録を検索できません。", run);
+      if (targets.length && failures) setUpdateError("plans", "search", "一部のレビューの記録を検索できません。", run, {hosts: targets});
       else if (!targets.length) setUpdateError("plans", "search");
       renderFiles();
       return targets.length > 0;
