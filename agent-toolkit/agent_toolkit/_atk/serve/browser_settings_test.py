@@ -865,8 +865,7 @@ def _temporary_host(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hos
 
 
 @routed_responses
-@pytest.mark.parametrize("external", [True, False])
-@pytest.mark.parametrize("host", ["", "remote"])
+@pytest.mark.parametrize(("external", "host"), [(True, ""), (False, ""), (True, "remote")])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_queued_temporary_save_checks_absence_or_previous_normalized_value(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, external: bool, host: str

@@ -10,7 +10,7 @@ import quart
 
 from agent_toolkit._atk import config_screen, config_stage_models, git_sync
 from agent_toolkit._atk.loop_state import service as loop_service
-from agent_toolkit._atk.serve import settings_routes, shell_routes
+from agent_toolkit._atk.serve import retained, settings_routes, shell_routes
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access, ssh_transport
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -901,3 +901,35 @@ def test_removal_checks_deadline_even_when_the_value_matches(action, reserve):
     assert usage.temporary_settings() == {key: value}
     config_screen.update_settings({**payload, deadline: current})
     assert not usage.temporary_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["temporary", "temporary-value", "temporary-remove", "temporary-clear"])
+async def test_remote_temporary_conflict_rereads_the_destination_before_answering(monkeypatch, action):
+    key = "codex_payg_weekly_budget_usd"
+    snapshot = {"settings": {key: {}}, "temporary": {"individual": True, "checked_updates": True}}
+    next_action = config_screen.temporary_conflict_action(action)
+    reads = []
+
+    def refuse(host, operation, payload):
+        assert host == "peer" and payload["action"] == action
+        return subprocess.CompletedProcess(operation, 2, b"", f"失敗: 競合\n次の操作: {next_action}".encode())
+
+    async def reread(kind, host):
+        reads.append((kind, host))
+
+    fixed_responses.hosts(monkeypatch, ("peer",))
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: (snapshot, refuse))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    monkeypatch.setattr(retained.for_app(app), "reread", reread)
+    payload = (
+        {"action": action, "expected_values": {key: "5"}}
+        if action == "temporary-clear"
+        else {"action": action, "key": key, "expected": "5"}
+    )
+    response = await app.test_client().post("/api/settings?host=peer", json=payload)
+    assert response.status_code == 409
+    assert (await response.get_json())["next_action"] == next_action
+    assert reads == [("settings", "peer")]
