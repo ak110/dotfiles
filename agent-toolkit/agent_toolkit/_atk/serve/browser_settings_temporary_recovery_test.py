@@ -257,8 +257,12 @@ async def test_deadline_changed_while_saving_keeps_its_own_result(screen_harness
 
 
 @routed_responses
+@pytest.mark.parametrize("refused", [True, False])
+@pytest.mark.parametrize("retype", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_cancelling_an_addition_whose_save_is_refused_removes_the_row(screen_harness: _ScreenHarness) -> None:
+async def test_cancelling_an_addition_keeps_only_later_input(
+    screen_harness: _ScreenHarness, refused: bool, retype: bool
+) -> None:
     key = "codex_payg_weekly_budget_usd"
     page = screen_harness.page
     expect = playwright.async_api.expect
@@ -268,7 +272,10 @@ async def test_cancelling_an_addition_whose_save_is_refused_removes_the_row(scre
         if route.request.method == "POST" and not started.is_set():
             started.set()
             await allowed.wait()
-            await route.fulfill(status=400, json={"error": "合成の拒否。"})
+            if refused:
+                await route.fulfill(status=400, json={"error": "合成の拒否。"})
+            else:
+                await route.continue_()
         else:
             await route.continue_()
 
@@ -282,12 +289,22 @@ async def test_cancelling_an_addition_whose_save_is_refused_removes_the_row(scre
     try:
         await started.wait()
         await item.get_by_role("button", name=f"{key}の取消").click()
+        field = item.get_by_label(key, exact=True)
+        if retype:
+            await field.fill("8")
     finally:
         allowed.set()
     await expect(page.locator("#operation-notice")).to_contain_text(f"{key}を解除しました。")
-    await expect(item.locator(f'[data-temporary-key="{key}"]')).to_have_count(0)
-    await expect(item.locator(".settings-draft-state")).to_be_hidden()
     assert not config_usage.temporary_settings()
+    if retype:
+        await expect(field).to_have_value("8")
+        await expect(field).to_be_focused()
+        await item.get_by_role("button", name="一時指定を保存").press("Enter")
+        await expect_saved(item)
+        assert config_usage.temporary_settings() == {key: "8"}
+    else:
+        await expect(field).to_have_count(0)
+        await expect(item.locator(".settings-draft-state")).to_be_hidden()
 
 
 @routed_responses
@@ -581,7 +598,7 @@ async def test_removal_does_not_delete_an_external_write(
     await playwright.async_api.expect(alert).to_contain_text("もう一度解除する")
     if operation == "cancel-refused":
         await playwright.async_api.expect(item.get_by_role("alert")).to_have_count(1)
-        await playwright.async_api.expect(alert).to_contain_text("追加は保存されず")
+        await playwright.async_api.expect(alert).to_contain_text("追加は保存されませんでした")
     assert config_usage.temporary_settings() == ({key: "5", other: "9"} if operation == "clear" else {key: "9"})
     if adding:
         field = item.get_by_label(key, exact=True)

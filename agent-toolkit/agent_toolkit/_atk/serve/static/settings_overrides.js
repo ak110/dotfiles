@@ -95,7 +95,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       done() {
         // 追加の保存が断られた後に解除した行は、未保存の入力として残っている。応答を待つ間に押した保存がある行は、その結果を示すために残す。
         // pyfltr: allow-comment(判断の理由)
-        if (record.hostRows.get(key) === row && !row.pending && !Object.hasOwn(valuesOf(host), key)) {
+        if (record.hostRows.get(key) === row && row.removing && !row.pending && !Object.hasOwn(valuesOf(host), key)) {
           drop(row);
           record.block.dispatchEvent(new Event("change", {bubbles: true}));
         }
@@ -104,7 +104,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       failed(message) {
         if (addition?.conflict) {
           writeResult(row.result, "");
-          message = `追加は保存されず、外部で変更された値が残っています。${message}`;
+          message = `追加は保存されませんでした。${message}`;
         }
         if (row.element.isConnected) row.removal.show(message, "error");
         else showResult(record.removed, `${key}: ${message}`, "error");
@@ -249,7 +249,11 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       if (target !== record.picker) writeResult(record.removed, "");
       if (!record.clearing.running) writeResult(failure, "");
       const row = record.collect().find(({inputs}) => inputs.includes(target));
-      if (row?.removal && !row.removal.running) row.removal.show("");
+      if (row?.removal) {
+        // 解除の応答を待つ間に入力し直した行は、解除が成功しても編集を続ける。 pyfltr: allow-comment(判断の理由)
+        row.removing = false;
+        if (!row.removal.running) row.removal.show("");
+      }
     });
     record.changed = () => showUntilNote(record, host);
     record.block.addEventListener("change", () => sync(record));
