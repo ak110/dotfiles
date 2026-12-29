@@ -8,13 +8,13 @@ import json
 import os
 import shutil
 import stat
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import BinaryIO
 
 from agent_toolkit._common import atomic_file, file_lock, wi_archive
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._git import command, environment
+from agent_toolkit._git import command, environment, stale_lock
 lazy from agent_toolkit._atk import git_sync_lock
 
 _DIRECTORY = "agent-toolkit-wi-save"
@@ -132,6 +132,16 @@ class Journal:
         stage = {"before": before, "after": after}
         atomic_file.atomic_write(self.directory / "stage", json.dumps(stage), fsync=True)
 
+    def _wait_index_lock[T](self, lock: Path, attempt: Callable[[], T | None]) -> T:
+        wait_seconds = stale_lock.lock_wait_seconds(command.remaining_timeout())
+        try:
+            return stale_lock.wait_for_release(lock, self.notes, wait_seconds=wait_seconds, attempt=attempt)
+        except stale_lock.LockBusy as busy:
+            raise ActionableError(
+                f"今回の依頼は未保存です。{busy.diagnosis.text(guidance='')}",
+                next_action="ロックの所有者が終了していることを確かめ、index.lockが残っていれば解消してから再実行する",
+            ) from None
+
     @contextlib.contextmanager
     def update_index(self) -> Generator[BinaryIO]:
         index = self.directory.parent / "index"
@@ -139,7 +149,15 @@ class Journal:
         owner = self.directory / "owner"
         temporary = self.directory / "index"
         owner.touch()
-        os.link(owner, lock)
+
+        def _link_index() -> bool | None:
+            try:
+                os.link(owner, lock)
+            except FileExistsError:
+                return None
+            return True
+
+        self._wait_index_lock(lock, _link_index)
         try:
             if index.exists():
                 shutil.copyfile(index, temporary)
@@ -158,9 +176,39 @@ class Journal:
         finally:
             self._release_index()
 
-    def _release_index(self) -> None:
+    def _release_index(self, *, wait_other: bool = False) -> None:
         owner = self.directory / "owner"
         lock = self.directory.parent / "index.lock"
+
+        def _clear_own_or_absent() -> bool | None:
+            try:
+                lock_stat = lock.stat()
+            except FileNotFoundError:
+                return True
+            try:
+                owner_stat = owner.stat()
+            except FileNotFoundError:
+                return None
+            if not os.path.samestat(owner_stat, lock_stat):
+                return None
+            if os.name != "nt":
+                try:
+                    with owner.open("rb") as guard:
+                        file_lock.acquire_lock(guard, blocking=False)
+                        file_lock.release_lock(guard)
+                except OSError:
+                    return None
+            try:
+                lock.unlink()
+            except FileNotFoundError:
+                return True
+            except PermissionError:
+                return None
+            return True
+
+        if wait_other:
+            self._wait_index_lock(lock, _clear_own_or_absent)
+            return
         if not lock.exists():
             return
         if not owner.exists() or not owner.samefile(lock):
@@ -187,7 +235,7 @@ class Journal:
             change = _Change(**json.loads(record.read_bytes()))
             self.changes[change.name] = change
         conflicts: set[str] = set()
-        self._release_index()
+        self._release_index(wait_other=True)
         stage_path = self.directory / "stage"
         stage = json.loads(stage_path.read_bytes()) if stage_path.exists() else None
         head_path = self.directory / "head"

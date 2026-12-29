@@ -4,6 +4,7 @@ from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 
 from agent_toolkit._atk import managed_temp
+from agent_toolkit._common import session_launchers
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
 _MAX_BYTES = 64 * 1024
@@ -29,10 +30,13 @@ class Stages:
 
 
 def record_stages(payload: object, operation: str, rows: Iterable[tuple[str, float, str]]) -> None:
-    if not isinstance(payload, dict) or not isinstance(payload.get("session_id"), str):
+    if not isinstance(payload, dict):
+        return
+    session_id = session_launchers.valid_launcher(payload.get("conversationId" if operation == "antigravity" else "session_id"))
+    if session_id is None:
         return
     try:
-        directory = managed_temp.find_session_temp(payload["session_id"])
+        directory = managed_temp.find_session_temp(session_id)
     except OSError, managed_temp.ManagedTempError:
         return
     if directory is None:

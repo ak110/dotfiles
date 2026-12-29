@@ -264,9 +264,8 @@ async def test_pressed_retry_shows_progress_while_disconnected(
 async def _wait_ready_again(page: playwright.async_api.Page, retry: playwright.async_api.Locator) -> int:
     elapsed = 0
     while await retry.get_attribute("aria-busy"):
-        await page.clock.run_for(100)
-        elapsed += 100
-        await asyncio.sleep(0.02)
+        await page.clock.run_for(200)
+        elapsed += 200
     return elapsed
 
 
@@ -296,8 +295,7 @@ async def test_pressed_retry_is_visible_and_pressable_again(screen_harness: _Scr
         status = page.locator("#update-status")
         retry = status.get_by_role("button", name="再取得")
         while not await retry.is_visible():
-            await page.clock.run_for(100)
-            await asyncio.sleep(0.02)
+            await page.clock.run_for(500)
         message = await status.locator("[data-update-message]").inner_text()
 
         await retry.press("Enter")
