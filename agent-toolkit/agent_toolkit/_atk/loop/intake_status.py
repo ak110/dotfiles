@@ -162,6 +162,26 @@ def unsorted_count() -> int:
     )
 
 
+def ready_conditions(now: float) -> list[str] | None:
+    """保留し直した項目を別の契機として見分けるため、IDに再開条件を付ける。 pyfltr: allow-comment(判断の理由)"""
+    try:
+        records = _load(state_paths.state_dir() / "improvement-intake.json")
+    except OSError, ValueError, RecursionError:
+        return None
+    at = datetime.datetime.fromtimestamp(now, datetime.UTC)
+    found = []
+    for identifier, row in records.items() if isinstance(records, dict) else ():
+        decision = row.get("decision") if isinstance(row, dict) else None
+        if not isinstance(decision, dict) or decision.get("status") != "waiting":
+            continue
+        state, review_at = reconsideration(decision, at)
+        if state == "ready":
+            condition = decision.get("reconsideration")
+            event = condition.get("generation") if isinstance(condition, dict) else None
+            found.append(f"{identifier}@{event if review_at is None else review_at.isoformat()}")
+    return sorted(found)
+
+
 def display_line(*, now: float | None = None) -> str:
     try:
         records = _load(state_paths.state_dir() / "improvement-intake.json")

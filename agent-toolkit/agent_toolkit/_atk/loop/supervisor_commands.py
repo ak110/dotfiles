@@ -4,7 +4,7 @@ import pathlib
 import uuid
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import glatasks_request, neglect, periodic
+from agent_toolkit._atk.loop import glatasks_request, intake_status, neglect, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, PendingItem, State
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -131,6 +131,18 @@ class Commands:
         handed[key] = {"subject": result.subject, "at": now}
         return True
 
+    def _offer_ready_intake(self, run: str, now: float) -> None:
+        st = self.state
+        if (ready := intake_status.ready_conditions(now)) is None:
+            return
+        added = set(ready).difference(st.intake_ready)
+        st.intake_ready = ready
+        if not added:
+            return
+        held = st.held_wake_items()
+        st.pending = [item for item in st.pending if "intake_ready" not in item or item["id"] in held]
+        st.pending.append({"id": f"intake-{run}", "intake_ready": len(ready)})
+
     def _finish_command(self, key: str, result: CommandResult) -> None:
         st = self.state
         run = st.periodic_runs[key]
@@ -151,5 +163,6 @@ class Commands:
                     st.pending[-1]["last_throughput"] = st.last_throughput
             if result.neglect is not None:
                 st.neglect = neglect.advance(st.neglect, result.neglect)
+            self._offer_ready_intake(run["id"], run["at"])
         del st.periodic_runs[key]
         self._save()

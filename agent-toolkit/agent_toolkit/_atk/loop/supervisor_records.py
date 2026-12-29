@@ -409,6 +409,7 @@ class PendingItem(TypedDict, total=False):
     drain: Literal["start", "resumed", "remains"]
     remains: list[str]
     vacancy: bool
+    intake_ready: int
     awi: str
     commented: bool
     policies: dict[str, list[str]]
@@ -482,6 +483,7 @@ class State:
     launch_wait_engines: list[str] | None = None
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    intake_ready: list[str] = dataclasses.field(default_factory=list)
     neglect: NeglectHistory | None = None
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     periodic_origin: float | None = None

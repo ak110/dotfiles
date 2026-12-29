@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import pathlib
 import re
@@ -343,6 +344,42 @@ def test_worker_improvements_are_saved_unsorted_and_wait_for_the_next_reassessme
     supervisor.step(due + 30, "gen-1")
     text = _deliver(supervisor, ops, due + 30 + supervisor_records.DELIVERY_DEADLINE_SECONDS)
     assert "未仕分けの改善点が2件ある" in text and "候補がある" in text
+
+
+def _hold(name: str, at: float) -> None:
+    path = state_paths.state_dir() / "improvement-intake.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    review_at = datetime.datetime.fromtimestamp(at, datetime.UTC).isoformat()
+    rows[name] = {
+        "report": {"observation": name},
+        "decision": {"status": "waiting", "reason": "待つ", "reconsideration": {"kind": "time", "at": review_at}},
+    }
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+
+def test_held_improvements_are_offered_once_when_their_review_time_comes(ops: FakeOps, started) -> None:
+    supervisor, orchestrator = started()
+    interval = periodic.INTERVAL_SECONDS
+
+    def offered(index: int) -> list[str]:
+        at, count = NOW + index * interval, len(ops.sent)
+        periodic.record(supervisor.directory, orchestrator, list(periodic.KEYS), at=at)
+        periodic.record_command(supervisor.directory, "queue", at - interval)
+        for offset in (0, 30, 30 + supervisor_records.DELIVERY_DEADLINE_SECONDS):
+            ops.status[orchestrator] = "completed"
+            supervisor.step(at + offset, "gen-1")
+        return re.findall(r"迎えた改善点の保留が(\d+)件", "".join(text for _, text in ops.sent[count:]))
+
+    _hold("a", NOW + 2 * interval)
+    assert not offered(1), "見直し時刻の前に知らせる"
+    assert offered(2) == ["1"], "未仕分けがなく、キューの再判定にも渡すものがなくても知らせる"
+    assert not offered(3), "変わらない保留を繰り返し知らせる"
+    _hold("b", NOW)
+    assert offered(4) == ["2"], "増えた保留を知らせない"
+    _hold("a", NOW + 5 * interval - 60)
+    assert offered(5) == ["2"], "保留し直して再び時刻を迎えた項目を知らせない"
+    assert not offered(6)
 
 
 def _delivery(body: str, sender: str = "worker-a") -> str:

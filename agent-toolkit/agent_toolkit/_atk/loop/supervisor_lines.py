@@ -80,6 +80,12 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのターンで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
+    if "intake_ready" in item:
+        return (
+            f"{head} 見直し時刻か契機を迎えた改善点の保留が{item['intake_ready']}件ある。"
+            "atk run-script improvement-intake -- list --undecidedで読み、処置をまとめて決めてdecideで残す。"
+            "同じ項目は繰り返し知らせない。"
+        )
     if "awi" in item:
         what = "にコメントした" if item.get("commented") else "を登録した"
         return (
