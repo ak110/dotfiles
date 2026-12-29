@@ -79,13 +79,20 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
         tokens = atk_advisory_tokens(invocation)
         if not tokens:
             continue
+        if not {"-h", "--help"}.isdisjoint(tokens[1:]):
+            continue
         saw_atk = True
         is_wait = is_agents_wait_arguments(tokens[1:])
         if claude_bash and not is_wait:
             continue
         shell_background = is_wait and invocation.background
-        output_pipe = invocation.output_pipe
-        redirected = invocation.outputs_without_pipes != (1, 2) and not _is_atk_resident_display(tokens)
+        if claude_bash:
+            # 警告は実行の後に届き、送り先へは全文が渡るので、結果を失う入力だけを知らせる。 pyfltr: allow-comment(外部制約)
+            output_pipe = False
+            redirected = invocation.variable_outputs[0] == "/dev/null"
+        else:
+            output_pipe = invocation.output_pipe
+            redirected = invocation.outputs_without_pipes != (1, 2) and not _is_atk_resident_display(tokens)
         if not (shell_background or output_pipe or redirected):
             continue
         return _llm_notice(
