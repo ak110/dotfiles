@@ -124,6 +124,14 @@ def _cached_entry(indexed: entry_index.IndexedEntry) -> _Entry:
     return cached[1]
 
 
+def _github_source(path: pathlib.Path) -> object:
+    try:
+        parsed = frontmatter.parse_frontmatter(frontmatter.decode_entry_text(path.read_bytes()))
+    except OSError, UnicodeError:
+        return None
+    return parsed[0].get("github_source") if parsed is not None else None
+
+
 class Operations:
     def __init__(self, private_notes: pathlib.Path, *, index_cache_path: pathlib.Path | None = None) -> None:
         self.private_notes = private_notes
@@ -527,10 +535,18 @@ class Operations:
         with self._storage.mutation(self.private_notes) as mutation:
             if proposal is not None:
                 filename = add_drafts.registered_filename(self.private_notes, proposal, reject_duplicates=False)
-            staged = _git_command.output(["diff", "--cached", "--name-only", "-z"], self.private_notes)
-            paths = [name for name in staged.split("\0") if name]
-            if filename is not None and (path := self._entry_file(filename)) is not None:
-                paths.append(path.relative_to(self.private_notes).as_posix())
+            path = self._entry_file(filename) if filename is not None else None
+            if path is None:
+                return
+            paths = [path.relative_to(self.private_notes).as_posix()]
+            if (source := _github_source(path)) is not None:
+                # GitHubの報告を承認する回答は、同じ報告を元にしたAWIも作る。 pyfltr: allow-comment(判断の理由)
+                staged = _git_command.output(["diff", "--cached", "--name-only", "-z"], self.private_notes).split("\0")
+                paths += [
+                    name
+                    for name in staged
+                    if DATED_NAME.fullmatch(pathlib.PurePath(name).name) and _github_source(self.private_notes / name) == source
+                ]
             mutation.commit("chore: commit saved mail item", paths)
 
     def confirm_reply(self, filename: str, expected_content: str) -> bool:

@@ -292,6 +292,11 @@ class MailSync:
 
     def _answer(self, filename: str, post: str, ident: str, text: str) -> str | None:
         content, thread = self._settled_thread(filename)
+        if self._state["threads"].get(filename, {}).get("message") == ident:
+            # 前の回で保存した回答を、その後に画面で訂正したか取り消した時も、元の文で書き足さない。
+            # pyfltr: allow-comment(判断の理由)
+            self._operations.commit_saved(filename=filename)
+            return None
         new_post = _digest(ident)[:12]
         # 保存の後に止まると、同じ返信をもう一度読む。その間に、後の投稿や新しい問いが付くことがある。 pyfltr: allow-comment(判断の理由)
         saved = next((item for item in thread.posts if item.id == new_post), None)
@@ -304,12 +309,24 @@ class MailSync:
             if last.is_user and last.body.strip() == answer.strip():
                 saved = last
             else:
-                self._operations.answer_uwi(filename, answer, expected_content=content, edit_latest=False, new_post_id=new_post)
+                try:
+                    self._operations.answer_uwi(
+                        filename, answer, expected_content=content, edit_latest=False, new_post_id=new_post
+                    )
+                except Exception:
+                    with contextlib.suppress(FileNotFoundError):
+                        if any(item.id == new_post for item in self._thread(filename)[1].posts):
+                            self._remember(filename, ident, new_post)
+                            self._save()
+                    raise
         if saved is not None:
             self._operations.commit_saved(filename=filename)
             new_post = saved.id
-        self._state["threads"][filename] = {"message": ident, "post": new_post, "at": time.time()}
+        self._remember(filename, ident, new_post)
         return None
+
+    def _remember(self, filename: str, ident: str, post: str) -> None:
+        self._state["threads"][filename] = {"message": ident, "post": post, "at": time.time()}
 
     def _add(self, title: str, ident: str, text: str) -> str | None:
         body = "\n\n".join(filter(None, (title.strip(), text.strip())))
