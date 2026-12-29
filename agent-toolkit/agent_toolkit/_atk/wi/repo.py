@@ -13,6 +13,7 @@ from agent_toolkit._common.next_action import for_error, recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
+lazy from agent_toolkit._atk import config_repositories, config_settings
 lazy from agent_toolkit._atk.wi import attachment_references, attachments, lease, restore
 lazy from agent_toolkit._atk.wi import entries as _wi_entries
 lazy from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -24,7 +25,7 @@ lazy from agent_toolkit._atk.wi.web_input import WebInputError
 
 TARGET_REPO_ALL = "all"
 
-_TARGET_REPO_NEXT_ACTION = "`--target-repo`へローカルworktreeのパスかリモートURLを指定して再実行する"
+_TARGET_REPO_NEXT_ACTION = "`--target-repo`へローカルworktreeのパス、リモートURL、登録済みの短縮名のどれかを指定して再実行する"
 
 
 def _entry_in_directory(private_notes: pathlib.Path, directory: pathlib.Path, filename: str) -> pathlib.Path:
@@ -114,6 +115,28 @@ def _warn_non_origin_remote(repo_id: str, cwd: pathlib.Path | None) -> None:
             return
 
 
+def _registered_repo_id(name: str) -> str | None:
+    if re.search(r"[/\\:]", name) is not None:
+        return None
+    try:
+        repositories = config_settings.repository_settings(check_paths=False, read_only=True)
+    except OSError, ValueError:
+        return None
+    wanted = name.strip().casefold()
+    found = sorted(
+        repo_id
+        for repo_id, item in repositories.items()
+        if config_repositories.is_shared_id(repo_id)
+        and wanted in {repo_id.rpartition("/")[2].casefold(), item.get("short_name", "").casefold()}
+    )
+    if len(found) > 1:
+        raise WebInputError(
+            Check.MISTAKE.explain(f"登録済みの複数のリポジトリに当たる名前: {name}（{'、'.join(found)}）"),
+            next_action="`--target-repo`へ、候補のどれかの識別子を指定して再実行する",
+        )
+    return found[0] if found else None
+
+
 def resolve_repo_id_or_raise(value: str | None, *, cwd: pathlib.Path | None = None, warn_non_origin: bool = False) -> str:
     if value is not None:
         local_path = _git_remote.existing_local_path(value)
@@ -126,6 +149,8 @@ def resolve_repo_id_or_raise(value: str | None, *, cwd: pathlib.Path | None = No
         try:
             repo_id = _git_remote.normalize_remote_url(value)
         except ValueError as exc:
+            if (registered := _registered_repo_id(value)) is not None:
+                return registered
             raise WebInputError(
                 Check.MISTAKE.explain(f"パスが存在せずリモートURLとしても解析できない: {value}"),
                 next_action=_TARGET_REPO_NEXT_ACTION,

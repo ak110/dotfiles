@@ -75,7 +75,10 @@ def add_target_repo_arg(
         action="append" if multiple else "store",
         default=None,
         required=required,
-        help="対象リポジトリ（パスまたは正規化リモートURL）でフィルターまたは検証する。" + default_note + all_note + help_extra,
+        help="対象リポジトリ（パス、正規化リモートURL、登録済みの短縮名のどれか）でフィルターまたは検証する。"
+        + default_note
+        + all_note
+        + help_extra,
     )
     if read_only and allow_all:
         parser.add_argument(
