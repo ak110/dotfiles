@@ -8,12 +8,13 @@ import time
 from pathlib import Path
 
 from agent_toolkit._atk import git_sync, outcome, sync_record
-from agent_toolkit._atk.wi import background_sync, entries, snapshot, sync, uwi_scan
+from agent_toolkit._atk.wi import background_sync, entries, repo, snapshot, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import display_time
-from agent_toolkit._common.next_action import ActionableError, for_error
+from agent_toolkit._common.next_action import ActionableError, for_error, with_next_action
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._git import command, remote
+from agent_toolkit._git import command
 
 _POLL_SECONDS = 1.0
 _SYNC_SECONDS = 60.0
@@ -48,9 +49,9 @@ def prepare_args(args: argparse.Namespace) -> None:
         args.subparser.error("--new-sinceと--target-repoは組み合わせて指定してください。")
     if args.target_repo is not None:
         try:
-            args.target_repo = remote.normalize_remote_url(args.target_repo)
-        except ValueError as error:
-            args.subparser.error(str(error))
+            args.target_repo = repo.resolve_repo_id_or_raise(args.target_repo)
+        except WebInputError as error:
+            args.subparser.error(with_next_action(error.reason, error.next_action))
     for name in args.uwi:
         if not name.endswith(".md") or name == ".md" or any(char in name for char in "/\\:\0"):
             args.subparser.error(f"--uwiにはパスを含まない正式ファイル名を指定してください: {name!r}")
@@ -69,8 +70,10 @@ def _matches(
         cache: dict[str, str | None] = {}
         matches.update(
             (WI_TYPE_AWI, path.name)
-            for path, repo, _, state, kind in snapshot.new_entries(rows, baseline)
-            if kind == WI_TYPE_AWI and state in WI_PROCESSABLE_STATES and entries.canonical_repo(repo, cache) == target_repo
+            for path, entry_repo, _, state, kind in snapshot.new_entries(rows, baseline)
+            if kind == WI_TYPE_AWI
+            and state in WI_PROCESSABLE_STATES
+            and entries.canonical_repo(entry_repo, cache) == target_repo
         )
     return sorted(matches)
 
