@@ -86,6 +86,13 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
             "atk run-script improvement-intake -- list --undecidedで読み、処置をまとめて決めてdecideで残す。"
             "同じ項目は繰り返し知らせない。"
         )
+    if "expiring" in item:
+        rows = "".join(f"\n  - {row['title']}（担当 {row['agent']}）: {row['text']}" for row in item["expiring"])
+        return (
+            f"{head} 数時間で尽きる見込みの利用枠を使う、未提出のレーンがある。"
+            "`agent-toolkit:process-loop`「レーンの進め方」に従い、担当へ先行提出を頼む。"
+            "同じ枠について同じレーンを繰り返し知らせない。" + rows
+        )
     if "awi" in item:
         what = "にコメントした" if item.get("commented") else "を登録した"
         return (

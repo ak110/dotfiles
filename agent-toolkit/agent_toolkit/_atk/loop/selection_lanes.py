@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import shlex
+from collections.abc import Mapping
 from typing import Any, assert_never
 
 from agent_toolkit._atk.loop import assignment
@@ -12,6 +13,7 @@ from agent_toolkit._common.wi_layout import entry_path
 lazy from agent_toolkit._atk import lane_stage
 lazy from agent_toolkit._atk.config_settings import ConfiguredRepository
 lazy from agent_toolkit._atk.lane_stage import Stage
+lazy from agent_toolkit._atk.loop import quota_deadline
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 
 
@@ -29,7 +31,9 @@ class OwnLane:
         return assignments.is_surplus(self.record)
 
 
-def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> dict[assignment.Lane, OwnLane]:
+def own_lanes(
+    repository: ConfiguredRepository, supervisor_id: str | None, deadlines: Mapping[str, quota_deadline.Deadline]
+) -> dict[assignment.Lane, OwnLane]:
     from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
 
     found: dict[assignment.Lane, OwnLane] = {}
@@ -43,7 +47,9 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
             own = owner == "owned" or (owner == "unleased" and supervisor_id in record.get(lane_records.ASSIGNED_BY, ()))
             state = lane_records.allocation(dict(record))
             submitting = assignments.submitting_since(path)
-            lane = assignment.Lane(str(path), frozenset(wis) & set(state["remaining_wis"]), submitting)
+            deadline = deadlines.get(quota_deadline.lane_worker(record, wis)[1] or "") if deadlines else None
+            expiring = None if deadline is None else deadline.text
+            lane = assignment.Lane(str(path), frozenset(wis) & set(state["remaining_wis"]), submitting, expiring)
             if not own or _delivered(record) or lane.room <= 0 or _only_merges(lane.remaining):
                 continue
             if submitting is None:

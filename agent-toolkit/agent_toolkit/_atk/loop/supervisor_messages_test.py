@@ -429,6 +429,34 @@ def test_held_improvements_are_offered_once_when_their_review_time_comes(ops: Fa
     assert not offered(6)
 
 
+def test_a_lane_on_an_ending_quota_is_told_once_per_quota_window(ops: FakeOps, started) -> None:
+    supervisor, orchestrator = started()
+    interval = periodic.INTERVAL_SECONDS
+    reset = NOW + 20 * interval
+
+    def told(index: int, *rows: tuple[str, float]) -> list[str]:
+        at, count = NOW + index * interval, len(ops.sent)
+        periodic.record(supervisor.directory, orchestrator, list(periodic.KEYS), at=at)
+        periodic.record_command(supervisor.directory, "queue", at - interval)
+        expiring = [
+            supervisor_records.Expiring(
+                lane=lane, title=lane, agent="w", engine="codex", resets_at=resets_at, text="14:30ごろに尽きる見込み"
+            )
+            for lane, resets_at in rows
+        ]
+        ops.results["queue"] = supervisor_records.CommandResult(False, expiring=expiring)
+        for offset in (0, 30, 30 + supervisor_records.DELIVERY_DEADLINE_SECONDS):
+            ops.status[orchestrator] = "completed"
+            supervisor.step(at + offset, "gen-1")
+        return re.findall(r"- (\S+)（担当 w）: 14:30ごろに", "".join(text for _, text in ops.sent[count:]))
+
+    assert told(1, ("a", reset)) == ["a"]
+    assert not told(2, ("a", reset + 1)), "解除予定が揺れただけで繰り返す"
+    assert not told(3)
+    assert told(4, ("a", reset), ("b", reset)) == ["b"], "見込みが一度消えたレーンを知らせ直す"
+    assert told(21, ("a", reset + 7 * 86400)) == ["a"], "次の週の枠で知らせない"
+
+
 def _delivery(body: str, sender: str = "worker-a") -> str:
     return message_format.auto_message(body, source="agents-notify", kind="delivery", attributes={"from": f"delegate:{sender}"})
 

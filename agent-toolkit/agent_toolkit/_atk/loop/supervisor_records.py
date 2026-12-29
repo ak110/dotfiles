@@ -202,6 +202,15 @@ class Delivery(enum.StrEnum):
     GONE = "gone"
 
 
+class Expiring(TypedDict):
+    lane: str
+    title: str
+    agent: str
+    engine: str
+    resets_at: float
+    text: str
+
+
 @dataclasses.dataclass(frozen=True)
 class CommandResult:
     handoff: bool
@@ -210,6 +219,7 @@ class CommandResult:
     neglect: NeglectObservation | None = None
     queue_counts: dict[str, int | None] | None = None
     subject: str | None = None
+    expiring: list[Expiring] | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -410,6 +420,7 @@ class PendingItem(TypedDict, total=False):
     remains: list[str]
     vacancy: bool
     intake_ready: int
+    expiring: list[Expiring]
     awi: str
     commented: bool
     policies: dict[str, list[str]]
@@ -484,6 +495,7 @@ class State:
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     intake_ready: list[str] = dataclasses.field(default_factory=list)
+    expiring_told: dict[str, float] = dataclasses.field(default_factory=dict)
     neglect: NeglectHistory | None = None
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     periodic_origin: float | None = None
