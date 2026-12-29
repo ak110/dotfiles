@@ -430,11 +430,14 @@ def test_show_all_output_round_trips_into_another_repository(
     source_notes = _setup_notes(tmp_path, "source-notes")
     target_notes = _setup_notes(tmp_path, "target-notes")
     _patch_repo_operations(monkeypatch)
-    _patch_repo_operations(monkeypatch)
+    quoted = _entry_text("20260101-000000-003.md")
     monkeypatch.setattr(add_module, "resolve_repo_id_or_raise", lambda value, **_kwargs: value)
     generated = add_module.add_entries(
         source_notes,
-        messages=["AWI本文", f"---\nsource: session-review\nscope_alignment: sha256:old\n---\n\n{AGENT_AWI_BODY}\n"],
+        messages=[
+            f"AWI本文\n\n~~~~md\n{quoted}~~~~\n\n末尾",
+            f"---\nsource: session-review\nscope_alignment: sha256:old\n---\n\n{AGENT_AWI_BODY}\n",
+        ],
         target_repo="github.com/example/foo",
         source=None,
         now=_FIXED_DT,

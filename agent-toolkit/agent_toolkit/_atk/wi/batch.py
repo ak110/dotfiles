@@ -36,7 +36,7 @@ from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._atk.wi.show import COMPACT_PREFIX
 from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import wi_archive
+from agent_toolkit._common import requirement_units, wi_archive
 from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._common.next_action import ActionableError, with_next_action
 from agent_toolkit._common.rejection import Check
@@ -72,7 +72,7 @@ def _is_structural_line(line: str) -> bool:
 def _entry_boundaries(lines: list[str]) -> list[int]:
     return [
         index
-        for index, line in enumerate(lines)
+        for index, line in enumerate(requirement_units.without_fenced_blocks(lines))
         if _ENTRY_HEADING_RE.fullmatch(line) is not None
         and index + 1 < len(lines)
         and lines[index + 1].removeprefix("\ufeff") == "---"
