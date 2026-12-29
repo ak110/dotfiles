@@ -21,6 +21,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._common import (
     diagnostic_redaction,
     env_values,
+    host_homes,
     json_lines,
     message_format,
     runtime_environment,
@@ -215,7 +216,7 @@ def _credential_files(environ: Mapping[str, str]) -> Iterator[tuple[pathlib.Path
     config = storage_locations.user_directory("XDG_CONFIG_HOME", ".config")
     roaming = storage_locations.user_directory("APPDATA", "AppData/Roaming")
     for path in (
-        pathlib.Path(environ.get("CLAUDE_CONFIG_DIR") or home / ".claude") / ".credentials.json",
+        host_homes.claude_config_dir(environ) / ".credentials.json",
         pathlib.Path(environ.get("CODEX_HOME") or home / ".codex") / "auth.json",
         home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token",
         config / "gh" / "hosts.yml",

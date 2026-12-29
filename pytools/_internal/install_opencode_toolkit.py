@@ -8,14 +8,21 @@ from pathlib import Path
 import yaml
 from agent_toolkit._common import published_distribution
 
-from pytools._internal import common, local_plugin_release, log_format, post_apply_outcome, setup_opencode_cli
+from pytools._internal import (
+    common,
+    local_plugin_release,
+    log_format,
+    plugin_registrations,
+    post_apply_outcome,
+    setup_opencode_cli,
+)
 
 logger = logging.getLogger(__name__)
 
 _BEGIN = '<atk-auto source="dotfiles" kind="opencode-host">'
 _END = "</atk-auto><!-- opencode-host -->"
-_OWNER = local_plugin_release.OPENCODE_SKILL_OWNER
-_PLUGINS = ("agent-toolkit", "agent-basics")
+_OWNER = plugin_registrations.OPENCODE_SKILL_OWNER
+_PLUGINS = plugin_registrations.PLUGIN_NAMES
 
 
 def config_dir() -> Path:
@@ -34,7 +41,7 @@ def _skill_body(root: Path, path: Path, plugin: str) -> str:
     frontmatter = yaml.safe_load(matched[1])
     if not isinstance(frontmatter, dict) or frontmatter.get("name") != path.parent.name:
         raise ValueError(f"スキル名がディレクトリ名と一致しない: {path}")
-    name = f"{plugin}-{path.parent.name}"
+    name = plugin_registrations.opencode_skill_name(plugin, path.parent.name)
     if len(name) > 64 or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) is None:
         raise ValueError(f"OpenCodeのスキル名として受理できない: {name}")
     frontmatter["name"] = name
@@ -48,14 +55,16 @@ def _skill_body(root: Path, path: Path, plugin: str) -> str:
     origin = (
         "このスキルの資料と実行資源は、起動時の案内より次の配布元を優先する。\n"
         f"{_plugin_roots(root)}\n"
-        f"`${{CLAUDE_PLUGIN_ROOT}}`は`{(root / plugin).as_posix()}`。\n"
+        f"`${{CLAUDE_PLUGIN_ROOT}}`は{plugin_registrations.opencode_plugin_reference(root, plugin)}。\n"
         f"`${{CLAUDE_SKILL_DIR}}`と相対参照の起点は`{path.parent.as_posix()}`。\n\n"
     )
     return "---\n" + yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False) + "---\n" + origin + (matched[2] or "")
 
 
 def _plugin_roots(root: Path) -> str:
-    return "".join(f"{plugin} plugin root: `{(root / plugin).as_posix()}`。" for plugin in _PLUGINS)
+    return "".join(
+        f"{plugin} plugin root: {plugin_registrations.opencode_plugin_reference(root, plugin)}。" for plugin in _PLUGINS
+    )
 
 
 def _rules_body(root: Path) -> str:
@@ -130,7 +139,7 @@ def sync(root: Path, destination: Path) -> bool:
         for skill in sorted(skills.iterdir()):
             if not (skill / "SKILL.md").is_file():
                 continue
-            name = f"{plugin}-{skill.name}"
+            name = plugin_registrations.opencode_skill_name(plugin, skill.name)
             target = destination / "skills" / name
             marker = target / _OWNER
             if target.is_symlink():
@@ -149,7 +158,7 @@ def sync(root: Path, destination: Path) -> bool:
                 expected[target / relative] = data
     if not (root / "agent-toolkit/skills/atk-mode/SKILL.md").is_file():
         raise ValueError("agent-toolkitの入口のスキル`atk-mode`が配布元に見つからない")
-    rules = destination / "agent-toolkit.md"
+    rules = destination / plugin_registrations.OPENCODE_RULES
     if rules.is_file() and not rules.read_text(encoding="utf-8").startswith(_BEGIN + "\n"):
         raise ValueError(f"ユーザー所有の規範と配置先が重なる: {rules}")
     expected[rules] = _rules_body(root).encode("utf-8")
@@ -163,7 +172,7 @@ def sync(root: Path, destination: Path) -> bool:
     changed = register() or changed
     for marker in sorted((destination / "skills").glob(f"*/{_OWNER}")):
         plugin = marker.read_text(encoding="utf-8")
-        if plugin not in _PLUGINS or not marker.parent.name.startswith(f"{plugin}-"):
+        if plugin not in _PLUGINS or not marker.parent.name.startswith(plugin_registrations.opencode_skill_name(plugin, "")):
             continue
         if marker.parent.name not in skill_names:
             shutil.rmtree(marker.parent)

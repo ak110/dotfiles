@@ -5,7 +5,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, config_settings, config_usage, usage_refresh
+from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import (
     _observe_settings_reads,
     _open_setting,
@@ -61,11 +61,6 @@ _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects()
 })"""
 _WATCHED = ":is(summary, input, select, textarea)"
 _LOADING_WATCHED = ":is(summary, legend, label, [role=group] > span, button, .settings-host-value)"
-
-
-@pytest.fixture(autouse=True)
-def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def _show_group(page: playwright.async_api.Page, group: str) -> playwright.async_api.Locator:
@@ -128,10 +123,6 @@ async def test_every_settings_group_uses_one_field_grid(
                 if group == "repos":
                     # 広い幅では1台を1行に並べ、狭い幅では端末どうしを端末の中の組より離す。 pyfltr: allow-comment(判断の理由)
                     assert measured["betweenNested"] == [16 if width > 768 else 24], f"{context}: {measured}"
-                    # 場所が読めるかは文字の幅で変わるため、ユーザーの画面に近い字幅のフォントにそろえて測る。
-                    # CIの既定のフォントは字幅が広く、27字が260pxの欄に入らない。 pyfltr: allow-comment(判断の理由)
-                    set_font = "font => document.documentElement.style.setProperty('--font-family-base', font)"
-                    await page.evaluate(set_font, '"Liberation Sans", "DejaVu Sans", sans-serif')
                     paths = section.locator("[role=group][data-host] .settings-field:first-child input")
                     for value in ("/home/aki/projects/pytilpack", r"C:\Users\ms\dotfiles"):
                         await paths.evaluate_all("(items, value) => items.forEach(item => { item.value = value; })", value)
@@ -140,10 +131,9 @@ async def test_every_settings_group_uses_one_field_grid(
                             "items => items.filter(item => item.scrollWidth > item.clientWidth).map(item => item.clientWidth)",
                         )
                         assert await paths.count() == 3 and not clipped, f"{context}: pathの欄で{value}が切れる: {clipped}"
-                    await page.evaluate(set_font, "")
                 assert not await page.evaluate(GROUP_GAPS_SCRIPT), context
                 labels = await measure_all(section.locator(_LABELS), _LABEL_LINES_SCRIPT)
-                # 幅320では、字幅の広いフォント（CIの既定）で29字の項目名が1行に入らない。欄の上に積むため、欠けなければ折り返してよい。
+                # 幅320では、字幅の広いフォントで29字の項目名が1行に入らない。欄の上に積むため、欠けなければ折り返してよい。
                 # pyfltr: allow-comment(判断の理由)
                 broken = [label for label in labels if (width > 320 and label["lines"] != 1) or label["clipped"]]
                 assert labels, f"{context}: ラベルがありません"

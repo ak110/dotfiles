@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit._agents_server import configured_model, engine_availability, state
 from agent_toolkit._atk import claude_connection, config, usage_refresh
 from agent_toolkit._common import stop_reasons, usage_settings
+from agent_toolkit._testing import fixed_responses
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -84,11 +85,7 @@ async def test_limit_hands_off_only_to_a_candidate_that_can_start_first(
     monkeypatch, tmp_path, stage, codex_percent, claude_weekly, engine, model, changed
 ):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", stage)
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((claude_connection.Connection("subscription"),)))
     _record_codex_reserve(codex_percent)
     _record_claude_weekly(claude_weekly)
     session = state.SessionState("limited", str(tmp_path), engine=engine, model=model, model_type="review")
@@ -139,11 +136,7 @@ async def test_limit_skips_unresolvable_codex_family_and_judges_remaining(monkey
 @pytest.mark.asyncio
 async def test_limit_does_not_hand_off_past_an_unresolvable_candidate_of_its_own_engine(monkeypatch, tmp_path, catalog_failure):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:sol/medium,claude:after/medium")
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((claude_connection.Connection("subscription"),)))
 
     async def list_models(**_kwargs):
         if catalog_failure:
@@ -160,11 +153,7 @@ async def test_limit_does_not_hand_off_past_an_unresolvable_candidate_of_its_own
 @pytest.mark.asyncio
 async def test_handed_off_codex_limit_is_recorded_as_usage_limit_until_reset(monkeypatch, tmp_path, limit_type):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:opus/medium,codex:gpt-test/medium")
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((claude_connection.Connection("subscription"),)))
     _record_codex_reserve(10.0)
     _record_claude_weekly(10.0)
     resets_at = datetime.datetime.now(datetime.UTC).replace(microsecond=0) + datetime.timedelta(days=2)

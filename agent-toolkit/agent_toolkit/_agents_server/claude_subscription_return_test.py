@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._atk import claude_connection, claude_connection_plan
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.agents_server_support_claude import AssistantMessage, claude_manager
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.asyncio]
@@ -30,7 +31,7 @@ pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.as
 def _connections(monkeypatch: pytest.MonkeyPatch) -> None:
     kinds: tuple[claude_connection.ConnectionKind, ...] = ("subscription", "payg")
     connections = tuple(claude_connection.Connection(kind) for kind in kinds)
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(connections))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates(connections))
     monkeypatch.setattr(claude_connection, "apply_current_settings", lambda connection, **_kw: connection)
 
 
@@ -153,7 +154,7 @@ async def test_followup_while_waiting_for_children_leaves_the_connection(
         ("credits", "subscription") if kind == "credits" else ("subscription", "payg")
     )
     connections = tuple(claude_connection.Connection(item) for item in order)
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(connections))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates(connections))
     async with claude_manager(monkeypatch, None) as (owner, backend):
         used: list[str] = []
         prompts: list[str] = []

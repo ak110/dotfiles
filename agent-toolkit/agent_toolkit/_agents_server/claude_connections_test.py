@@ -37,7 +37,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._common import connection_limit, file_lock, payg_spending, runtime_environment, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import fixed_responses, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -158,11 +158,7 @@ async def test_connection_initialization_logs_are_value_free(
 ) -> None:
     secret = "test-auth-value-not-for-logs"
     monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("credits"),)),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((claude_connection.Connection("credits"),)))
     session = state.SessionState("connection-test", str(tmp_path), engine="claude", claude_connection="credits")
     async with claude.ClaudeServerManager() as backend:
         start = AsyncMock(side_effect=RuntimeError(secret)) if failed else AsyncMock(return_value=session)
@@ -205,12 +201,9 @@ async def test_connection_turn_logs_record_reason_without_failure_body(
     error: dict[str, Any] = {"message": f"credit balance is too low {secret}" if reason == "api_credits" else secret}
     if reason == "authentication":
         error["apiErrorStatus"] = 401
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
-            (claude_connection.Connection(current), claude_connection.Connection(following))
-        ),
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates((claude_connection.Connection(current), claude_connection.Connection(following))),
     )
     with caplog.at_level(logging.INFO):
         assert resume_waits.begin_usage_limit_wait(session, {"status": "failed", "error": error, "agent_message": ""})
@@ -227,12 +220,9 @@ async def test_connection_turn_logs_record_reason_without_failure_body(
 async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, writable: bool
 ) -> None:
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
-            (claude_connection.Connection("credits"), claude_connection.Connection("subscription"))
-        ),
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates((claude_connection.Connection("credits"), claude_connection.Connection("subscription"))),
     )
     session = state.SessionState(
         "credit-lock", str(tmp_path), engine="claude", claude_connection="credits", claude_api_env_file="api.env"
@@ -384,10 +374,9 @@ def test_delegate_started_on_subscription_moves_to_api_on_usage_limit(
     session = state.SessionState("started-on-subscription", str(tmp_path), engine="claude", claude_connection="subscription")
     session.availability_checked = True
     session.usage_limit = UsageLimitState("rejected", "five_hour", None)
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates(
             (claude_connection.Connection("credits", "api.env", ("api.env",)), claude_connection.Connection("subscription"))
         ),
     )
@@ -431,10 +420,9 @@ def test_subscription_limit_after_credit_shortage_follows_effective_order(
 def test_payg_rejection_after_successful_turn_moves_to_next_connection(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, status: int
 ) -> None:
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates(
             (claude_connection.Connection("payg", "payg.env", ("payg.env",)), claude_connection.Connection("subscription"))
         ),
     )
@@ -481,12 +469,9 @@ def test_only_api_credit_shortage_is_shared_across_new_delegates(
         "credit-share", str(tmp_path), engine="claude", claude_connection="credits", claude_api_env_file="api.env"
     )
     session.availability_checked = True
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
-            (claude_connection.Connection("credits"), claude_connection.Connection("subscription"))
-        ),
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates((claude_connection.Connection("credits"), claude_connection.Connection("subscription"))),
     )
     resume_waits.begin_usage_limit_wait(session, {"status": "failed", "error": {"message": message}, "agent_message": ""})
     assert bool(api_credits._observations) is shared
@@ -498,12 +483,9 @@ def test_only_api_credit_shortage_is_shared_across_new_delegates(
 async def test_new_delegate_starts_from_subscription_while_credit_shortage_is_shared(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, model_type: str | None
 ) -> None:
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates(
-            (claude_connection.Connection("credits"), claude_connection.Connection("subscription"))
-        ),
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates((claude_connection.Connection("credits"), claude_connection.Connection("subscription"))),
     )
     api_credits.record_shortage("claude")
     session = state.SessionState("ordered", str(tmp_path), engine="claude")
@@ -524,10 +506,8 @@ async def test_credit_shortage_of_another_conversation_moves_credits_back_for_ne
     config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-a\n"})
     reference = config_env.reference("claude_credits_env")
     credits = claude_connection.Connection("credits", reference)
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((credits, claude_connection.Connection("subscription"))),
+    fixed_responses.connections(
+        monkeypatch, claude_connection.Candidates((credits, claude_connection.Connection("subscription")))
     )
     now = 1000.0
     for module in (api_credits, connection_plan):
@@ -663,7 +643,7 @@ async def test_subscription_sdk_and_settings_isolate_custom_api_keys_on_resume(
         }
     )
     connection = claude_connection.Connection("subscription", isolation_env_files=claude_connection.isolation_env_files())
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: claude_connection.Candidates((connection,)))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((connection,)))
     keys = ("CUSTOM_CONNECTION", "AWS_PROFILE", "ANTHROPIC_DEFAULT_SONNET_MODEL", "PAYG_ONLY")
     for key in keys:
         if injection == "settings-only":
@@ -709,11 +689,7 @@ async def test_payg_refusal_reason_reaches_log_and_caller(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     reason = "claudeの実績・未計上の見込み・今回の見込みと反映遅れの余裕の合計が週予算を超える（確定額$1.00、仮計上$2.00）"
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("payg"),)),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((claude_connection.Connection("payg"),)))
     async with claude.ClaudeServerManager() as backend:
         monkeypatch.setattr(backend, "_start_owned_task", AsyncMock(side_effect=payg_spending.Refused(reason)))
         with caplog.at_level(logging.INFO), pytest.raises(RuntimeError) as failure:

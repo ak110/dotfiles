@@ -4,7 +4,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
-from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _screenshot, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _screenshot
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401

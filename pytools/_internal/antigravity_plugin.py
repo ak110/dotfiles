@@ -9,10 +9,17 @@ from pathlib import Path
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import plugin_manifest, published_distribution
 
-from pytools._internal import common, local_plugin_release, post_apply_outcome, setup_agy_cli, setup_atk_launcher
+from pytools._internal import (
+    common,
+    local_plugin_release,
+    plugin_registrations,
+    post_apply_outcome,
+    setup_agy_cli,
+    setup_atk_launcher,
+)
 
 PLUGIN_DIRECTORY = "agent-toolkit-agy"
-PLUGIN_NAMES = ("agent-toolkit", "agent-basics")
+PLUGIN_NAMES = plugin_registrations.PLUGIN_NAMES
 
 # Antigravityはスキル本文を24,000バイトまでしか読み込まない。
 # 超えるSKILL.mdは本文を`references/`へ分ける。
@@ -228,7 +235,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
     release = local_plugin_release.local_release(root)
     if release is None:
         return post_apply_outcome.PostApplyOutcome()
-    registry = Path.home() / ".gemini/config/plugins.json"
+    registry = Path.home() / ".gemini/config" / plugin_registrations.ANTIGRAVITY_REGISTRY
     return _install(root.resolve(), release.resolve(), plugins, registry)
 
 
@@ -244,7 +251,6 @@ def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Pat
     entries = value.setdefault("entries", [])
     selected = [plugin_directory(name) for name in plugins]
     managed = {plugin_directory(name) for name in PLUGIN_NAMES}
-    selected_path = str(root)
     releases = checkout / local_plugin_release.LOCAL_MARKETPLACE / local_plugin_release.LOCAL_RELEASES
     previous = next(
         (
@@ -260,10 +266,9 @@ def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Pat
         None,
     )
     names = set(selected) | (set(previous["include_only"]) if previous is not None else set())
-    entry = {
-        "path": selected_path,
-        "include_only": [plugin_directory(name) for name in PLUGIN_NAMES if plugin_directory(name) in names],
-    }
+    entry = plugin_registrations.antigravity_entry(
+        root, [plugin_directory(name) for name in PLUGIN_NAMES if plugin_directory(name) in names]
+    )
     local_plugin_release.record_registration_target(root, registry)
     if previous != entry:
         if previous is None:

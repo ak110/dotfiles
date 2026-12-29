@@ -27,7 +27,6 @@ from pytools._internal import (
 logger = logging.getLogger(__name__)
 
 _TAG = "plugin cache"
-_INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
 _MARKETPLACE = "ak110-dotfiles"
 _WRITE_ATTEMPTS = 3
 _UNREAD_KEEP_SECONDS = 7 * 86400
@@ -38,7 +37,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     current_paths = _current_install_paths()
     if current_paths is None:
         return post_apply_outcome.PostApplyOutcome(changed=unregistered)
-    cache_root = _INSTALLED_PLUGINS_PATH.parent / "cache"
+    cache_root = claude_common.installed_plugins_path().parent / "cache"
     try:
         cache_resolved = cache_root.resolve()
     except OSError as error:
@@ -154,7 +153,7 @@ def _unregister_vanished_projects() -> bool:
     """
     for _ in range(_WRITE_ATTEMPTS):
         try:
-            source, data = common.read_settings(_INSTALLED_PLUGINS_PATH)
+            source, data = common.read_settings(claude_common.installed_plugins_path())
         except OSError, ValueError:
             return False
         plugins = data.get("plugins")
@@ -173,14 +172,14 @@ def _unregister_vanished_projects() -> bool:
         if not removed:
             return False
         if common.write_settings_hybrid(
-            _INSTALLED_PLUGINS_PATH, data, data | {"plugins": kept}, source=source, check_source=True
+            claude_common.installed_plugins_path(), data, data | {"plugins": kept}, source=source, check_source=True
         ):
             logger.info(log_format.format_status(_TAG, f"存在しない作業ツリーのプラグインの登録 {removed} 件を削除"))
             return True
     logger.info(
         log_format.format_status(
             _TAG,
-            f"{log_format.home_short(_INSTALLED_PLUGINS_PATH)} を更新できないため、存在しない作業ツリーの登録を保持。"
+            f"{log_format.home_short(claude_common.installed_plugins_path())} を更新できないため、存在しない作業ツリーの登録を保持。"
             "次回のupdate-dotfilesが再び削除するため、対応不要です（処理は継続した）。",
         ),
         extra=log_format.LOG_ONLY,
@@ -206,7 +205,7 @@ def _belongs_to_vanished_project(entry: object) -> bool:
 
 def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
     missing: dict[str, object] = {}
-    data = common.load_json_dict(_INSTALLED_PLUGINS_PATH, missing, tag=_TAG)
+    data = common.load_json_dict(claude_common.installed_plugins_path(), missing, tag=_TAG)
     if data is None or data is missing:
         return None
     plugins = data.get("plugins")
@@ -215,7 +214,7 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
             log_format.format_status(
                 _TAG,
                 "プラグイン一覧の構造が想定と異なるためキャッシュの整理を見送り、処理は継続します。"
-                f"{_INSTALLED_PLUGINS_PATH}の内容とClaude Codeのバージョンを添えてdotfilesの作者へ報告してください。",
+                f"{claude_common.installed_plugins_path()}の内容とClaude Codeのバージョンを添えてdotfilesの作者へ報告してください。",
             )
         )
         return None

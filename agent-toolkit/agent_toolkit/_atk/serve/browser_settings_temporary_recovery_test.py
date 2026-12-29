@@ -14,7 +14,6 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _temporary_host,
     _wait_settings_read,
     add_temporary,
-    isolate_observation_refresh,
 )
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing import serve_layout_guard

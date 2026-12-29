@@ -164,3 +164,59 @@ def test_agy_isolation_hides_home_and_protects_the_login(tmp_path) -> None:
     assert "private-notes" not in result.stdout
     assert "history.jsonl" not in result.stdout
     assert (state / "antigravity-oauth-token").read_text(encoding="utf-8") == "login"
+
+
+def test_failed_case_keeps_other_results_and_is_the_only_one_repeated(tmp_path, monkeypatch, capsys) -> None:
+    changes = [review_eval_changes.Change(name, "0" * 40, "1" * 40) for name in ("first", "broken", "last")]
+    norms = tmp_path / "norms"
+    (norms / "agent-toolkit/skills/delegate/references").mkdir(parents=True)
+    (norms / "agent-toolkit/skills/delegate/references/subagent.md").write_text("共通\n", encoding="utf-8")
+    reviewed: list[str] = []
+    broken = {"broken"}
+
+    def prepare(change, _reviewer, _repo, directory) -> None:
+        reviewed.append(change.id)
+        (directory / "repo").mkdir()
+
+    def claude(directory, *_args, **_kwargs):
+        if directory.name in broken:
+            raise RuntimeError("APIの失敗")
+        return {"structured_output": {"findings": [], "report": ""}, "total_cost_usd": 1.0}
+
+    monkeypatch.setattr(review_eval_changes, "_executables", lambda _program: None)
+    monkeypatch.setattr(review_eval_changes, "_prepare", prepare)
+    monkeypatch.setattr(review_eval_changes, "review_prompt", lambda *_: "依頼")
+    monkeypatch.setattr(review_eval_changes, "_claude", claude)
+    monkeypatch.setattr(review_eval_changes, "load_changes", lambda _path: changes)
+    command = ["changes", "--out", str(tmp_path / "out"), "--norms", str(norms), "--model"]
+
+    assert review_eval.main([*command, "m"]) == 1
+    captured = capsys.readouterr()
+    assert [json.loads(line).get("case") for line in captured.out.splitlines()] == ["first", "last", None]
+    assert "broken" in captured.err and "APIの失敗" in captured.err
+
+    reviewed.clear()
+    broken.clear()
+    assert review_eval.main([*command, "m"]) == 0
+    assert reviewed == ["broken"]
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["total"]["usd"] == 3.0
+
+    assert review_eval.main([*command, "other"]) == 1
+    assert reviewed == ["broken"]
+    assert "別の--out" in capsys.readouterr().err
+
+    (norms / "agent-toolkit/skills/delegate/references/subagent.md").write_text("改訂\n", encoding="utf-8")
+    assert review_eval.main([*command, "m"]) == 1
+    assert "別の--out" in capsys.readouterr().err
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(sys.platform != "linux", reason="隔離はLinuxの名前空間を使う")
+def test_unresponsive_reviewer_is_stopped(tmp_path, monkeypatch) -> None:
+    if subprocess.run(["unshare", "-Urm", "true"], capture_output=True, check=False).returncode:
+        pytest.skip("ユーザーの名前空間を作れない")
+    monkeypatch.setattr(review_eval_changes, "_executables", lambda _program: (tmp_path, tmp_path))
+    monkeypatch.setattr(review_eval_changes, "_ISOLATE", "sleep infinity & sleep infinity")
+    monkeypatch.setattr(review_eval_changes, "_TIMEOUT_SECONDS", 0.1)
+    with pytest.raises(RuntimeError, match="終わらない"):
+        review_eval_changes._isolated(tmp_path, "review", ["claude"])

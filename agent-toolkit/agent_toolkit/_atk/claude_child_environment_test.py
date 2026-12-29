@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import fixed_responses, git_repository
 
 
 def _probe(tmp_path: pathlib.Path, environment: dict[str, str]) -> None:
@@ -38,7 +38,7 @@ def test_cli_descendants_receive_only_configured_empty_keys(
     credits_path = tmp_path / "credits.env"
     credits_path.write_text("ANTHROPIC_API_KEY=credits-key\nCREDITS_CONNECTION=credits\n", encoding="utf-8")
     selected = claude_connection.Connection(kind, str(api) if kind == "payg" else None, (str(credits_path), str(api)))
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: claude_connection.Candidates((selected,)))
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((selected,)))
     monkeypatch.setattr(orchestrator, "_probe_model", lambda *_args, **_kwargs: "model")
     effective: list[dict[str, str]] = []
 

@@ -8,7 +8,6 @@ import pytest
 
 from pytools._internal import (
     claude_common,
-    claude_marketplace,
     claude_plugin_references,
     common,
     install_claude_plugins,
@@ -108,12 +107,8 @@ def _claude(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> _FakeCla
     fake = _FakeClaude(tmp_path / "claude", root)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
     monkeypatch.setattr(common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name) if name != "codex" else None)
-    monkeypatch.setattr(claude_common, "INSTALLED_PLUGINS_PATH", fake.registry)
-    monkeypatch.setattr(claude_common, "SETTINGS_JSON_PATH", fake.settings)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(fake.settings.parent))
     monkeypatch.setattr(claude_common, "run_claude", fake.run)
-    monkeypatch.setattr(claude_marketplace, "_SETTINGS_JSON_PATH", fake.settings)
-    monkeypatch.setattr(claude_marketplace, "_KNOWN_MARKETPLACES_PATH", fake.plugins / "known_marketplaces.json")
-    monkeypatch.setattr(prune_claude_plugin_cache, "_INSTALLED_PLUGINS_PATH", fake.registry)
     return fake
 
 

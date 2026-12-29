@@ -20,6 +20,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._common import session_review
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host_sessions
 
 
@@ -29,10 +30,9 @@ from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host
 def test_batch_finishes_when_another_configured_candidate_can_start(tmp_path, monkeypatch):
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "one")
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *args, **kwargs: claude_connection.Candidates(
+    fixed_responses.connections(
+        monkeypatch,
+        claude_connection.Candidates(
             (), ("subscription: claude auth loginでサブスクリプションへログインする",), role="orchestrator"
         ),
     )

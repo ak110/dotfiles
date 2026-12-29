@@ -12,6 +12,7 @@ from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access, ssh_mux, ssh_transport
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import process_tree
+from agent_toolkit._testing import fixed_responses
 
 _TOKEN = f"{ssh_mux.TOKEN_PREFIX}1"
 _SSH_UNELEVATED = [sys.executable, "-c", "from pytools.ssh_unelevated import main; main()"]
@@ -196,7 +197,7 @@ def test_unconfirmed_save_and_wallet_show_the_reason(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(config_access, "remote_snapshot", lambda _host: (snapshot, config_access.run_unelevated))
     with pytest.raises(WebInputError, match="結果を確認できません（予定タスクが開始しなかった）"):
         settings_routes._remote_update("host", {"action": "set", "key": "serve_port", "value": "1"})  # noqa: SLF001
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("host",))
+    fixed_responses.hosts(monkeypatch, ("host",))
     monkeypatch.setattr(config_access, "is_posix_host", lambda _host: False)
     with pytest.raises(ValueError, match="予定タスクが開始しなかった"):
         config_access.wallet_rpc("host", {})

@@ -93,8 +93,6 @@ def _setup_run_paths(
     managed_config_path = tmp_path / "managed_config.json"
     managed_config_path.write_text(json.dumps(managed_config or {}), encoding="utf-8")
     settings_path = tmp_path / "settings.json"
-    config_path = tmp_path / "claude.json"
     _use_managed_files(monkeypatch, tmp_path, managed_settings_path, managed_config_path)
-    monkeypatch.setattr(mod, "_SETTINGS_PATH", settings_path)
-    monkeypatch.setattr(mod, "_CONFIG_PATH", config_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     return settings_path

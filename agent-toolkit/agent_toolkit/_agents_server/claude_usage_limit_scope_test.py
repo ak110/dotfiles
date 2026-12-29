@@ -9,7 +9,7 @@ from agent_toolkit._agents_server import claude_stream, launch_admission, resume
 from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import fixed_responses, manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import _rate_limit_event
 
@@ -56,7 +56,7 @@ async def test_weekly_limit_during_cli_retry(monkeypatch, tmp_path, limit_arrive
 @pytest.mark.parametrize("kind", ["five_hour", "seven_day"])
 async def test_retry_same_claude_before_wait(monkeypatch, tmp_path, kind):
     choices = claude_connection.Candidates(tuple(claude_connection.Connection(k) for k in ("subscription", "credits")))
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: choices)
+    fixed_responses.connections(monkeypatch, choices)
     session = _session(tmp_path, "subscription", kind)
     await claude_stream._apply_api_retry(session, {"error_status": 429}, state.local_now())
     assert session.claude_connection == "credits" and session.claude_api_resume_pending
@@ -128,7 +128,7 @@ async def test_wait_explains_connections_and_uses_available_payg(tmp_path, monke
     choices = claude_connection.Candidates(
         tuple(claude_connection.Connection(k) for k in kinds), () if allowed else ("payg: 週予算に到達",)
     )
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: choices)
+    fixed_responses.connections(monkeypatch, choices)
     monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _: True)
     monkeypatch.setattr(configured_model, "claude_quota_block", lambda **_: None)
     monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: True)
@@ -158,7 +158,7 @@ def test_credit_shortage_reports_preferred_alternative(tmp_path, monkeypatch):
     from agent_toolkit._agents_server import configured_model
 
     choices = claude_connection.Candidates(tuple(claude_connection.Connection(k) for k in ("credits", "subscription", "payg")))
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: choices)
+    fixed_responses.connections(monkeypatch, choices)
     monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _: True)
     monkeypatch.setattr(launch_admission, "claude_subscription_block", lambda *_a, **_kw: "週次保護")
     session = _session(tmp_path, "credits", "five_hour")

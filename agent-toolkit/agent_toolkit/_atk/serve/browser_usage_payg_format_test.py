@@ -7,8 +7,8 @@ from pathlib import Path
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -17,7 +17,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
-    assert_screen_layout,
+    looped_case,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -81,7 +81,7 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
             )
         ],
     )
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     end = (start + datetime.timedelta(days=7)).isoformat()
     week = start.isoformat()
     local = {
@@ -234,14 +234,8 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
         "mixed",
     )
     for case in cases:
-        try:
+        async with looped_case(page, case):
             await _verify_unused_gemini_payg(screen_harness, page, case)
-            await assert_screen_layout(page)
-        except BaseException as error:
-            error.add_note(f"条件: {case}")
-            raise
-        finally:
-            await page.unroute_all(behavior="ignoreErrors")
 
 
 async def _verify_unused_gemini_payg(screen_harness: _ScreenHarness, page: playwright.async_api.Page, case: str) -> None:
@@ -352,7 +346,7 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
         )
     )
     usage_observation.observe(windows)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     end = (datetime.datetime.fromtimestamp(now, datetime.UTC) + datetime.timedelta(days=3.5)).isoformat()
     active_budget = {
         "budget_usd": 20,

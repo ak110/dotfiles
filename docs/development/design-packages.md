@@ -65,17 +65,12 @@ pytestの既定の`prepend`がパッケージ名を含むモジュール名で�
 
 人の入力やほかのプロセスの完了を待つ操作と、動き続ける操作（`atk serve`、`atk agents wait`、`atk wi process-loop run`など）は、全インポートの遅延の対象にしない。
 動作中に配布物が置き換わると、後から読むモジュールが新旧の混在か欠落になるためである。
-対象は`agent-toolkit/agent_toolkit/_atk/short_operations.py`が決め、`atk wi`・`atk agents`・`atk config`の下の操作は、待たず、使う外部パッケージが遅延の下で動くと確かめて登録したものだけを遅延させる。
-待つ操作と、全インポートの遅延の下で正常に動かない外部パッケージ（今は`httpx`）を使う操作は登録しない。
-登録済みの操作に待つ形のオプションを足す時は、同じファイルの`_waits_for_input`でその形を除く。
+`atk wi`・`atk agents`・`atk config`の下の操作は、入力や完了を待たず、使う外部パッケージが遅延の下で動くと確かめたものだけを`agent-toolkit/agent_toolkit/_atk/short_operations.py`に登録して遅延させる。
 
 遅延の対象を自作のモジュールのインポートに限定する関数を`sys.set_lazy_imports_filter`へ渡す案は、CPU時間がどの場面でも全体の遅延より多く、フックでは遅延させない場合よりも多かったため採らない。
 全インポートの遅延は外部パッケージの内部にも及び、初期化に失敗するものがある。
 `httpx`の`Client()`が読み込む`httpcore`（1.0.9）は、`__init__.py`で公開する名前の属性を書き換えるため、遅延の下では`AttributeError`になる（2026年12月24日に`atk wi glatasks`が失敗した）。
-このため、`httpx`を使う`wi glatasks`と`wi process-loop glatasks`は遅延の対象に登録しない。
-`scripts/check_entry_imports.py`は、`agent_toolkit`の使う外部パッケージを`_DEFERRED_PROBES`の使い方で全インポートの遅延の下で動かし、エラーになるものと未登録のものを失敗にする。
-失敗すると分かっているものは動かさずに`_NEVER_DEFERRED`へ使うモジュールと並べ、使うモジュールが増えた時に失敗にする。
-このチェックは操作の登録を見ないため、`httpx`を使う操作を登録していないことは`agent-toolkit/agent_toolkit/atk_commands_test.py`の`test_only_short_operations_defer_all_imports`が確かめる。
+このため、`httpx`を使う操作は遅延の対象に登録しない。
 遅延が隠す読み込みの失敗は、`scripts/check_entry_imports.py`が遅延なしの読み込みで検出する。
 PEP 810は無効化の指定として`-X lazy_imports=none`を記すが、Python 3.15.0はこの値を拒否するため、遅延を無効にした対照は`sys.set_lazy_imports_filter`へ常に偽を返す関数を渡して作る。
 
@@ -144,7 +139,7 @@ xdist 3.8の失敗上限の局所適応（`_testing/xdist_stop.py`）は上流[p
 `-p no:cacheprovider`付きの受付試験が専用の枠を使わずに待った（2026年12月7日、lane-04の返却）ためである。
 上限を担うプラグイン（共通pytestプラグインと`dotfiles-`の補助、xdist、pytest-timeout）を外す指定と設定を差し替える指定は長い実行に回す。
 総当たり試験は、共有枠と別の1つの枠で、ホスト全体で1つずつ、xdistのワーカーを使わずに動く。
-対象は、重いシナリオを選ぶ環境変数付きの実行、共通pytestプラグインを外した実行（`-o addopts=''`）、変異テスト（`scripts/run_interleaving_mutants.py`）で、どの起動形も同じ枠に並ぶ。
+候補のCIだけは、枠を1つ持ったまま、選んだ試験の場面をワーカーに分ける。
 この枠を作る前は、プラグインを外した総当たり試験は枠を取らずにレーンの間で重なり、2026年12月23日には8コアのcirceで1.6コアを使っていた。
 環境変数付きの総当たり試験は共有枠を約30分持ち続け、静的チェックが9分待って時間切れになった（同じ日の担当の報告）。
 全範囲の総当たり試験は、`scripts/interleaving_checks.py run --full`が10分ほどの区切りごとに別のpytestで起動し、終わるたびに枠を放す。
@@ -154,14 +149,14 @@ xdist 3.8の失敗上限の局所適応（`_testing/xdist_stop.py`）は上流[p
 1回のpytestで流していた時は、約11分の実行が、約13〜36分の実行の終わりを担当の交代をまたいで3回待っても始められず、4件のWIが止まった（2026年12月24日、lane-02の報告）。
 枠を増やす案は、CPUの使い過ぎが戻るため採らない。
 1つのpytestの中で枠を譲る案は、上に書いた停止の記録があるため採らない。
-担当が起動の仕方を覚えなくても働くよう、`conftest.py`（`agent_toolkit._testing.unshared_slot`）、共通プラグイン、`atk run-script verify-command`が枠を選ぶ。
+担当が起動の仕方を覚えなくても働くよう、枠はpytestの設定と`atk run-script verify-command`が選ぶ。
 祖先が枠を持つ実行は同じ枠を継承して新たに取らない（祖先と別の枠を待つと、祖先の枠の解放を待つ実行と互いに待ち合うため）。
 pyfltrの短い検証用の枠の予約（`--slot-short`と`PYFLTR_RESERVE_SHORT_SLOT`）を使う案は、通常の検証の同時実行を2から1へ減らし、公開済みのpyfltrにないため採らない。
 各worktreeへ別キャッシュを割り当てて枠を分ける案と、dotfiles側で独自のロックや待機管理表を持つ案は、ホスト共有資源の保護を失うか所有管理を二重にするため採らない。
 段ごとの再取得を減らす比較候補は1回の取り込み検証を終えてから別の検証へ実行枠を渡す方式で、pyfltr本体の変更・導入状況と同時実行時の負荷の交換条件を確かめて判断する。
 共有枠の迂回や、ワーカー数・時間上限の緩和を、この待ちの解消とみなさない。
 
-画面の試験（`-m browser`）は、共通プラグインが共有枠を取る前に、`lo`だけのネットワーク名前空間で自分を起動し直す（`agent_toolkit._testing.network_isolation`）。
+画面の試験（`-m browser`）は、共通プラグインが共有枠を取る前に、`lo`だけのネットワーク名前空間で自分を起動し直す。
 同じホストのコンテナーの起動・終了でChromiumが読み込みを打ち切り、変更と無関係に落ちたためである（2026年12月24日に122件中3件）。
 統合時の検証のコマンドだけで切り離していた時は、担当が直接起動した`pytest`と`make test-browser`には適用されなかった。
 Pythonの中で`os.unshare`を呼ぶ案は、ブラウザーの準備が時間切れになったため採らない。

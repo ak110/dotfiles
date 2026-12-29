@@ -341,20 +341,33 @@ async def test_external_comment_change_blocks_overwriting_it(browser_harness: _B
     original = (
         "---\ntype: awi\nstate: inbox\nsource: session-review\n---\n\n# 設定の保存\n\n## ユーザーコメント\n\n最初のコメント\n"
     )
-    path.write_text(original, encoding="utf-8")
-    await page.goto(browser_harness.base_url + "/?filename=awi.md")
-    await _wait_connected(page)
-    await _open_detail_more_if_needed(page, "#user-comment-button")
-    await page.locator("#user-comment-button").press("Enter")
-    field = page.locator("#user-comment-input")
-    await field.fill("手元の入力")
-    latest = original.replace("最初のコメント", "別端末のコメント")
-    path.write_text(latest, encoding="utf-8")
-    browser_harness.current_state.publish()
-    await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("詳細を開き直して")
-    await playwright.async_api.expect(field).to_have_value("手元の入力")
-    await playwright.async_api.expect(page.locator("#save-user-comment-button")).to_be_disabled()
-    assert path.read_text(encoding="utf-8") == latest
+    for width, height in ((1280, 720), (320, 640), (390, 640)):
+        async with _at_viewport(page, width, height):
+            path.write_text(original, encoding="utf-8")
+            await page.goto(browser_harness.base_url + "/?filename=awi.md")
+            await _wait_connected(page)
+            await _open_detail_more_if_needed(page, "#user-comment-button")
+            await page.locator("#user-comment-button").press("Enter")
+            field = page.locator("#user-comment-input")
+            await field.fill("手元の入力")
+            detail = page.locator("#detail-dialog")
+            before = await measured_box(detail)
+            assert before is not None
+            latest = original.replace("最初のコメント", "別端末のコメント")
+            path.write_text(latest, encoding="utf-8")
+            browser_harness.current_state.publish()
+            await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("詳細を開き直して")
+            await playwright.async_api.expect(field).to_have_value("手元の入力")
+            assert await measured_box(detail) == before
+            assert await detail.get_attribute("data-stable-height") is not None
+            await playwright.async_api.expect(page.locator("#save-user-comment-button")).to_be_disabled()
+            assert path.read_text(encoding="utf-8") == latest
+            cancel = page.locator("#cancel-detail-comment-button")
+            await playwright.async_api.expect(field).to_be_focused()
+            await playwright.async_api.expect(field).to_be_in_viewport(ratio=0.95)
+            await playwright.async_api.expect(cancel).to_be_in_viewport(ratio=0.95)
+            await cancel.press("Enter")
+            assert await detail.get_attribute("data-stable-height") is None
 
 
 @routed_responses

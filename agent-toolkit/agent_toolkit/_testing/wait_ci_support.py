@@ -212,7 +212,7 @@ def _port_endpoint_options(repository: str) -> list[str]:
         "--registration-grace",
         "0",
         "--poll-interval",
-        "0.01",
+        "0.001",
     ]
 
 

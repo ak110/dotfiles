@@ -15,6 +15,7 @@ from agent_toolkit._atk.serve import remote_reads, retained, settings_routes, st
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import codex_models, process_tree
+from agent_toolkit._testing import fixed_responses
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -127,7 +128,7 @@ _STARTS = {
 async def test_shutdown_waits_for_remote_reads_started_apart_from_requests(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (_HOST,))
+    fixed_responses.hosts(monkeypatch, (_HOST,))
     read = _SlowRead(asyncio.get_running_loop())
     app = _app(tmp_path)
     try:
@@ -146,7 +147,7 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
 ) -> None:
     limit = 0.5
     monkeypatch.setattr(remote_reads, "STOP_SECONDS", limit)
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (_HOST,))
+    fixed_responses.hosts(monkeypatch, (_HOST,))
     read = _SlowRead(asyncio.get_running_loop(), child=False)
     app = _app(tmp_path)
     try:

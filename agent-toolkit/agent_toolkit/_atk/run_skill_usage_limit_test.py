@@ -19,7 +19,7 @@ from agent_toolkit._atk import (
     run_skill_state,
 )
 from agent_toolkit._common import claude_usage_limit, payg_spending
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import fixed_responses, limit_policies
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
@@ -142,11 +142,7 @@ def test_claude_limit_uses_the_decided_order(
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
     observe_stopping_subscriptions()
     inherit, payg = claude_connection.Connection("inherit"), claude_connection.Connection("payg")
-    monkeypatch.setattr(
-        run_skill_execution._connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((inherit, payg), role="orchestrate"),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((inherit, payg), role="orchestrate"))
     asked: list[tuple[str, bool]] = []
 
     def select(candidates, _env, _cwd, context):
@@ -183,9 +179,7 @@ def test_payg_refused_by_the_weekly_budget_moves_on(
     observe_stopping_subscriptions()
     inherit, payg = claude_connection.Connection("inherit"), claude_connection.Connection("payg")
     connections = run_skill_execution._connection
-    monkeypatch.setattr(
-        connections, "candidates", lambda *_a, **_kw: claude_connection.Candidates((inherit, payg), role="orchestrate")
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((inherit, payg), role="orchestrate"))
     monkeypatch.setattr(connections, "apply_current_settings", lambda connection, **_kw: connection)
     launched: list[str] = []
     environment = connections.connection_environment
@@ -427,11 +421,7 @@ def test_weekly_limit_follows_the_early_recovery_without_relaunching(
     sleeps = _advancing_clock(monkeypatch, run_skill)
     monkeypatch.setenv("FAKE_LIMIT_RESETS_AT", str(int(run_skill.time.time()) + 7200))
     inherit, payg = claude_connection.Connection("inherit"), claude_connection.Connection("payg")
-    monkeypatch.setattr(
-        run_skill_execution._connection,
-        "candidates",
-        lambda *_args, **_kwargs: claude_connection.Candidates((inherit, payg), role="orchestrate"),
-    )
+    fixed_responses.connections(monkeypatch, claude_connection.Candidates((inherit, payg), role="orchestrate"))
     monkeypatch.setattr(config_resolution, "payg_turn_fits", lambda *_a, **_kw: False)
     probed: list[float] = []
 

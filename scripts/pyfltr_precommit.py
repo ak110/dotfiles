@@ -262,7 +262,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if removed.blocking:
             return 1
         if not whole:
-            previous = verification_records.previous_review_static_head(root)
+            previous = verification_records.previous_review_static_head(root, commit)
         deleted = bool(
             git_command.run(
                 ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", previous or commit, "HEAD", "--"],

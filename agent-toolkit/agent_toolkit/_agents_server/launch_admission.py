@@ -384,6 +384,13 @@ def _connection_refusal(
     return None
 
 
+def _stage_candidates(model_type: str, launch_kind: LaunchKind) -> list[ModelCandidate]:
+    candidates = atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)
+    if limit := connection_limit.current():
+        return [candidate for candidate in candidates if candidate[0] == limit.engine]
+    return candidates
+
+
 @_config_resolution.budget_preview()
 def evaluate(
     model_type: str, *, launch_kind: LaunchKind = "delegate", new_work: bool | None = None, now: float | None = None
@@ -394,9 +401,7 @@ def evaluate(
     if new_work is None:
         new_work = model_type != "orchestrate"
     held = connection_stops(model_type, time.time() if now is None else now)
-    candidates = atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)
-    if limit := connection_limit.current():
-        candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
+    candidates = _stage_candidates(model_type, launch_kind)
     excluded = manager_start_lifecycle.effective_recorded_exclusions(model_type, launch_kind, candidates, ignore_rejected=False)
     stops = candidate_exclusions.current_stops(model_type, launch_kind, now=datetime.datetime.now(datetime.UTC))
     recorded = quota_recorded(excluded, candidates)
@@ -442,9 +447,6 @@ def next_candidate(admissions: list[Admission]) -> Admission | None:
 
 
 def _refresh_codex_for_assignment(model_type: str) -> None:
-    candidates = atk_config.parse_unresolved_model_candidates(model_type, launch_kind="delegate")
-    if all(candidate[0] != "codex" for candidate in candidates):
-        return
     with _config_resolution.payg_mode_scope("exclude"), contextlib.suppress(backends.StartCandidateUnavailable):
         asyncio.run(codex_weekly_reserve.refresh_for_start(model_type))
 
@@ -455,8 +457,14 @@ def assignment_block() -> Admission | None:
     動いているレーンへ足したWIは、レーン担当が仕上げとして起動するため、起動の時には止まらない。
     誰も起動しない間も解除に気付けるよう、古い観測は取り直す。 pyfltr: allow-comment(判断の理由)
     """
-    admission = judge(("claude", "", ""), "execute", new_work=True, refresh=True)
-    if admission.blocked is None:
-        return None
-    _refresh_codex_for_assignment("execute")
-    return admission if next_candidate(evaluate("execute")) is None else None
+    engines = {candidate[0] for candidate in _stage_candidates("execute", "delegate")}
+    if not engines:
+        blocked = backends.StartCandidateUnavailable("この会話の接続の制限に合う候補が`execute`にない")
+        return Admission(("", "", ""), blocked)
+    if "claude" in engines:
+        judge(("claude", "", ""), "execute", new_work=True, refresh=True)
+    admissions = evaluate("execute")
+    if "codex" in engines and all(item.blocked or item.candidate[0] != "claude" for item in admissions):
+        _refresh_codex_for_assignment("execute")
+        admissions = evaluate("execute")
+    return admissions[0] if next_candidate(admissions) is None else None

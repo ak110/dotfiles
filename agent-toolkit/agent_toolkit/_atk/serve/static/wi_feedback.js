@@ -165,7 +165,10 @@ export function renderDialogMessages(id) {
   }
   const arrived = nodes.some(node => !element.contains(node));
   placeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton('ui-notice-dismiss', () => closeDialogNotice(id, name)), ...nodes]);
-  if (arrived && name === 'detail') foldMoreForNotice(element);
+  if (arrived && name === 'detail') {
+    foldMoreForNotice(element);
+    if (byId('user-comment-panel').contains(document.activeElement)) revealActions(document.activeElement);
+  }
 }
 
 function closeDialogNotice(id, name) {

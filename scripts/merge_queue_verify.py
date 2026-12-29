@@ -81,6 +81,7 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
             for batch in itertools.batched(_CROSS_FILE_TESTS, short_pytest.MAX_TARGETS, strict=False)
         ),
         ["bash", _PLUGIN_CHECK, *manifests],
+        ["claude", "plugin", "test", "agent-toolkit"],
     ]
 
 
