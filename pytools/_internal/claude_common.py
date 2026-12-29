@@ -4,11 +4,13 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent_toolkit._common import host_homes
+
 from pytools._internal import common, log_format
 
 logger = logging.getLogger(__name__)
 
-CLAUDE_HOME = Path.home() / ".claude"
+CLAUDE_HOME = host_homes.claude_config_dir()
 SETTINGS_JSON_PATH = CLAUDE_HOME / "settings.json"
 
 INSTALLED_PLUGINS_PATH = CLAUDE_HOME / "plugins" / "installed_plugins.json"

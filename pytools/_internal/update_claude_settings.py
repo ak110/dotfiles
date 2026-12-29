@@ -2,6 +2,7 @@ import copy
 import datetime
 import json
 import logging
+import os
 import re
 import sys
 import typing
@@ -11,6 +12,7 @@ from pathlib import Path
 lazy from agent_toolkit._atk import claude_code_mode
 
 from pytools._internal import (
+    claude_common,
     common,
     log_format,
     post_apply_outcome,
@@ -21,9 +23,11 @@ logger = logging.getLogger(__name__)
 
 
 _MANAGED_SETTINGS_RELATIVE = Path("share") / "claude_settings_json_managed.json"
-_SETTINGS_PATH = Path.home() / ".claude" / "settings.json"
+_SETTINGS_PATH = claude_common.SETTINGS_JSON_PATH
 _MANAGED_CONFIG_RELATIVE = Path("share") / "claude_json_managed.json"
-_CONFIG_PATH = Path.home() / ".claude.json"
+_CONFIG_PATH = (
+    claude_common.CLAUDE_HOME if Path(os.environ.get("CLAUDE_CONFIG_DIR", "")).is_absolute() else Path.home()
+) / ".claude.json"
 _BELL_COMMAND = r"""printf %s '{"terminalSequence":"\u0007"}'"""
 _INPUT_BELL_MATCHER = "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input"
 
@@ -696,7 +700,7 @@ def _warn_orphan_dotfiles_hook_commands(settings: dict, managed: dict, managed_p
                     logger.warning(
                         "配布原本に存在しないフックコマンド（settings.json）: "
                         f"{command}。"
-                        "~/.claude/settings.jsonのhooksでこのコマンドの参照先を確認し、"
+                        f"{log_format.home_short(_SETTINGS_PATH)}のhooksでこのコマンドの参照先を確認し、"
                         "不要なら該当フックを削除する",
                     )
 
