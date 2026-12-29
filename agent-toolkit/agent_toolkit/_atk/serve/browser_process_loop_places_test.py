@@ -382,7 +382,7 @@ async def test_leaving_a_place_still_being_read_keeps_the_reading_position_of_th
             answered.set()
             await followed.wait()
             await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
-            assert await scroller.evaluate("element => element.scrollTop") == 0
+            assert await measure(scroller, "element => element.scrollTop") == 0
         finally:
             answered.set()
             being_read.set()
