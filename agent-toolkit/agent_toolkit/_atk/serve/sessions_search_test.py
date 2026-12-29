@@ -154,3 +154,35 @@ async def test_remote_search_returns_the_rest_before_the_screen_gives_up(
         assert result and not unavailable and now - began < 45
         found += [entry.path for entry in result]
     assert found == searched == paths
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retrying", [False, True])
+@pytest.mark.parametrize(("failure", "retryable"), [(TimeoutError, True), (PermissionError, False)])
+async def test_search_skips_a_host_whose_list_could_not_be_read(
+    tmp_path: pathlib.Path, failure: type[Exception], retryable: bool, retrying: bool
+) -> None:
+    path = "/remote/known.jsonl"
+    failing = False
+    ops: list[str] = []
+
+    async def runner(_host: str, op: str, _args: list[str]) -> str:
+        ops.append(op)
+        if op == "search":
+            return json.dumps({"paths": [path], "retry_paths": []})
+        if failing:
+            raise failure
+        return json.dumps({"entries": [{"engine": "claude", "session_id": "known", "path": path}]})
+
+    context = _context(tmp_path, remote_hosts=["peer"], ssh_runner=runner)
+    await sessions.list_sessions(context)
+    failing = True
+    ops.clear()
+    targets: sessions.SearchTargets | None = {"peer": [path]} if retrying else None
+
+    found, unavailable, retry = await sessions.search_sessions(context, "query", targets)
+
+    assert ops == ["list"]
+    assert not found
+    assert unavailable == ([] if retryable else ["peer"])
+    assert retry == ({"peer": [path] if retrying else None} if retryable else {})

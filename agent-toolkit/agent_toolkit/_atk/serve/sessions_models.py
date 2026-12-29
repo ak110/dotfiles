@@ -354,6 +354,7 @@ class RemoteList:
     read: asyncio.Task[HostSessions] | None = None
     overdue: bool = False
     changed: bool = False
+    appended: bool = False
     late: HostSessions | None = None
     late_until: float = -math.inf
 
@@ -404,7 +405,8 @@ class SessionsState:
 
     watch_loop: asyncio.AbstractEventLoop | None = None
     remote_lists: dict[str, RemoteList] = dataclasses.field(default_factory=dict)
-    list_task: asyncio.Future[tuple[list[SessionSummary], list[dict[str, str]]]] | None = None
+    list_task: asyncio.Task[tuple[list[SessionSummary], list[dict[str, str]]]] | None = None
+    list_reads: set[asyncio.Task[typing.Any]] = dataclasses.field(default_factory=set)
     detail_cache: collections.OrderedDict[tuple[str, pathlib.Path], tuple[tuple[int, bytes], dict[str, typing.Any]]] = (
         dataclasses.field(default_factory=collections.OrderedDict)
     )

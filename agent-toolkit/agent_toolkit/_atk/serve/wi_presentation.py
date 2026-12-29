@@ -371,10 +371,14 @@ def _uwi_answer(text: str, kind: str) -> str | None:
     return text.rsplit(uwi_mutations.ANSWER_MARKER, maxsplit=1)[1].strip() or None
 
 
-def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename: str, normalized: str) -> Detail:
+def read_detail(
+    private_notes: pathlib.Path, path: pathlib.Path | None, filename: str, normalized: str, text: str | None = None
+) -> Detail:
     try:
         updated_at = None
-        if path is None:
+        if path is not None and text is not None:
+            updated_at = datetime.datetime.now().astimezone().isoformat()
+        elif path is None:
             records = wi_archive.records(private_notes, [normalized])
             if normalized not in records:
                 raise FileNotFoundError(filename)

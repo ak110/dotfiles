@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import re
@@ -13,11 +14,13 @@ from typing import Any
 
 import quart
 
+from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC, SHOWN_FAILURES
-from agent_toolkit._atk.ssh import remote
+from agent_toolkit._atk.ssh import config_access, remote
 from agent_toolkit._common import network_retry
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._atk.serve import plans, sessions
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +62,11 @@ class Sample:
         return self.error if self.value is None or self.failures >= SHOWN_FAILURES else None
 
 
+def _forget(tasks: list[asyncio.Task[None]], done: asyncio.Task[None]) -> None:
+    if done in tasks:
+        tasks.remove(done)
+
+
 class Observations:
     def __init__(self, app: quart.Quart) -> None:
         self.app = app
@@ -68,6 +76,8 @@ class Observations:
         self.started = False
         self._foremost_read = asyncio.Event()
         self.loop_hosts: tuple[str, ...] = ("",)
+        self._hosts_lock = asyncio.Lock()
+        self._applying: set[asyncio.Task[None]] = set()
         app.before_serving(self.start)
         app.after_serving(self.stop)
 
@@ -118,46 +128,71 @@ class Observations:
             sample.task = asyncio.create_task(self._observe(kind, host, sample))
         await self._remove(removed)
 
-    async def follow_hosts(self, kind: str, hosts: tuple[str, ...]) -> None:
+    async def follow_hosts(self, kind: str) -> tuple[str, ...]:
         """`atk config`で変えた接続先は、サーバーに知らせが来ない。 pyfltr: allow-comment(判断の理由)"""
-        if {host for source, host in self.samples if source == kind} != set(hosts):
+        # 読んだ順に入れ替える。排他の外で読むと、先に読んだ古い集合が、後の変更を戻す。 pyfltr: allow-comment(判断の理由)
+        async with self._hosts_lock:
+            hosts = await read_thread.run(config_access.remote_hosts)
+            removed = self._replace_hosts(hosts)
+        if removed is not None:
+            # 要求が切断されて途中で終わると、次からは変更なしと判定し、開いている画面へ二度と知らせない。
+            # pyfltr: allow-comment(判断の理由)
+            task = asyncio.create_task(self._apply_hosts(removed))
+            self._applying.add(task)
+            task.add_done_callback(self._applying.discard)
+            await asyncio.shield(task)
+        elif {host for source, host in self.samples if source == kind} != set(hosts):
             await self.configure()
+        return hosts
 
-    async def replace_hosts(self, hosts: tuple[str, ...]) -> None:
-        from agent_toolkit._atk.serve import plans, sessions  # noqa: PLC0415
+    async def _apply_hosts(self, removed: set[str]) -> None:
+        await self.configure()
+        await self._announce_hosts(removed)
 
+    def _replace_hosts(self, hosts: tuple[str, ...]) -> set[str] | None:
         records = self.app.config.get("SESSIONS_CONTEXT")
         documents = self.app.config.get("PLANS_CONTEXT")
-        if records and documents and records.remote_hosts != hosts:
-            if records.hostname in hosts:
-                raise ValueError("自ホストは遠隔の接続先に指定できません")
-            removed = set(records.remote_hosts) - set(hosts)
-            closing = []
-            for tasks in (records.state.tasks, documents.state.remote_tasks):
-                for task in tuple(tasks):
-                    if task.get_name() in removed:
-                        task.cancel()
-                        tasks.remove(task)
-                        closing.append(task)
-            await asyncio.gather(*closing, return_exceptions=True)
-            for host in removed:
-                records.state.clients.pop(host, None)
-                documents.state.remote_watchers.pop(host, None)
-                records.state.host_status.pop(host, None)
-                documents.state.host_status.pop(host, None)
-                documents.state.remote_files.pop(host, None)
-                documents.state.root_info.pop(host, None)
-                documents.state.root_status.pop(host, None)
-                documents.state.host_info.pop(host, None)
-            records.remote_hosts = hosts
-            documents.remote_hosts[:] = hosts
-            documents.allowed_remote_hosts.clear()
-            documents.allowed_remote_hosts.update(hosts)
-            if self.started and not records.state.stop_requested.is_set():
-                sessions.start_remote_clients(records)
-                plans.start_remote_watchers(documents)
-        await self.configure()
+        # 自ホストを含む設定は次の起動で断られる。ここで失敗にすると、直すための設定画面も開けない。
+        # pyfltr: allow-comment(判断の理由)
+        if records is None or documents is None or records.remote_hosts == hosts or records.hostname in hosts:
+            return None
+        removed = set(records.remote_hosts) - set(hosts)
+        for tasks in (records.state.tasks, documents.state.remote_tasks):
+            for task in tasks:
+                if task.get_name() in removed:
+                    # 切断を待つと画面の応答が遅れる。終わるまで一覧に残し、停止処理に終わりを待たせる。
+                    # pyfltr: allow-comment(判断の理由)
+                    task.add_done_callback(functools.partial(_forget, tasks))
+                    task.cancel()
+        for host in removed:
+            for kept in (
+                records.state.clients,
+                records.state.host_status,
+                records.state.remote_lists,
+                documents.state.remote_watchers,
+                documents.state.host_status,
+                documents.state.remote_files,
+                documents.state.root_info,
+                documents.state.root_status,
+                documents.state.host_info,
+            ):
+                kept.pop(host, None)
+        records.remote_hosts = hosts
+        documents.remote_hosts[:] = hosts
+        documents.allowed_remote_hosts.clear()
+        documents.allowed_remote_hosts.update(hosts)
+        if self.started and not records.state.stop_requested.is_set():
+            sessions.start_remote_clients(records)
+            plans.start_remote_watchers(documents)
+        return removed
+
+    async def _announce_hosts(self, removed: set[str]) -> None:
         self.request("loop-host")
+        documents = self.app.config["PLANS_CONTEXT"]
+        for host in sorted(removed - documents.allowed_remote_hosts):
+            await plans.deliver_host_removed(documents.state, host)
+        await plans.deliver_refresh(documents.state)
+        await sessions.deliver_refresh(self.app.config["SESSIONS_CONTEXT"].state)
         await self.publish("hosts", "")
 
     def get(self, kind: str, host: str = "") -> Sample:

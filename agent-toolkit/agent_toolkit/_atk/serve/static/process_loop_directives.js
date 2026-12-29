@@ -1,7 +1,7 @@
 import {formatDisplayTime, keepEqualNodes, textWithIdentifiers, loadingState} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {createCurrentRead} from "./current_read.js";
-import {keptFor, keptLoading, readPlace, tabTops, view} from "./process_loop_places.js";
+import {isReading, keptFor, keptLoading, readPlace, tabTops, view} from "./process_loop_places.js";
 import {wiLink} from "./wi_reference.js";
 
 const directivesButton = document.getElementById("process-loop-directives-button");
@@ -91,6 +91,7 @@ function applyDirectives(data) {
 const directivesRead = createCurrentRead({
   kept: true, keptLoading: keptLoading("指示を取得中"),
   read: (host, {signal, opening, kept}) => readPlace("directives", host, {signal, fresh: !opening, kept}),
+  notYetRead: isReading,
   show: applyDirectives,
   refuse: () => directivesUnavailable(),
 });

@@ -139,13 +139,13 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
     if "notice" in item:
         return (
-            f"{head} 担当 {item.get('session')} がターンの途中で通知を送った。本文 {item.get('body') or '（保存できなかった）'}"
+            f"{head} 担当 {item.get('session')} がターンの途中で通知を送った。{_agent_name(item)}本文 {item.get('body') or '（保存できなかった）'}"
             "\n  本文の事項へ対処する。担当のターンは続いており、終了は別の項目で届く。"
             + _inlined(item.get("body"), shown)
             + _improvement_note(item)
         )
     body = item.get("body") or "（本文なし）"
-    line = f"{head} 担当 {item.get('session')} のターンが終わった。状態 {item.get('status')}。本文 {body}"
+    line = f"{head} 担当 {item.get('session')} のターンが終わった。状態 {item.get('status')}。{_agent_name(item)}本文 {body}"
     line += _inlined(item.get("body"), shown)
     if notices := item.get("notices"):
         quoted = _inlined(notices, shown, NOTICE_LABEL)
@@ -159,6 +159,10 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
     return line + _improvement_note(item)
+
+
+def _agent_name(item: PendingItem) -> str:
+    return f"表示名 {name}。" if (name := item.get("agent_name")) else ""
 
 
 def _drain_text(item: PendingItem) -> str:

@@ -1,10 +1,12 @@
 import asyncio
+import json
 
 import playwright.async_api
 import pytest
 import quart
 
-from agent_toolkit._atk.serve import assets
+from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.serve import assets, retained
 from agent_toolkit._atk.serve.browser_read_turns_test import _FILENAME, _app
 from agent_toolkit._testing.serve_browser_harness_support import _write_session_records
 from agent_toolkit._testing.serve_browser_layout_support import measure
@@ -314,3 +316,29 @@ async def test_failure_of_update_notices_tells_that_the_last_content_may_be_old(
             await _expect(page.locator("#update-status")).to_contain_text("表示は最新でないことがあります")
         finally:
             answers.arriving.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_changed_hosts_do_not_reload_the_whole_page(browser, tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    async with _serve(app, browser) as (_, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/settings")
+        row = page.locator('[data-setting="codex_payg_weekly_budget_usd"]')
+        await row.locator("summary").wait_for()
+        await _wait_async_condition(page, KEPT, ["/api/shell"])
+        await page.add_init_script(
+            """navigator.serviceWorker.addEventListener("message", ({data}) => {
+                if (data?.type === "atk-shell") window.latestHosts = data.bootstrap?.remote_hosts;
+            });"""
+        )
+        config_settings.save_config({**config_settings.load_config(), "remote_hosts": json.dumps(["peer"])})
+        await retained.for_app(app).reread("local-settings", "")
+        await _reload(page)
+        await page.evaluate("window.opened = true")
+        await row.locator("summary").click()
+        await _expect(row).to_have_attribute("open", "")
+        await page.evaluate("async () => (await navigator.serviceWorker.ready).active.postMessage({type: 'atk-shell-refresh'})")
+        await page.wait_for_function("window.latestHosts?.includes('peer')")
+        await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        assert await page.evaluate("window.opened")
+        await _expect(row).to_have_attribute("open", "")

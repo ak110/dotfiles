@@ -77,9 +77,10 @@ def _items(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
     if not filename.endswith(".md") or not _valid_name(filename[:-3]) or filename[:-3].casefold() == _RETIRED_COUNTER:
         return []
     folder = _directory(private_notes, filename)
-    if not folder.exists():
+    try:
+        return sorted(folder.iterdir())
+    except FileNotFoundError:
         return []
-    return sorted(folder.iterdir())
 
 
 def _is_attachment(item: pathlib.Path) -> bool | None:
@@ -259,7 +260,6 @@ class Changes:
     reports: bool = True
     paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
     masked: list[str] = dataclasses.field(default_factory=list, init=False)
-    saved_post_id: str | None = dataclasses.field(default=None, init=False)
     added_hashes: dict[str, str] = dataclasses.field(default_factory=dict, init=False)
 
     @contextlib.contextmanager

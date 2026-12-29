@@ -309,7 +309,7 @@ def register_usage_routes(app: quart.Quart) -> None:
         display.update(usage_failures.fields(failures))
         hosts = await read_thread.run(_payg_remote_hosts)
         if hosts is not None:
-            await store.follow_hosts("usage", hosts)
+            await store.follow_hosts("usage")
         display["payg_remote_hosts"] = hosts
         display["remote_usage"] = {host: cached_remote(host) for host in hosts or ()}
         display["antigravity"] = cached_antigravity()

@@ -12,6 +12,11 @@ from agent_toolkit._atk.serve import read_thread, retained
 from agent_toolkit._atk.serve.process_loop_transcript import MAX_PAGE_LIMIT, Cursor
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 
+TRANSCRIPT_INTERVAL = 30.0
+"""追記の通知が届かない時（別の端末の監視が始められないか、一部の場所を監視できない）にも、新しい発話を読む間隔の秒数。
+pyfltr: allow-comment(判断の理由)
+"""
+
 
 class _Places(TypedDict):
     places: tuple[remote.RunningPlace, ...]
@@ -99,7 +104,7 @@ def register_history(store: retained.Observations, context: SessionsContext, dir
     context.state.host_connected = host_connected
     store.register("loop-reports", reports, 10, lambda: store.loop_hosts)
     store.register("loop-directives", directives, 10, lambda: store.loop_hosts)
-    store.register("loop-log", transcript, None, lambda: store.loop_hosts)
+    store.register("loop-log", transcript, TRANSCRIPT_INTERVAL, lambda: store.loop_hosts, watched_only=True)
 
 
 def page_for(
