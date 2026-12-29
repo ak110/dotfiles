@@ -7,7 +7,6 @@ import datetime
 import errno
 import hashlib
 import logging
-import shutil
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -76,7 +75,9 @@ def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: l
             if is_link_like:
                 common.remove_link_like(target)
             elif target.is_dir():
-                shutil.rmtree(target)
+                if any(target.iterdir()):
+                    continue
+                target.rmdir()
             else:
                 target.unlink()
         except OSError as error:
@@ -97,7 +98,8 @@ def cleanup_empty_dirs(base_dir: Path, relative_dirs: Iterable[Path], *, failure
         try:
             if common.is_link_like(target) or not target.is_dir():
                 continue
-            target.resolve().relative_to(base_resolved)
+            if target.resolve().relative_to(base_resolved) != rel:
+                continue
             if any(target.iterdir()):
                 continue
             target.rmdir()
@@ -120,7 +122,9 @@ def cleanup_empty_dirs(base_dir: Path, relative_dirs: Iterable[Path], *, failure
 def _content_matches(actual: bytes, expected: bytes | str) -> bool:
     if isinstance(expected, bytes):
         return actual == expected
-    return hashlib.sha256(actual).hexdigest() == expected
+    return (
+        hashlib.sha256(actual).hexdigest() == expected or hashlib.sha256(actual.replace(b"\r\n", b"\n")).hexdigest() == expected
+    )
 
 
 def cleanup_paths_if_content_matches(
@@ -136,7 +140,8 @@ def cleanup_paths_if_content_matches(
             if not target.exists() and not target.is_symlink():
                 logger.debug("%s は存在しないためスキップ", target)
                 continue
-            target.resolve().relative_to(base_resolved)
+            if target.resolve().relative_to(base_resolved) != rel:
+                continue
         except ValueError:
             logger.warning(
                 "%s は %s 配下ではないためスキップします。リンク先を確認し、残す場合は対応不要です", target, base_dir
@@ -146,7 +151,7 @@ def cleanup_paths_if_content_matches(
             _report_failure(failures, f"{target} の検査または削除に失敗: {error}")
             continue
         try:
-            if not target.is_file() or target.is_symlink():
+            if not target.is_file() or common.is_link_like(target):
                 logger.info("%s は通常ファイルではないためスキップします。保護対象として保持したため対応不要です", target)
                 continue
             actual_bytes = target.read_bytes()
