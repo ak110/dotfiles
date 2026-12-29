@@ -144,6 +144,42 @@ def test_cleanup_removes_retired_always_on_rules_but_keeps_personal_rules(
         assert path.read_bytes() == b"mine"
 
 
+@pytest.mark.parametrize("base", [".local/state/agent-toolkit", "AppData/Local/agent-toolkit"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_cleanup_preserves_custom_state_records(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base: str, *, linked: bool
+) -> None:
+    for table in ("_REMOVED_PATHS", "_REMOVED_PATHS_IF_CONTENT"):
+        registered = getattr(removed_paths, table)
+        monkeypatch.setattr(removed_paths, table, {tmp_path / k.relative_to(_IMPORT_HOME): v for k, v in registered.items()})
+    state = tmp_path / base
+    (state / "agents-server").mkdir(parents=True)
+    paths = [
+        state / "agents-server/unavailable-candidates.json",
+        state / "agents-server/.unavailable-candidates.lock",
+        state / "claude-quota-blocks.json",
+        state / "claude-quota-blocks.lock",
+    ]
+    data = b'{"custom":"my data"}'
+    target = tmp_path / "private"
+    target.write_bytes(data)
+    for path in paths:
+        if linked:
+            path.symlink_to(target)
+        else:
+            path.write_bytes(data)
+
+    for _ in range(2):
+        outcome = removed_paths.cleanup()
+        assert outcome.failure is None
+        for path in paths:
+            assert path.is_symlink() is linked
+            if linked:
+                assert path.samefile(target)
+            assert path.read_bytes() == data
+        assert not outcome.changed
+
+
 def test_cleanup_only_removes_known_skill_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     claude = tmp_path / ".claude"
     codex = tmp_path / ".codex"

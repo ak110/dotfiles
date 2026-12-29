@@ -16,10 +16,6 @@ logger = logging.getLogger(__name__)
 # 以前配布した`~/.config/agent-toolkit/serve.toml`は、ユーザーが書き足した値を失わないよう対象にしない。
 # pyfltr: allow-comment(判断の理由)
 _STATE_RECORDS = [
-    cleanup_paths.RemovedPath(Path("agents-server/unavailable-candidates.json"), datetime.date(2026, 12, 24)),
-    cleanup_paths.RemovedPath(Path("agents-server/.unavailable-candidates.lock"), datetime.date(2026, 12, 24)),
-    cleanup_paths.RemovedPath(Path("claude-quota-blocks.json"), datetime.date(2026, 12, 24)),
-    cleanup_paths.RemovedPath(Path("claude-quota-blocks.lock"), datetime.date(2026, 12, 24)),
     cleanup_paths.RemovedPath(Path("lane-runs"), datetime.date(2026, 12, 25), empty_dir_only=True),
 ]
 _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
