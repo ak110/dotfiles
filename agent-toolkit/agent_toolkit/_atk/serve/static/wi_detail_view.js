@@ -267,7 +267,7 @@ export function setDetailMode(mode) {
   setHint('confirm-report-hint', waitText);
   document.querySelector('.detail-footer-end').hidden = waiting;
   byId('user-comment-panel').hidden = !commenting;
-  byId('detail-dialog').toggleAttribute('data-stable-height', commenting);
+  byId('detail-dialog').toggleAttribute('data-stable-height', commenting || Boolean(wiState.currentEntry?.origin_parents?.length));
   byId('detail-view').toggleAttribute('data-grow', commenting);
   setHint('user-comment-input-hint', wiState.currentEntry?.user_comment == null ? '' : '空にして保存すると、ユーザーコメント節を削除する。');
   byId('decision-panel').hidden = decisionAction === '';
