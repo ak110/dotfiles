@@ -408,6 +408,18 @@ class Spending:
                 return Balance(0, 0)
             return _balance(db, engine, payg_budget.week_start_jst(self._clock() if now is None else now).timestamp())
 
+    def inactive_since(self, engine: str, account: str, week: datetime.datetime) -> bool:
+        self.refresh(engine)
+        with self._read() as db:
+            if db is None or not _exists(db, "payg_turn"):
+                return True
+            return not db.execute(
+                "SELECT 1 FROM payg_turn WHERE engine=? AND account=? AND (actual IS NULL OR ended_at IS NULL"
+                " OR (outcome IS NOT 'launch_failed' AND ended_at>?))"
+                " UNION ALL SELECT 1 FROM payg_claim WHERE engine=? AND expires>? LIMIT 1",
+                (engine, account, week.timestamp() - COUNTED_AFTER_END_SECONDS, engine, self._clock().timestamp()),
+            ).fetchone()
+
     def ended_sessions(self, engine: str) -> set[str]:
         with self._read() as db:
             if db is None or not _exists(db, "payg_turn"):
@@ -472,6 +484,12 @@ class Spending:
                     raise Refused(Check.AUTHORITY.explain("共有財布で起動の確認の期限が切れた"))
                 if judged and not running:
                     raise Refused(Check.AUTHORITY.explain("共有財布で起動を確認する間に、続けるはずの仕事が終わった"))
+            elif (
+                status.account
+                and _exists(db, "payg_members")
+                and db.execute("SELECT 1 FROM payg_members WHERE engine=? AND account=?", (engine, status.account)).fetchone()
+            ):
+                raise Refused(Check.AUTHORITY.explain("起動の確認中に共有財布の参加端末が変わった"))
             elif not status.unlimited and status.budget_usd is not None:
                 balance = _balance(db, engine, week)
                 used = max(balance.used, _micro(status.used_usd))

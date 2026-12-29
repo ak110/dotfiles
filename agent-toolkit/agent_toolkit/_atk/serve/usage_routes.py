@@ -314,6 +314,7 @@ def register_usage_routes(app: quart.Quart) -> None:
         display["remote_usage"] = {host: cached_remote(host) for host in hosts or ()}
         display["antigravity"] = cached_antigravity()
         remote_budgets = {}
+        snapshots = {}
         week = payg_budget.week_start_jst()
         for host in hosts or ():
             entry = store.get("settings", host)
@@ -328,11 +329,22 @@ def register_usage_routes(app: quart.Quart) -> None:
                 "legacy": isinstance(entry.shown_error, config_access.ReadOnlyUnsupported),
                 "error": settings_routes._read_failure_reason(entry.shown_error) if entry.shown_error else None,
             }
+            snapshots[host] = None if remote_budgets[host]["pending"] else {} if entry.shown_error else settings
         display["remote_budgets"] = remote_budgets
         snapshot = dict(store.get("budget").value or {})
         week_start = week.timestamp()
         if snapshot.get("budget_observed_at") and all(at < week_start for at in snapshot["budget_observed_at"].values()):
             snapshot.pop("budgets", None)
+        if budgets := snapshot.get("budgets"):
+            updated = dict(budgets)
+            for engine, budget in budgets.items():
+                if (
+                    budget.get("account")
+                    and budget.get("budget_usd") != 0
+                    and await read_thread.run(payg_peers.cached_unresolved, engine, budget["account"], snapshots)
+                ):
+                    updated[engine] = {**budget, "reason": budget.get("reason", "") + payg_peers.SHARING_REASON}
+            snapshot["budgets"] = updated
         if rate := store.get("rate").value:
             snapshot.update(rate=rate["rate"], rate_ttl=_RATE_INTERVAL_SEC)
         if snapshot:
