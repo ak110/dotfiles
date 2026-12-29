@@ -1,6 +1,7 @@
-"""採用の種別の内訳と、採用の後に確かめた不備を、費用の比較と同じ期間で並べる。
+"""採用の種別の内訳と、採用から同じ日数の間に付いた不備を、費用の比較と同じ期間で並べる。
 
 不具合の修正が増えると採用も増え、1件の費用だけが下がる。件数・費用と品質は1つの数字にまとめない。
+不備は、不具合のAWIに原因を調べた本人が書いた2行（`agent_toolkit/_atk/wi/defect_origin.py`）から数える。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -9,80 +10,135 @@ from __future__ import annotations
 import collections
 import datetime
 import pathlib
-import subprocess
-from typing import Any
+import re
+from collections.abc import Iterable
+from typing import Any, NamedTuple
 
-from agent_toolkit._atk import review_quality_sources
+from agent_toolkit._atk.wi import defect_origin, frontmatter
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE
-from agent_toolkit._common import review_quality
-from wi_stage_costs_daily import compared_days, header_of, start_of
+from wi_stage_costs_daily import compared_days, header_of
 
-_CHANNELS: dict[review_quality.Channel, str] = {
-    "conversation": "対話",
-    "awi-comment": "AWIのコメント",
-    "uwi-answer": "UWIの回答",
-}
+TRACKED_DAYS = (3, 7)
+"""新しい採用ほど不備が見つかるまでの日数が短いので、どの期間も採用から同じ日数で切る。 pyfltr: allow-comment(判断の理由)"""
+_SEPARATE_SOURCES = frozenset({SURPLUS_SOURCE, "session-review", "periodic-operations", "alert-monitor"})
+"""点検を増やした週に率が上がらないよう、率に入れない登録元。 pyfltr: allow-comment(判断の理由)"""
+_NAME = re.compile(r"\d{8}-\d{6}-\d{3}\.md")
 
 
-def _defects(wi_dir: pathlib.Path, names: dict[datetime.date, set[str]]) -> dict[datetime.date, review_quality.Summary]:
-    saved = review_quality_sources.reports(wi_dir)
-    found = {}
-    for day, cohort in names.items():
-        since, until = start_of(day), start_of(day + datetime.timedelta(days=1))
-        filtered, excluded = review_quality_sources.filter_saved_batches(wi_dir, saved, since=since, until=until)
-        found[day] = review_quality.summarize(filtered, since, until, cohort=cohort, filtered_unknowns=excluded)
+class _Defect(NamedTuple):
+    at: datetime.datetime
+    origin: defect_origin.Origin
+    separate: bool
+
+
+def _registered_at(name: str) -> datetime.datetime:
+    return datetime.datetime.strptime(name[:15], "%Y%m%d-%H%M%S").astimezone()
+
+
+def _defects(wi_dir: pathlib.Path, since: datetime.date) -> list[_Defect]:
+    found = []
+    for path in sorted(wi_dir.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")):
+        if not _NAME.fullmatch(path.name) or path.name[:8] < f"{since:%Y%m%d}":
+            continue
+        data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
+        if data.get("type") == "uwi" or data.get("state") == "rejected" or not defect_origin.expected(data, body):
+            continue
+        found.append(_Defect(_registered_at(path.name), defect_origin.read(body), data.get("source") in _SEPARATE_SOURCES))
     return found
 
 
-def quality_table(wi_dir: pathlib.Path, processed: list[dict[str, Any]], last: datetime.date) -> list[str]:
+def _rate(adopted: dict[str, datetime.datetime], defects: list[_Defect], days: int, now: datetime.datetime) -> tuple[str, str]:
+    """率と、見つかり方ごとの件数。追跡を終えた採用だけを母数にする。 pyfltr: allow-comment(判断の理由)"""
+    span = datetime.timedelta(days=days)
+    tracked = {name: at for name, at in adopted.items() if at + span <= now}
+    hit: set[str] = set()
+    ways: collections.Counter[str] = collections.Counter()
+    for defect in defects:
+        names = {
+            name
+            for name in defect.origin.names
+            if name in tracked and datetime.timedelta() <= defect.at - tracked[name] <= span
+        }
+        if names:
+            hit |= names
+            ways.update(defect.origin.found or {"見つかり方の記入なし"})
+    if not tracked:
+        return "まだ数えられない", ""
+    return f"{len(hit) / len(tracked):.1%}（{len(hit)}/{len(tracked)}）", "・".join(f"{way}{ways[way]}" for way in sorted(ways))
+
+
+def _defect_cells(
+    adopted: dict[str, datetime.datetime], defects: list[_Defect], days: Iterable[datetime.date], now: datetime.datetime
+) -> list[str]:
+    period = set(days)
+    registered = [defect for defect in defects if defect.at.date() in period]
+    counted = [defect for defect in registered if not defect.separate]
+    unknown = sum(defect.origin.unknown for defect in counted)
+    blank = sum(not defect.origin.written for defect in counted)
+    noticed = sum(
+        defect.separate
+        and not defect.origin.not_defect
+        and bool(defect.origin.found & {defect_origin.USER, defect_origin.IN_USE})
+        for defect in registered
+    )
+    rest = [f"不明{unknown}・記入なし{blank}／{len(counted)}", f"{noticed}"]
+    if counted and blank == len(counted):
+        return ["不明"] * (len(TRACKED_DAYS) + 1) + rest
+    rates = [_rate(adopted, [defect for defect in defects if not defect.separate], span, now) for span in TRACKED_DAYS]
+    return [*(rate for rate, _ in rates), rates[0][1] or "なし", *rest]
+
+
+def quality_table(
+    wi_dir: pathlib.Path, processed: list[dict[str, Any]], last: datetime.date, now: datetime.datetime | None = None
+) -> list[str]:
     week, weekdays = compared_days(last)
-    return quality_rows(wi_dir, processed, [("この日", [last]), ("前の7日", week), ("前の4週の同じ曜日", weekdays)])
+    return quality_rows(wi_dir, processed, [("この日", [last]), ("前の7日", week), ("前の4週の同じ曜日", weekdays)], now)
 
 
 def quality_rows(
-    wi_dir: pathlib.Path, processed: list[dict[str, Any]], periods: list[tuple[str, list[datetime.date]]]
+    wi_dir: pathlib.Path,
+    processed: list[dict[str, Any]],
+    periods: list[tuple[str, list[datetime.date]]],
+    now: datetime.datetime | None = None,
 ) -> list[str]:
-    names: dict[datetime.date, set[str]] = {day: set() for _, days in periods for day in days}
+    now = now or datetime.datetime.now(datetime.UTC)
+    times: dict[datetime.date, dict[str, datetime.datetime]] = {day: {} for _, days in periods for day in days}
     for wi in processed:
-        if wi["counted"] and (day := wi["at"].astimezone().date()) in names:
-            names[day].add(wi["name"])
+        if wi["counted"] and (day := wi["at"].astimezone().date()) in times:
+            times[day][wi["name"]] = wi["at"]
     failure = None
     try:
-        summaries = _defects(wi_dir, names)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        summaries, failure = {}, f"不備の記録を読めない: {error}"
+        defects = _defects(wi_dir, min(times))
+    except (OSError, ValueError) as error:
+        defects, failure = [], f"不備の記録を読めない: {error}"
+    first, second = TRACKED_DAYS
     lines = [
         "",
-        "| 期間 | 採用 | 不具合の修正 | うち余り枠を除く | 要望 | 種別なし | 採用の後に不備を確認 | 未確定の判定 | 観測が欠けた日 |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| 期間 | 採用 | 不具合の修正 | うち余り枠を除く | 要望 | 種別なし "
+        f"| {first}日以内に不備 | {second}日以内に不備 | {first}日以内の不備の見つかり方 "
+        "| 持ち込んだAWIが不明の是正 | 別に数える不備 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |",
     ]
     for label, days in periods:
-        adopted = [name for day in days for name in names[day]]
-        headers = [header_of(wi_dir, name) or {} for name in adopted]
-        kinds = collections.Counter(header.get("kind") for header in headers)
+        headers = {name: header_of(wi_dir, name) or {} for day in days for name in times[day]}
+        kinds = collections.Counter(header.get("kind") for header in headers.values())
         bugs, features = kinds["bug"], kinds["feature"]
-        needed_bugs = sum(header.get("kind") == "bug" and header.get("source") != SURPLUS_SOURCE for header in headers)
-        share = f"（{bugs / len(adopted):.0%}）" if adopted else ""
-        cells = [f"{len(adopted)}", f"{bugs}{share}", f"{needed_bugs}", f"{features}", f"{len(adopted) - bugs - features}"]
-        if summaries:
-            rows = [summaries[day] for day in days]
-            defects = sum(row["incomplete_in_adopted"] or 0 for row in rows)
-            rate = f"（{defects / len(adopted):.1%}以上）" if adopted else ""
-            missing = [
-                f"{name}{count}日"
-                for channel, name in _CHANNELS.items()
-                if (count := sum(not row["coverage"][channel] for row in rows))
-            ]
-            if gaps := sum(bool(row["gaps"] or row["incomplete_rate_gaps"]) for row in rows):
-                missing.append(f"記録に欠けの記載{gaps}日")
-            unknown = sum(row["incomplete_rate_unknown"] for row in rows)
-            cells += [f"{defects}{rate}", f"{unknown}", "・".join(missing) or "なし"]
-        else:
-            cells += ["不明"] * 3
+        needed_bugs = sum(header.get("kind") == "bug" and header.get("source") != SURPLUS_SOURCE for header in headers.values())
+        share = f"（{bugs / len(headers):.0%}）" if headers else ""
+        cells = [f"{len(headers)}", f"{bugs}{share}", f"{needed_bugs}", f"{features}", f"{len(headers) - bugs - features}"]
+        ordinary = {
+            name: at
+            for day in days
+            if day.weekday() < 5
+            for name, at in times[day].items()
+            if headers[name].get("source") != SURPLUS_SOURCE
+        }
+        cells += ["不明"] * 5 if failure else _defect_cells(ordinary, defects, days, now)
         lines.append(f"| {label} | {' | '.join(cells)} |")
     lines += [
         "",
-        "不備は確認済みの下限で、新しい日ほど見つかるまでの日数が短く、少なく出る。未確定か観測の欠けがある期間どうしで、"
-        "率の増減を品質の変化とみなさない。",
+        "不備の率は、平日に採用した余り枠でないAWIのうち、採用からその日数の間に不備のAWIが付いた割合で、追跡を終えた採用だけで割る。"
+        "持ち込んだAWIが分からない是正は入らないため、下限である。不明と記入なしの割合が違う期間どうしで、率の増減を品質の変化とみなさない。",
+        "別に数える不備は、余り枠・振り返り・定期点検・警告が登録したもののうち、ユーザーの指摘か使用中に見つかった件数である。",
     ]
     return [*lines, *([failure] if failure else [])]
