@@ -28,7 +28,7 @@ def acp_open(identifier):
             return request["id"]
         result = {}
         if method == "initialize":
-            result = {"protocolVersion": 1}
+            result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}
         elif method == "session/new":
             result = {"sessionId": identifier}
         print(json.dumps({"jsonrpc":"2.0", "id": request["id"], "result": result}), flush=True)
@@ -46,6 +46,56 @@ def _acp_update(identifier: str, kind: str, **fields: object) -> dict:
 @pytest.fixture(autouse=True)
 def _use_stub_command_without_credential_check(monkeypatch):
     monkeypatch.setattr(antigravity.AntigravityManager, "prepare_command", CliTurnManager.prepare_command)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manager_type", [antigravity.AntigravityManager, opencode.OpenCodeManager], ids=["agy", "opencode"])
+async def test_interrupt_during_reply_start_stops_the_new_turn(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, manager_type: type[CliTurnManager]
+) -> None:
+    script = tmp_path / "reply.py"
+    script.write_text(
+        _ACP_OPEN
+        + "request = acp_open('conv-1')\n"
+        + "assert json.loads(sys.stdin.readline())['method'] == 'session/cancel'\n"
+        + "print(json.dumps(dict(jsonrpc='2.0', id=request, result=dict(stopReason='cancelled'))))\n"
+        if manager_type.INTERACTIVE_STDIO
+        else "import sys, time\nsys.stdin.read()\ntime.sleep(600)\n",
+        encoding="utf-8",
+    )
+    preparing = asyncio.Event()
+    release = asyncio.Event()
+
+    async def prepare(*_args: Any) -> list[str]:
+        preparing.set()
+        await release.wait()
+        return [sys.executable, str(script)]
+
+    async with manager_type() as manager, asyncio.timeout(20):
+        session = SessionState("conv-1", str(tmp_path), engine=manager.ENGINE, status="completed", turn_seq=1)
+        manager.sessions[session.session_id] = session
+        monkeypatch.setattr(manager, "prepare_command", prepare)
+        reply = asyncio.create_task(manager.send_message(session, "次の作業"))
+        await preparing.wait()
+        starting = tuple(manager._tasks)
+        asyncio.get_running_loop().call_soon(release.set)
+        await manager.interrupt(session)
+        await reply
+        assert len(starting) == 1 and session.turn_seq == 2
+        assert session.interrupt_requested or session.terminal
+        await asyncio.wait(starting)
+        assert session.status == "interrupted" and not manager._processes
+
+
+@pytest.mark.asyncio
+async def test_release_stops_all_tasks_of_the_same_session_only() -> None:
+    async with antigravity.AntigravityManager() as manager:
+        session = SessionState("switch", ".", engine="agy")
+        first, second, other = [asyncio.create_task(asyncio.Event().wait()) for _ in range(3)]
+        manager._task_sessions.update({first: "switch", second: "switch", other: "another"})
+        manager._tasks.update(manager._task_sessions)
+        await manager.release_session(session)
+        assert first.cancelled() and second.cancelled() and not other.done()
 
 
 @pytest.mark.asyncio

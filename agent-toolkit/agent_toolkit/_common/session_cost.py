@@ -214,18 +214,17 @@ def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[_UsageSamp
             if usage is not None:
                 samples.append((line, entry, response_model(entry), usage))
             continue
-        body = entry.get("part")
-        if not isinstance(body, dict):
+        if engine != "opencode":
             continue
-        if engine == "opencode" and entry.get("type") == "step_finish" and isinstance(body.get("tokens"), dict):
-            usage = opencode_usage(body["tokens"])
-            normalized: _NormalizedUsage = {
-                "input_tokens": _number(usage["input_tokens"]),
-                "output_tokens": _number(usage["output_tokens"]),
-                "cache_creation_input_tokens": _number(usage["cache_creation_input_tokens"]),
-                "cache_read_input_tokens": _number(usage["cache_read_input_tokens"]),
-            }
-            samples.append((line, entry, None, normalized))
+        if entry.get("_opencode_sqlite") and entry.get("type") == "assistant":
+            message = entry.get("message")
+            if isinstance(message, dict) and isinstance(message.get("usage"), dict):
+                model = message.get("model")
+                samples.append((line, entry, model if isinstance(model, str) else None, message["usage"]))
+        elif entry.get("type") == "step_finish":
+            body = entry.get("part")
+            if isinstance(body, dict) and isinstance(body.get("tokens"), dict):
+                samples.append((line, entry, None, opencode_usage(body["tokens"])))
     return samples
 
 

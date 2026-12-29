@@ -60,12 +60,13 @@ def _rejected(session_id: str, text: str, status: int) -> list[Any]:
 
 
 @pytest.mark.usefixtures("connections")
+@pytest.mark.parametrize("release_fails", [False, True])
 @pytest.mark.parametrize(
     ("text", "status"),
     [("Credit balance is too low · Add funds: clau.de/add-funds", 400), ("Invalid API key · Fix external API key", 401)],
 )
 async def test_connection_failure_before_any_work_leaves_no_trace_in_the_conversation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str, status: int
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str, status: int, release_fails: bool
 ) -> None:
     failed = FakeClaudeClient([_rejected("failed", text, status)])
     used = FakeClaudeClient([[SystemMessage("used"), AssistantMessage("直した"), ResultMessage("直した")]])
@@ -83,12 +84,15 @@ async def test_connection_failure_before_any_work_leaves_no_trace_in_the_convers
         async def release_old(old: state.SessionState) -> None:
             await release(old)
             await reloader.close()
+            if release_fails:
+                raise OSError("旧接続の解放失敗")
 
         with monkeypatch.context() as during_switch:
             during_switch.setattr(_backend, "release_session", release_old)
             successor = await unstarted_switch.switch(manager, session)
         assert reloader._closed and area.exists()
         assert successor is not None and successor.session_id == "used"
+        assert manager.sessions["used"] is successor
         assert successor.claude_connection == "subscription"
         assert set(successor.claude_blocks) == {"credits"}, "同じ接続を試し直さない"
         assert "failed" not in manager.sessions

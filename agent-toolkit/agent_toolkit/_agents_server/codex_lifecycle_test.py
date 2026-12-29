@@ -191,8 +191,9 @@ async def test_deadline_and_lost_connection_report_unfinished_threads(tmp_path: 
         assert session.error["unobservedSessions"] == ["child"]
 
 
+@pytest.mark.parametrize("rejected", [False, True])
 @pytest.mark.asyncio
-async def test_self_message_and_child_share_resume_and_restore_rejected_delivery(tmp_path, monkeypatch):
+async def test_self_message_and_child_share_resume_and_restore_rejected_delivery(tmp_path, monkeypatch, rejected):
     async with manager.AgentsServerManager() as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
         install_backend(owner, "codex", backend)
         client = FakeCodexClient()
@@ -204,18 +205,21 @@ async def test_self_message_and_child_share_resume_and_restore_rejected_delivery
         await owner._advance_child_session_wait(session)
         assert session.turn_seq == 1 and not session.codex_self_message_repair_consumed
         await _item(backend, session, _activity("child", "completed", "end"))
-        start_turn = backend._start_turn
-        monkeypatch.setattr(
-            backend, "_start_turn", AsyncMock(side_effect=codex.JsonRpcResponseError("turn/start", -32600, "拒否"))
-        )
-        await owner._advance_child_session_wait(session)
-        assert session.awaiting_auto_resume and session.codex_self_message_observed
-        assert not session.codex_self_message_repair_consumed
-        monkeypatch.setattr(backend, "_start_turn", start_turn)
+        if rejected:
+            reject = AsyncMock(side_effect=codex.JsonRpcResponseError("turn/start", -32600, "拒否"))
+            monkeypatch.setattr(backend, "_start_turn", reject)
+            await owner._advance_child_session_wait(session)
+            await owner._advance_child_session_wait(session)
+            reject.assert_awaited_once()
+            assert session.status == "failed" and session.result_available
+            assert session.error["unobservedSessions"] == ["child"]
+            assert session.codex_self_message_observed and not session.codex_self_message_repair_consumed
+            return
         await owner._advance_child_session_wait(session)
         await owner._advance_child_session_wait(session)
         assert session.turn_seq == 2 and session.codex_self_message_repair_consumed
         assert len([r for r in client.requests if r[0] == "turn/start"]) == 2
         repair = repr([r for r in client.requests if r[0] == "turn/start"][-1])
+        assert "child" in repair
         assert "自分宛てに送った本文は委譲元へ届いていない" in repair
         assert repair.count(FINAL_RESPONSE_NOTICE) == 1

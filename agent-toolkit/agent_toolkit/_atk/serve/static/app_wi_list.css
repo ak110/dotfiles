@@ -61,21 +61,17 @@
   border-block-end: 1px solid var(--color-border);
   font-size: var(--font-size-secondary);
 }
-.wi-screen .entry-row { position: relative; }
-.wi-screen .entry-row:has(.entry-select:is([data-unanswered-uwi="true"], [data-unconfirmed-reply="true"])) {
-  box-shadow: calc(-1 * var(--space-3)) 0 var(--color-warning-quiet), var(--space-3) 0 var(--color-warning-quiet);
-  background: var(--color-warning-quiet);
+.wi-screen .entry-row { position: relative; --row-ground: transparent; background: var(--row-ground); }
+.wi-screen .entry-row:where([data-terminal="true"], :has(.entry-select:is([data-unanswered-uwi="true"], [data-unconfirmed-reply="true"]))) {
+  --row-ground: var(--color-warning-quiet);
+  box-shadow: calc(-1 * var(--space-3)) 0 var(--row-ground), var(--space-3) 0 var(--row-ground);
+}
+.wi-screen .entry-row[data-terminal="true"] {
+  --row-ground: color-mix(in srgb, var(--color-surface) 84%, var(--color-secondary-text));
 }
 .wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-base); font-variant-numeric: tabular-nums; text-decoration: none; }
 .wi-screen :is(.entry-kind, .target-repo-cell) { color: var(--color-hint-text); font-size: var(--font-size-secondary); }
 .wi-screen .entry-copy { color: var(--color-secondary-text); }
-.wi-screen .entry-row[data-terminal="true"] {
-  --terminal-ground: color-mix(in srgb, var(--color-surface) 84%, var(--color-secondary-text));
-  box-shadow: calc(-1 * var(--space-3)) 0 var(--terminal-ground), var(--space-3) 0 var(--terminal-ground);
-  background: var(--terminal-ground);
-}
-.wi-screen .entry-row[data-terminal="true"]:hover { --terminal-ground: var(--color-normal-hover); }
-.wi-screen .entry-row[data-terminal="true"]:has([aria-current="true"]) { --terminal-ground: var(--color-primary-quiet); }
 .wi-screen .entry-row[data-terminal="true"],
 .wi-screen .entry-row[data-terminal="true"] :is(.entry-select, .entry-kind, .target-repo-cell) { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"] .state-badge {
@@ -84,8 +80,8 @@
 }
 .wi-screen .entry-select::after { content: ""; position: absolute; inset: 0; }
 .wi-screen :is(.summary-cell a, .entry-copy) { position: relative; }
-.wi-screen .entry-row:hover { background: var(--color-normal-hover); }
-.wi-screen .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
+.wi-screen .entry-row:hover { --row-ground: var(--color-normal-hover); }
+.wi-screen .entry-row:has([aria-current="true"]) { --row-ground: var(--color-primary-quiet); }
 .wi-screen .summary-cell { min-inline-size: 0; }
 .wi-screen .summary-cell:has(a:focus-visible) {
   overflow: clip;

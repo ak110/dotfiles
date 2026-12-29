@@ -312,12 +312,35 @@ def test_attachments_of_one_name_are_both_kept_and_named(clones: _Clones, capsys
     sync.synchronize(first)
     capsys.readouterr()
 
+    path = f"attachments/{_AWI[:-3]}/image.txt"
+    with pytest.raises(git_sync.DisplacedError, match=path) as failed, git_sync.undisplaced([path]):
+        sync.synchronize(second)
     _settle(first, second)
 
     (copy,) = conflict_copy.pending(first, _AWI)
     assert copy.endswith("-image.txt") and copy in capsys.readouterr().err
+    assert copy in failed.value.next_action and "atk wi detach" in failed.value.next_action
     assert _attachment(first, _AWI, "image.txt").read_text(encoding="utf-8") == "先"
     assert _copies(first) == "後" and "先の図" in _item(first)[1] and "後の図" in _item(first)[1]
+
+
+def test_conflicting_history_is_refused_before_switching(clones: _Clones) -> None:
+    first, second = clones
+    path = f"attachments/{_AWI[:-3]}/history.md"
+    _attachment(first, _AWI, "history.md").write_bytes(b"base\n")
+    git.commit_all(first, "経緯")
+    _settle(first, second)
+    for notes, data in ((first, b"remote\n"), (second, b"local\n")):
+        (notes / path).write_bytes(data)
+        git.commit_all(notes, "経緯の書き換え")
+    sync.synchronize(first)
+    before = git.git_output(second, "rev-parse", "HEAD")
+    with sync.repo_lock(second):
+        git.run_git(second, "fetch")
+        with pytest.raises(ActionableError, match=path):
+            git_sync.integrate_upstream(second, refuse=[path])
+    assert git.git_output(second, "rev-parse", "HEAD") == before
+    assert (second / path).read_bytes() == b"local\n" and not conflict_copy.pending(second, _AWI)
 
 
 def _push_before_commit(monkeypatch: pytest.MonkeyPatch, module: Any, name: str, act: Callable[[], None]) -> None:
@@ -446,6 +469,10 @@ def test_copies_are_shown_until_they_are_removed(
         (notes / "plans").mkdir()
         (notes / "plans/memo.md").write_text(text, encoding="utf-8")
         git.commit_all(notes, "計画")
+    sync.synchronize(first)
+    with pytest.raises(git_sync.DisplacedError) as failed, git_sync.undisplaced([_AWI, "plans/memo.md"]):
+        sync.synchronize(second)
+    assert _AWI in failed.value.reason and "plans/memo.md" in failed.value.reason
     _settle(first, second)
     (other,) = (first / "conflicts").glob("*/plans/memo.md")
     assert (other.read_text(encoding="utf-8"), (first / "plans/memo.md").read_text(encoding="utf-8")) == ("後", "先")

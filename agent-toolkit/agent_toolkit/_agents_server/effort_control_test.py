@@ -196,6 +196,7 @@ async def test_effort_resume_releases_result_after_interrupt_or_send_failure(int
     assert session.result_available
     assert session.finalized_at is not None
     if not interrupted:
+        assert session.status == "failed"
         assert session.error["message"] == "再開の送信に失敗"
 
 

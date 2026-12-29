@@ -3,6 +3,7 @@ import io
 import json
 import os
 import pathlib
+import sys
 import time
 from typing import Any
 
@@ -36,6 +37,13 @@ def _payload(tmp_path: pathlib.Path, **kwargs: Any) -> dict[str, Any]:
 
 def _run(payload: dict[str, Any], event: str, capsys: pytest.CaptureFixture[str]) -> dict:
     assert antigravity.main(json.dumps(payload), event=event) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def _run_entry(payload: dict, event: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> dict:
+    with io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode()), encoding="utf-8") as stdin, monkeypatch.context() as patch:
+        patch.setattr(sys, "stdin", stdin)
+        assert hook.main(["antigravity", event]) == 0
     return json.loads(capsys.readouterr().out)
 
 
@@ -188,14 +196,14 @@ def test_start_policies_are_delivered_once_with_the_first_utterance(
     def speak(index: int) -> list[str]:
         step = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": index, "content": "集計してください"}
         pathlib.Path(raw["transcriptPath"]).write_text(json.dumps(step), encoding="utf-8")
-        steps = _run(raw, "PreInvocation", capsys).get("injectSteps", [])
+        steps = _run_entry(raw, "PreInvocation", capsys, monkeypatch).get("injectSteps", [])
         return [step["ephemeralMessage"] for step in steps if "先行適用" in step["ephemeralMessage"]]
 
     def revise(rule: str) -> None:
         (notes / revised).write_text(_policy(rule), encoding="utf-8")
         git_repository.commit_all(notes, "訂正")
 
-    assert _run(raw, "SessionStart", capsys) == {}
+    assert _run_entry(raw, "SessionStart", capsys, monkeypatch) == {}
     if changed:
         revise("締め時刻を書く")
     if interruption is not None:
@@ -205,8 +213,11 @@ def test_start_policies_are_delivered_once_with_the_first_utterance(
 
         with monkeypatch.context() as patched:
             patched.setattr(antigravity, "_invoke", interrupted)
-            with pytest.raises(interruption):
-                speak(1)
+            if interruption is KeyboardInterrupt:
+                with pytest.raises(KeyboardInterrupt):
+                    speak(1)
+            else:
+                assert not speak(1)
     delivered = speak(2)
     assert "全件" in delivered[0] and sum("集計日を書く" in text for text in delivered) == 1
     assert len(delivered) == 1 + changed
@@ -371,10 +382,31 @@ def test_hook_entry_accepts_host_and_event(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raw = _payload(tmp_path, toolCall={"name": "run_command", "args": {"CommandLine": "pkill -f worker"}})
-    stdin = io.TextIOWrapper(io.BytesIO(json.dumps(raw).encode()), encoding="utf-8")
-    monkeypatch.setattr(hook.sys, "stdin", stdin)
-    assert hook.main(["antigravity", "PreToolUse"]) == 0
-    assert json.loads(capsys.readouterr().out)["decision"] == "deny"
+    assert _run_entry(raw, "PreToolUse", capsys, monkeypatch)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("event", ["PreToolUse", "Stop", "PreInvocation", "PostInvocation"])
+@pytest.mark.parametrize("failure", ["import", "handler"])
+def test_hook_entry_failure_preserves_host_contract(tmp_path, capsys, monkeypatch, event, failure) -> None:
+    if failure == "import":
+        monkeypatch.setitem(sys.modules, antigravity.__name__, None)
+        expected = "ModuleNotFoundError"
+    else:
+
+        def fail(_payload, *, event):
+            raise RuntimeError(f"故障注入: {event}")
+
+        monkeypatch.setattr(antigravity, "main", fail)
+        expected = f"故障注入: {event}"
+    result = _run_entry(_payload(tmp_path), event, capsys, monkeypatch)
+    if event in {"PreToolUse", "Stop"}:
+        assert result["decision"] == "allow"
+        warning = result["reason"]
+    else:
+        (step,) = result["injectSteps"]
+        warning = step["ephemeralMessage"]
+    assert 'source="hook" kind="warn"' in warning
+    assert expected in warning
 
 
 def test_invalid_session_id_never_selects_state_path(tmp_path: pathlib.Path) -> None:

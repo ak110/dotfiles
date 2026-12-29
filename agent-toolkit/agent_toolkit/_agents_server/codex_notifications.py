@@ -325,14 +325,9 @@ class CodexNotificationsMixin:
             unfinished_inside = bool(session.codex_live_subagent_thread_ids) or (
                 session.codex_self_message_observed and not session.codex_self_message_repair_consumed
             )
-            if session.interrupt_requested:
-                session.clear_hold()
-                children = session.read_children()
-                unobserved = {*children.working, *children.ended, *session.codex_live_subagent_thread_ids}
-                resume_waits.record_unobserved_sessions(session, unobserved, touch=False)
-            elif status == "interrupted" and session.repeated_lines.stopping:
+            if session.repeated_lines.stopping:
                 repeated_output.end_turn(session)
-            elif changed is not None:
+            elif session.interrupt_requested or changed is not None:
                 session.clear_hold()
             elif (
                 held_by_result_contract
@@ -354,6 +349,10 @@ class CodexNotificationsMixin:
                 resume_waits.hold_turn_for_children(session)
             elif not resume_waits.is_overload_failure(session):
                 self._record_credit_shortage(session, session.error)
+            if session.interrupt_requested:
+                children = session.read_children()
+                unobserved = {*children.working, *children.ended, *session.codex_live_subagent_thread_ids}
+                resume_waits.record_unobserved_sessions(session, unobserved, touch=False)
             session.compaction_started_at_ms.clear()
         elif method == "hook/completed":
             if (stop_text := _precompact_stop_text(params.get("run"))) is not None and (

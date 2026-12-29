@@ -157,6 +157,14 @@ def test_review_static_types_whole_repository_and_runs_changed_and_always_target
     assert lint_env is None
     assert tests_env is not None and tests_env["PYTEST_TIMEOUT"] == (configured or "60")
 
+    previous = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    monkeypatch.setattr(pyfltr_precommit.verification_records, "previous_review_static_head", lambda _: previous)
+    (repo / "src" / "a.py").unlink()
+    commit_all(repo, "削除")
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+    assert len(whole) == 2
+    assert str(repo / "scan_invariant_test.py") in launched[-1][0]
+
 
 @pytest.mark.parametrize("failing", ["lint", "ty"])
 def test_review_static_stops_at_the_first_failing_stage(

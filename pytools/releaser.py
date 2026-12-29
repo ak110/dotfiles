@@ -403,26 +403,16 @@ def _get_head_sha() -> str:
 
 
 def _get_release_workflow_name(target: _ReleaseTarget) -> str:
-    result = subprocess.run(
-        [
-            "gh",
-            "api",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "--hostname",
-            target.host,
-            f"/repos/{target.repository}/actions/workflows/{_RELEASE_WORKFLOW_FILENAME}",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
+    path = f"/repos/{target.repository}/actions/workflows/{_RELEASE_WORKFLOW_FILENAME}"
+    try:
+        data = _run_gh_json_read(
+            ["gh", "api", "-H", "Accept: application/vnd.github+json", "--hostname", target.host, path], attempts=1
+        )
+    except _ReleaserError as error:
+        logger.warning("リリースワークフロー名を取得できない: %s", error)
         return _RELEASE_WORKFLOW_FILENAME
-    data = json.loads(result.stdout)
-    return str(data.get("name") or _RELEASE_WORKFLOW_FILENAME)
+    name = data.get("name") if isinstance(data, dict) else None
+    return name if isinstance(name, str) and name else _RELEASE_WORKFLOW_FILENAME
 
 
 class _RunState(TypedDict, total=False):
