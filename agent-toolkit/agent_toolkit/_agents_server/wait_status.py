@@ -123,6 +123,10 @@ class WaitRetryStatus:
         return self._sessions.get(session_id)
 
 
+def api_retry_key(session_id: str, first_at: str) -> str:
+    return f"api-retry:{session_id}:{first_at}"
+
+
 def unnotified_api_retry(session: SessionRecord | None, announced: Container[str]) -> tuple[str, int] | None:
     if session is None:
         return None
@@ -135,7 +139,7 @@ def unnotified_api_retry(session: SessionRecord | None, announced: Container[str
     seconds = result_projection.elapsed_seconds(first_at)
     if seconds is None or seconds < state.API_RETRY_NOTICE_SECONDS:
         return None
-    if f"api-retry:{session['session_id']}:{first_at}" in announced:
+    if api_retry_key(session["session_id"], first_at) in announced:
         return None
     return first_at, seconds
 

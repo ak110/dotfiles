@@ -49,6 +49,7 @@ _REGISTERED_FIELDS = (
     "gemini_connection",
     "codex_model_provider",
     "turn_id",
+    "model_output_observed",
 )
 _CODEC = service_state._StateCodec()
 _WITHOUT_CREDENTIALS = (

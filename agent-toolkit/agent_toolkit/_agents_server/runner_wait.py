@@ -133,7 +133,12 @@ def _waiting_row(
     seen: Any = _Announced(connection)
     if notices:
         return {**response, "notices": notices, "next_action": wait_output.notice_next_action(response["label"])}
-    if (held := wait_status.unnotified_usage_limit(cast(wait_status.SessionRecord, current), seen)) is not None:
+    record = cast(wait_status.SessionRecord, current)
+    if (retry := wait_status.unnotified_api_retry(record, seen)) is not None:
+        first_at, seconds = retry
+        announced.append(wait_status.api_retry_key(agent_id, first_at))
+        return {**response, "next_action": wait_output.api_retry_next_action(seconds)}
+    if (held := wait_status.unnotified_usage_limit(record, seen)) is not None:
         announced.append(held["key"])
         return {
             **response,
