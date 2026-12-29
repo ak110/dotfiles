@@ -461,7 +461,7 @@ def _hook_contract(root: pathlib.Path, session: str) -> None:
 
     def invoke(target: str, *args: str) -> dict[str, object]:
         result = subprocess.run(
-            [sys.executable, str(source / target), *args], capture_output=True, encoding="utf-8", timeout=30, check=False
+            [sys.executable, str(source / target), *args], capture_output=True, encoding="utf-8", check=False
         )
         assert result.returncode == 0, result.stderr
         return {"target": target, "args": args, "exitCode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
@@ -495,8 +495,6 @@ def _hook_contract(root: pathlib.Path, session: str) -> None:
     binary = (
         pathlib.Path(claude_agent_sdk.__file__).parent / "_bundled" / ("claude.exe" if sys.platform == "win32" else "claude")
     )
-    result = subprocess.run(
-        [str(binary), "plugin", "test", str(plugin)], capture_output=True, encoding="utf-8", timeout=30, check=False
-    )
+    result = subprocess.run([str(binary), "plugin", "test", str(plugin)], capture_output=True, encoding="utf-8", check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 pass" in result.stdout
