@@ -256,6 +256,7 @@ def test_documented_launch_arguments_match_start() -> None:
         if line.startswith("- 必須入力名: ")
         for name in re.findall(r"`([^`]+)`", line)
     }
+    preparation = re.sub(r"`atk run-script[^`]*`", "", preparation)
     flags = list(dict.fromkeys(re.findall(r"--[a-z-]+", preparation)))
     assert flags == ["--role", "--param", "--prompt-file", "--whole-contract-path"]
     parser = argparse.ArgumentParser()
