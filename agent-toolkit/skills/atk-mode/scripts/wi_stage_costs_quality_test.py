@@ -65,10 +65,11 @@ def test_defects_found_later_belong_to_the_day_of_the_adoption(tmp_path: pathlib
     partial = batch.model_copy(update={"observations": (observation.model_copy(update={"gaps": ("一部だけ読んだ",)}),)})
     monkeypatch.setattr(review_quality_sources, "reports", lambda _notes: [partial])
     assert _cells(quality_table(tmp_path, processed, LAST))["前の7日"][-1] == "記録に欠けの記載7日"
-    assert rows["前の7日"] == ["4", "2（50%）", "1", "1", "1（25.0%以上）", "1", "なし"]
+    assert rows["前の7日"] == ["4", "2（50%）", "2", "1", "1", "1（25.0%以上）", "1", "なし"]
     assert rows["この日"] == [
         "1",
         "0（0%）",
+        "0",
         "1",
         "0",
         "0（0.0%以上）",
@@ -79,5 +80,5 @@ def test_defects_found_later_belong_to_the_day_of_the_adoption(tmp_path: pathlib
 
 def test_unreadable_quality_records_are_unknown_not_zero(tmp_path: pathlib.Path) -> None:
     lines = quality_table(tmp_path, [_adopted(tmp_path, LAST, 0, "bug")], LAST)
-    assert _cells(lines)["この日"] == ["1", "1（100%）", "0", "0", "不明", "不明", "不明"]
+    assert _cells(lines)["この日"] == ["1", "1（100%）", "1", "0", "0", "不明", "不明", "不明"]
     assert any(line.startswith("不備の記録を読めない") for line in lines)

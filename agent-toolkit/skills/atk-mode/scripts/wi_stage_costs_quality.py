@@ -13,6 +13,7 @@ import subprocess
 from typing import Any
 
 from agent_toolkit._atk import review_quality_sources
+from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE
 from agent_toolkit._common import review_quality
 from wi_stage_costs_daily import compared_days, header_of, start_of
 
@@ -35,7 +36,13 @@ def _defects(wi_dir: pathlib.Path, names: dict[datetime.date, set[str]]) -> dict
 
 def quality_table(wi_dir: pathlib.Path, processed: list[dict[str, Any]], last: datetime.date) -> list[str]:
     week, weekdays = compared_days(last)
-    names: dict[datetime.date, set[str]] = {day: set() for day in (last, *week, *weekdays)}
+    return quality_rows(wi_dir, processed, [("この日", [last]), ("前の7日", week), ("前の4週の同じ曜日", weekdays)])
+
+
+def quality_rows(
+    wi_dir: pathlib.Path, processed: list[dict[str, Any]], periods: list[tuple[str, list[datetime.date]]]
+) -> list[str]:
+    names: dict[datetime.date, set[str]] = {day: set() for _, days in periods for day in days}
     for wi in processed:
         if wi["counted"] and (day := wi["at"].astimezone().date()) in names:
             names[day].add(wi["name"])
@@ -46,15 +53,17 @@ def quality_table(wi_dir: pathlib.Path, processed: list[dict[str, Any]], last: d
         summaries, failure = {}, f"不備の記録を読めない: {error}"
     lines = [
         "",
-        "| 期間 | 採用 | 不具合の修正 | 要望 | 種別なし | 採用の後に不備を確認 | 未確定の判定 | 観測が欠けた日 |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| 期間 | 採用 | 不具合の修正 | うち余り枠を除く | 要望 | 種別なし | 採用の後に不備を確認 | 未確定の判定 | 観測が欠けた日 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
-    for label, days in (("この日", [last]), ("前の7日", week), ("前の4週の同じ曜日", weekdays)):
+    for label, days in periods:
         adopted = [name for day in days for name in names[day]]
-        kinds = collections.Counter((header_of(wi_dir, name) or {}).get("kind") for name in adopted)
+        headers = [header_of(wi_dir, name) or {} for name in adopted]
+        kinds = collections.Counter(header.get("kind") for header in headers)
         bugs, features = kinds["bug"], kinds["feature"]
+        needed_bugs = sum(header.get("kind") == "bug" and header.get("source") != SURPLUS_SOURCE for header in headers)
         share = f"（{bugs / len(adopted):.0%}）" if adopted else ""
-        cells = [f"{len(adopted)}", f"{bugs}{share}", f"{features}", f"{len(adopted) - bugs - features}"]
+        cells = [f"{len(adopted)}", f"{bugs}{share}", f"{needed_bugs}", f"{features}", f"{len(adopted) - bugs - features}"]
         if summaries:
             rows = [summaries[day] for day in days]
             defects = sum(row["incomplete_in_adopted"] or 0 for row in rows)
