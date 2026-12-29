@@ -9,6 +9,7 @@ import typing
 from functools import partial
 from pathlib import Path
 
+from agent_toolkit._common import host_homes
 lazy from agent_toolkit._atk import claude_code_mode
 
 from pytools._internal import (
@@ -700,7 +701,7 @@ def _warn_orphan_dotfiles_hook_commands(settings: dict, managed: dict, managed_p
                     logger.warning(
                         "配布原本に存在しないフックコマンド（settings.json）: "
                         f"{command}。"
-                        f"{log_format.home_short(_SETTINGS_PATH)}のhooksでこのコマンドの参照先を確認し、"
+                        f"{log_format.home_short(host_homes.claude_config_dir() / 'settings.json')}のhooksでこのコマンドの参照先を確認し、"
                         "不要なら該当フックを削除する",
                     )
 
