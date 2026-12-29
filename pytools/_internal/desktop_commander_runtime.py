@@ -64,13 +64,12 @@ def _copy_python(base: Path, target: Path, source: Path) -> None:
     shutil.copytree(source, package / source.name, ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
 
 
-def _verify(directory: Path, paths: tuple[Path, ...], node: Path | None = None) -> None:
+def _verify(directory: Path, paths: tuple[Path, ...], node: Path) -> None:
     _run(directory, "pythonw.exe", "-I", "-c", "from pytools.desktop_commander_mcp import _launch, server")
     # 改名直前のstage内のnode.exeを起動するとWindowsで終了直後に一時的に掴まれ改名が拒否されるため、
     # 複製元のnodeで確認する。 pyfltr: allow-comment(外部制約)
-    verifier = directory / "node.exe" if node is None else node
     for path in paths:
-        _verify_entry(verifier, path)
+        _verify_entry(node, path)
 
 
 def _verify_entry(node: Path, path: Path) -> None:
