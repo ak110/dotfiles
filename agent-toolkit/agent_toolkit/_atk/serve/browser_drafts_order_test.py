@@ -430,13 +430,18 @@ async def test_attachment_changes_after_save(
     await check(("abc" if add_later else "ab").replace(drop, ""))
 
 
+@pytest.mark.parametrize("when", ["held", "released", "reading"])
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(2.0, reason="2タブの送信と競合の応答を実ブラウザーで確かめる。")
-async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness) -> None:
+async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness, when: str) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")
-    _thread(path, uwi_thread.user_post("最初の回答"))
+    folder = browser_harness.root / "attachments/target"
+    folder.mkdir(parents=True)
+    (folder / "a.txt").write_bytes(b"a")
+    original = "最初の回答 attachment:a.txt"
+    _thread(path, uwi_thread.user_post(original))
     detail = await _open_target(browser_harness)
     await _wait_connected(page)
     other = await page.context.new_page()
@@ -445,23 +450,52 @@ async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness) -> 
         await other.goto(page.url)
         await _wait_connected(other)
         await detail.locator("#edit-answer-button").click()
+        await detail.get_by_role("button", name="a.txtを外す").click()
         await detail.locator("#answer-input").fill("修正した文")
+        if when == "reading":
+            await detail.locator("#answer-attachment-input").set_input_files(
+                {"name": "c.txt", "mimeType": "text/plain", "buffer": b"c"}
+            )
+            await page.evaluate("""() => {
+              const read = FileReader.prototype.readAsDataURL;
+              FileReader.prototype.readAsDataURL = function(file) {
+                FileReader.prototype.readAsDataURL = read;
+                window.resumeRead = () => read.call(this, file);
+              };
+            }""")
+            await detail.locator("#save-answer-button").click()
+            await page.wait_for_function("!!window.resumeRead")
+        typed = await detail.locator("#answer-input").input_value()
         await other.route("**/api/entries/answer", held)
         await other.locator("#answer-input").fill("別の回答")
         await other.locator("#save-answer-button").click()
         await held.started.wait()
         assert "別の回答" in path.read_text(encoding="utf-8")
+        if when == "released":
+            held.release.set()
+            await _expect(other.locator("#answer-input")).to_have_value("")
+            await other.locator("#answer-input").fill("別の回答")
         await page.bring_to_front()
         browser_harness.current_state.publish()
         await page.evaluate(_RESYNC)
         await _expect(detail.get_by_text("別の回答", exact=True)).to_be_visible()
         await _expect(detail.locator("#detail-status")).to_contain_text("新しい投稿として送れます")
-        await _expect(detail.locator("#answer-input")).to_have_value("修正した文")
+        if when == "reading":
+            await page.evaluate("window.resumeRead()")
+        await _expect(detail.locator("#answer-input")).to_have_value(typed)
         await _expect(detail.locator("#cancel-answer-edit-button")).to_be_hidden()
         await detail.locator("#save-answer-button").click()
         await _expect(detail.locator(".uwi-post-user").filter(has_text="修正した文")).to_be_visible()
+        if when == "released":
+            await _restore_draft(detail)
+            await _expect(detail.locator("#answer-input")).to_have_value("別の回答")
+        else:
+            await _expect(_offer(detail)).to_have_count(0)
         posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
-        assert [post.body for post in posts if post.is_user] == ["最初の回答", "別の回答", "修正した文"]
+        assert [post.body for post in posts if post.is_user] == [original, "別の回答", typed.strip("\n")]
+        assert (folder / "a.txt").read_bytes() == b"a"
+        if when == "reading":
+            assert (folder / "c.txt").read_bytes() == b"c"
     finally:
         held.release.set()
         await other.close()

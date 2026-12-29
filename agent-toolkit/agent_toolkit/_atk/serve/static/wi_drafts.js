@@ -87,6 +87,7 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       const target = key();
       const filename = wiState.currentEntry?.filename;
       const sent = offer.waiting ? null : draftSent(target);
+      const sendingReply = !later && target.startsWith('answer:') && wiState.currentEntry?.thread;
       const finish = async result => {
         if (later) {
           for (const name of later.removed) {
@@ -112,12 +113,14 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       };
       return {
         send: async request => {
+          if (sendingReply) sent?.revise({sending: true});
           try {
             const result = await request();
             await finish(result);
             return result;
           } catch (error) {
             if (error.payload?.code === 'sync_incomplete') await finish(error.payload);
+            else if (sendingReply) sent?.revise({sending: false});
             throw error;
           }
         }
@@ -141,7 +144,10 @@ const sameText = (left, right) => (left ?? '').trim() === (right ?? '').trim();
 const hasFiles = draft => Boolean(draft.files?.length || draft.removed?.length);
 
 export function answerDraftSaved(entry, draft) {
-  return entry.thread !== true && sameText(entry.answer, draft.text);
+  if (entry.thread !== true) return sameText(entry.answer, draft.text);
+  if (!draft.sending || !entry.posts?.some(post => post.id === draft.base)) return false;
+  const first = newPosts(entry, draft)[0];
+  return first?.author === 'user' && first.kind === 'answer' && sameText(first.body, draft.text);
 }
 
 export function editDraftSaved(entry, draft) {

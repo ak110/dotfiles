@@ -2,7 +2,7 @@ import {
   ATTACHMENT_LIMITS, BASE_PATH, formatCliTime, markEdited
 } from "./common.js";
 import {
-  byId
+  byId, wiState
 } from "./wi_state.js";
 import {isUnanswered} from "./write_request.js";
 
@@ -199,7 +199,8 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       ...item, url: item.image ? attachmentUrl(entry.filename, item.name) : ''
     }));
     const unanswered = !latestBody && isUnanswered(entry?.filename);
-    removed = [...own.filter(wasRemoved), ...(unanswered ? removed.filter(item => !nameTaken(item, own)) : [])];
+    const keepRemoved = unanswered && (!owned || wiState.editingPostId);
+    removed = [...own.filter(wasRemoved), ...(keepRemoved ? removed.filter(item => !nameTaken(item, own)) : [])];
     const used = [...latest, ...pending].map(item => item.name);
     const renames = new Map();
     // 結果を確かめていない保存では、同じ名前の添付が、その保存で入ったものでありうる。 pyfltr: allow-comment(判断の理由)

@@ -192,8 +192,8 @@ export function offerAnswerDraft() {
   const entry = wiState.currentEntry;
   const draft = answerDraft.read();
   if (!draft) return;
-  if (answerDraftSaved(entry, draft)) answerDraft.forget();
-  else answerDraft.offer();
+  if (!answerDraftSaved(entry, draft)) answerDraft.offer();
+  else if (!entry.thread) answerDraft.forget();
 }
 
 export function enterAnswerEdit() {
