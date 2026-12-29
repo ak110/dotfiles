@@ -232,16 +232,16 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
     release = local_plugin_release.local_release(root)
     if release is None:
         return post_apply_outcome.PostApplyOutcome()
-    with local_plugin_release.registering(release, "agy"):
-        return _install(root.resolve(), release.resolve(), plugins)
+    registry = Path.home() / ".gemini/config/plugins.json"
+    with local_plugin_release.registering(release, registry):
+        return _install(root.resolve(), release.resolve(), plugins, registry)
 
 
-def _install(checkout: Path, root: Path, plugins: tuple[str, ...]) -> post_apply_outcome.PostApplyOutcome:
+def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Path) -> post_apply_outcome.PostApplyOutcome:
     changed = False
     for plugin_name in plugins:
         if sync(root, plugin_name):
             changed = True
-    registry = Path.home() / ".gemini/config/plugins.json"
     source, value = common.read_settings(registry)
     original = copy.deepcopy(value)
     if not isinstance(value.get("entries", []), list):

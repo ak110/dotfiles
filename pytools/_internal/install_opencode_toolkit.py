@@ -25,7 +25,7 @@ def config_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
 
 
-def _skill_body(path: Path, plugin: str) -> str:
+def _skill_body(root: Path, path: Path, plugin: str) -> str:
     text = path.read_text(encoding="utf-8")
     matched = re.fullmatch(r"---\n(.*?)\n---(?:\n(.*))?", text, re.DOTALL)
     if matched is None:
@@ -44,22 +44,28 @@ def _skill_body(path: Path, plugin: str) -> str:
         metadata["opencode/slash"] = "true"
     if metadata:
         frontmatter["metadata"] = metadata
-    return "---\n" + yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False) + "---\n" + (matched[2] or "")
+    origin = (
+        "このスキルの資料と実行資源は、起動時の案内より次の配布元を優先する。\n"
+        f"{_plugin_roots(root)}\n"
+        f"`${{CLAUDE_PLUGIN_ROOT}}`は`{(root / plugin).as_posix()}`。\n"
+        f"`${{CLAUDE_SKILL_DIR}}`と相対参照の起点は`{path.parent.as_posix()}`。\n\n"
+    )
+    return "---\n" + yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False) + "---\n" + origin + (matched[2] or "")
+
+
+def _plugin_roots(root: Path) -> str:
+    return "".join(f"{plugin} plugin root: `{(root / plugin).as_posix()}`。" for plugin in _PLUGINS)
 
 
 def _rules_body(root: Path) -> str:
-    toolkit = root / "agent-toolkit"
-    basics = root / "agent-basics"
     lines = [
         _BEGIN,
         "# OpenCodeでのagent-toolkit",
         "",
         "作業の前と会話の圧縮の後に、`agent-toolkit-atk-mode`のスキルを読む。",
         "",
-        f"agent-toolkit plugin root: `{toolkit.as_posix()}`。agent-basics plugin root: `{basics.as_posix()}`。",
-        "スキル本文の`${CLAUDE_PLUGIN_ROOT}`は、そのスキルを提供するプラグインの上記ルートへ読み替える。",
-        "`${CLAUDE_SKILL_DIR}`は、そのプラグインルートの`skills/<元のスキル名>`へ読み替える。",
-        "スキル本文の相対参照も、対応するプラグインルートの`skills/<元のスキル名>`を起点に解決する。",
+        _plugin_roots(root),
+        "スキルを読み込んだら、そのスキルの冒頭にあるルートと参照の起点を使う。",
         "`agent-toolkit:<名前>`はOpenCodeの`agent-toolkit-<名前>`、"
         "`agent-basics:<名前>`は`agent-basics-<名前>`に対応し、`skill`ツールのnameへ渡す。",
         "参照資料と実行資源は対応するプラグインルートから解決する。",
@@ -136,7 +142,9 @@ def sync(root: Path, destination: Path) -> bool:
                 relative = source.relative_to(skill)
                 if not source.is_file() or "__pycache__" in relative.parts or source.suffix == ".pyc":
                     continue
-                data = _skill_body(source, plugin).encode("utf-8") if relative == Path("SKILL.md") else source.read_bytes()
+                data = (
+                    _skill_body(root, source, plugin).encode("utf-8") if relative == Path("SKILL.md") else source.read_bytes()
+                )
                 expected[target / relative] = data
     if not (root / "agent-toolkit/skills/atk-mode/SKILL.md").is_file():
         raise ValueError("agent-toolkitの入口のスキル`atk-mode`が配布元に見つからない")
@@ -182,5 +190,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     release = local_plugin_release.local_release(root)
     if release is None:
         return post_apply_outcome.PostApplyOutcome()
-    with local_plugin_release.registering(release, "opencode"):
-        return post_apply_outcome.PostApplyOutcome(changed=sync(release, config_dir()))
+    destination = config_dir()
+    with local_plugin_release.registering(release, destination / "agent-toolkit.md"):
+        return post_apply_outcome.PostApplyOutcome(changed=sync(release, destination))

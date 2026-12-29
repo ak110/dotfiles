@@ -5,7 +5,7 @@ import pytilpack.jsonc
 import yaml
 
 from pytools import post_apply
-from pytools._internal import common, install_opencode_toolkit, setup_opencode_cli
+from pytools._internal import common, install_opencode_toolkit, local_plugin_release, setup_opencode_cli
 from pytools._internal.warmup_agents_server_test_support import _publish_release
 
 
@@ -87,7 +87,8 @@ def test_post_apply_sync_preserves_settings_and_updates_owned_skills(
         target = destination / "skills" / f"{plugin}-writing-standards"
         frontmatter, body = (target / "SKILL.md").read_text(encoding="utf-8").split("---", 2)[1:]
         assert yaml.safe_load(frontmatter)["name"] == target.name
-        assert body == "\n本文と${CLAUDE_PLUGIN_ROOT}\n"
+        assert body.endswith("\n本文と${CLAUDE_PLUGIN_ROOT}\n")
+        assert (root / plugin / "skills/writing-standards").as_posix() in body
         assert (target / "references" / "detail.md").read_text(encoding="utf-8") == "詳細の原文\n"
     manual = destination / "skills" / "agent-toolkit-manual-task" / "SKILL.md"
     metadata = yaml.safe_load(manual.read_text(encoding="utf-8").split("---", 2)[1])["metadata"]
@@ -112,6 +113,69 @@ def test_post_apply_sync_preserves_settings_and_updates_owned_skills(
         encoding="utf-8"
     ) == "更新後の原文\n"
     assert custom.is_file()
+
+
+@pytest.mark.windows
+@pytest.mark.usefixtures("own_process_tree")
+def test_switch_interrupted_between_skill_and_rules_keeps_each_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout = tmp_path / "dotfiles"
+    monkeypatch.setattr(common, "find_dotfiles_root", lambda: checkout)
+    monkeypatch.setattr(setup_opencode_cli, "find_launcher", lambda: tmp_path / "opencode")
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    entry = Path("skills/agent-toolkit-atk-mode/SKILL.md")
+    source = Path("agent-toolkit/skills/atk-mode")
+    reference = Path("roles/worker.subagent.md")
+
+    def publish(version: str) -> Path:
+        root = _publish_release(checkout, version).parent
+        _source(root)
+        (root / source / "SKILL.md").write_text(f"---\nname: atk-mode\n---\n{version}\n")
+        (root / source / reference).write_text(version)
+        local_plugin_release._remove_unused_releases(root.parent.parent, root)  # noqa: SLF001
+        return root
+
+    def check(destination: Path, release: Path) -> None:
+        skill = (destination / entry).read_text()
+        assert (release / source).as_posix() in skill
+        assert (release / "agent-basics").as_posix() in skill
+        assert skill.splitlines()[-1] == (release / source / reference).read_text() == release.name
+
+    old = publish("old")
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(first))
+    assert install_opencode_toolkit.run().changed
+    current = publish("current")
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(second))
+    assert install_opencode_toolkit.run().changed
+    new = publish("new")
+    check(first, old)
+    check(second, current)
+
+    write = common.atomic_write_bytes
+
+    def interrupt(path: Path, data: bytes, **kwargs: object) -> bool:
+        result = write(path, data, tag=str(kwargs["tag"]))
+        if path == first / entry:
+            check(first, new)
+            assert old.as_posix() in (first / "agent-toolkit.md").read_text()
+            raise KeyboardInterrupt
+        return result
+
+    monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(first))
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(common, "atomic_write_bytes", interrupt)
+        install_opencode_toolkit.run()
+    latest = publish("latest")
+    assert old.is_dir()
+    check(first, new)
+    check(second, current)
+    assert install_opencode_toolkit.run().changed
+    publish("next")
+    check(first, latest)
+    check(second, current)
+    assert not old.exists() and not new.exists()
 
 
 def test_missing_cli_and_owned_path_conflict_do_not_overwrite_user_files(

@@ -37,7 +37,7 @@ _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN
 _LEGACY_RETIREMENTS = Path("retired-releases.json")
 _PUBLISHED_SOURCE = Path(published_distribution.PUBLISHED_SOURCE)
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
-_HOST_PINS = {"agy": ".registered-agy", "opencode": ".registered-opencode"}
+_REGISTRATION_PREFIX = ".registered-"
 _SOURCE_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
 
 
@@ -227,9 +227,10 @@ def _point_catalog(path: Path, content: bytes, release_id: str) -> bytes:
 
 
 @contextlib.contextmanager
-def registering(release: Path, host: str) -> Generator[None]:
+def registering(release: Path, destination: Path) -> Generator[None]:
     # 登録の切替中に中断しても、新旧両方を次回の公開時の回収から守る。 pyfltr: allow-comment(判断の理由)
-    marker = _HOST_PINS[host]
+    key = os.fsencode(os.path.normcase(destination.resolve()))
+    marker = _REGISTRATION_PREFIX + hashlib.sha256(key).hexdigest()
     pin = release / marker
     if not pin.exists():
         pin.touch()
@@ -247,7 +248,7 @@ def _remove_unused_releases(local: Path, current: Path) -> None:
             with contextlib.suppress(OSError):
                 if time.time() - path.stat().st_mtime >= datetime.timedelta(days=1).total_seconds():
                     _discard(path, releases)
-        elif path != current and path.is_dir() and not any((path / pin).exists() for pin in _HOST_PINS.values()):
+        elif path != current and path.is_dir() and not any(path.glob(f"{_REGISTRATION_PREFIX}*")):
             replaced.append(path)
     (local / _LEGACY_RETIREMENTS).unlink(missing_ok=True)
     if not replaced:
