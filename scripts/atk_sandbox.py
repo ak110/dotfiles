@@ -175,14 +175,13 @@ def remaining_processes(scratch: pathlib.Path) -> list[psutil.Process]:
 
 def _may_be_syncing(process: psutil.Process) -> bool:
     try:
-        # Linuxは、終了の途中のプロセスの引数を、消えるまで空で返す。 pyfltr: allow-comment(外部制約)
-        return not process.cmdline() or any(
-            _SYNC_MODULE in argument for each in (process, *process.parents()) for argument in each.cmdline()
-        )
+        commands = [each.cmdline() for each in (process, *process.parents())]
     except psutil.NoSuchProcess:
         return True
     except psutil.Error, OSError:
         return False
+    # Linuxは、終了の途中のプロセスの引数を、消えるまで空で返す。 pyfltr: allow-comment(外部制約)
+    return any(not command or any(_SYNC_MODULE in argument for argument in command) for command in commands)
 
 
 def _left_processes(scratch: pathlib.Path) -> list[psutil.Process]:

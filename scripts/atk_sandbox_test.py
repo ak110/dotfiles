@@ -248,28 +248,35 @@ def test_run_waits_for_the_background_sync_and_names_other_processes(
 ) -> None:
     scratch, _ = _scratch(tmp_path)
     foreground = [sys.executable, "-c", "pass"]
-    sync = _start(tmp_path, scratch, atk_sandbox._SYNC_MODULE, 0.3)
+    sync = _start(tmp_path, scratch, atk_sandbox._SYNC_MODULE, 60)
+    children = [sync]
     read_cmdline = psutil.Process.cmdline
-    exiting = [sync.pid]
+    reads = 0
 
     def cmdline(process: psutil.Process) -> list[str]:
-        if process.pid in exiting:
-            exiting.remove(process.pid)
-            return []
+        nonlocal reads
+        if process.pid == sync.pid:
+            reads += 1
+            if reads == 2:
+                return []
+            if reads == 3:
+                sync.kill()
+                sync.wait(timeout=30)
         return read_cmdline(process)
 
-    monkeypatch.setattr(psutil.Process, "cmdline", cmdline)
-    atk_sandbox.run(scratch, "sync", foreground)
-    assert not exiting
-    assert sync.wait(timeout=30) == 0
-    assert "残っている" not in capsys.readouterr().err
-
-    monkeypatch.setattr(atk_sandbox, "_SYNC_WAIT_SECONDS", 0.0)
-    children = [_start(tmp_path, scratch, name, 60) for name in ("resident-server", atk_sandbox._SYNC_MODULE)]
     try:
+        monkeypatch.setattr(psutil.Process, "cmdline", cmdline)
+        atk_sandbox.run(scratch, "sync", foreground)
+        assert reads == 3, "引数が空になった同期の終わりを待たない"
+        assert "残っている" not in capsys.readouterr().err
+
+        monkeypatch.setattr(atk_sandbox, "_SYNC_WAIT_SECONDS", 0.0)
+        names = ("resident-server", atk_sandbox._SYNC_MODULE)
+        left = [_start(tmp_path, scratch, name, 60) for name in names]
+        children += left
         atk_sandbox.run(scratch, "resident", foreground)
         shown = capsys.readouterr().err
-        for child, name in zip(children, ("resident-server.py", atk_sandbox._SYNC_MODULE), strict=True):
+        for child, name in zip(left, ("resident-server.py", atk_sandbox._SYNC_MODULE), strict=True):
             (line,) = [line for line in shown.splitlines() if line.startswith(f"残存PID: {child.pid}（")]
             assert name in line
     finally:
