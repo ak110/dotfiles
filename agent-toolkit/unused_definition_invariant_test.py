@@ -25,6 +25,7 @@ _CALLED_FROM_TESTS = {
     "development_session_names",
     "reclaim_descendants",
     "take_launch_mark",
+    "take_exhaustive_parallel_mark",
     "condition_requirements",
     "OUT_OF_SCOPE_COMMANDS",
     "REQUESTS",
