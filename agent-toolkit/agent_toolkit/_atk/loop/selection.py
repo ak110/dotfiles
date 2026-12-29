@@ -451,11 +451,11 @@ def _quota_block() -> tuple[bool, str]:
     return True, "。".join(filter(None, (block.reason, "`execute`のほかの候補も使えない", release)))
 
 
-def _deadlines() -> dict[str, quota_deadline.Deadline]:
+def _deadlines() -> list[quota_deadline.Deadline]:
     try:
         return quota_deadline.find()
     except surplus.UNREADABLE:
-        return {}
+        return []
 
 
 def _queue(

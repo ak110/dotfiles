@@ -142,6 +142,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 - 実装候補の枯渇、週予算の変更の提案、配布物の更新（最小稼働時間、認証失敗の分類を含む）は起こさない。
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（受付の順序は`git-sync-interleavings`「tellの共有の受付」）。
   private-notesも渡さないため、ユーザーのAWI・コメント・UWIへの投稿・先行適用の変化の知らせ（`user_awis.py`）は起こさず、`agent-toolkit/agent_toolkit/_atk/loop/user_awis_test.py`で確かめる。
+- 見直し時刻を迎えた保留の知らせ（`intake_ready`）と、週の枠が尽きるレーンの知らせ（`expiring`）は起こさず、`agent-toolkit/agent_toolkit/_atk/loop/supervisor_messages_test.py`で確かめる。
 - 担当の終了はレーンの報告を指さず、単独で起こさない終了の分岐に入らない。
 - 結果の保留（`result_held`）は起こさない。
   交代を求めた会話が保留を続けた時の起こしの再開と、停止を求められた時に止めることを含む。

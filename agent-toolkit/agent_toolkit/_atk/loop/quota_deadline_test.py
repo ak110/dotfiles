@@ -41,9 +41,7 @@ def _accounts() -> None:
 def test_only_a_week_that_ends_within_hours_is_found(percent: float, elapsed: float, found: bool, exhausted: bool) -> None:
     _observe("claude", "weekly_all", percent, elapsed=elapsed, contract="team")
     deadlines = quota_deadline.find()
-    assert list(deadlines) == (["claude"] if found else [])
-    if found:
-        assert deadlines["claude"].exhausted is exhausted
+    assert [item.exhausted for item in deadlines] == ([exhausted] if found else [])
 
 
 def test_a_recent_burst_is_found_before_the_average_pace_shows_it() -> None:
@@ -57,7 +55,7 @@ def test_a_recent_burst_is_found_before_the_average_pace_shows_it() -> None:
             for age, percent in ((2400.0, 70.0), (10.0, 90.0))
         ]
     )
-    assert list(quota_deadline.find(now)) == ["claude"]
+    assert quota_deadline.find(now)
     assert not quota_deadline.find(now + 3600), "古い観測で判定する"
 
 
@@ -65,12 +63,26 @@ def test_codex_ends_at_its_reserve_and_never_when_it_resets_by_itself(monkeypatc
     _observe("codex", "codex:primary", 85, elapsed=0.3, contract="pro")
     assert not quota_deadline.find()
     limit_policies.use(monkeypatch, "codex", reserve_percent=50)
-    assert list(quota_deadline.find()) == ["codex"]
+    assert quota_deadline.find()
     _observe("codex", "codex:primary", 100, elapsed=0.3, contract="pro")
     monkeypatch.setattr(quota_deadline.config_resolution, "codex_auto_reset_enabled", lambda: True)
-    assert list(quota_deadline.find()) == ["codex"]
+    assert quota_deadline.find()
     usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 1})
     assert not quota_deadline.find()
+
+
+def test_an_agy_worker_is_stopped_only_by_the_quota_of_its_model_group() -> None:
+    _observe("agy", "gemini-weekly", 99.5, elapsed=0.9, group="gemini-neon,gemini-helium")
+    _observe("agy", "3p-weekly", 10, elapsed=0.9, group="claude-opus-5-5")
+    deadlines = quota_deadline.find()
+
+    def deadline(engine: str, model: str) -> quota_deadline.Deadline | None:
+        return quota_deadline.Worker("worker", engine, model, True).deadline(deadlines)
+
+    gemini = deadline("agy", "gemini-4-neon")
+    assert gemini is not None and "agy（gemini系統）の週の枠が" in gemini.text
+    assert deadline("agy", "claude-opus-5-5") is None
+    assert deadline("claude", "claude-opus-5-5") is None
 
 
 @pytest.fixture(name="lane")

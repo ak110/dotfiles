@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import shlex
-from collections.abc import Mapping
+from collections.abc import Sequence
 from typing import Any, assert_never
 
 from agent_toolkit._atk.loop import assignment
@@ -32,7 +32,7 @@ class OwnLane:
 
 
 def own_lanes(
-    repository: ConfiguredRepository, supervisor_id: str | None, deadlines: Mapping[str, quota_deadline.Deadline]
+    repository: ConfiguredRepository, supervisor_id: str | None, deadlines: Sequence[quota_deadline.Deadline]
 ) -> dict[assignment.Lane, OwnLane]:
     from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
 
@@ -47,7 +47,7 @@ def own_lanes(
             own = owner == "owned" or (owner == "unleased" and supervisor_id in record.get(lane_records.ASSIGNED_BY, ()))
             state = lane_records.allocation(dict(record))
             submitting = assignments.submitting_since(path)
-            deadline = deadlines.get(quota_deadline.lane_worker(record, wis)[1] or "") if deadlines else None
+            deadline = quota_deadline.lane_worker(record, wis).deadline(deadlines) if deadlines else None
             expiring = None if deadline is None else deadline.text
             lane = assignment.Lane(str(path), frozenset(wis) & set(state["remaining_wis"]), submitting, expiring)
             if not own or _delivered(record) or lane.room <= 0 or _only_merges(lane.remaining):

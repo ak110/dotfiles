@@ -3,12 +3,21 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import time
+from collections.abc import Iterable
 
 from agent_toolkit._atk import config_resolution, lane_records, lane_stage
 from agent_toolkit._atk.loop import surplus
 from agent_toolkit._atk.loop.supervisor_records import Expiring
 from agent_toolkit._atk.wi import assignments
-from agent_toolkit._common import agents_db, codex_reserve, display_time, usage_forecast, usage_observation, usage_settings
+from agent_toolkit._common import (
+    agents_db,
+    antigravity_cli,
+    codex_reserve,
+    display_time,
+    usage_forecast,
+    usage_observation,
+    usage_settings,
+)
 from agent_toolkit._common.claude_connection import API_KINDS
 
 WITHIN_SECONDS = 3 * 3600.0
@@ -16,34 +25,56 @@ WITHIN_SECONDS = 3 * 3600.0
 キューの再判定は30分ごとなので、これより短いと、知らせが届いた時には提出が間に合わない。 pyfltr: allow-comment(判断の理由)
 """
 _STEP_SECONDS = 600.0
-_ENGINES = ("claude", "codex")
 
 
 @dataclasses.dataclass(frozen=True)
 class Deadline:
-    engine: str
+    window: usage_observation.DisplayWindow
     at: float
     resets_at: float
     exhausted: bool
 
     @property
     def text(self) -> str:
+        engine = self.window["engine"]
+        name = surplus.NAMES[engine]
+        if engine == "agy":
+            name += f"（{antigravity_cli.quota_family(self.window['window_id'])}系統）"
         when = "尽きている" if self.exhausted else f"{display_time.format_display_time(self.at)}ごろに尽きる見込み"
-        return f"{surplus.NAMES[self.engine]}の週の枠が{when}（{display_time.format_display_time(self.resets_at)}に解除の予定）"
+        return f"{name}の週の枠が{when}（{display_time.format_display_time(self.resets_at)}に解除の予定）"
 
 
-def find(now: float | None = None) -> dict[str, Deadline]:
+@dataclasses.dataclass(frozen=True)
+class Worker:
+    """`engine`は、サブスクリプションで動く時だけ入る。 pyfltr: allow-comment(判断の理由)"""
+
+    agent: str | None
+    engine: str | None
+    model: str | None
+    running: bool
+
+    def deadline(self, deadlines: Iterable[Deadline]) -> Deadline | None:
+        """agyの枠はモデルの組ごとに分かれ、片方が尽きてももう片方は使える。 pyfltr: allow-comment(外部制約)"""
+        own = [
+            item
+            for item in deadlines
+            if item.window["engine"] == self.engine
+            and (self.engine != "agy" or antigravity_cli.in_group(self.model, item.window))
+        ]
+        return min(own, key=lambda item: item.at, default=None)
+
+
+def find(now: float | None = None) -> list[Deadline]:
     """5時間枠は、数時間で戻って担当が自分で再開するため含めない。 pyfltr: allow-comment(判断の理由)"""
     current = time.time() if now is None else now
-    windows, history = surplus.observed_windows(current, _ENGINES)
-    found: dict[str, Deadline] = {}
+    windows, history = surplus.observed_windows(current, tuple(surplus.NAMES))
+    found = []
     for window in windows:
         engine, resets_at = window["engine"], window["resets_at"]
-        if engine not in _ENGINES or not surplus.is_weekly(window) or resets_at is None:
+        if engine not in surplus.NAMES or not surplus.is_weekly(window) or resets_at is None:
             continue
-        at = _exhausted_at(window, history, current)
-        if at is not None and (engine not in found or at < found[engine].at):
-            found[engine] = Deadline(engine, at, resets_at, at <= current)
+        if (at := _exhausted_at(window, history, current)) is not None:
+            found.append(Deadline(window, at, resets_at, at <= current))
     return found
 
 
@@ -86,18 +117,17 @@ def _stops_at(window: usage_observation.DisplayWindow, at: float) -> float:
     return codex_reserve.effective_threshold(codex_reserve.threshold(window["contract"], margin), window, now=at)
 
 
-def lane_worker(record: dict, wis: list[str]) -> tuple[str | None, str | None, bool]:
-    """レーンの担当の、ID・サブスクリプションで動く製品・動作中か。 pyfltr: allow-comment(判断の理由)"""
+def lane_worker(record: dict, wis: list[str]) -> Worker:
     for agent_id in lane_records.delegate_agents(wis):
         if (row := agents_db.read(agent_id)) is not None:
             engine = None if row.get("connection") in API_KINDS else row.get("engine")
-            return agent_id, engine, row.get("status") == "running"
-    return None, record.get("subscription_only"), False
+            return Worker(agent_id, engine, row.get("model"), row.get("status") == "running")
+    return Worker(None, record.get("subscription_only"), None, False)
 
 
 def unsubmitted(supervisor_id: str, now: float | None = None) -> list[Expiring]:
     current = time.time() if now is None else now
-    deadlines = {engine: item for engine, item in find(current).items() if not item.exhausted}
+    deadlines = [item for item in find(current) if not item.exhausted]
     if not deadlines:
         return []
     found: list[Expiring] = []
@@ -113,15 +143,15 @@ def unsubmitted(supervisor_id: str, now: float | None = None) -> list[Expiring]:
             lane_stage.Stage.RETURNED,
         ):
             continue
-        agent, engine, running = lane_worker(record, wis)
-        if agent is None or not running or engine is None or (deadline := deadlines.get(engine)) is None:
+        worker = lane_worker(record, wis)
+        if worker.agent is None or not worker.running or (deadline := worker.deadline(deadlines)) is None:
             continue
         found.append(
             {
                 "lane": f"{path}:{record.get('created_at') or record.get('lane_started_at') or ''}",
                 "title": lane_records.display_lane(dict(record)),
-                "agent": agent,
-                "engine": engine,
+                "agent": worker.agent,
+                "engine": deadline.window["engine"],
                 "resets_at": deadline.resets_at,
                 "text": deadline.text,
             }
