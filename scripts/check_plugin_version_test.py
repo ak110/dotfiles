@@ -295,63 +295,6 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     assert not check_plugin_version._pre_push(checkout, args)
 
 
-def test_master_fetch_times_out_and_retries_within_job_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import socket
-
-    import check_plugin_version
-
-    assert sum(check_plugin_version._FETCH_TIMEOUTS_SECONDS) < 120
-    checkout, _published = _repository(tmp_path)
-    monkeypatch.delenv("BASE_SHA", raising=False)
-    monkeypatch.delenv("CURRENT_SHA", raising=False)
-    monkeypatch.setattr(check_plugin_version, "_FETCH_TIMEOUTS_SECONDS", (0.5, 0.5, 1.0))
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
-        server.bind(("127.0.0.1", 0))
-        server.listen(4)
-        server.settimeout(0.5)
-        port = server.getsockname()[1]
-        original_url = _git(checkout, "remote", "get-url", "origin")
-        stalled_url = f"http://127.0.0.1:{port}/repo.git"
-        _git(checkout, "remote", "set-url", "origin", stalled_url)
-        with pytest.raises(check_plugin_version.CheckError, match=r"公開済みmasterの取得が応答なしで停止した（3回"):
-            check_plugin_version.check(checkout)
-        # 終了後に子孫のgit-remote-httpsが残っていれば、受け入れたTCP接続が閉じられずrecvが時間切れになる。
-        # pyfltr: allow-comment(判断の理由)
-        accepted = 0
-        while True:
-            try:
-                conn, _ = server.accept()
-            except TimeoutError:
-                break
-            accepted += 1
-            with conn:
-                conn.settimeout(2.0)
-                while True:
-                    try:
-                        chunk = conn.recv(4096)
-                    except ConnectionResetError:
-                        break
-                    if not chunk:
-                        break
-        assert accepted == 3
-        _git(checkout, "remote", "set-url", "origin", original_url)
-
-    real_fetch = check_plugin_version._run_git_fetch
-    calls = 0
-
-    def fail_first_fetch(repo_root: Path, timeout: float) -> subprocess.CompletedProcess[str]:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            raise subprocess.TimeoutExpired(["git", "fetch"], timeout)
-        return real_fetch(repo_root, timeout)
-
-    monkeypatch.setattr(check_plugin_version, "_run_git_fetch", fail_first_fetch)
-    assert check_plugin_version.check(checkout) == []
-    assert calls == 2
-
-
 def test_starts_without_installed_packages() -> None:
     code = f"import sys; sys.path.insert(0, {str(_SCRIPT.parent)!r}); import check_plugin_version"
     completed = subprocess.run([sys.executable, "-S", "-s", "-c", code], capture_output=True, text=True, check=False)

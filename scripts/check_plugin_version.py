@@ -9,13 +9,11 @@ pyfltr: allow-comment(連動先)
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import os
 import pathlib
 import re
-import signal
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -33,9 +31,6 @@ _REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
 # `tmp/`は、意図的に失敗する変更でCIの失敗の出方を確かめる、取り込まないブランチである。
 # pyfltr: allow-comment(判断の理由)
 _REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/", "ci-lane/", "handoff/", "tmp/")
-# plugin-versionの上限7分からcheckout最大5分を引いた残り2分以内に収め、接続停止を3回で失敗終了させる。
-# pyfltr: allow-comment(判断の理由)
-_FETCH_TIMEOUTS_SECONDS: tuple[float, ...] = (20.0, 20.0, 40.0)
 
 
 class CheckError(Exception):
@@ -46,57 +41,6 @@ def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str
     return subprocess.run(
         ["git", *args], cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", check=False
     )
-
-
-def _stop_process_group(process: subprocess.Popen[str]) -> None:
-    if os.name == "nt":
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=5,
-            )
-        with contextlib.suppress(OSError):
-            process.kill()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(timeout=5)
-        return
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGTERM)
-    try:
-        process.wait(timeout=2)
-    except subprocess.TimeoutExpired:
-        pass
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(timeout=5)
-
-
-def _run_git_fetch(repo_root: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
-    argv = ["git", "fetch", "--no-tags", "origin", "refs/heads/master"]
-    with subprocess.Popen(
-        argv,
-        cwd=repo_root,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        start_new_session=os.name != "nt",
-    ) as process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            _stop_process_group(process)
-            with contextlib.suppress(OSError, ValueError):
-                process.communicate(timeout=5)
-            raise
-    return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
 
 def _require(result: subprocess.CompletedProcess[str], operation: str) -> str:
@@ -154,22 +98,6 @@ def _commit(repo_root: pathlib.Path, revision: str, operation: str) -> str:
     return _require(_git(repo_root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"), operation)
 
 
-def _fetch_master(repo_root: pathlib.Path, timeouts: tuple[float, ...] = _FETCH_TIMEOUTS_SECONDS) -> None:
-    for attempt, timeout in enumerate(timeouts, start=1):
-        try:
-            result = _run_git_fetch(repo_root, timeout)
-        except subprocess.TimeoutExpired:
-            if attempt == len(timeouts):
-                total = sum(timeouts)
-                raise CheckError(
-                    f"公開済みmasterの取得が応答なしで停止した（{len(timeouts)}回、上限計{total:g}秒）。"
-                    "通信状態を確認して同じ検証コマンドを再実行してください。"
-                ) from None
-            continue
-        _require(result, "公開済みmasterの取得")
-        return
-
-
 def _base_revision(repo_root: pathlib.Path) -> str:
     base_sha = os.environ.get("BASE_SHA", "")
     if base_sha:
@@ -181,7 +109,7 @@ def _base_revision(repo_root: pathlib.Path) -> str:
                 )
             )
         return _commit(repo_root, base_sha, f"BASE_SHA（{base_sha}）の解決")
-    _fetch_master(repo_root, _FETCH_TIMEOUTS_SECONDS)
+    _require(_git(repo_root, "fetch", "--no-tags", "origin", "refs/heads/master"), "公開済みmasterの取得")
     return _commit(repo_root, "FETCH_HEAD", "取得したmasterの先端の解決")
 
 

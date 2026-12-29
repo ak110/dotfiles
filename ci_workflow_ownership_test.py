@@ -70,7 +70,8 @@ def test_only_the_calls_depend_on_the_ownership(workflow_data: dict[str, object]
         "(github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')))"
     )
     assert workflow_mapping(workflow_steps(version)[-1]["env"])["BASE_SHA"] == (
-        "${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}"
+        "${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || "
+        "'refs/remotes/origin/master' }}"
     )
     assert workflow_data["concurrency"] == {
         "group": (

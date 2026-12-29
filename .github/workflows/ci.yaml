@@ -323,7 +323,7 @@ jobs:
       - name: 配布プラグインのバージョン据置きを検査
         working-directory: ${{ github.workspace }}
         env:
-          # リリースブランチのプッシュでは空にし、スクリプトが取得した公開済みのmasterと比べる。
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}
+          # リリースブランチのプッシュではcheckoutが取得済みの公開済みmaster（refs/remotes/origin/master）と比べる。
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || 'refs/remotes/origin/master' }}
           CURRENT_SHA: ${{ github.sha }}
         run: python3 scripts/check_plugin_version.py
