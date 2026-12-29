@@ -955,3 +955,39 @@ async def test_origin_updates_while_answering(browser_harness: _BrowserHarness) 
     await expect(alert).to_be_hidden()
     await expect(answer).to_have_value("下書き")
     await expect(answer).to_be_focused()
+
+
+@pytest.mark.parametrize("height", [480, 844])
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reference_origin_arrives_after_open(browser_harness: _BrowserHarness, height: int) -> None:
+    harness = browser_harness
+    page = harness.page
+    expect = playwright.async_api.expect
+    source = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
+    header = "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/a\n---\n\n"
+    source.write_text(header + "元の依頼\n\n" * 40, encoding="utf-8")
+    question = _question(harness.root, "20200101-000000-002.md")
+    question.write_text(
+        question.read_text(encoding="utf-8").replace("type: uwi", f"type: uwi\norigin_awi: [{source.name}]"), encoding="utf-8"
+    )
+    parent = source.with_name("20200101-000000-003.md")
+    parent.write_text(header + question.name, encoding="utf-8")
+    git_repository.init_repository(harness.root, commit_message="質問を参照するWI")
+    await page.set_viewport_size({"width": 390, "height": height})
+    await page.goto(f"{harness.base_url}/?filename={parent.name}")
+    await _wait_connected(page)
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
+    dialog = page.locator(".wi-reference-dialog[open]")
+    content = dialog.locator(".detail-body > .entry-content")
+    try:
+        await page.locator("#detail-content").get_by_text(question.name, exact=True).first.press("Enter")
+        await expect(content).to_be_visible()
+        await started.wait()
+        top = await measure(content, "c => c.getBoundingClientRect().top")
+    finally:
+        release.set()
+    await expect(dialog.locator(".wi-origins section")).to_be_attached()
+    await expect(dialog.get_by_role("button", name="閉じる", exact=True)).to_be_in_viewport(ratio=1)
+    assert await measure(content, "c => c.getBoundingClientRect().top") == pytest.approx(top, abs=1)

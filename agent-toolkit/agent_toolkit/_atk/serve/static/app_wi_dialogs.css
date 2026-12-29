@@ -1,6 +1,8 @@
 @layer screens {
 .wi-dialog-frame { display: contents; }
 @media (height <= 30rem) {
+  /* 短い参照本文でも、元の依頼の高さだけ上へ送れる余白を残す。 pyfltr: allow-comment(判断の理由) */
+  .wi-reference-dialog[data-stable-height] .detail-body > .entry-content { min-block-size: 50svh; }
   .detail-dialog[data-stable-height]:not(:has(.ui-notice[data-pinned]:not([hidden]))) {
     scroll-padding-block-start: 7rem;
     .ui-dialog-header {
