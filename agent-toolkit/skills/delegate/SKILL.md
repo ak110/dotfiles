@@ -182,7 +182,8 @@ process-loopのオーケストレーターは、着手済みの作業の仕上�
 ペース保護とホストの負荷が新しい作業として断るのは、オーケストレーターが始める、この指定のない起動だけである。
 ほかの担当と対話の会話の起動は、この指定がなくても断られない（人数の上限は、指定があっても断る）。
 ペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除する。
-終了後に今回の一時解除だけを`atk config temporary clear claude_weekly_reserve`で戻す。
+終了後は、`agent-toolkit:draft-wi/SKILL.md`「先行適用」の解除時の手順で、設定先ごとに現在の設定と有効な指示を照らし合わせる。
+後の変更も別の有効な指示もなければ`atk config temporary clear claude_weekly_reserve`で戻し、あればその設定と期限に合わせる。
 
 #### ユーザー指定による上書き
 
