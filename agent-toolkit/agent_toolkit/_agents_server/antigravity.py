@@ -162,10 +162,10 @@ class AntigravityManager(CliTurnManager):
             name = await acp.open(cwd, conversation_id, system, model, effort, api_key=api_key)
             if conversation_id is not None and self._rules.get(name) != digest:
                 prompt = f"{rules}\n\n{prompt}" if rules else prompt
-            self._rules[name] = digest
             yield {"method": "session/ready", "params": {"sessionId": name}}
             self._acp[name] = acp
             async for event in acp.prompt(prompt):
+                self._rules[name] = digest
                 yield event
         finally:
             self._api_key_processes.discard(process)

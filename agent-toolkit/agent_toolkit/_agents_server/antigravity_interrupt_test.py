@@ -186,3 +186,39 @@ async def test_force_kill_before_the_result_interrupts_the_turn(tmp_path, monkey
             await asyncio.sleep(0.01)
         killed = await manager.kill(session.session_id, force=True)
         assert killed["status"] == "interrupted", killed
+
+
+@pytest.mark.asyncio
+async def test_rules_are_resent_when_interrupted_at_ready(monkeypatch):
+    prompts = []
+
+    class Acp:
+        session_id = "existing"
+
+        def __init__(self, _process):
+            self.turn_done = asyncio.Event()
+
+        async def open(self, *_args, **_kwargs):
+            return self.session_id
+
+        async def prompt(self, text):
+            prompts.append(text)
+            yield {"method": "session/update"}
+
+        async def close_input(self):
+            pass
+
+    monkeypatch.setattr(antigravity, "AcpSession", Acp)
+    monkeypatch.setattr(antigravity, "_user_rules", lambda: "更新後の規範")
+    async with antigravity.AntigravityManager() as backend:
+
+        def events():
+            return backend.events(cast(Any, object()), ".", "追送", None, None, "existing", "delegate")
+
+        interrupted = events()
+        assert (await anext(interrupted))["method"] == "session/ready"
+        await interrupted.aclose()
+        for _ in range(2):
+            async for _event in events():
+                pass
+    assert prompts == ["更新後の規範\n\n追送", "追送"]
