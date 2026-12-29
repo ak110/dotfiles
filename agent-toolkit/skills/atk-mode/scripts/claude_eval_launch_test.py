@@ -39,6 +39,7 @@ session_review.record(
 )
 observed = {key: os.environ.get(key) for key in ("HOME", "CLAUDE_CONFIG_DIR")}
 observed["delegated"] = "AGENT_TOOLKIT_DELEGATED_SESSION" in os.environ
+observed.update({key: os.environ[key] for key in ("CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_SIMPLE") if key in os.environ})
 pathlib.Path("child-env.json").write_text(json.dumps(observed), encoding="utf-8")
 """
 
@@ -129,6 +130,8 @@ def test_normal_or_state_only_input_runs_in_a_new_home(
 
 
 def test_evaluation_is_kept_out_of_normal_queue(normal: pathlib.Path, area: pathlib.Path, monkeypatch) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SAFE_MODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SIMPLE", "1")
     session_id = uuid.uuid4().hex
     control_id = uuid.uuid4().hex
 
@@ -274,13 +277,32 @@ def test_launch_installs_write_guard_for_the_work_directory(normal: pathlib.Path
     assert f"--root {(area / 'work').resolve()}" in command
 
 
-@pytest.mark.parametrize("extra", [("--bare",), ("--settings", json.dumps({"disableAllHooks": True}))])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("--bare",),
+        ("--safe-mode",),
+        ("--setting-sources", "project"),
+        ("--setting-sources=",),
+        ("--setting-sources=user", "--setting-sources=local"),
+        ("--settings", json.dumps({"disableAllHooks": True})),
+        ("--settings", json.dumps({"env": {"CLAUDE_CODE_SIMPLE": "1"}})),
+    ],
+)
 def test_launch_disabling_hooks_is_refused(normal: pathlib.Path, area: pathlib.Path, extra: tuple[str, ...]) -> None:
     del normal
     assert _launch(area, session_id="x", extra=extra) == claude_eval_launch.EXIT_REFUSED
     [record] = _evidence(area)
     assert any("フック" in problem for problem in record["problems"])
     assert not (area / "work" / "child-env.json").exists()
+
+
+def test_work_directory_must_be_below_area(normal: pathlib.Path, area: pathlib.Path) -> None:
+    del normal
+    args = ["--area", str(area), "--cwd", str(area / "work" / ".."), "--", sys.executable, "-V"]
+    assert claude_eval_launch.main(args) == claude_eval_launch.EXIT_REFUSED
+    assert [record["decision"] for record in _evidence(area)] == ["refused"]
+    assert _launch(area, session_id="nested", extra=("--setting-sources", "project,user")) == 0
 
 
 def test_quota_guard_refuses_launch(normal: pathlib.Path, area: pathlib.Path, monkeypatch, capsys) -> None:
@@ -363,6 +385,31 @@ def test_login_batch(normal: pathlib.Path, area: pathlib.Path, monkeypatch: pyte
     assert calls == ["login", "status"] + ([] if mode == "no_login" else ["A", "B"] if mode == "ok" else ["A"])
     assert not list(area.glob("home-*"))
     assert _SYNTHETIC_SECRET not in str(_evidence(area))
+
+
+@pytest.mark.parametrize("stage", ["login", "trial"])
+def test_login_home_removed_on_sigterm(normal: pathlib.Path, area: pathlib.Path, stage: str) -> None:
+    del normal
+    claude = area / "claude"
+    claude.write_text(
+        f"""#!{sys.executable}
+import os, pathlib, signal, sys
+marker = pathlib.Path.home() / "session"
+if sys.argv[-1] == "login":
+    marker.write_text("synthetic", encoding="utf-8")
+if sys.argv[-1] == {stage!r}:
+    assert marker.is_file()
+    os.kill(os.getppid(), signal.SIGTERM)
+""",
+        encoding="utf-8",
+    )
+    claude.chmod(0o755)
+    args = ["--area", str(area), "--cwd", str(area / "work"), "--login", "--", str(claude), "-p", "trial"]
+    result = subprocess.run([sys.executable, claude_eval_launch.__file__, *args], timeout=30, check=False)
+
+    assert _launched_home(area).parent == area
+    assert not list(area.glob("home-*"))
+    assert result.returncode == 143
 
 
 _LINGERING_CLAUDE = """#!{python}
