@@ -237,6 +237,8 @@ async def test_claude_ambiguous_initial_query(tmp_path, monkeypatch, spending, s
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_claude_failure_before_init_holds_only_for_the_week(tmp_path, monkeypatch, spending, stage):
     _budget(monkeypatch, 20)
+    boundary = payg_budget.week_start_jst(_NOW) + datetime.timedelta(days=7)
+    monkeypatch.setattr(spending, "_clock", lambda: boundary - datetime.timedelta(hours=2))
     client = FakeClaudeClient([[]])
     error = session_errors.DelegateBackendError
     if stage == "connected":
@@ -249,9 +251,9 @@ async def test_claude_failure_before_init_holds_only_for_the_week(tmp_path, monk
         with pytest.raises(error):
             await _launch_claude(backend, tmp_path, None)
         assert client.disconnected
-    monkeypatch.setattr(spending, "_clock", lambda: _NOW + datetime.timedelta(hours=1))
+    monkeypatch.setattr(spending, "_clock", lambda: boundary - datetime.timedelta(hours=1))
     assert _reserved(spending) == 10
-    monkeypatch.setattr(spending, "_clock", lambda: _NOW + datetime.timedelta(days=7))
+    monkeypatch.setattr(spending, "_clock", lambda: boundary)
     assert _reserved(spending) == 0
     config_resolution.open_payg_turn("claude", launch="next", turn="1", model="opus", role="delegate")
     assert spending.reserved_usd("claude") == 10

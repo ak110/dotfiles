@@ -32,6 +32,7 @@ HISTORY_SAMPLES = 10
 MIN_HISTORY_SAMPLES = 3
 LATE_RESPONSE_SECONDS = 1800.0
 COUNTED_AFTER_END_SECONDS = 24 * 3600.0
+CLAUDE_INIT_GRACE_SECONDS = 24 * 3600.0
 CLAIM_SECONDS = 90.0
 ASSUMED_TURN_TOKENS = {
     "input_tokens": 50_000,
@@ -129,6 +130,7 @@ class Observation(pydantic.BaseModel):
 @dataclasses.dataclass
 class _Row:
     request: str
+    turn: str
     session_id: str | None
     started_at: float
     ended_at: float | None
@@ -270,7 +272,7 @@ class Spending:
         rows = [
             _Row(**dict(row))
             for row in db.execute(
-                "SELECT request, session_id, started_at, ended_at, closed_at, outcome, actual, estimate, model, role,"
+                "SELECT request, turn, session_id, started_at, ended_at, closed_at, outcome, actual, estimate, model, role,"
                 " (SELECT MIN(later.started_at) FROM payg_turn later WHERE later.session_id=payg_turn.session_id"
                 "   AND later.started_at>payg_turn.started_at) AS following,"
                 " (SELECT COALESCE(SUM(amount), 0) FROM payg_recorded WHERE payg_recorded.request=payg_turn.request"
@@ -338,7 +340,7 @@ class Spending:
             for request, amount in amounts.items()
             if amount != stored.get(request, 0)
         ]
-        states = [(*row.state, row.request) for row in rows if row.state != saved[row.request]]
+        states = [row for row in rows if row.state != saved[row.request]]
         if recorded or states:
             with self._write() as db:
                 assert db is not None
@@ -349,7 +351,6 @@ class Spending:
                     row.request for row in rows if row.session_id and current[row.session_id] != boundaries[row.session_id]
                 }
                 recorded = [entry for entry in recorded if entry[0] not in moved]
-                states = [entry for entry in states if entry[-1] not in moved]
                 db.executemany(
                     "INSERT INTO payg_recorded VALUES (?, ?, ?, ?) ON CONFLICT(request, week) DO UPDATE"
                     " SET amount=excluded.amount, measured_at=excluded.measured_at WHERE excluded.measured_at>measured_at",
@@ -357,8 +358,13 @@ class Spending:
                 )
                 db.executemany(
                     "UPDATE payg_turn SET ended_at=COALESCE(ended_at, ?), closed_at=COALESCE(closed_at, ?),"
-                    " estimate=COALESCE(estimate, ?), actual=? WHERE request=?",
-                    states,
+                    " estimate=COALESCE(estimate, ?), actual=? WHERE request=?"
+                    " AND session_id IS ? AND ended_at IS ? AND closed_at IS ? AND estimate IS ? AND actual IS ?",
+                    (
+                        (*row.state, row.request, row.session_id, *saved[row.request])
+                        for row in states
+                        if row.request not in moved
+                    ),
                 )
         return sessions == measured and all(row.session_id is not None for row in weekly)
 
@@ -375,6 +381,12 @@ class Spending:
             row.ended_at = min((end for end in ends if end is not None and end <= now), default=None)
         elif row.ended_at is None and row.closed_at is not None and row.closed_at <= now:
             row.ended_at = row.closed_at
+        elif engine == "claude" and row.turn == "1" and row.ended_at is None and row.closed_at is None:
+            # Claude担当は初期化時に紐付く。終了まで未紐付けの run-skill はターン名に UUID を使う。
+            # pyfltr: allow-comment(判断の理由)
+            deadline = row.started_at + CLAUDE_INIT_GRACE_SECONDS
+            if deadline <= now:
+                row.ended_at = deadline
 
     def _completion(self, session_id: str, engine: str, started_at: float) -> float | None:
         """異常終了と追送の仕事は、担当のDBに残るターンの名前が起動時と違う。会話は1つずつ仕事をするため、時刻だけで決める。
@@ -545,13 +557,22 @@ class Spending:
     def bind(self, turn: Turn, session_id: str) -> None:
         with self._write() as db:
             assert db is not None
-            db.execute("UPDATE payg_turn SET session_id=? WHERE request=? AND session_id IS NULL", (session_id, turn.request))
+            db.execute(
+                "UPDATE payg_turn SET session_id=?,"
+                " ended_at=CASE WHEN outcome IS NULL AND closed_at IS NULL THEN NULL ELSE ended_at END,"
+                " actual=CASE WHEN outcome IS NULL AND closed_at IS NULL THEN NULL ELSE actual END"
+                " WHERE request=? AND session_id IS NULL",
+                (session_id, turn.request),
+            )
 
     def end(self, turn: Turn, outcome: Outcome, *, session_id: str | None = None) -> None:
         with self._write() as db:
             assert db is not None
             db.execute(
-                "UPDATE payg_turn SET ended_at=COALESCE(ended_at, ?), outcome=?, session_id=COALESCE(session_id, ?)"
+                "UPDATE payg_turn SET ended_at=COALESCE("
+                " CASE WHEN session_id IS NOT NULL OR closed_at IS NOT NULL THEN ended_at END, ?),"
+                " actual=CASE WHEN session_id IS NULL AND closed_at IS NULL THEN NULL ELSE actual END,"
+                " outcome=?, session_id=COALESCE(session_id, ?)"
                 " WHERE request=? AND outcome IS NULL",
                 (self._clock().timestamp(), outcome, session_id, turn.request),
             )
