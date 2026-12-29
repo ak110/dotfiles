@@ -209,7 +209,7 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
     # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
-    # 英数字の幅が広い、CIのフォントで確かめる。 pyfltr: allow-comment(判断の理由)
+    # 英数字の幅が広いフォントで確かめる。 pyfltr: allow-comment(判断の理由)
     await page.add_style_tag(content=':root { --font-family-base: "Liberation Mono", "DejaVu Sans Mono", monospace; }')
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await _show_all_events(page)
