@@ -1,5 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
+setlocal
+for %%V in (GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_IMPLICIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_CEILING_DIRECTORIES) do set "%%V="
 rem 同じGit管理下のcwdから呼んだ場合だけ、対象worktreeの起動用バッチを使う。
 for %%I in ("%~dp0..") do set "INSTALL_ROOT=%%~fI"
 set "INSTALL_COMMON="
@@ -20,7 +22,7 @@ for /f "delims=" %%I in ('git rev-parse --git-common-dir 2^>nul') do for %%J in 
 if /i not "%INSTALL_COMMON%"=="%CWD_COMMON%" goto dispatch
 for /f "delims=" %%I in ('git rev-parse --show-toplevel') do set "TARGET_ROOT=%%I"
 :dispatch
-set "ATK_ENTRY=%TARGET_ROOT%\agent-toolkit\scripts\atk.cmd"
+endlocal & set "ATK_ENTRY=%TARGET_ROOT%\agent-toolkit\scripts\atk.cmd"
 if not exist "%ATK_ENTRY%" (
     set "ATK_ERROR_B64=YXRr44Gu6LW35YuV5YWI44GM44GC44KK44G+44Gb44KTOiA="
     set "ATK_ERROR_SUFFIX=%ATK_ENTRY%"

@@ -114,7 +114,19 @@ function note(text) {
   return paragraph;
 }
 
-function accountRows(engine, members) {
+function failureAction(entry) {
+  const action = entry?.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
+  return entry?.error ? `${entry.error} ${action}` : action;
+}
+
+function accountRows(engine, members, inline) {
+  function failure(member, message) {
+    inline.add(member.host);
+    const status = note(hostLabel(member.host) + message + failureAction(remoteEntries.get(member.host)));
+    status.setAttribute("role", "status");
+    return status;
+  }
+
   const accountOf = member => member.budget?.account || remoteAccount(member.host, engine);
   const localAccount = budgets[engine]?.account;
   const byHost = new Map(members.map(member => [member.host, member]));
@@ -171,10 +183,12 @@ function accountRows(engine, members) {
     const loading = stale.filter(member => member.state === "loading");
     if (loading.length) row.append(note(`${names(loading)}は取得中です。保存済みの使用額で合算しています。`));
     for (const member of stale.filter(item => item.state === "failed")) {
-      row.append(note(`${hostLabel(member.host)}は確認不能（最終取得 ${formatDisplayTime(member.staleAt)}）。最後に取得した使用額で合算しています。`));
+      row.append(failure(member, `は確認不能（最終取得 ${formatDisplayTime(member.staleAt)}）。最後に取得した使用額で合算しています。`));
     }
     if (valued.length && waiting.length) row.append(note(`${names(waiting)}の使用額は取得中のため、合計に含めていません。`));
-    if (valued.length && failed.length) row.append(note(`${names(failed)}の使用額を取得できないため、合計に含めていません。`));
+    if (valued.length) {
+      for (const member of failed) row.append(failure(member, "の使用額を取得できないため、合計に含めていません。"));
+    }
     if (valued.length && different.length) row.append(note(`${names(different)}は週の起点が異なるため、合計に含めていません。`));
     shown.push(row);
   }
@@ -207,22 +221,18 @@ function makeRemoteEntry(host) {
   return {host, statuses, values: {}, accounts: {}, pending: false, received: false, failed: new Set(), legacy: false, error: ""};
 }
 
-function renderRemoteStatus(entry, now = Date.now()) {
+function renderRemoteStatus(entry, engine, inline, now) {
   const current = Object.values(entry.values).some(value => value.end > now);
   const failed = Object.keys(engines).some(engine => entry.failed.has(engine));
-  const action = entry.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
-  const reason = entry.error ? `${entry.error} ` : "";
-  for (const [engine, status] of Object.entries(entry.statuses)) {
-    let text = "";
-    if (entry.pending) {
-      text = !current && Object.keys(entry.values).length ? `${entry.host}の従量課金を取得中` : "";
-    } else if (entry.failed.has(engine)) {
-      text = `${entry.host}の従量課金の額を取得できません。${reason}${action}`;
-    } else if (entry.received && !failed && !current && !entry.values[engine]?.weekMismatch) {
-      text = `${entry.host}の今週の値がありません。`;
-    }
-    status.textContent = text;
+  let text = "";
+  if (entry.pending) {
+    text = !current && Object.keys(entry.values).length ? `${entry.host}の従量課金を取得中` : "";
+  } else if (entry.failed.has(engine) && !inline.has(entry.host)) {
+    text = `${entry.host}の従量課金の額を取得できません。${failureAction(entry)}`;
+  } else if (entry.received && !failed && !current && !entry.values[engine]?.weekMismatch) {
+    text = `${entry.host}の今週の値がありません。`;
   }
+  entry.statuses[engine].textContent = text;
 }
 
 function acceptRemote(entry, data, products) {
@@ -282,7 +292,6 @@ export function updateRemotePaygHosts(hosts, snapshots) {
 
 export function renderPayg() {
   const now = Date.now();
-  for (const entry of remoteEntries.values()) renderRemoteStatus(entry, now);
   const notices = [];
   for (const engine of Object.keys(engines)) {
     const rows = view.querySelector(`[data-payg-engine="${engine}"] .payg-host-rows`);
@@ -306,7 +315,9 @@ export function renderPayg() {
       }
       else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});
     }
-    const updated = accountRows(engine, members);
+    const inline = new Set();
+    const updated = accountRows(engine, members, inline);
+    for (const entry of remoteEntries.values()) renderRemoteStatus(entry, engine, inline, now);
     const section = rows.closest("[data-payg-engine]");
     section.hidden = !updated.length && !section.querySelector(".payg-remote-status:not(:empty)");
     const restoreFocus = holdFocus(rows, {

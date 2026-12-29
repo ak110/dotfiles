@@ -208,6 +208,7 @@ def serve(*, successor: bool = False) -> int:
         with agents_db.connect() as connection:
             agents_db.prune(connection)
             spawned: dict[str, tuple[windows_job.IndependentProcess, float]] = {}
+            retry_after: dict[str, float] = {}
             version, scanned, busy, replace_after = None, 0.0, time.monotonic(), 0.0
             while True:
                 moment = time.monotonic()
@@ -222,8 +223,16 @@ def serve(*, successor: bool = False) -> int:
                             if _start_successor(newer):
                                 return 0
                             replace_after = time.monotonic() + REPLACE_RETRY_SECONDS
+                    retry_after = {key: deadline for key, deadline in retry_after.items() if deadline > moment}
                     for agent in agents_db.runnable(connection, time.time()):
-                        _start(agent["id"], pathlib.Path(agent["plugin_root"]), spawned)
+                        agent_id = agent["id"]
+                        if agent_id in retry_after:
+                            continue
+                        try:
+                            _start(agent_id, pathlib.Path(agent["plugin_root"]), spawned)
+                        except OSError as error:
+                            retry_after[agent_id] = time.monotonic() + RESPAWN_SECONDS
+                            _LOG.warning("runner_not_spawned agent=%s error=%s", agent_id, error)
                 spawned = {key: value for key, value in spawned.items() if _running(value[0])}
                 if moment - busy >= IDLE_EXIT_SECONDS and not spawned:
                     return 0

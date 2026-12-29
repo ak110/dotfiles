@@ -7,6 +7,7 @@ import hashlib
 import json
 import pathlib
 import re
+import subprocess
 import time
 from collections.abc import Collection, Generator, Mapping
 
@@ -173,7 +174,7 @@ def _settle_marks(directory: pathlib.Path, notes: pathlib.Path) -> frozenset[str
                     if state in {"applied", "unchanged"}:
                         path.unlink(missing_ok=True)
                         continue
-        except OSError, Timeout, ValueError, TypeError, KeyError:
+        except OSError, Timeout, ValueError, TypeError, KeyError, subprocess.SubprocessError:
             pass
         unresolved.update(names)
     return frozenset(unresolved)
@@ -231,14 +232,19 @@ def judge(
     reasons: dict[str, str] = {}
     prepared: list[pathlib.Path] = []
     if requested and private_notes is not None:
-        reasons = selection_low.mark(
-            private_notes,
-            requested,
-            require_current=lambda: judgment.require_current(directory, session_id),
-            prepare=lambda base, token, changes: prepared.append(
-                _write_mark(directory, private_notes, base, token, changes, judged)
-            ),
-        )
+        try:
+            reasons = selection_low.mark(
+                private_notes,
+                requested,
+                require_current=lambda: judgment.require_current(directory, session_id),
+                prepare=lambda base, token, changes: prepared.append(
+                    _write_mark(directory, private_notes, base, token, changes, judged)
+                ),
+            )
+        except Exception, KeyboardInterrupt:
+            if prepared:
+                _settle_marks(directory, private_notes)
+            raise
     with _updating(directory) as latest:
         entrusted = latest.entrusted | {name: 0.0 for name in values if name in latest.entrusted}
         entrusted |= {name: latest.entrusted.get(name) or now for name, text in values.items() if text.startswith(ENTRUST)}
