@@ -161,9 +161,45 @@ def test_specific_agent_launch_is_allowed(tmp_path: pathlib.Path, agent_type: st
     assert not _launch(tmp_path, {"prompt": "調べる。", "subagent_type": agent_type})
 
 
+_AGY_DELEGATE = {"AGENT_TOOLKIT_DELEGATED_SESSION": "1", "AGENT_TOOLKIT_OWNER_SESSION": "owner"}
+
+
+@pytest.mark.parametrize(
+    "agent_type", [None, "", "general-purpose", "self", "research", "exec-review", "agent-toolkit:exec-review"]
+)
+def test_antigravity_delegate_states_a_reason_for_native_agents(tmp_path: pathlib.Path, agent_type: str | None) -> None:
+    tool_input = {"prompt": "調べる。"} | ({} if agent_type is None else {"subagent_type": agent_type})
+    reason = _launch(tmp_path, tool_input, runtime="agy", **_AGY_DELEGATE)
+    assert "`atk agents start`" in reason and "`Prompt`" in reason
+    stated = {**tool_input, "prompt": "調べる。\nAgentを使う理由: 全部の候補が枠切れ"}
+    assert not _launch(tmp_path, stated, runtime="agy", **_AGY_DELEGATE)
+
+
+def test_antigravity_delegate_can_use_its_projects_own_agents(tmp_path: pathlib.Path) -> None:
+    tool_input = {"prompt": "調べる。", "subagent_type": "unsafe-reviewer"}
+    assert not _launch(tmp_path, tool_input, runtime="agy", **_AGY_DELEGATE)
+
+
+@pytest.mark.parametrize(
+    ("tool_input", "denied"),
+    [
+        ({"Description": "6件の起草", "ScriptPath": "/work/flow.py"}, True),
+        ({"Description": "6件の起草\nAgentを使う理由: ユーザーの指定", "ScriptPath": "/work/flow.py"}, False),
+        ({"Description": "6件の起草", "Script": "# Agentを使う理由: ユーザーの指定\nprint(1)"}, False),
+    ],
+)
+def test_antigravity_delegate_states_a_reason_for_workflows(
+    tmp_path: pathlib.Path, tool_input: dict[str, str], denied: bool
+) -> None:
+    reason = _launch(tmp_path, tool_input, "run_workflow", runtime="agy", **_AGY_DELEGATE)
+    assert ("`Description`" in reason) is denied
+    assert not _launch(tmp_path, tool_input, "run_workflow", runtime="agy")
+
+
 def test_generic_launch_is_allowed_where_agents_server_is_not_the_route(tmp_path: pathlib.Path) -> None:
     tool_input = {"prompt": "調べる。", "subagent_type": "general-purpose"}
     assert not _launch(tmp_path, tool_input, runtime="agy")
+    assert not _launch(tmp_path, tool_input, runtime="agy", **_AGY_DELEGATE, AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND="explore")
     assert not _launch(tmp_path, tool_input, AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND="explore")
 
 

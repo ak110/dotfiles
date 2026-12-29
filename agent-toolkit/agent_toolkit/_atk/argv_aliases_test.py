@@ -20,6 +20,8 @@ from agent_toolkit._testing import git_repository
         (["agents", "status"], ["agents", "list"]),
         (["agents", "status", "--json"], ["agents", "list", "--json"]),
         (["agents", "status", "a2-child"], ["agents", "show", "a2-child"]),
+        (["agents", "result", "a2-child"], ["agents", "logs", "--responses", "a2-child"]),
+        (["wi", "read", "WI"], ["wi", "show", "WI"]),
         (["agents", "send_message", "--schema"], ["agents", "send-message", "--schema"]),
         (["run-script", "--help"], ["run-script", "--help"]),
         (["wi", "grep", "wait-ci"], ["wi", "grep", "wait-ci"]),

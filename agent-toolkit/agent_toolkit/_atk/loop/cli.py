@@ -551,6 +551,12 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             "次からは、返却の後にすることだけを、起動か追送と同じコマンドの中で、`<リポジトリ> <表示名>`で担当を指して書く",
             source="process-loop-lane-reason",
         )
+    if ended := judgment.ended_references(text, private_notes.default_private_notes()):
+        outcome.report_warning(
+            f"段取りに、終わったWIか担当がある: {'、'.join(ended)}",
+            next_action="この記録は有効。済んだ待ち条件なら、次にこの部分を直す時に消す",
+            source="process-loop-lane-reason",
+        )
     if "" in parts and len(parts) > 1:
         outcome.report_warning(
             "名前のない段取りが残り、部分ごとの記録と重なるおそれがある",

@@ -310,6 +310,16 @@ def rows(
         return [public_row(connection, _full(connection, place["id"])) for place in selected if place["state"] in wanted]
 
 
+def closed_agents(written: Iterable[str], state_root: pathlib.Path | None = None) -> list[str]:
+    """IDの先頭だけの表記も受け取り、指しうる担当が全部終わっている表記を返す。 pyfltr: allow-comment(判断の理由)"""
+    if not (idents := list(written)) or not exists(state_root):
+        return []
+    query = "SELECT COUNT(*) AS found, COALESCE(SUM(state='closed'), 0) AS closed FROM agents WHERE id GLOB ? || '*'"
+    with connect(state_root) as connection:
+        counted = {ident: connection.execute(query, (ident,)).fetchone() for ident in idents}
+    return [ident for ident, row in counted.items() if row["found"] and row["found"] == row["closed"]]
+
+
 def rows_by_owner(state_root: pathlib.Path | None = None, *, unsettled: bool) -> dict[str, list[dict[str, Any]]]:
     """会話ごとの担当の行を、1回の接続で全部の会話の分だけ読む。
 

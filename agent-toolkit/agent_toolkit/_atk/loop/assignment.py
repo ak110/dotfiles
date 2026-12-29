@@ -29,10 +29,15 @@ class Lane:
     key: str
     remaining: frozenset[str]
     submitting_since: str | None = None
+    expiring: str | None = None
 
     @property
     def room(self) -> int:
         return LANE_WIS - len(self.remaining)
+
+    @property
+    def addable(self) -> bool:
+        return self.submitting_since is None and self.expiring is None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -120,14 +125,14 @@ def following(targets: Sequence[Target], groups: Sequence[Group]) -> Assignment 
     by_key = {target.key: target for target in targets}
     for key in dict.fromkeys(group.target for group in groups):
         target = by_key[key]
-        own = [group for group in groups if group.target == key and (group.lane is None or group.lane.submitting_since is None)]
+        own = [group for group in groups if group.target == key and (group.lane is None or group.lane.addable)]
         if not own:
             continue
         if (lane := own[0].lane) is not None:
             names = [row.name for group in own if group.lane == lane for row in group.members]
             return Assignment(key, tuple(names[: lane.room]), lane)
         names = [row.name for group in own if group.lane is None for row in group.members]
-        addable = [lane for lane in target.lanes if lane.submitting_since is None]
+        addable = [lane for lane in target.lanes if lane.addable]
         roomy = max(addable, key=lambda lane: lane.room, default=None)
         if roomy is not None and (target.full or len(names) < LANE_MINIMUM):
             return Assignment(key, tuple(names[: roomy.room]), roomy)

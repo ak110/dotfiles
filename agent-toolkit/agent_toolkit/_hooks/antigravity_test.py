@@ -512,3 +512,27 @@ def test_manage_task_kill_is_allowed_without_an_ownership_record(
     task_id = "5ff69175-2cf8-4c9a-9a6f-5301aedb1658/task-999"
     kill = _payload(tmp_path, toolCall={"name": "manage_task", "args": {"Action": "kill", "TaskId": task_id}})
     assert _run(kill, "PreToolUse", capsys) == {"decision": "allow"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "field"),
+    [
+        ("invoke_subagent", {"TypeName": '"research"', "Prompt": '"調査せよ"'}, "Prompt"),
+        ("run_workflow", {"Description": '"調査"', "ScriptPath": '"/work/flow.py"'}, "Description"),
+    ],
+)
+def test_native_launch_by_a_delegate_is_denied_until_it_states_a_reason(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    args: dict[str, str],
+    field: str,
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner")
+    denied = _run(_payload(tmp_path, toolCall={"name": tool, "args": args}), "PreToolUse", capsys)
+    assert denied["decision"] == "deny" and "`atk agents start`" in denied["reason"]
+    stated = {**args, field: json.dumps("調査せよ\nAgentを使う理由: 全部の候補が枠切れ")}
+    allowed = _run(_payload(tmp_path, toolCall={"name": tool, "args": stated}), "PreToolUse", capsys)
+    assert allowed["decision"] == "allow"

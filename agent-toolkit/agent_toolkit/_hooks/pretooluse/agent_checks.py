@@ -9,28 +9,52 @@ from collections.abc import Sequence
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import managed_interrupt, tool_arguments
-lazy from agent_toolkit._common import delegated_session, session_launchers
+lazy from agent_toolkit._common import delegated_session, session_launchers, task_documents
 lazy from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload
-lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY
+lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, NATIVE_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY
 lazy from agent_toolkit._hooks.pretooluse.file_reads import read_regular_text
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
-AGENT_TOOL_NAMES = frozenset({"Agent", "Task"})
+_AGY_WORKFLOW = "run_workflow"
+AGENT_TOOL_NAMES = frozenset({"Agent", "Task", _AGY_WORKFLOW})
 _GENERIC_AGENT_TYPES = frozenset({"", "claude", "general-purpose"})
-_AGENT_REASON = re.compile(r"^[ \t]*Agentを使う理由:[ \t]*\S", re.MULTILINE)
+_AGY_GENERIC_AGENT_TYPES = _GENERIC_AGENT_TYPES | {"self", "research"}
+_PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
+_AGENT_REASON = re.compile(r"^[ \t#]*Agentを使う理由:[ \t]*\S", re.MULTILINE)
 
 
 def _check_generic_agent_launch(payload: dict, tool_input: dict) -> str | None:
-    if is_antigravity_payload(payload) or delegated_session.is_lightweight_delegated(os.environ):
+    if delegated_session.is_lightweight_delegated(os.environ):
         return None
+    if is_antigravity_payload(payload):
+        return _check_native_launch(payload, tool_input) if delegated_session.is_delegated(os.environ) else None
     if (tool_input.get("subagent_type") or "") not in _GENERIC_AGENT_TYPES:
         return None
     if _AGENT_REASON.search(str(tool_input.get("prompt") or "")):
         return None
     return _block_notice(GENERIC_AGENT_LAUNCH, check=Check.MISTAKE)
+
+
+def _check_native_launch(payload: dict, tool_input: dict) -> str | None:
+    if payload.get("tool_name") == _AGY_WORKFLOW:
+        inputs = ("Description", "Script")
+    elif _is_agy_generic_type(str(tool_input.get("subagent_type") or "")):
+        inputs = ("prompt",)
+    else:
+        return None
+    if any(_AGENT_REASON.search(str(tool_input.get(name) or "")) for name in inputs):
+        return None
+    return _block_notice(NATIVE_AGENT_LAUNCH, check=Check.MISTAKE)
+
+
+def _is_agy_generic_type(agent_type: str) -> bool:
+    if agent_type in _AGY_GENERIC_AGENT_TYPES:
+        return True
+    document = agent_type.removeprefix("agent-toolkit:") + task_documents.TASK_DOCUMENT_SUFFIX
+    return (_PLUGIN_ROOT / task_documents.ROLE_DOCUMENT_DIRECTORY / document).is_file()
 
 
 def _check_subagent_kill(payload: dict, command: str) -> str | None:

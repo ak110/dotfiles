@@ -47,6 +47,8 @@ def _urgent(item: PendingItem) -> bool:
         return AUDIT_URGENT in item["audit"]
     if "periodic" in item:
         return bool(item.get("urgent"))
+    if "intake_ready" in item or "expiring" in item:
+        return False
     if "status" not in item:
         return True
     body = read_body(item.get("body")) or ""

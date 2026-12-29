@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import pathlib
 import re
@@ -290,6 +291,53 @@ def test_progress_of_a_running_agent_is_reported_without_losing_the_record(
     assert not warned("dotfiles lane-51-execの返却の後に残りを割り当てる")
 
 
+def test_old_parts_and_ended_references_are_shown_without_losing_the_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
+) -> None:
+    directory, notes = tmp_path / "supervisor", tmp_path / "notes"
+    monkeypatch.setattr(runner, "root", lambda: directory)
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
+    monkeypatch.setattr(cli.private_notes, "default_private_notes", lambda *_: notes)
+    clock = NOW
+    monkeypatch.setattr(judgment_module.time, "time", lambda: clock)
+    supervisor, first = started()
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: first)
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    cli.build_judgment_parser(parser)
+
+    def write(part: str, text: str) -> str:
+        assert cli.cmd_judgment(parser.parse_args(["lane-reason", "--part", part, "--text", text])) == 0
+        return capsys.readouterr().err
+
+    path = directory / "judgment.json"
+    old = {"text": "【公開】\n【公開】\n検収を待つ", "at": NOW - 3600, "lanes": [], "parts": {"公開": "【公開】\n検収を待つ"}}
+    path.write_text(json.dumps({"lane_reason": old}), encoding="utf-8")
+    month = notes / "2026" / "12"
+    month.mkdir(parents=True)
+    for name, state in (("20261230-000000-001.md", "adopted"), ("20261230-000000-002.md", "processing")):
+        (month / name).write_text(f"---\ntype: awi\nstate: {state}\n---\n\n本文\n", encoding="utf-8")
+    running, ended = "a2-0d1e2f30-0000-4000-8000-000000000001", "a2-0d1e2f31-0000-4000-8000-000000000002"
+    for agent_id in (running, ended):
+        agent_rows.start(agent_id, first)
+    with agents_db.connect() as connection:
+        agents_db.update(connection, ended, state="closed")
+
+    assert "終わった" not in write("割り当て", f"【割り当て】\n20261230-000000-002と{running}を待つ")
+    warning = write("調査: 起動", "20261230-000000-001.mdと20261230-000000-002.md、a2-0d1e2f31の続き")
+    assert "終わったWIか担当がある: 20261230-000000-001.md、a2-0d1e2f31\n" in warning
+    reason = judgment_module.lane_reason(directory)
+    assert reason is not None and "part_at" in reason
+    assert reason["text"].count("【割り当て】") == reason["text"].count("【公開】") == 1
+    assert reason["part_at"] == {"公開": NOW - 3600, "割り当て": NOW, "調査: 起動": NOW}
+
+    clock = NOW + 23 * 3600
+    prompt = supervisor._boot_prompt()  # noqa: SLF001
+    assert "書き直していない部分: 公開（24時間前）。" in prompt
+    write("公開", "検収を終えた")
+    clock = NOW + 30 * 3600
+    assert "書き直していない部分: 割り当て（30時間前）。" in supervisor._boot_prompt()  # noqa: SLF001
+
+
 def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
@@ -343,6 +391,70 @@ def test_worker_improvements_are_saved_unsorted_and_wait_for_the_next_reassessme
     supervisor.step(due + 30, "gen-1")
     text = _deliver(supervisor, ops, due + 30 + supervisor_records.DELIVERY_DEADLINE_SECONDS)
     assert "未仕分けの改善点が2件ある" in text and "候補がある" in text
+
+
+def _hold(name: str, at: float) -> None:
+    path = state_paths.state_dir() / "improvement-intake.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    review_at = datetime.datetime.fromtimestamp(at, datetime.UTC).isoformat()
+    rows[name] = {
+        "report": {"observation": name},
+        "decision": {"status": "waiting", "reason": "待つ", "reconsideration": {"kind": "time", "at": review_at}},
+    }
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+
+def test_held_improvements_are_offered_once_when_their_review_time_comes(ops: FakeOps, started) -> None:
+    supervisor, orchestrator = started()
+    interval = periodic.INTERVAL_SECONDS
+
+    def offered(index: int) -> list[str]:
+        at, count = NOW + index * interval, len(ops.sent)
+        periodic.record(supervisor.directory, orchestrator, list(periodic.KEYS), at=at)
+        periodic.record_command(supervisor.directory, "queue", at - interval)
+        for offset in (0, 30, 30 + supervisor_records.DELIVERY_DEADLINE_SECONDS):
+            ops.status[orchestrator] = "completed"
+            supervisor.step(at + offset, "gen-1")
+        return re.findall(r"迎えた改善点の保留が(\d+)件", "".join(text for _, text in ops.sent[count:]))
+
+    _hold("a", NOW + 2 * interval)
+    assert not offered(1), "見直し時刻の前に知らせる"
+    assert offered(2) == ["1"], "未仕分けがなく、キューの再判定にも渡すものがなくても知らせる"
+    assert not offered(3), "変わらない保留を繰り返し知らせる"
+    _hold("b", NOW)
+    assert offered(4) == ["2"], "増えた保留を知らせない"
+    _hold("a", NOW + 5 * interval - 60)
+    assert offered(5) == ["2"], "保留し直して再び時刻を迎えた項目を知らせない"
+    assert not offered(6)
+
+
+def test_a_lane_on_an_ending_quota_is_told_once_per_quota_window(ops: FakeOps, started) -> None:
+    supervisor, orchestrator = started()
+    interval = periodic.INTERVAL_SECONDS
+    reset = NOW + 20 * interval
+
+    def told(index: int, *rows: tuple[str, float]) -> list[str]:
+        at, count = NOW + index * interval, len(ops.sent)
+        periodic.record(supervisor.directory, orchestrator, list(periodic.KEYS), at=at)
+        periodic.record_command(supervisor.directory, "queue", at - interval)
+        expiring = [
+            supervisor_records.Expiring(
+                lane=lane, title=lane, agent="w", engine="codex", resets_at=resets_at, text="14:30ごろに尽きる見込み"
+            )
+            for lane, resets_at in rows
+        ]
+        ops.results["queue"] = supervisor_records.CommandResult(False, expiring=expiring)
+        for offset in (0, 30, 30 + supervisor_records.DELIVERY_DEADLINE_SECONDS):
+            ops.status[orchestrator] = "completed"
+            supervisor.step(at + offset, "gen-1")
+        return re.findall(r"- (\S+)（担当 w）: 14:30ごろに", "".join(text for _, text in ops.sent[count:]))
+
+    assert told(1, ("a", reset)) == ["a"]
+    assert not told(2, ("a", reset + 1)), "解除予定が揺れただけで繰り返す"
+    assert not told(3)
+    assert told(4, ("a", reset), ("b", reset)) == ["b"], "見込みが一度消えたレーンを知らせ直す"
+    assert told(21, ("a", reset + 7 * 86400)) == ["a"], "次の週の枠で知らせない"
 
 
 def _delivery(body: str, sender: str = "worker-a") -> str:

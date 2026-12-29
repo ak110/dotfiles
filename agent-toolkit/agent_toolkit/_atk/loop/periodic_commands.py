@@ -28,9 +28,11 @@ from agent_toolkit._atk.loop import (
     glatasks_request,
     neglect,
     publication_workers,
+    quota_deadline,
     report_history,
     selection,
     snapshot,
+    surplus,
     update_digest,
     upstream_releases,
 )
@@ -386,9 +388,9 @@ def _queue(context: Context) -> CommandResult:
             lanes = row.get("lanes") or {}
             counts["使用中" + suffix] = lanes.get("used")
             counts["上限" + suffix] = lanes.get("limit")
-            if surplus := lanes.get("surplus"):
-                counts["余り枠のレーンの使用中" + suffix] = surplus["used"]
-                counts["余り枠のレーンの上限" + suffix] = surplus["limit"]
+            if spare := lanes.get("surplus"):
+                counts["余り枠のレーンの使用中" + suffix] = spare["used"]
+                counts["余り枠のレーンの上限" + suffix] = spare["limit"]
             divisions = row.get("divisions") or {}
             counts["未割当" + suffix] = divisions.get(listing_candidates.UNASSIGNED)
             for label in listing_candidates.BESIDES:
@@ -481,6 +483,14 @@ def _queue(context: Context) -> CommandResult:
         neglect=idle,
         subject=json.dumps(subject, ensure_ascii=False) if comparable else None,
     )
+
+
+def _queue_with_deadlines(context: Context) -> CommandResult:
+    result = _queue(context)
+    try:
+        return dataclasses.replace(result, expiring=quota_deadline.unsubmitted(context.supervisor_id))
+    except surplus.UNREADABLE:
+        return result
 
 
 def _happened(context: Context, since: float) -> str | None:
@@ -695,7 +705,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "dotfiles-update": _dotfiles_update,
     "alerts": _alerts,
     "publication": _publication,
-    "queue": _queue,
+    "queue": _queue_with_deadlines,
     "report": _report,
     "notices": _notices,
     "operations": _operations,
