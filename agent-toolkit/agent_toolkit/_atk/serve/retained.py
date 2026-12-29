@@ -77,6 +77,7 @@ class Observations:
         self._foremost_read = asyncio.Event()
         self.loop_hosts: tuple[str, ...] = ("",)
         self._hosts_lock = asyncio.Lock()
+        self._applying: set[asyncio.Task[None]] = set()
         app.before_serving(self.start)
         app.after_serving(self.stop)
 
@@ -133,11 +134,20 @@ class Observations:
         async with self._hosts_lock:
             hosts = await read_thread.run(config_access.remote_hosts)
             removed = self._replace_hosts(hosts)
-        if removed is not None or {host for source, host in self.samples if source == kind} != set(hosts):
-            await self.configure()
         if removed is not None:
-            await self._announce_hosts(removed)
+            # 要求が切断されて途中で終わると、次からは変更なしと判定し、開いている画面へ二度と知らせない。
+            # pyfltr: allow-comment(判断の理由)
+            task = asyncio.create_task(self._apply_hosts(removed))
+            self._applying.add(task)
+            task.add_done_callback(self._applying.discard)
+            await asyncio.shield(task)
+        elif {host for source, host in self.samples if source == kind} != set(hosts):
+            await self.configure()
         return hosts
+
+    async def _apply_hosts(self, removed: set[str]) -> None:
+        await self.configure()
+        await self._announce_hosts(removed)
 
     def _replace_hosts(self, hosts: tuple[str, ...]) -> set[str] | None:
         records = self.app.config.get("SESSIONS_CONTEXT")

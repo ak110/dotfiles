@@ -241,6 +241,22 @@ def register_settings_routes(
                 message, next_action=for_error(error, hint="ホストの設定とSSHの接続を確認する")
             ) from error
 
+    async def read_again(shares_budget: bool) -> None:
+        observations.request("local-settings", invalidate=True)
+        observations.request("budget")
+        observations.request("local-usage", invalidate=True)
+        if shares_budget:
+            for name in await read_thread.run(config_access.remote_hosts):
+                observations.request("settings", name, invalidate=True)
+                observations.request("usage", name, invalidate=True)
+
+    async def read_synchronized_budget() -> None:
+        assert synchronize is not None
+        # 失敗した同期は裏でやり直す。 pyfltr: allow-comment(判断の理由)
+        with contextlib.suppress(Exception):
+            await synchronize()
+        await read_again(True)
+
     @app.post("/api/settings")
     async def settings_post() -> quart.Response:
         payload = await quart.request.get_json(silent=True)
@@ -295,18 +311,11 @@ def register_settings_routes(
             raise web_input_error_from(error, next_action=for_error(error, known=known)) from error
         shares_budget = payload.get("key") in config_settings.PAYG_BUDGET_KEYS
         if host and shares_budget and synchronize is not None:
-            # SSH先が共有の設定へ送った値は、同期するまでこのホストの設定に入らない。保存は済んでおり、失敗した同期は
-            # 裏でやり直す。 pyfltr: allow-comment(判断の理由)
-            with contextlib.suppress(Exception):
-                await synchronize()
-        if not host or shares_budget:
-            observations.request("local-settings", invalidate=True)
-            observations.request("budget")
-            observations.request("local-usage", invalidate=True)
-        if shares_budget:
-            for name in await read_thread.run(config_access.remote_hosts):
-                observations.request("settings", name, invalidate=True)
-                observations.request("usage", name, invalidate=True)
+            # SSH先が共有の設定へ送った値は、同期するまでこのホストの設定に入らない。共有先が応答しない時も、済んだ保存の
+            # 応答を待たせない。 pyfltr: allow-comment(判断の理由)
+            app.add_background_task(read_synchronized_budget)
+        elif not host or shares_budget:
+            await read_again(shares_budget)
         if not host and payload.get("key") == "remote_hosts":
             await observations.follow_hosts("settings")
         key, value = payload.get("key"), payload.get("value")

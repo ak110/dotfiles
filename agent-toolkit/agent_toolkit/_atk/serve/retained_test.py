@@ -268,6 +268,37 @@ async def test_the_later_of_two_host_changes_wins(tmp_path: pathlib.Path, monkey
 
 
 @pytest.mark.asyncio
+async def test_a_disconnected_request_still_announces_the_changed_hosts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("new",))
+    app = quart.Quart(__name__)
+    records = app.config["SESSIONS_CONTEXT"] = _context(tmp_path)
+    app.config["PLANS_CONTEXT"] = plans.create_context(root=tmp_path, hostname=records.hostname)
+    store = retained.for_app(app)
+    started, release, announced = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def configure() -> None:
+        started.set()
+        await release.wait()
+
+    async def publish(kind: str, _host: str) -> None:
+        if kind == "hosts":
+            announced.set()
+
+    monkeypatch.setattr(store, "configure", configure)
+    monkeypatch.setattr(store, "publish", publish)
+    request = asyncio.create_task(store.follow_hosts("settings"))
+    await started.wait()
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    release.set()
+    async with asyncio.timeout(5):
+        await announced.wait()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("held", ["list", "search", "failed-search"])
 async def test_a_removed_host_leaves_no_result_of_a_read_in_progress(tmp_path: pathlib.Path, held: str) -> None:
     asked: list[str] = []

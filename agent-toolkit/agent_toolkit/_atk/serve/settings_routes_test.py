@@ -914,7 +914,10 @@ async def test_budget_saved_on_another_host_is_read_again_after_syncing(monkeypa
     monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_options: ({"settings": {}}, None))
     monkeypatch.setattr(config_screen, "settings_snapshot", lambda _home: {"settings": {"budget": shared["local"]}})
 
+    synchronizing = asyncio.Event()
+
     async def synchronize():
+        await synchronizing.wait()
         if not reachable:
             raise OSError("切断")
         shared["local"] = shared["remote"]
@@ -935,6 +938,7 @@ async def test_budget_saved_on_another_host_is_read_again_after_syncing(monkeypa
         finished = [store.get(kind).finished for kind in kinds]
         payload = {"action": "set", "key": "codex_payg_weekly_budget_usd", "value": "20"}
         assert (await app.test_client().post("/api/settings?host=peer", json=payload)).status_code == 200
+        synchronizing.set()
         await asyncio.gather(*(event.wait() for event in finished))
         expected = "20" if reachable else "10"
         assert [store.get(kind).value for kind in kinds[1:]] == [{"budget": expected}] * 2
