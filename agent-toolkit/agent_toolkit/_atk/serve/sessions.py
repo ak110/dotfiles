@@ -129,7 +129,9 @@ async def list_sessions(context: SessionsContext) -> tuple[list[SessionSummary],
         task.add_done_callback(_retrieve_exception)
         state.list_task = task
     entries, warnings = await asyncio.shield(task)
-    return list(entries), list(warnings)
+    # 読んでいる間に外した端末の結果を除く。 pyfltr: allow-comment(判断の理由)
+    hosts = {context.hostname, *context.remote_hosts}
+    return [entry for entry in entries if entry.host in hosts], [item for item in warnings if item["host"] in hosts]
 
 
 async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSessions:
@@ -311,7 +313,12 @@ async def search_sessions(
         return [entry for entry in candidates if entry.path in paths]
 
     results = await asyncio.gather(*(search_host(host, candidates) for host, candidates in by_host.items()))
-    return [entry for matches in results for entry in matches], sorted(denied), retry
+    current = {context.hostname, *context.remote_hosts}
+    return (
+        [entry for matches in results for entry in matches if entry.host in current],
+        sorted(denied & current),
+        {host: paths for host, paths in retry.items() if host in current},
+    )
 
 
 async def session_detail(context: SessionsContext, engine: str, host: str, path: str) -> dict[str, typing.Any]:

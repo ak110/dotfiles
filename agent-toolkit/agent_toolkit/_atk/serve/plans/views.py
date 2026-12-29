@@ -222,7 +222,8 @@ async def search_entries(
         if isinstance(result, RemoteSearchSuperseded):
             return None
         if isinstance(result, PlanFileError) and failures is not None:
-            failures[host] = result.status
+            if host in context.remote_hosts:
+                failures[host] = result.status
             continue
         if isinstance(result, BaseException):
             raise result
@@ -232,10 +233,12 @@ async def search_entries(
             for source_id, path in matched_paths
             for candidate in ((source_id, path), (source_id, listed_plan_path(path)))
         }
+    current = {context.hostname, *context.remote_hosts}
     return [
         entry
         for entry in entries
-        if (entry.source_id, entry.path)
+        if entry.host in current
+        and (entry.source_id, entry.path)
         in (local_matches if entry.host == context.hostname else remote_matches.get(entry.host, set()))
     ]
 

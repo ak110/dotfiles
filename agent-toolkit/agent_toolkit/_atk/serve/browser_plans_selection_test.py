@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import dataclasses
 import functools
+import json
 import os
 import urllib.parse
 from collections.abc import AsyncGenerator
@@ -11,6 +12,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -768,3 +770,28 @@ async def test_late_diagram_keeps_the_reading_position(screen_harness: _ScreenHa
     await page.locator("#preview .diagram-mermaid svg").wait_for(state="attached")
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     assert await page.evaluate(_READING_POSITION) == 2500
+
+
+@pytest.mark.cpu_limit(2.0, reason="端末の追加、接続の失敗、検索の失敗とやり直し、端末の除外を1つの画面で続けて確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_host_removed_by_the_cli_takes_its_failures_away(screen_harness: _ScreenHarness) -> None:
+    async def save(*hosts: str) -> None:
+        config_settings.save_config({"remote_hosts": json.dumps(hosts)})
+        await screen_harness.observations.reread("local-settings", "")
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    notice = page.locator("#update-status")
+    await page.goto(screen_harness.base_url + "/plans")
+    await page.locator("#files .file").first.wait_for()
+    await save("gone")
+    await expect(notice).to_contain_text("goneのレビューの記録を取得できません。")
+    async with page.expect_response(lambda response: "/api/review-records/search?" in response.url and "gone" in response.url):
+        await page.locator("#plans-filter").fill("本文-初回")
+    async with page.expect_response(
+        lambda response: "/api/review-records/search?" in response.url and "gone" not in response.url
+    ):
+        await save()
+    await expect(page.locator("#plans-search-loading")).to_be_hidden()
+    await expect(notice).to_be_hidden()
+    await expect(page.locator("#files .file")).to_have_count(1)

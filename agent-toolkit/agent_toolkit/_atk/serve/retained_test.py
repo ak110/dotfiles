@@ -2,12 +2,14 @@ import asyncio
 import json
 import pathlib
 import subprocess
+import threading
 import types
 import typing
 
 import pytest
 import quart
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.loop import repository_counts
 from agent_toolkit._atk.serve import (
     agent_routes,
@@ -22,6 +24,7 @@ from agent_toolkit._atk.serve import (
     usage_routes,
 )
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
+from agent_toolkit._atk.serve.plans import roots as plans_roots
 from agent_toolkit._atk.serve_config import ServeConfig
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing.serve_sessions_support import _context
@@ -173,32 +176,133 @@ async def test_a_slower_host_change_does_not_bring_back_a_removed_host() -> None
 
 
 @pytest.mark.asyncio
-async def test_changed_hosts_keep_connections_for_unchanged_hosts(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_hosts_changed_by_the_cli_reach_every_screen(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def stay(_self):
         await asyncio.Event().wait()
 
+    async def answer(_host, operation, _args):
+        return json.dumps({"roots": []} if operation == "agents-list" else {"entries": []})
+
+    def save(*hosts: str) -> None:
+        config_settings.save_config({"remote_hosts": json.dumps(hosts)})
+
+    save("zeta", "alpha")
     monkeypatch.setattr(resident_client.ResidentHelperClient, "run", stay)
+    monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", lambda _home: {"settings": {}})
+    monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_options: ({"settings": {}}, None))
     app = quart.Quart(__name__)
-    records = app.config["SESSIONS_CONTEXT"] = _context(tmp_path)
-    documents = app.config["PLANS_CONTEXT"] = plans.create_context(root=tmp_path, hostname=records.hostname)
+    hosts = ("zeta", "alpha")
+    records = _context(tmp_path, remote_hosts=hosts, ssh_runner=answer)
+    documents = plans.create_context(root=tmp_path, hostname=records.hostname, remote_hosts=hosts)
+    app.config.update(SESSIONS_CONTEXT=records, PLANS_CONTEXT=documents)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    agent_routes.register_agent_routes(app, records, None)
     store = retained.for_app(app)
+    del store.sources["catalog"]
     await app.startup()
+    sessions.start_remote_clients(records)
+    plans.start_remote_watchers(documents)
     try:
-        await store.replace_hosts(("zeta", "alpha"))
+        await store.get("local-settings").ready.wait()
         old = [*records.state.tasks, *documents.state.remote_tasks]
         assert [task.get_name() for task in old] == ["zeta", "alpha"] * 2
-        documents.state.remote_files["alpha"] = []
-        await store.replace_hosts(("beta", "zeta"))
-        assert all(task.done() == (task.get_name() == "alpha") for task in old)
+        await sessions.list_sessions(records)
+        documents.state.remote_files["alpha"] = [_plan_entry("alpha")]
+        documents.state.host_status["alpha"] = "disconnected"
+        notices = await plans.subscribe(documents.state)
+
+        save("beta", "zeta")
+        await store.reread("local-settings", "")
+
+        assert records.remote_hosts == tuple(documents.remote_hosts) == ("beta", "zeta")
+        await asyncio.wait([task for task in old if task.get_name() == "alpha"])
+        assert not any(task.done() for task in old if task.get_name() == "zeta")
+        tasks = [*records.state.tasks, *documents.state.remote_tasks]
+        assert sorted(task.get_name() for task in tasks) == ["beta", "beta", "zeta", "zeta"]
         assert set(records.state.clients) == set(documents.state.remote_watchers) == {"beta", "zeta"}
-        assert documents.remote_hosts == ["beta", "zeta"]
-        assert "alpha" not in documents.state.remote_files
+        assert documents.allowed_remote_hosts == {"beta", "zeta"}
+        assert "alpha" not in records.state.remote_lists
+        assert await plans.all_entries(documents) == []
+        client = app.test_client()
+        assert (await (await client.get("/api/agents/hosts")).get_json())["remote"] == ["beta", "zeta"]
+        assert {host for kind, host in store.samples if kind in {"agents-list", "settings"}} == {"beta", "zeta"}
+        sent = [json.loads(await notices.get()) for _ in range(4)]
+        assert {"type": "host-status", "host": "alpha", "status": None} in sent
+        assert {"type": "refresh"} in sent
     finally:
         await sessions.stop_remote_clients(records)
         await plans.stop_remote_watchers(documents)
         await app.shutdown()
+
+
+def _plan_entry(host: str) -> plans_roots.FileEntry:
+    return plans_roots.FileEntry(host, "p.md", "p.md", "", "", 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_the_later_of_two_host_changes_wins(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = ("first",)
+    started, release = threading.Event(), threading.Event()
+
+    def read() -> tuple[str, ...]:
+        hosts = saved
+        if hosts == ("first",):
+            started.set()
+            release.wait()
+        return hosts
+
+    monkeypatch.setattr(config_access, "remote_hosts", read)
+    app = quart.Quart(__name__)
+    records = app.config["SESSIONS_CONTEXT"] = _context(tmp_path)
+    documents = app.config["PLANS_CONTEXT"] = plans.create_context(root=tmp_path, hostname=records.hostname)
+    store = retained.for_app(app)
+    earlier = asyncio.create_task(store.follow_hosts("settings"))
+    await asyncio.to_thread(started.wait)
+    saved = ("second",)
+    later = asyncio.create_task(store.follow_hosts("settings"))
+    if not store._hosts_lock.locked():
+        await later
+    release.set()
+    await asyncio.gather(earlier, later)
+    assert records.remote_hosts == tuple(documents.remote_hosts) == ("second",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", ["list", "search", "failed-search"])
+async def test_a_removed_host_leaves_no_result_of_a_read_in_progress(tmp_path: pathlib.Path, held: str) -> None:
+    asked: list[str] = []
+    release = asyncio.Event()
+
+    async def answer(_host, operation, _args):
+        asked.append(operation)
+        if operation in {held, "search"}:
+            await release.wait()
+        if held == "failed-search" and operation == "search":
+            raise TimeoutError
+        if operation == "search":
+            return json.dumps({"paths": ["/records/one.jsonl", "p.md"]})
+        return json.dumps({"entries": [{"engine": "claude", "path": "/records/one.jsonl"}]})
+
+    app = quart.Quart(__name__)
+    records = app.config["SESSIONS_CONTEXT"] = _context(tmp_path / "home", remote_hosts=["gone"], ssh_runner=answer)
+    documents = app.config["PLANS_CONTEXT"] = plans.create_context(
+        root=tmp_path, hostname=records.hostname, remote_hosts=["gone"], ssh_runner=answer
+    )
+    documents.state.remote_files["gone"] = [_plan_entry("gone")]
+    failures: dict[str, int] = {}
+    listed = asyncio.create_task(sessions.list_sessions(records))
+    if held != "list":
+        await listed
+    searched = asyncio.create_task(sessions.search_sessions(records, "word"))
+    found = asyncio.create_task(plans.search_entries(documents, "word", failures=failures))
+    while asked.count("search") < (1 if held == "list" else 2):
+        await asyncio.sleep(0)
+    await retained.for_app(app).follow_hosts("settings")
+    release.set()
+    if held == "list":
+        assert await listed == ([], [])
+    assert await searched == ([], [], {})
+    assert (await found, failures) == ([], {})
 
 
 @pytest.mark.asyncio
