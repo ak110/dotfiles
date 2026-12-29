@@ -4,7 +4,9 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import replied_wis
+from agent_toolkit import atk
+from agent_toolkit._atk import place
+from agent_toolkit._atk.loop import replied_wis, supervisor_lines
 from agent_toolkit._atk.loop.selection_test import Run, _change, _name
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
@@ -72,6 +74,44 @@ def test_a_reply_after_the_uwi_was_closed_shows_the_same_command(thread: Thread,
 
     thread.answer("答えになっていない")
     assert run("candidates").count(_COMMAND) == 1
+
+
+def test_only_one_host_can_claim_a_reply_before_launch(
+    notes: pathlib.Path, run: Run, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    git_repository.init_repository(notes, initial_branch="main", origin=str(remote), commit_message="キュー")
+    thread = Thread(notes)
+    thread.ask()
+    thread.answer("なぜ？")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    other = tmp_path / "other"
+    git_repository.run_git(tmp_path, "clone", str(remote), str(other))
+    notice = supervisor_lines.item_line({"id": "uwi-a", "uwi_answered": _UWI, "target_repo": "github.com/example/foo"})
+    for guidance in (notice, run("candidates")):
+        before, launch, after = guidance.partition(_COMMAND)
+        assert launch and f"`atk wi start-processing {_UWI}`" in before
+        assert f"`atk wi return-to-inbox {_UWI}`" in after
+
+    def execute(host: pathlib.Path, session: str, action: str) -> int:
+        monkeypatch.setattr(place, "current", lambda: place.Place(host.name))
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(host))
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+        monkeypatch.setenv("CLAUDECODE", "1")
+        with pytest.raises(SystemExit) as result:
+            atk.main(["wi", action, _UWI, "--target-repo", "github.com/example/foo"], home=tmp_path)
+        return int(result.value.code or 0)
+
+    assert execute(notes, "sup", "start-processing") == 0
+    assert "state: inbox" in Thread(other).text
+    assert execute(other, "second", "start-processing") != 0
+    assert "この会話はその所有を持たない" in capsys.readouterr().err
+    assert execute(notes, "sup", "return-to-inbox") == 0
+    assert "state: inbox" in thread.text and _COMMAND in run("candidates")
+    assert execute(other, "second", "start-processing") == 0
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "second")
+    assert execute(other, "reply", "start-processing") == 0
+    assert lease.current_leases(other, [_UWI])[_UWI].session == "reply"
 
 
 @pytest.mark.parametrize("ending", ["processing", "released"])
@@ -162,6 +202,7 @@ def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Pa
     heading = f"対象: {written}\n"
     first = run("candidates")
     assert heading in first and first.count(f"--role {user_utterance.ROLE} --param 発話='WI <ファイル名>'") == 1
+    assert "atk wi start-processing" not in first.partition(heading)[2].splitlines()[0]
     assert "ユーザーが直接書いた" not in run("candidates")
     _change(notes, written, "本文", "まだ直っていない")
     assert heading in run("candidates")
