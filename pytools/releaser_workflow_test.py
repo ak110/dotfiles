@@ -39,6 +39,16 @@ def _mock_gh_read_entry(monkeypatch):
 
 @pytest.mark.usefixtures("_mock_gh_read_entry")
 class TestGhReadPolicy:
+    @pytest.mark.parametrize("output", ["", "invalid", None])
+    def test_workflow_name_falls_back_on_read_error(self, output: str | None) -> None:
+        with patch.object(releaser, "run_with_timeout") as run:
+            if output is None:
+                run.side_effect = subprocess.TimeoutExpired("gh", 10)
+            else:
+                run.return_value = subprocess.CompletedProcess(["gh"], 0, output, "")
+            assert releaser._get_release_workflow_name(_TARGET) == "release.yaml"
+            assert run.call_args.kwargs["timeout"] > 0
+
     @pytest.mark.parametrize(
         "stderr",
         [
