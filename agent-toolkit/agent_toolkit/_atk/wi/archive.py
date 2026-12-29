@@ -28,10 +28,10 @@ def in_range(item: Record, since: datetime.datetime | None, until: datetime.date
     return (since is None or since <= stamp) and (until is None or stamp < until)
 
 
-def bodies(notes: Path, items: dict[str, Record]) -> dict[str, str]:
+def bodies(notes: Path, items: dict[str, Record], *, local_only: bool = False) -> dict[str, str]:
     result = {}
     for batch in itertools.batched(items.items(), 256, strict=False):
-        result.update(_read_batch(notes, dict(batch)))
+        result.update(_read_batch(notes, dict(batch), local_only=local_only))
     return result
 
 
@@ -51,10 +51,10 @@ def _try_read_batch(notes: Path, items: dict[str, Record], queries: bytes) -> tu
     return result, None
 
 
-def _read_batch(notes: Path, items: dict[str, Record]) -> dict[str, str]:
+def _read_batch(notes: Path, items: dict[str, Record], *, local_only: bool) -> dict[str, str]:
     queries = "".join(f"{item.blob}\n" for item in items.values()).encode()
     result, missing = _try_read_batch(notes, items, queries)
-    if missing is not None and unshallow(notes):
+    if missing is not None and not local_only and unshallow(notes):
         result, missing = _try_read_batch(notes, items, queries)
     if missing is not None:
         name, item = missing

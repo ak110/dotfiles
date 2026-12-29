@@ -350,28 +350,12 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             },
         )
 
-    @app.get("/api/request-thread/<filename>")
-    async def request_thread_view(filename: str) -> quart.Response:
-        from agent_toolkit._atk.serve import uwi_thread_view
-        from agent_toolkit._atk.wi import request_thread
+    @app.get("/api/wi-origins")
+    async def origin_requests() -> quart.Response:
+        from agent_toolkit._atk.serve import wi_origins
 
-        def history() -> list[dict[str, object]]:
-            result: list[dict[str, object]] = []
-            render = _wi_operations.MARKDOWN.render
-            for item in request_thread.sections_for(ops.private_notes, filename, omit_current=True):
-                html = uwi_thread_view.render_html(item.thread, render, closed=True) if item.thread else render(item.body)
-                files = []
-                if item.name and "attachment:" in html:
-                    for path in attachments.paths(ops.private_notes, item.name):
-                        image = (
-                            path.stat().st_size <= attachments.SCREEN_LIMITS["file"]
-                            and attachments.raster_type(path.read_bytes()) is not None
-                        )
-                        files.append({"name": path.name, "image": image})
-                result.append({"title": item.title, "html": html, "filename": item.name, "attachments": files})
-            return result
-
-        return quart.jsonify(sections=await workers.run(history))
+        names = quart.request.args.getlist("parent")
+        return quart.jsonify(await workers.run(wi_origins.read, ops.private_notes, names))
 
     @app.get("/api/entries/<state_name>/<filename>")
     async def detail(state_name: str, filename: str) -> quart.Response:

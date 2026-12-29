@@ -65,6 +65,7 @@ export function renderMetadata(entry, metadata) {
   for (const item of items) {
     const key = item.key;
     if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
+    if (key?.type === 'str' && key.value === 'origin_awi' && entry.origin_parents?.length) continue;
     if (entry.source === 'process-loop' && key?.type === 'str' &&
         ['proposal_id', 'proposal_fingerprint'].includes(key.value)) continue;
     appendMetadataItem(shown, formatMetadataKey(key), item.value, entry);

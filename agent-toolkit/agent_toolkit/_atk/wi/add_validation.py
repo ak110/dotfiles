@@ -440,7 +440,7 @@ def _validate_add_entries(
 
 
 _QUESTION_FILE_NEXT_ACTION = (
-    "質問は`atk wi add --type=uwi --question-file <JSON>`で、問い（question）、選択肢（choices）、"
+    "質問は`atk wi add --type=uwi --from-wi <元のWI名かnone> --question-file <JSON>`で、問い（question）、選択肢（choices）、"
     "判断に要る背景・理由・確かめる手順（body）を1つのJSONに書いて投入する"
     "（書き方は`agent-toolkit:draft-wi/references/draft-uwi.md`）"
 )

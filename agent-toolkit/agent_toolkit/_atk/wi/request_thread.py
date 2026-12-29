@@ -60,7 +60,7 @@ class Section(NamedTuple):
     thread: uwi_thread.Thread | None = None
 
 
-def sections_for(notes: Path, name: str, *, omit_current: bool = False) -> list[Section]:
+def sections_for(notes: Path, name: str) -> list[Section]:
     with sync.repo_lock(notes):
         rows, roots, incomplete = _snapshot(notes, name)
     sections: list[Section] = []
@@ -74,14 +74,10 @@ def sections_for(notes: Path, name: str, *, omit_current: bool = False) -> list[
             unchanged = versions[-1].partition("\n")[2] == body.strip()
             for index, version in enumerate(versions):
                 heading, _, original = version.partition("\n")
-                if omit_current and name == path.name and original == body.strip():
-                    continue
                 status = f" · {turn}" if unchanged and index == len(versions) - 1 else ""
                 sections.append(Section(path.name, f"元のAWI: {path.name} · {heading}{status}", original))
             if unchanged:
                 continue
-        if omit_current and path.name == name:
-            continue
         thread = uwi_thread.parse_or_none(body) if kind == "uwi" else None
         sections.append(Section(path.name, f"{(kind or 'WI').upper()} {path.name} · {turn}", body.strip(), thread))
     return sections
