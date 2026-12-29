@@ -205,6 +205,33 @@ def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_s
     assert bool(read_state(_SESSION).get("notice_fingerprints")) is can_save
 
 
+@pytest.mark.parametrize("condition", ["disk-full", "saved"])
+def test_user_copy_does_not_confirm_model_delivery(
+    condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(output_budget, "HOOK_CONTEXT_CHARS", 400)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "0")
+    body = "原" * (output_budget.NOTICE_BODY_CHARS + 1)
+
+    def handler(_payload: str) -> int:
+        text = notice.formatter("fixture")(body)
+        notice.emit_response({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}})
+        return 0
+
+    monkeypatch.setattr(user_prompt_submit, "main", handler)
+    result = _run_hook_in_process("user_prompt_submit", build_hook_input("UserPromptSubmit", session_id=_SESSION))
+    assert result.returncode == 0 and not result.stderr
+    response = json.loads(result.stdout)
+    assert body in response["systemMessage"]
+    context = response["hookSpecificOutput"]["additionalContext"]
+    if condition == "disk-full":
+        assert "保存できなかった" in context and "原" * 10 not in context and not list(spill.glob("*.md"))
+    else:
+        assert _read_reference(context) == response["systemMessage"]
+    assert bool(read_state(_SESSION).get("notice_fingerprints")) is (condition == "saved")
+
+
 @pytest.mark.parametrize(
     ("subcommand", "payload", "max_chars"),
     [

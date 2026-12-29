@@ -115,6 +115,8 @@ def main(argv: list[str]) -> int:
 
     if argv[0] != "session_activity":
         _record_activity(payload, returncode=2 if argv[0] in {"stop", "subagent_stop_advisor"} else 0)
+    if argv[0] == "antigravity" and len(argv) == 2 and isinstance(payload, dict):
+        payload["hook_event_name"] = argv[1]
     try:
         module = importlib.import_module(f"agent_toolkit._hooks.{argv[0]}")
     except Exception as exc:  # noqa: BLE001 -- 読込障害でも操作を継続する
@@ -302,6 +304,7 @@ def _invoke_module(
         response = response if response is not None else {}
         _append_warning(response, warning_event, warning)
         raw = json.dumps(response, ensure_ascii=False)
+    original_system_message = response.get("systemMessage") if response is not None else None
     changed = False
     if response is not None:
         with contextlib.suppress(Exception):
@@ -320,11 +323,10 @@ def _invoke_module(
             logging.getLogger(__name__).error("フックの応答を標準出力へ書き出せません: %s", exc)
             return 1
         if response is not None:
-            system_message = response.get("systemMessage")
             with contextlib.suppress(Exception):
                 _notice.record_delivery(_notice.output_text(response))
-                if isinstance(system_message, str):
-                    _notice.record_delivery(system_message)
+                if isinstance(original_system_message, str):
+                    _notice.record_delivery(original_system_message)
     if argv[0] in {"stop", "subagent_stop_advisor"}:
         _record_activity(payload, output=raw, returncode=result)
     timing.record(
