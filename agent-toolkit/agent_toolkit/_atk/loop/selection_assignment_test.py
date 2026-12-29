@@ -14,7 +14,7 @@ from agent_toolkit._atk.loop.selection_test import _run as _run
 from agent_toolkit._atk.loop.surplus_test import _observe
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.wi import assignments, listing_candidates
-from agent_toolkit._common import usage_settings
+from agent_toolkit._common import antigravity_cli, usage_observation, usage_settings
 from agent_toolkit._plan import selection as plan_selection
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _write_awi_file
@@ -288,6 +288,83 @@ def test_codex_improvements_run_alongside_ordinary_wis_even_with_a_low_reset_pro
         atk.main(["status", "--json"], home=tmp_path)
     found = [row["engine"] for row in json.loads(capsys.readouterr().out)["attention"] if row["kind"] == "surplus_idle"]
     assert found == ([] if draining else ["codex"])
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+def test_gemini_recent_slowdown_shows_in_table_and_status_without_surplus_idle(
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_k: [("agy", "gemini-4-neon", "medium")])
+    now = time.time()
+    resets_at = now + 6.4 * 3600
+    group = "gemini-neon,gemini-helium"
+    usage_observation.observe(
+        [
+            usage_observation.QuotaWindow(
+                "agy",
+                antigravity_cli.USAGE_ACCOUNT,
+                "gemini-weekly",
+                91.8,
+                resets_at,
+                now - 4200,
+                duration_seconds=7 * 86400,
+                group=group,
+            ),
+            usage_observation.QuotaWindow(
+                "agy",
+                antigravity_cli.USAGE_ACCOUNT,
+                "gemini-weekly",
+                92.0,
+                resets_at,
+                now - 60,
+                duration_seconds=7 * 86400,
+                group=group,
+            ),
+            usage_observation.QuotaWindow(
+                "agy",
+                antigravity_cli.USAGE_ACCOUNT,
+                "gemini-5h",
+                65.0,
+                now + 3600,
+                now - 60,
+                duration_seconds=18000.0,
+                group=group,
+            ),
+        ]
+    )
+    git_repository.init_repository(notes, initial_branch="main")
+    git_repository.commit_all(notes, "queue")
+
+    table = run("candidates")
+    assert "直近の速さだと" in table and "--subscription-only agy" in table
+    status = run("status", "--local")
+    assert "直近の速さだと" in status and "余る見込みの枠: なし" not in status
+    with pytest.raises(SystemExit):
+        atk.main(["status", "--json"], home=tmp_path)
+    found = [row["engine"] for row in json.loads(capsys.readouterr().out)["attention"] if row["kind"] == "surplus_idle"]
+    assert found == [], "一時的な減速だけで待機中のオーケストレーターを起こさない"
+
+    usage_observation.observe(
+        [
+            usage_observation.QuotaWindow(
+                "agy",
+                antigravity_cli.USAGE_ACCOUNT,
+                "gemini-weekly",
+                94.5,
+                resets_at,
+                now,
+                duration_seconds=7 * 86400,
+                group=group,
+            )
+        ]
+    )
+    assert "--subscription-only agy" not in run("candidates")
+    assert "余る見込みの枠: なし" in run("status", "--local")
 
 
 def test_a_wi_entrusted_to_another_place_returns_at_the_next_check_and_stays(

@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import tempfile
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._common import antigravity_cli, codex_models, model_catalog, next_action, process_tree, runtime_environment
+from agent_toolkit._common import (
+    antigravity_cli,
+    codex_models,
+    model_catalog,
+    next_action,
+    process_tree,
+    runtime_environment,
+    stdio_rpc,
+)
 
 ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 _CLAUDE_ALIASES = frozenset({"opus", "sonnet", "haiku", "fable"})
@@ -36,16 +46,59 @@ def catalog_levels(model: str, catalog: Iterable[Mapping[str, Any]]) -> tuple[st
     raise ValueError(f"model/listにモデル{model}が無い")
 
 
-def fetch_agy_models(key: str = "") -> model_catalog.Catalog:
-    environment = antigravity_cli.launch_environment(runtime_environment.environment())
-    if key:
-        environment["GEMINI_API_KEY"] = key
+def _agy_executable(environment: Mapping[str, str]) -> str:
     try:
-        executable = antigravity_cli.binary(environment)
+        return antigravity_cli.binary(environment)
     except FileNotFoundError as error:
         raise next_action.ActionableError(
             "agyがPATHに見つからない", next_action="Antigravity CLIを導入し、`agy models`で一覧を確認する"
         ) from error
+
+
+def fetch_agy_api_key_models(key: str) -> model_catalog.Catalog:
+    """`agy models`は`GEMINI_API_KEY`を使わずログイン中のサブスクリプションの一覧を返すため、起動と同じACPから取る。
+    `session/new`は生成を要求しないが、ホームに会話のファイルを残すので、一時的なホームで開く（agy 1.6.5）。
+    pyfltr: allow-comment(外部制約)
+    """
+    environment = antigravity_cli.launch_environment(runtime_environment.environment())
+    executable = _agy_executable(environment)
+    with tempfile.TemporaryDirectory(prefix="agy-models-", ignore_cleanup_errors=True) as home:
+        environment.update({"HOME": home, "USERPROFILE": home, "GEMINI_API_KEY": key, antigravity_cli.AUTO_UPDATE_ENV: "true"})
+        try:
+            session = asyncio.run(_open_agy_session(executable, home, environment))
+        except ValueError:
+            # 診断の原文にはキーが入る場合があるため、失敗したことだけを伝える。 pyfltr: allow-comment(判断の理由)
+            raise next_action.ActionableError(
+                "Gemini APIキーの接続のモデル一覧を取得できない",
+                next_action="このホストの端末で`agy acp`を実行し、起動できなければ表示された原因を直す",
+            ) from None
+    models = session.get("models")
+    available = models.get("availableModels") if isinstance(models, dict) else None
+    return _agy_catalog(
+        item["modelId"]
+        for item in (available if isinstance(available, list) else ())
+        if isinstance(item, dict) and isinstance(item.get("modelId"), str)
+    )
+
+
+async def _open_agy_session(executable: str, cwd: str, environment: dict[str, str]) -> dict[str, Any]:
+    async with stdio_rpc.connect(
+        "Antigravity ACP",
+        [executable, "acp"],
+        context="agy acp session/new",
+        cwd=cwd,
+        environment=environment,
+        envelope={"jsonrpc": "2.0"},
+        creationflags=antigravity_cli.CAPTURED_CREATIONFLAGS,
+    ) as client:
+        await client.request("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+        await client.request("authenticate", {"methodId": antigravity_cli.API_KEY_AUTH})
+        return await client.request("session/new", {"cwd": cwd, "mcpServers": []})
+
+
+def fetch_agy_models() -> model_catalog.Catalog:
+    environment = antigravity_cli.launch_environment(runtime_environment.environment())
+    executable = _agy_executable(environment)
     result = process_tree.run_with_timeout(
         [executable, "models"],
         env=environment,
@@ -67,12 +120,16 @@ def fetch_agy_models(key: str = "") -> model_catalog.Catalog:
                 else "このホストで`agy models`を実行し、表示された原因を直す"
             ),
         )
+    rows = (line.strip().partition("\t") for line in result.stdout.splitlines())
+    return _agy_catalog(slug for slug, tab, _label in rows if tab)
+
+
+def _agy_catalog(slugs: Iterable[str]) -> model_catalog.Catalog:
     models: model_catalog.Catalog = {}
     # agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日
     # pyfltr: allow-comment(判断の理由)
-    for line in result.stdout.splitlines():
-        slug, tab, _label = line.strip().partition("\t")
-        if not tab or not slug or any(character.isspace() for character in slug):
+    for slug in slugs:
+        if not slug or any(character.isspace() for character in slug):
             continue
         name, _, level = slug.rpartition("-")
         if name and level in ORDER:

@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 import pathlib
+import shutil
 import sys
 from collections.abc import Generator
 from typing import Any
@@ -20,6 +21,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     launch_requests_preflight,
     mcp_tools,
+    plugin_root,
     runner,
 )
 from agent_toolkit._atk import claude_connection
@@ -143,6 +145,28 @@ async def test_claude_sdk_child_receives_caller_project_environment(
         "UV_PROJECT_ENVIRONMENT": user,
         **dict.fromkeys(_OBSERVED[1:]),
     }
+
+
+@pytest.mark.parametrize("retained_behind", [False, True], ids=["retained-absent", "retained-behind"])
+def test_cli_turn_child_resolves_the_retained_atk(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, retained_behind: bool
+) -> None:
+    stale = tmp_path / "claude-plugin-input-x" / "agent-toolkit" / "scripts"
+    stale.mkdir(parents=True)
+    for name in ("atk", "atk.cmd"):
+        (stale / name).write_text("", encoding="utf-8")
+        (stale / name).chmod(0o755)
+    retained = plugin_root.SERVER_PLUGIN_ROOT
+    entries = [str(stale), *([str(retained / "scripts")] if retained_behind else [])]
+    monkeypatch.setenv("PATH", os.pathsep.join([*entries, os.environ["PATH"]]))
+    monkeypatch.delenv(delegated_session.PLUGIN_ROOT_ENV, raising=False)
+
+    env = cli_turn._child_env(None, "")
+
+    resolved = shutil.which("atk", path=env["PATH"])
+    assert resolved is not None
+    assert pathlib.Path(resolved).parent == retained / "scripts"
+    assert env[delegated_session.PLUGIN_ROOT_ENV] == str(retained)
 
 
 def _exec_prompt(role: str) -> str:

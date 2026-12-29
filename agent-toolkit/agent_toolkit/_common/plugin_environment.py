@@ -323,11 +323,17 @@ def _record_source(root: Path, target: Path) -> None:
 
 
 def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str]:
+    """`root`の`atk`が最初に解決される環境を返す。
+
+    起動元の`PATH`には、消えうる一時ディレクトリや旧バージョンの`scripts`が積まれている。
+    `root`の`scripts`が後ろにあっても、先頭へ移して旧い`atk`の実行を防ぐ。
+    pyfltr: allow-comment(判断の理由)
+    """
     result = dict(environment)
     scripts = str(root.resolve() / "scripts")
     path = result.get("PATH", "")
-    if scripts not in path.split(os.pathsep):
-        result["PATH"] = scripts + (os.pathsep + path if path else "")
+    entries = [entry for entry in path.split(os.pathsep) if entry != scripts] if path else []
+    result["PATH"] = os.pathsep.join([scripts, *entries])
     result[RUNTIME_DATA_ENV] = str(runtime_data(environment))
     return result
 

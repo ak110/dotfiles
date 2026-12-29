@@ -37,7 +37,6 @@ from agent_toolkit._atk import (
 from agent_toolkit._common import (
     antigravity_cli,
     connection_limit,
-    effort,
     model_catalog,
     payg_budget,
     payg_spending,
@@ -65,19 +64,32 @@ import os
 import sys
 import time
 
-if sys.argv[1:] != ["acp", "--dangerously-skip-permissions"]:
+if sys.argv[1:] == ["models"]:
+    # 実機の`agy models`は、`GEMINI_API_KEY`があってもサブスクリプションの一覧を返す（agy 1.6.5）。
+    print("Fetching available models...")
+    print("gemini-4-neon-medium\\tGemini Neon (Medium)")
+    print("gemini-helium-medium\\tGemini Helium (Medium)")
+    sys.exit()
+if sys.argv[1:] not in (["acp"], ["acp", "--dangerously-skip-permissions"]):
     print("Usage: agy acp [flags]")
     sys.exit(1)
 api = False
+api_models = ["gemini-4-neon", "gemini-4-argon"]
 identifier = "conv-" + str(os.getpid())
 methods = [{{"id": "oauth-personal"}}, {{"id": "gemini-api-key"}}]
 capabilities = {{"loadSession": True}}
 initialized = {{"protocolVersion": 1, "authMethods": methods, "agentCapabilities": capabilities}}
 replies = {{"initialize": initialized, "session/load": {{}}, "session/new": {{"sessionId": identifier}}}}
+replies["session/new"]["models"] = {{"availableModels": [{{"modelId": name + "-medium"}} for name in api_models]}}
 for line in sys.stdin:
     request = json.loads(line)
     if request["method"] == "authenticate":
         api = request["params"] == {{"methodId": "gemini-api-key"}}
+    if request["method"] == "session/set_config_option" and api and request["params"]["configId"] == "model":
+        if request["params"]["value"] not in api_models:
+            error = {{"code": -32602, "message": "Unknown model ID: " + request["params"]["value"]}}
+            print(json.dumps({{"jsonrpc": "2.0", "id": request["id"], "error": error}}), flush=True)
+            continue
     if request["method"] in ("session/new", "session/load"):
         with open({ledger!r}, "a", encoding="utf-8") as ledger:
             record = {{"api": api, "key": os.environ.get("GEMINI_API_KEY"), "argv": sys.argv[1:]}}
@@ -314,21 +326,32 @@ async def test_configured_gemini_starts_on_the_first_connection_that_can_use_it(
     assert (session.gemini_connection or "subscription", session.status) == (expected, "completed"), session.error
 
 
+@pytest.mark.parametrize("stage", ["execute", "agy:gemini-helium/medium"])
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_model_missing_from_a_freshly_fetched_credits_list_starts_on_the_subscription(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+async def test_model_the_api_key_cannot_use_starts_on_the_subscription_even_after_the_list_is_refetched(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     cached = model_catalog.cached
-    _Agy(tmp_path, monkeypatch)
+    agy = _Agy(tmp_path, monkeypatch)
     monkeypatch.setattr(model_catalog, "cached", cached)
     monkeypatch.setattr(config_resolution, "agy_payg_ready", lambda _model: False)
-    monkeypatch.setattr(effort, "fetch_agy_models", lambda key=None: {"other" if key else _GEMINI[1]: ["medium"]})
     _register_key()
-    _use_candidates(monkeypatch, "user", "agy:gemini-4-neon/medium")
+    _use_candidates(monkeypatch, "user", "agy:gemini-helium/medium")
+    now = time.time()
     async with _manager() as manager:
+        for elapsed in (0, 3601):
+            monkeypatch.setattr(time, "time", lambda elapsed=elapsed: now + elapsed)
+            session = await _finished(manager, await manager.start(stage, "作業", str(tmp_path)))
+            assert (session.model, session.gemini_connection, session.status) == ("gemini-helium", None, "completed")
+        _use_candidates(monkeypatch, "user", "agy:gemini-4-neon/medium")
         session = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
-    assert (session.engine, session.gemini_connection, session.status) == ("agy", None, "completed")
+        assert (session.model, session.gemini_connection, session.status) == ("gemini-4-neon", "credits", "completed")
+    assert [launch["api"] for launch in agy.launches() if len(launch["argv"]) > 1] == [False, False, True]
+    assert config_stage_models.connection_catalog("agy", "credits", fetch=False) == {
+        "gemini-4-neon": ["medium"],
+        "gemini-4-argon": ["medium"],
+    }
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

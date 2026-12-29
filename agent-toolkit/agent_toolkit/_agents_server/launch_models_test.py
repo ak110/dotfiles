@@ -165,30 +165,6 @@ def test_model_specific_signal_required():
     )
 
 
-def test_gemini_catalog_scoped_to_key_and_separate_from_subscription(monkeypatch):
-    import subprocess
-
-    from agent_toolkit._common import effort
-
-    calls = []
-
-    def run(command, **kwargs):
-        key = kwargs["env"].get("GEMINI_API_KEY")
-        calls.append(key)
-        name = "gemini-4-hydrogen" if key == "first" else "gemini-4-neon"
-        return subprocess.CompletedProcess(command, 0, stdout=f"{name}-medium\tGemini")
-
-    monkeypatch.setattr(effort.process_tree, "run_with_timeout", run)
-    monkeypatch.setattr(effort.antigravity_cli, "binary", lambda env: "agy")
-    monkeypatch.setenv("GEMINI_API_KEY", "inherited")
-    monkeypatch.setattr(config_stage_models, "reference", lambda engine, kind: "first")
-    assert config_stage_models.connection_catalog("agy", "credits", fetch=True) == {"gemini-4-hydrogen": ["medium"]}
-    assert config_stage_models.connection_catalog("agy", "subscription", fetch=True) == {"gemini-4-neon": ["medium"]}
-    monkeypatch.setattr(config_stage_models, "reference", lambda engine, kind: "second")
-    assert config_stage_models.connection_catalog("agy", "credits", fetch=True) == {"gemini-4-neon": ["medium"]}
-    assert calls == ["first", None, "second"]
-
-
 @pytest.mark.asyncio
 async def test_rejected_claude_uses_next_default_before_other_product(monkeypatch, tmp_path):
     class Backend(FakeBackend):
