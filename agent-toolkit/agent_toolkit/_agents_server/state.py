@@ -110,6 +110,11 @@ class LiveTask:
     waits_for_children: bool = False
 
 
+def cancelled_by_resume_stop(error: BaseException) -> bool:
+    resume = turn_state.AUTO_RESUME.get()
+    return isinstance(error, asyncio.CancelledError) and resume is not None and resume.cancelled
+
+
 def finish_unowned_start(
     initialized: asyncio.Future[SessionState],
     turn_seq: int,
@@ -120,6 +125,8 @@ def finish_unowned_start(
     if initialized.done() and not initialized.cancelled() and initialized.exception() is None:
         session = initialized.result()
     if session is None or session.turn_seq != turn_seq or session.turn_completed or session.terminal:
+        return False
+    if cancelled_by_resume_stop(error):
         return False
     session.clear_hold()
     session.status = "failed"

@@ -59,6 +59,7 @@ async def deliver_refresh(state: SessionsState) -> None:
 
 
 async def deliver_record(state: SessionsState, host: str, engine: str, path: str) -> None:
+    state.list_task = None
     payload = json.dumps(
         {"type": session_watch.RECORD_TYPE, "host": host, "engine": engine, "path": path},
         ensure_ascii=False,

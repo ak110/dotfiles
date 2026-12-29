@@ -9,7 +9,7 @@ from pathlib import Path
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import plugin_environment, plugin_manifest, published_distribution
 
-from pytools._internal import common, post_apply_outcome
+from pytools._internal import common, local_plugin_release, post_apply_outcome, setup_agy_cli
 
 PLUGIN_DIRECTORY = "agent-toolkit-agy"
 PLUGIN_NAMES = ("agent-toolkit", "agent-basics")
@@ -224,16 +224,23 @@ def sync(root: Path, plugin_name: str = "agent-toolkit") -> bool:
 
 
 def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApplyOutcome:
-    if common.resolve_executable("agy") is None:
+    if not setup_agy_cli.is_installed() and common.resolve_executable("agy") is None:
         return post_apply_outcome.PostApplyOutcome()
     root = common.find_dotfiles_root()
     if root is None:
         raise FileNotFoundError("Antigravityプラグインの生成元を解決できません")
+    release = local_plugin_release.local_release(root)
+    if release is None:
+        return post_apply_outcome.PostApplyOutcome()
+    registry = Path.home() / ".gemini/config/plugins.json"
+    return _install(root.resolve(), release.resolve(), plugins, registry)
+
+
+def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Path) -> post_apply_outcome.PostApplyOutcome:
     changed = False
     for plugin_name in plugins:
         if sync(root, plugin_name):
             changed = True
-    registry = Path.home() / ".gemini/config/plugins.json"
     source, value = common.read_settings(registry)
     original = copy.deepcopy(value)
     if not isinstance(value.get("entries", []), list):
@@ -241,14 +248,16 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
     entries = value.setdefault("entries", [])
     selected = [plugin_directory(name) for name in plugins]
     managed = {plugin_directory(name) for name in PLUGIN_NAMES}
-    selected_path = str(root.resolve())
+    selected_path = str(root)
+    releases = checkout / local_plugin_release.LOCAL_MARKETPLACE / local_plugin_release.LOCAL_RELEASES
     previous = next(
         (
             item
             for item in entries
             if isinstance(item, dict)
             and set(item) == {"path", "include_only"}
-            and item["path"] == selected_path
+            and isinstance(item["path"], str)
+            and (Path(item["path"]) == checkout or Path(item["path"]).parent == releases)
             and isinstance(item["include_only"], list)
             and all(isinstance(name, str) and name in managed for name in item["include_only"])
         ),
@@ -259,6 +268,7 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
         "path": selected_path,
         "include_only": [plugin_directory(name) for name in PLUGIN_NAMES if plugin_directory(name) in names],
     }
+    local_plugin_release.record_registration_target(root, registry)
     if previous != entry:
         if previous is None:
             entries.append(entry)

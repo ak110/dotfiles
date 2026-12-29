@@ -9,7 +9,6 @@ import dataclasses
 import json
 import logging
 import pathlib
-import shutil
 import subprocess
 import time
 import typing
@@ -19,7 +18,7 @@ from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import report_history
 from agent_toolkit._atk.loop_state import orchestrator_identity, place_status, state_file
-lazy from agent_toolkit._atk.serve import process_loop_transcript, sessions_remote
+lazy from agent_toolkit._atk.serve import process_loop_intervene, process_loop_transcript, sessions_remote
 lazy from agent_toolkit._atk.serve.sessions_models import SessionsContext
 lazy from agent_toolkit._common import host_homes
 lazy from agent_toolkit._common.process_tree import run_with_timeout
@@ -167,10 +166,7 @@ def _position(value: object) -> tuple[int, int, int] | None:
 
 
 def _collect(at: float | None, previous: object) -> dict[str, typing.Any]:
-    atk = shutil.which("atk")
-    if atk is None:
-        raise OSError("ヘルパーのホストのPATHにatkが無いため、process-loopの集計を読めない")
-    command = [atk, "wi", "process-loop", "status", "--json"]
+    command = process_loop_intervene.atk_command("wi", "process-loop", "status", "--json")
     if at is not None:
         command += ["--at", str(at)]
     if previous is not None:

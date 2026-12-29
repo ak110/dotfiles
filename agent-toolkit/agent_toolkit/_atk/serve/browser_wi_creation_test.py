@@ -25,7 +25,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _open_detail_more_if_needed,
@@ -538,12 +538,17 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
 
 
 @routed_responses
+@pytest.mark.parametrize("interruption", ["shutdown", "connection"])
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.usefixtures("registered_create_targets")
-async def test_create_interrupted_by_shutdown_does_not_claim_failure(browser_harness: _BrowserHarness) -> None:
+async def test_create_interrupted_by_shutdown_does_not_claim_failure(
+    browser_harness: _BrowserHarness, interruption: str
+) -> None:
     page = browser_harness.page
     expect = playwright.async_api.expect
+    await page.clock.install()
     await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
     await _wait_create_candidates(page)
 
     async def interrupt(route: playwright.async_api.Route) -> None:
@@ -553,19 +558,36 @@ async def test_create_interrupted_by_shutdown_does_not_claim_failure(browser_har
         else:
             await route.continue_()
 
-    await page.route("**/api/entries", interrupt)
+    if interruption == "shutdown":
+        await page.route("**/api/entries", interrupt)
+    else:
+        await lose_answers(page, "**/api/entries", SEND_ATTEMPTS)
     await page.get_by_role("button", name="新規追加").click()
     dialog = page.get_by_role("dialog", name="新規追加")
     await dialog.locator("#create-content").fill("# 停止と重なった要望")
     await dialog.locator("#create-target").select_option("github.com/example/repo")
-    await dialog.get_by_role("button", name="追加", exact=True).click()
+    submit = dialog.get_by_role("button", name="追加", exact=True)
+    await submit.click()
     alert = dialog.locator("#create-alert")
-    await expect(alert).to_contain_text("終わっている場合があります")
-    await expect(alert).to_contain_text("最新の内容を確かめ")
+    if interruption == "shutdown":
+        await expect(alert).to_contain_text("終わっている場合があります")
+        await expect(alert).to_contain_text("最新の内容を確かめ")
+        await page.unroute("**/api/entries", interrupt)
+    else:
+        await wait_out_resends(page, alert, "確かめられません")
     await expect(alert).not_to_contain_text("できませんでした")
     await expect(dialog.locator("#create-content")).to_have_value("# 停止と重なった要望")
-    saved = [path for path in browser_harness.root.glob("20*/*/*.md") if "停止と重なった要望".encode() in path.read_bytes()]
-    assert len(saved) == 1
+
+    def saved() -> list[pathlib.Path]:
+        return [path for path in browser_harness.root.glob("20*/*/*.md") if "停止と重なった要望".encode() in path.read_bytes()]
+
+    (first,) = saved()
+    await browser_harness.restart()
+    async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/entries")) as resent:
+        await submit.press("Enter")
+    assert (await resent.value).status == 409
+    await expect(alert).to_contain_text("再起動したため")
+    assert saved() == [first]
 
 
 @pytest.mark.asyncio(loop_scope="session")

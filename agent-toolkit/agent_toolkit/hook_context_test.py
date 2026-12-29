@@ -108,7 +108,8 @@ def test_codex_final_context_spills_whole_notices_and_carries_receipts(monkeypat
         repeated = _run_hook_in_process("pretooluse", payload)
         specific = json.loads(repeated.stdout)["hookSpecificOutput"]
         assert specific["permissionDecision"] == "deny"
-        assert not specific.get("additionalContext")
+        assert specific["additionalContext"] == context
+        assert saved.read_text(encoding="utf-8") == full
 
 
 @pytest.mark.parametrize(

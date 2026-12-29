@@ -47,9 +47,12 @@ def _needs_user_approval(payload_text: str) -> bool:
         return False
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return isinstance(command, str) and bool(
-        setting_changes.unapproved(setting_changes.protected_changes(command, powershell=payload["tool_name"] == "PowerShell"))
-    )
+    if not isinstance(command, str):
+        return False
+    powershell = payload["tool_name"] == "PowerShell"
+    if command.startswith(setting_changes.confirmation_prefix(powershell=powershell)):
+        return True
+    return bool(setting_changes.unapproved(setting_changes.protected_changes(command, powershell=powershell)))
 
 
 def _record(payload_text: str) -> None:

@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_connected,
     _wait_screen_requests_consumed,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -42,9 +43,14 @@ _expect = playwright.async_api.expect
 
 
 @routed_responses
-@pytest.mark.parametrize(
-    ("operation", "typed", "state"),
-    [
+@pytest.mark.cpu_limit(3.5, reason="7通りの応答喪失後の入力維持を同じサーバーとブラウザーで順に検証する")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_input_started_after_a_lost_response_stays_open_when_an_update_arrives(
+    browser_harness: _BrowserHarness,
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    await page.clock.install()
+    cases = (
         ("hold", "edit", "hold"),
         ("hold", "comment", "hold"),
         ("hold", "note", "hold"),
@@ -52,15 +58,23 @@ _expect = playwright.async_api.expect
         ("adopt", "edit", "adopted"),
         ("adopt", "note", "adopted"),
         ("confirm", "edit", "adopted"),
-    ],
-)
-@pytest.mark.asyncio(loop_scope="session")
-async def test_input_started_after_a_lost_response_stays_open_when_an_update_arrives(
-    browser_harness: _BrowserHarness, operation: str, typed: str, state: str
+    )
+    for operation, typed, state in cases:
+        try:
+            await _verify_input_started_after_lost_response(harness, page, operation, typed, state)
+            await assert_screen_layout(page)
+        except BaseException as error:
+            error.add_note(f"操作: {operation}、入力: {typed}、状態: {state}")
+            raise
+        finally:
+            await page.unroute_all(behavior="ignoreErrors")
+            await page.evaluate("localStorage.clear()")
+
+
+async def _verify_input_started_after_lost_response(
+    harness: _BrowserHarness, page: playwright.async_api.Page, operation: str, typed: str, state: str
 ) -> None:
-    harness, page = browser_harness, browser_harness.page
     _write(harness, "target.md", _REPORT if operation == "confirm" else _AGENT_AWI)
-    await page.clock.install()
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")
@@ -114,12 +128,15 @@ async def test_operation_stays_busy_while_reading_the_latest_entry(browser_harne
 _UNANSWERED = ["confirm", "priority", "save", "answer", "user-comment", "adopt", "reject", "hold", "unhold", "return-to-inbox"]
 
 
-async def _submit_unanswered(harness: _BrowserHarness, operation: str, *, handled: bool) -> tuple[pathlib.Path, list[str]]:
+async def _submit_unanswered(
+    harness: _BrowserHarness, operation: str, *, handled: bool, install_clock: bool = True
+) -> tuple[pathlib.Path, list[str]]:
     page = harness.page
     case = _DETAIL_MUTATION_CASES.get(operation)
     content = case.content if case else _REPORT if operation == "confirm" else _AGENT_AWI
     path = _write(harness, "target.md", content, case.state if case else "inbox")
-    await page.clock.install()
+    if install_clock:
+        await page.clock.install()
     await page.goto(harness.base_url + "/?filename=target.md")
     await _expect(page.locator("#detail-dialog")).to_be_visible()
     await _wait_connected(page)
@@ -130,21 +147,37 @@ async def _submit_unanswered(harness: _BrowserHarness, operation: str, *, handle
 
 
 @routed_responses
-@pytest.mark.parametrize("operation", _UNANSWERED)
+@pytest.mark.cpu_limit(2.5, reason="5通りの未応答操作の更新反映を同じサーバーとブラウザーで順に検証する")
+@pytest.mark.parametrize(
+    "operations",
+    [tuple(_UNANSWERED[:5]), tuple(_UNANSWERED[5:])],
+    ids=["first-half", "second-half"],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
-    browser_harness: _BrowserHarness, operation: str
+    browser_harness: _BrowserHarness, operations: tuple[str, ...]
 ) -> None:
     harness, page = browser_harness, browser_harness.page
-    _path, sent = await _submit_unanswered(harness, operation, handled=True)
-    case = _DETAIL_MUTATION_CASES.get(operation)
-    done = case.message if case else {"confirm": "確認済みにしました", "priority": "highにしました"}[operation]
-    answered = operation == "answer"
-    shown = page.locator("#detail-announcement" if answered else "#operation-notice-message")
-    await _wait_for_asked_answer(harness, shown, done)
-    await _expect(page.locator("#detail-dialog")).to_be_visible(visible=answered)
-    await _expect(page.locator("#detail-alert")).to_be_hidden()
-    assert len(sent) == SEND_ATTEMPTS and len(set(sent)) == 1
+    await page.clock.install()
+    for operation in operations:
+        try:
+            _path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
+            case = _DETAIL_MUTATION_CASES.get(operation)
+            done = case.message if case else {"confirm": "確認済みにしました", "priority": "highにしました"}[operation]
+            answered = operation == "answer"
+            shown = page.locator("#detail-announcement" if answered else "#operation-notice-message")
+            await _wait_for_asked_answer(harness, shown, done)
+            await _expect(page.locator("#detail-dialog")).to_be_visible(visible=answered)
+            await _expect(page.locator("#detail-alert")).to_be_hidden()
+            assert len(sent) == SEND_ATTEMPTS and len(set(sent)) == 1
+            await assert_screen_layout(page)
+        except BaseException as error:
+            error.add_note(f"操作: {operation}")
+            raise
+        finally:
+            await page.unroute_all(behavior="ignoreErrors")
+            await page.evaluate("localStorage.clear()")
+            await page.goto("about:blank")
 
 
 @routed_responses

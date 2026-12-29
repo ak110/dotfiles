@@ -169,7 +169,10 @@ async def test_invalid_state_warning_shows_saved_path_and_fix_action(browser_har
     await playwright.async_api.expect(warning).to_be_hidden()
     await summary.click()
     await playwright.async_api.expect(warning).to_be_visible()
-    await playwright.async_api.expect(warning).to_contain_text(str(path), use_inner_text=True)
+    details = await page.locator("#list-warning").inner_text()
+    assert details.count(str(path)) == 1
+    assert details.count(str(_entry_path(harness.root, "invalid.md"))) == 1
+    assert "一覧から除外したファイル" not in details
     await playwright.async_api.expect(warning).to_contain_text("stateが不正", use_inner_text=True)
     await playwright.async_api.expect(warning).to_contain_text("次の操作: ", use_inner_text=True)
     await playwright.async_api.expect(warning).to_contain_text("のいずれかへ修正する", use_inner_text=True)
@@ -185,10 +188,12 @@ async def test_invalid_state_warning_shows_saved_path_and_fix_action(browser_har
         harness.current_state.publish()
     await playwright.async_api.expect(page.locator("#list-warning-details")).not_to_have_attribute("open", "")
     await playwright.async_api.expect(summary).to_contain_text("2件")
+    await playwright.async_api.expect(summary).to_be_focused()
     path.unlink()
     _entry_path(harness.root, "invalid.md").unlink()
     harness.current_state.publish()
     await playwright.async_api.expect(page.locator("#list-warning-box")).to_be_hidden()
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select").first).to_be_focused()
 
 
 @pytest.mark.asyncio(loop_scope="session")

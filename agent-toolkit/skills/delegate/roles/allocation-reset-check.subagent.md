@@ -11,6 +11,8 @@ writes_worktree: false
 
 ## 手順
 
+`agent-toolkit:usage-planning/SKILL.md`で権利の付与と利用枠の回復を区別する。
+
 1. `atk config allocation claim --save-claim --reset-check`で、材料（`materials`）と提出用（`submission`）のファイルを作る。
    `submission`の`decision`には、直前の判断が入っている。
    判断を保つ時は、空の`reason`に`materials`の`last_decision`の理由を使う。

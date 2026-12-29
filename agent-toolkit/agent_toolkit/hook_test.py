@@ -12,9 +12,12 @@ import sys
 import pytest
 
 from agent_toolkit import hook as _hook
-from agent_toolkit._common import inherited_venv, plugin_environment, session_state
+from agent_toolkit._agents_server import expiry_sweep
+from agent_toolkit._atk import managed_temp
+from agent_toolkit._common import inherited_venv, plugin_environment, session_activity, session_state
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.pretooluse import warning_context
+from agent_toolkit._testing.hook_input_contract import build_hook_input
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 from agent_toolkit._testing.hook_support import _definition_commands
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
@@ -123,14 +126,8 @@ def test_atk_hook_waits_for_the_hook_under_a_path_with_spaces(tmp_path: pathlib.
     assert "hook-error" in result.stderr
 
 
-@pytest.mark.skipif(os.name == "nt", reason="登録コマンドをPOSIXシェルで検証する")
-@pytest.mark.parametrize("definition", _HOOK_DEFINITIONS, ids=lambda path: path.name)
-def test_registered_pretooluse_command_preserves_denial(definition, tmp_path) -> None:
-    shell = shutil.which("sh")
-    assert shell is not None
-    command = json.loads(definition.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    assert len(_LAUNCHER.findall(command)) == 1
-    command = _LAUNCHER.sub(lambda _match: shlex.quote(sys.executable) + " ", command, count=1)
+@pytest.fixture(name="hook_environment")
+def _hook_environment(tmp_path: pathlib.Path) -> dict[str, str]:
     environment = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(_SCRIPT.parents[1]), "PLUGIN_ROOT": str(_SCRIPT.parents[1])}
     environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
     selected = plugin_environment.project_environment(_SCRIPT.parents[1], environment)
@@ -139,6 +136,17 @@ def test_registered_pretooluse_command_preserves_denial(definition, tmp_path) ->
     runner.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + ' "$@"\n', encoding="utf-8")
     runner.chmod(0o700)
     (selected / ".agent-toolkit-dependencies-ready").write_text("ready\n", encoding="utf-8")
+    return environment
+
+
+@pytest.mark.skipif(os.name == "nt", reason="登録コマンドをPOSIXシェルで検証する")
+@pytest.mark.parametrize("definition", _HOOK_DEFINITIONS, ids=lambda path: path.name)
+def test_registered_pretooluse_command_preserves_denial(definition, tmp_path, hook_environment) -> None:
+    shell = shutil.which("sh")
+    assert shell is not None
+    command = json.loads(definition.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert len(_LAUNCHER.findall(command)) == 1
+    command = _LAUNCHER.sub(lambda _match: shlex.quote(sys.executable) + " ", command, count=1)
     payload = {
         "session_id": "registered-denial",
         "cwd": str(tmp_path),
@@ -153,7 +161,7 @@ def test_registered_pretooluse_command_preserves_denial(definition, tmp_path) ->
         text=True,
         encoding="utf-8",
         check=False,
-        env=environment,
+        env=hook_environment,
         cwd=tmp_path,
     )
     assert result.returncode == 0
@@ -161,6 +169,61 @@ def test_registered_pretooluse_command_preserves_denial(definition, tmp_path) ->
     specific = json.loads(result.stdout)["hookSpecificOutput"]
     assert specific["permissionDecision"] == "deny"
     assert expected in specific["permissionDecisionReason"]
+
+
+def _run_hook_entry(environment, payload, *arguments, shim_dir=None):
+    entry = _SCRIPT.parents[1] / "scripts/atk-hook"
+    if shim_dir is not None:
+        entry = shutil.copy2(entry, shim_dir / "atk-hook")
+    result = subprocess.run(
+        [sys.executable, str(entry), *arguments],
+        input=json.dumps(payload),
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+        env=environment,
+    )
+    assert result.returncode == 0 and not result.stderr, result.stderr
+    return result.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="準備済みPythonをPOSIXシェルで起動する")
+@pytest.mark.parametrize(("event", "command"), [("SessionEnd", "session_end_cleanup"), ("Interrupt", "session_activity")])
+def test_hook_without_worktree(event, command, tmp_path, hook_environment, monkeypatch):
+    session = "removed-worktree"
+    activity = session_activity.activity_directory() / f"{session}.json"
+    work = tmp_path / "work"
+    work.mkdir()
+    session_activity.record_activity(build_hook_input("SessionStart", session_id=session, cwd=str(work)))
+    assert activity.is_file()
+    work.rmdir()
+    if event == "SessionEnd":
+        monkeypatch.setattr(expiry_sweep.steward, "spawn", lambda *_args, **_kwargs: None)
+        expiry_sweep.launch(session)
+    payload = build_hook_input(event, host="codex", session_id=session, cwd=str(work))
+    assert not _run_hook_entry(hook_environment, payload, command, shim_dir=tmp_path if event == "Interrupt" else None)
+    if event == "SessionEnd":
+        assert not activity.exists()
+    else:
+        assert json.loads(activity.read_text(encoding="utf-8"))["actors"]["main"] == "waiting"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="準備済みPythonをPOSIXシェルで起動する")
+@pytest.mark.parametrize("bundled", [True, False])
+def test_antigravity_without_workspace_records_hook_timing(hook_environment, tmp_path, bundled):
+    event = "PreInvocation"
+    payload = build_hook_input(event, host="antigravity", **({"workspacePaths": []} if bundled else {}))
+    session = payload["conversationId"]
+    directory = managed_temp.resolve_session_temp(session)
+    output = _run_hook_entry(hook_environment, payload, "antigravity", event, shim_dir=None if bundled else tmp_path)
+    assert json.loads(output) == {}
+    assert session_state.read_state(session)["agy_cwd"] == ""
+    rows = [json.loads(line) for line in (directory / "hook-timings.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert {
+        (row["stage"], row["status"])
+        for row in rows
+        if row["operation"] == "antigravity" and row["event"] == event and row["seconds"] >= 0
+    } == {("handler", "ok"), ("total", "returned-zero")}
 
 
 @pytest.mark.parametrize("subcommand", ["pretooluse", "posttooluse", "user_prompt_submit"])
@@ -235,12 +298,8 @@ def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str,
 
 
 @pytest.mark.parametrize("session_id", ["bad id/..", "valid-id\n"])
-def test_invalid_session_id_is_not_used_as_a_state_key(session_id: str) -> None:
-    roots = {
-        pathlib.Path.home(),
-        *(pathlib.Path(value) for key, value in os.environ.items() if key.startswith(("XDG_", "TMP"))),
-    }
-    before = {path for root in roots if root.is_dir() for path in root.rglob("*")}
+def test_invalid_session_id_is_not_used_as_a_state_key(session_id: str, tmp_path: pathlib.Path) -> None:
+    before = set(tmp_path.rglob("*"))
 
     result = _run_hook_in_process(
         "posttooluse",
@@ -254,7 +313,7 @@ def test_invalid_session_id_is_not_used_as_a_state_key(session_id: str) -> None:
     )
 
     assert result.returncode == 0
-    created = {path for root in roots if root.is_dir() for path in root.rglob("*")} - before
+    created = [path.relative_to(tmp_path) for path in tmp_path.rglob("*") if path not in before]
     assert not [path for path in created if "bad" in str(path) or "valid-id" in str(path)]
 
 

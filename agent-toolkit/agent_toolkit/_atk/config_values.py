@@ -157,6 +157,8 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
                 )
             if not isinstance(setting, str):
                 raise ValueError(Check.MISTAKE.explain(f"{account}の{key}は文字列で指定する"))
+            if keep_unknown and key in SETTING_CHOICES:
+                continue
             validate_mutable_setting(key, setting)
         if row:
             parsed[account] = dict(row)

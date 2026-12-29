@@ -66,6 +66,18 @@ _RUN_A, _RUN_B, _RUN_ALL = "pytest tests/a_test.py", "pytest tests/b_test.py", "
             {_A: 3},
         ),
         (((_RUN_A, _pytest(1.1, _A)), (_RUN_A, _pytest(1.2, _A)), (_RUN_A, "1 failed, 3 passed in 1.3s")), {_A: 2}),
+        (
+            ((_RUN_ALL, _pytest(1.1, _A)), (_RUN_ALL, f"ERROR {_B}\n2 passed, 2 errors in 1.2s"), (_RUN_ALL, _pytest(1.3, _A))),
+            {_A: 2},
+        ),
+        (
+            (
+                (_RUN_ALL, _pytest(1.1, _A)),
+                (_RUN_ALL, f"FAILED {_B}\n1 failed, 2 passed, 1 error in 1.2s"),
+                (_RUN_ALL, _pytest(1.3, _A)),
+            ),
+            {_A: 2},
+        ),
         (((_RUN_A, "1 failed in 0.03s\nFAILED " + _A),) * 3, {_A: 3}),
         (((_RUN_A + " > a.log", ""), ("tail a.log", _pytest(1.1, _A)), ("tail a.log", _pytest(1.1, _A))), {}),
         (((_RUN_A, _pytest(1.1, _A)), ("grep FAILED a.log; tail a.log", _pytest(1.1, _A))), {}),
@@ -88,6 +100,8 @@ _RUN_A, _RUN_B, _RUN_ALL = "pytest tests/a_test.py", "pytest tests/b_test.py", "
         "repeated",
         "other-tests-between",
         "names-hidden",
+        "some-errors-hidden",
+        "error-hidden-among-failures",
         "same-duration",
         "same-log-reread",
         "reread-after-direct-run",

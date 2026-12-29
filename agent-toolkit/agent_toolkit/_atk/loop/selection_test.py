@@ -20,6 +20,19 @@ from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
 type Run = Callable[..., str]
 
+_REAL_LANE_WIS = assignments.lane_wis
+
+
+def _assignment_repo(tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+    return repo
+
 
 @pytest.fixture(name="notes")
 def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:

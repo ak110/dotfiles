@@ -12,13 +12,16 @@ skills: []
 
 ## 配分の基準
 
+まず`agent-toolkit:usage-planning/SKILL.md`で利用枠と支払いの条件を確かめる。
+
 - `materials`の`user_instructions`に利用枠や支払いの使い方の指示があれば、許可された範囲で、以下の基準より優先し、`reason`に指示のIDを書く。
   従量課金を控える指示では、`payg`の候補を、ほかの製品のサブスクリプションの候補より後ろへ並べ、`limits`の`continue_with`を`candidate`にする。
 - Claudeの従量課金の週予算がある場所では、サブスクリプションの週次枠を残さず先に使い切り、ペースの配分は従量課金の週予算に対して行う。
 - ない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、それ以外の工程ではClaudeの候補を後ろへ並べる。
   ただし`chores`と`chores_fast`のSonnetとHaikuは後ろへ回さず、`chores`の先頭にSonnetを置く。
-- agyはモデルの系統ごとに判断し、Gemini Modelsの枠は日本語の執筆に残す。
-  ほかの用途では別の系統を先に並べる。
+- agyはモデルの系統ごとに判断し、Gemini Modelsは週と短時間の利用枠ごとに、次の更新までに日本語の執筆で使う見込みの分だけを残す。
+  更新が近く、執筆の予定が少なければ、残す量を減らす。
+  通常の委譲で執筆以外に使う候補は別の系統を先に並べ、余る分はオーケストレーターが調査や反証に使う。
   Gemini Heliumは、その工程の既定にあり、使えて、執筆の分を残しても余裕があるときだけ、ほかの用途にも少量使ってよい。
 - 工程の`candidates`は、その工程の既定のモデル系列（配布版の`agent_toolkit/_atk/config_keys.py`の`MODEL_DEFAULTS`）から選ぶ。
   系列の比べ方は`config_resolution.py`の`model_family`が決め、agyはモデル名の一致で選ぶ。

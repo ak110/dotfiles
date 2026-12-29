@@ -77,11 +77,19 @@ def test_protected_setting_change_reaches_the_user(
     tool_name: str, command: str, state_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    payload = json.dumps({"session_id": "s", "tool_name": tool_name, "tool_input": {"command": command}})
+    original = {"command": command, "description": "設定", "timeout": 9000}
+    payload = json.dumps({"session_id": "s", "tool_name": tool_name, "tool_input": original})
     assert pretooluse.main(payload) == 0
-    assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+    decision = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "ask"
+    updated = decision["updatedInput"]
+    prefix = "$env:" if tool_name == "PowerShell" else "export "
+    assert updated["command"].startswith(prefix)
+    assert updated == {**original, "command": updated["command"].split("\n", 1)[0] + "\n" + command}
 
     assert hook.main(payload) == 0
+    monkeypatch.setattr(hook.setting_changes, "protected_changes", lambda *args, **kwargs: [])
+    assert hook.main(json.dumps({"session_id": "s", "tool_name": tool_name, "tool_input": updated})) == 0
 
     assert capsys.readouterr().out == ""
     assert not _log_path(state_dir).exists()

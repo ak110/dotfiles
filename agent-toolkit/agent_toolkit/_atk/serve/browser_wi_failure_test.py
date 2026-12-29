@@ -6,7 +6,12 @@ import pytest
 
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import _browser_harness_fixture  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    _BrowserHarness,
+    _wait_connected,
+    assert_screen_layout,
+)
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
@@ -109,13 +114,27 @@ _RESPONSES: dict[str, dict[str, typing.Any]] = {
 
 
 @routed_responses
-@pytest.mark.parametrize("result", list(_RESPONSES))
+@pytest.mark.cpu_limit(3.5, reason="1つの操作の9通りの失敗を同じサーバーとブラウザーで順に検証する")
 @pytest.mark.parametrize("name", list(_OPERATIONS))
 @pytest.mark.asyncio(loop_scope="session")
-async def test_every_operation_treats_a_failure_the_same_way(browser_harness: _BrowserHarness, name: str, result: str) -> None:
+async def test_every_operation_treats_a_failure_the_same_way(browser_harness: _BrowserHarness, name: str) -> None:
     harness, page, operation = browser_harness, browser_harness.page, _OPERATIONS[name]
-    path = _write(harness, "target.md", operation.content)
     await page.clock.install()
+    for result in _RESPONSES:
+        try:
+            await _verify_operation_failure(harness, page, name, operation, result)
+            await assert_screen_layout(page)
+        except BaseException as error:
+            error.add_note(f"操作: {name}、失敗種別: {result}")
+            raise
+        finally:
+            await page.unroute_all(behavior="ignoreErrors")
+
+
+async def _verify_operation_failure(
+    harness: _BrowserHarness, page: playwright.async_api.Page, name: str, operation: _Operation, result: str
+) -> None:
+    path = _write(harness, "target.md", operation.content)
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")
@@ -318,16 +337,28 @@ async def _wait_for_latest(page: playwright.async_api.Page, content: str | None)
 
 
 @routed_responses
-@pytest.mark.parametrize("outcome", ["notified", "refused", "lost"])
+@pytest.mark.cpu_limit(2.0, reason="1つの操作の3通りの結果を同じサーバーとブラウザーで順に検証する")
 @pytest.mark.parametrize("name", list(_STANDINGS))
 @pytest.mark.asyncio(loop_scope="session")
-async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _BrowserHarness, name: str, outcome: str) -> None:
+async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _BrowserHarness, name: str) -> None:
     harness, page = browser_harness, browser_harness.page
+    await page.clock.install()
+    for outcome in ("notified", "refused", "lost"):
+        try:
+            await _verify_notice_and_stop(harness, page, name, outcome)
+            await assert_screen_layout(page)
+        except BaseException as error:
+            error.add_note(f"操作: {name}、結果: {outcome}")
+            raise
+        finally:
+            await page.unroute_all(behavior="ignoreErrors")
+
+
+async def _verify_notice_and_stop(harness: _BrowserHarness, page: playwright.async_api.Page, name: str, outcome: str) -> None:
     operation, standing = _OPERATIONS[name], _STANDINGS[name]
     path = _write(harness, "target.md", operation.content)
     original = path.read_text(encoding="utf-8")
     changed = original.replace("変更操作の対象", "ほかで変えた対象")
-    await page.clock.install()
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     detail = await _open(page, "target.md")
