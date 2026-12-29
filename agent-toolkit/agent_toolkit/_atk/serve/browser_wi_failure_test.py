@@ -10,7 +10,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _wait_connected,
-    assert_screen_layout,
+    looped_case,
 )
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -121,14 +121,8 @@ async def test_every_operation_treats_a_failure_the_same_way(browser_harness: _B
     harness, page, operation = browser_harness, browser_harness.page, _OPERATIONS[name]
     await page.clock.install()
     for result in _RESPONSES:
-        try:
+        async with looped_case(page, f"操作: {name}、失敗種別: {result}"):
             await _verify_operation_failure(harness, page, name, operation, result)
-            await assert_screen_layout(page)
-        except BaseException as error:
-            error.add_note(f"操作: {name}、失敗種別: {result}")
-            raise
-        finally:
-            await page.unroute_all(behavior="ignoreErrors")
 
 
 async def _verify_operation_failure(
@@ -344,14 +338,8 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
     harness, page = browser_harness, browser_harness.page
     await page.clock.install()
     for outcome in ("notified", "refused", "lost"):
-        try:
+        async with looped_case(page, f"操作: {name}、結果: {outcome}"):
             await _verify_notice_and_stop(harness, page, name, outcome)
-            await assert_screen_layout(page)
-        except BaseException as error:
-            error.add_note(f"操作: {name}、結果: {outcome}")
-            raise
-        finally:
-            await page.unroute_all(behavior="ignoreErrors")
 
 
 async def _verify_notice_and_stop(harness: _BrowserHarness, page: playwright.async_api.Page, name: str, outcome: str) -> None:

@@ -401,7 +401,7 @@
     "agent-toolkit/agent_toolkit/hook_test.py": 3.5,
     "agent-toolkit/agent_toolkit/next_action_carry_invariant_test.py": 2.6,
     "agent-toolkit/agent_toolkit/perf_regression_test.py": 26.5,
-    "agent-toolkit/agent_toolkit/wait_ci_configuration_test.py": 40.6,
+    "agent-toolkit/agent_toolkit/wait_ci_configuration_test.py": 0.5,
     "agent-toolkit/agent_toolkit/warning_actionability_invariant_test.py": 3.9,
     "agent-toolkit/browser_measurement_invariant_test.py": 2.7,
     "agent-toolkit/comment_file_reference_invariant_test.py": 4.7,
