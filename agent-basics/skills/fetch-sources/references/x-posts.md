@@ -94,7 +94,7 @@ jq -es --arg post_id "$post_id" '
 ```
 
 - 対象投稿の本文は前節の取得分を使い、`continuation`（対象より後ろの同一著者投稿）だけを配列順に加える（`preceding`・`other_author`・`unidentified`は除外）。
-- 記事付き後続は`article.text`と`article.created_at`を使い、`null`時は概要代用による欠落を防ぐため投稿IDごとに未取得と記録する（後続写真が必要なら次節で保存済み応答から取得する）。
+- 記事付き後続は`article.text`と`article.created_at`を使い、`null`時は概要で代用せず投稿IDごとに未取得と記録する（後続写真が必要なら次節で保存済み応答から取得する）。
 - `target_only: true`は「この応答には対象投稿だけがあり後続は含まれない」と記録し、`thread`欠落・`null`・通信や解析失敗はスレッド未取得と記録して「続きが存在しない」根拠には使わない。
 
 ## 添付写真の保存例

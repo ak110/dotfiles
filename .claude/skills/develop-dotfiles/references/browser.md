@@ -24,7 +24,6 @@
 ### 画面の作成と検収
 
 `agent-basics:ui-ux-standards`「作成時の判断」「完了前の実描画確認」を`atk serve`へ当てる手順である。
-過去の指摘の多くは、操作を既存の群の外へ足したことと、代表データ・広い幅・通常の状態だけで検収したことから漏れた（事例ごとの新旧の評価は`docs/development/design-serve-ui.md`）。
 
 - 作成時は、本節冒頭の要素表の行に加えて、足す要素ごとに入る操作の群と、処理中・失敗・空での表示を同じファイルに書いてから実装する。
   間隔・整列は`static/app_ui*.css`のコンポーネント（`ui-stack`・`ui-actions`・`ui-split`・`ui-notice`・`ui-dialog`など）と余白のトークン（`--space-*`）に持たせ、画面別のCSS、IDセレクター、JSの`style`操作で間隔と配置を書かない。
@@ -56,8 +55,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 ブラウザーの`route`でしか作れない応答の遅れや失敗を試す時だけ`@routed_responses`を、ほかの理由で暗号化できない時は`@pytest.mark.plain_transport("<理由>")`を付け、暗号化なしで動かす。
 `再取得`を押して失敗から回復する試験では、画面の自動の読み直しでボタンが先に消えないよう、`serve_browser_support.py`の`retry_pressed`で、押した後の要求から応答を回復させる。
 画面の大きさだけが違う確認は、起動を繰り返さないよう、`parametrize`で分けずに`serve_browser_support.py`の`_at_viewport`で1つの試験の中で順に行う（保存した内容、止めた時計、呼び出しの回数が次の大きさの確認に影響する試験は分ける）。
-レーンは本書「レーンのブラウザー受入」を使い、6件以上になるファイル全体・全量・取り込みの判定はCIの`browser-e2e`に任せる。
-`ci-lane/*`で省かれる変更はマージキューの候補で初めて動く（条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「CIで持つ検証」）。
+レーンは本書「レーンのブラウザー受入」に従い、全量と取り込みの判定はCIの`browser-e2e`に任せる。
 
 - Linuxの実ブラウザー試験はCIと同じ固定のフォント（`agent_toolkit/_testing/browser_fonts.py`）だけで描き、取得できないときに試験が示す取得のコマンドを実行してから再実行する。
 - ホスト環境の無断変更を防ぐため、`make setup-browser`と`make setup-pwsh`は端末所有者の初期セットアップに任せ、エージェントは認可なしにシステム設定を変えない。
@@ -74,10 +72,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 手元では、直している操作の試験だけを、pytestのnode ID（5件まで）、`-k`、試験が5件以下のファイルのどれかで指定して動かす。
 6件以上になるファイル全体は、CIの`browser-e2e`で確かめる。
 `ci-lane/*`で省かれる変更では、マージキューの候補で初めて動く（条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「CIで持つ検証」）。
-CIは`実行レビュー`の後に`atk lane submit`が動かす。
-レビューの前に始めてよい例外は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」に従う。
 並んだ担当がまとめて動かすとホストのCPUを使い切るため、レーンでファイルかディレクトリを指定し、選ばれる試験が6件以上になると、共通プラグインが断る。
-確かめたコミットのまま`atk lane submit`へ渡すと、CIは同じ結果を使う。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
 レーンで動かすと、同じ試験を、操作の直前と操作の間に更新を届ける順序（`update-first`）と、読み取りの応答が遅い順序（`slow-reads`）でも動かす。
@@ -91,7 +86,7 @@ CIは`実行レビュー`の後に`atk lane submit`が動かす。
 
 1つの入力を3通りで確かめるには、順序を含めずに`'ファイル::試験[True]'`のように指定する。
 `'ファイル::試験[update-first-True]'`のように順序まで指定すると、その順序だけを再現する。
-操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は、同じ指定に`--collect-only --screen-orders=all`を加える。
+操作例4（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は、同じ指定に`--collect-only --screen-orders=all`を加える。
 `-k`を使う場合も、必要な入力ごとに3通りがそろうことを確認する。
 収集だけの時はレーンでも既定が`as-is`になる。
 
@@ -120,7 +115,6 @@ CIは`実行レビュー`の後に`atk lane submit`が動かす。
 
 1. 上の`<atkの引数>`に`wi list --state=processable --selection-candidates --configured-repos --skip-pull --jsonl`を渡して実行する。
    `<D>/private-notes/2026/10/unknown.md`には`type`がなく、一覧が終了コード2で止まる。
-   これは形式が不正なWIを検出するための動作である。
 2. 選定を確かめるときだけ、この隔離先の合成ファイル`<D>/private-notes/2026/10/unknown.md`だけを削除して、同じコマンドを実行する。
    `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
    終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
@@ -140,9 +134,7 @@ uv run --frozen python -m agent_toolkit._testing.network_isolation bash -c '
 '
 ```
 
-終了コードは撮影の結果である。
 終わった直後はサーバーの子孫が短い間残るため、終了を確かめてから一時領域を消す（後述の「止める時」）。
-別々に前へ置くと、サーバーとブラウザーが別のネットワークになり、つながらない。
 ブラウザーツールなど、外で動いているブラウザーから開く時は、`network_isolation`を使わない。
 外部とは通信できないため、依存の同期とブラウザーの導入は先に済ませる。
 `-m browser`のpytestと`make test-browser`は、共通のpytestプラグインが自動で切り離すので、前に何も置かない。
@@ -150,10 +142,6 @@ uv run --frozen python -m agent_toolkit._testing.network_isolation bash -c '
 手動の起動は`timeout <秒> uv run ...`で背景に置き、直後の`$!`のPIDを控える。
 止める時はそのPIDだけへ`kill`を送り、先に`ps`で控えた子孫（`uv`、`python`、`--isolated-child`付きの`python`）も終わったことを確かめてから一時領域を回収する（名前の一致では止めない）。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
-
-ローカルの失敗証拠は、OSの一時ディレクトリ内のブラウザー試験専用領域に直近3回分を保持する。
-pytest末尾の「ブラウザー試験の失敗」で保存先を確認する。
-CIではブラウザー失敗証拠のartifactにある。
 
 CIの画面試験（`browser-e2e`）の失敗は、認可済みの使い捨てVMで再現する。
 失敗したジョブと同じバージョンのUbuntuで、一般ユーザーとして動かす。

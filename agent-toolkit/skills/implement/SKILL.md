@@ -11,7 +11,7 @@ description: >
 
 ## 目的
 
-`agent-toolkit:atk-mode/SKILL.md`「手段の選び方」でこのセッションでの実装を選んだ変更を、主作業ツリーを汚さない隔離worktreeで実装・検証・`実行レビュー`まで完遂し、稼働中の`process-loop`へ安全に引き渡す（停止時は公開まで完遂する）。
+`agent-toolkit:atk-mode/SKILL.md`「手段の選び方」でこのセッションでの実装を選んだ変更を、隔離worktreeで実装・検証・`実行レビュー`まで終え、稼働中の`process-loop`へ引き渡す（停止時は公開まで完遂する）。
 
 ## 主な手順
 
@@ -24,7 +24,6 @@ description: >
 2. **隔離worktreeでの実装・検証・コミット**:
    - 最新のクリーンな取り込み済みコミットから隔離worktreeと作業ブランチを作成し、実装・`変更範囲の検証`・コミットを行う。
    - 実装の前に、本書「実装前確認が要る時」に当たるかを見る。
-   - AWI本文を基準にそのまま次工程へ進む（WIをまとめる別の文書は作らない）。
 3. **実行レビューの収束**:
    - `agent-toolkit:exec-review`に従い、実装担当と別コンテキストのレビュー担当で収束させる（画面・通知の変更がある場合は`ui-ux-review`合格も通す）。
 4. **一時ブランチのプッシュとマージ用AWIの登録**:
@@ -33,19 +32,17 @@ description: >
      原稿先頭のfrontmatterに`merge_branch: <ブランチ名>`を書く。
      担当しているAWIの本文に`## 実装と検証の結果（<OS観測の時差付き日時>）`を`atk wi edit <WI> --append --body-file <原稿>`で追記する。
      指摘の表があれば、`atk review-records commit <表の絶対パス>`で保存する。
-     送った完全OID、検証・レビュー結果、CIの状態と、失敗時は今回の変更の外に原因があるかの判断と根拠を残す。
+     送った完全OID、検証・レビュー結果、CIの状態（失敗時は今回の変更の外に原因があるかと根拠）を残す。
    - 対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、追記に`先端: <レビューを通した完全OID>`だけの行を足し、`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
-     マージキュー担当が検証して統合先へ取り込むので、自分では取り込まず、`atk wi verify-merge`も要らない。
-     先端の行がないか、ブランチの先端と違う変更は、理由を付けて戻される。
+     マージキュー担当が検証して統合先へ取り込む（先端の行がないか、ブランチの先端と違うと戻される）。
      以下は、マージキューを使わないリポジトリの手順である。
    - 戻す前に`atk wi verify-merge <WI> --head <完全OID>`を実行する。
      CIの未完了・失敗だけなら非0でも戻せる。
      入力不正・ブランチ不在は直し、CI対象外で同等検証の記録を求められたら補って実行し直す。
    - 常駐へ渡す時は`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
      後続のCIは取り込み側が確かめるため、完了を待たずに会話を終えてよい。
-     `agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で自分が取り込み・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
-     取り込んだ直後に、プッシュを待たずに同スキルの「ローカルの開発環境への反映」を始める。
-     レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「取り込み」に従って渡す。
+     `agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で自分が取り込み・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込み、`agent-toolkit:publish-changes`の「ローカルの開発環境への反映」、公開まで完遂する。
+     レーンをまとめて渡す時は`agent-toolkit:process-wi/references/lane.md`「取り込み」に従う。
 
 ### 実装前確認が要る時
 
@@ -62,25 +59,22 @@ description: >
 
 ### `--uwi`で始めた時
 
-入力の先頭に`--uwi`がある時は、ユーザーが端末を離れて`atk serve`から答えられるように、`方針確認`の後の質問と完了報告を、1つのUWIに続けて書く。
-`方針確認`は、指定がない時と同じく端末で行う。
+入力の先頭に`--uwi`がある時は、ユーザーが端末を離れて`atk serve`から答えられるように、`方針確認`（端末で行う）の後の質問と完了報告を、1つのUWIに続けて書く。
 
 1. 最初の質問か報告でUWIを作る（`atk wi add --type=uwi --from-wi <WI名かnone> --source=implement`）。
    その後は`atk wi reply <UWI>`で同じUWIに足す（ユーザーの投稿がある時は、`atk wi show`で読んだ最後の投稿のIDを`--post <ID>`で渡す）。
    質問は`--question-file`で1問ずつ渡し、前の問いが未回答なら、回答を受けてから次を足す（先に足すと、前の問いへの回答が承認として扱われない）。
-   完了報告は、`atk wi adopt <UWI> --reply-file <報告>`で最後の投稿として残して閉じる（画面に「未確認の返事」と出る）。
+   完了報告は、会話の文章で書き（`agent-toolkit:report-to-user`の見出しの書式は使わない）、`atk wi adopt <UWI> --reply-file <報告>`で最後の投稿として残して閉じる。
    ユーザーの投稿がある時だけ`--answer-dispositions <JSON>`も要り、`post`に最後の投稿のIDを書く。
-   この投稿は、`agent-toolkit:report-to-user`の見出しの書式を使わず、会話の文章で書く。
    質問が1度もなかった時は、`atk wi add --from-wi <WI名かnone>`の`--question-type=report --notice=now --body-file`で作る（本文の1行目は`# 報告: <結果>`。閉じるのは読んだユーザーで、`adopt`しない）。
-   本文は、端末の会話を読んでいない人が読むものとして、`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」に従って書く。
+   本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」に従って書く。
 2. 端末には、書いたUWIの名前だけを出す（完了報告の`send_to_user`も同じ）。
 3. 質問を書いたら、待つ間にできる作業を進め、`atk wi wait --uwi <UWI> --timeout <秒>`を背景で実行して回答を受ける。
    時間切れなら同じ待機を続ける。
    回答を受けたら`atk wi show <UWI>`で読み、ほかの担当が先に処置しないように、初回は`atk wi start-processing <UWI>`で自分の担当にする（そのまま次の質問を足せる）。
-   完了報告を書くまで会話を終えない（終えると、回答を受けても続きが進まない）。
+   完了報告を書くまで会話を終えない。
 
-ツールの権限の確認は、ホストが端末に出す。
-指定がない時は、質問と完了報告を今までどおり端末で行い、UWIにするかも尋ねない。
+指定がない時は、質問と完了報告を端末で行い、UWIにするかも尋ねない。
 
 ### 中止と後始末
 

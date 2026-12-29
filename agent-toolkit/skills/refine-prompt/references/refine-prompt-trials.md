@@ -12,8 +12,7 @@ atk run-script multi-turn-trials -- prepare --case attachment-paths --output <�
 atk run-script multi-turn-trials -- run --engine claude --workspace <公開素材の絶対パス> --message-file <発話ファイル> --record <記録JSONL>
 ```
 
-- ユーザー役と被験エージェント役の間では開示条件に含まれる情報だけを渡し、誘導や正解漏洩を避ける。
-
+- ユーザー役と被験エージェント役の間では開示条件に含まれる情報だけを渡す。
 - `run`は1回1ターンとし、続きは`--resume <session>`で同じ会話に渡す。
   利用枠保護で起動できなければ代行せず再開条件を残す。
   完了宣言または`max_rounds`で終え、作業領域外への書き込みは要件未達と区別して不成立とする。
