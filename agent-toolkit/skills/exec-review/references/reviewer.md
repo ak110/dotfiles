@@ -63,7 +63,7 @@ atk agents start --role reader-fit-review -C <対象worktree> \
 ```
 
 `agent-toolkit:delegate/references/wait.md`「待機手段の選択」に従って返却を受け取る。
-返却では、渡した全対象に判定があることと`未解決の指摘数`を確かめ、実害のある読解阻害だけを採って自分の指摘に加える。
+返却では、渡した全対象に判定があることと`未解決の指摘数`を確かめ、実害のある読解阻害と、`agent-basics:review-standards/SKILL.md`「文章成果物の実害」に当たる不要な説明だけを採って自分の指摘に加える。
 `再レビュー`では変更が及ぶ未点検の箇所も調べ、`atk agents send-message`の`--instruction '対象を更新して再レビューせよ'`で同じ担当へ渡す。
 差分・契約範囲・前提が同じか、担当が「不要」として評価の前提が保たれた範囲だけ、根拠を残して省く。
 
