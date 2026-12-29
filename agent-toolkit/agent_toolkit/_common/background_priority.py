@@ -11,6 +11,8 @@ import pathlib
 import signal
 import sys
 import types
+lazy import multiprocessing
+lazy import threading
 
 NICENESS = 10
 DELEGATE_NICENESS = 5
@@ -32,10 +34,22 @@ def lower_after_grace() -> None:
             lower()
 
     signal.signal(signal.SIGALRM, check)
-    # 終了処理はハンドラーを既定へ戻すので、残ったタイマーの合図は、成功した集計をシグナルで終わらせる。
+    # 終了処理はハンドラーを既定へ戻すので、残ったタイマーの合図が届くと、成功した集計がシグナルで終わる。
     # pyfltr: allow-comment(外部制約)
     atexit.register(signal.setitimer, signal.ITIMER_REAL, 0)
     signal.setitimer(signal.ITIMER_REAL, _CHECK_INTERVAL_SECONDS, _CHECK_INTERVAL_SECONDS)
+
+
+def start_pool_worker() -> None:
+    """親だけがTERMやKILLで終わると、プールの子は次の仕事を待ったまま残る。 pyfltr: allow-comment(外部制約)"""
+    lower_after_grace()
+    threading.Thread(target=_exit_with_parent, daemon=True).start()
+
+
+def _exit_with_parent() -> None:
+    if (parent := multiprocessing.parent_process()) is not None:
+        parent.join()
+        os._exit(1)
 
 
 def lower() -> None:

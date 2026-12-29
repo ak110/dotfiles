@@ -105,3 +105,24 @@ def test_run_that_ends_before_the_grace_keeps_its_exit_code(tmp_path: pathlib.Pa
     environment = {**os.environ, "PYTHONPATH": str(run_script.PLUGIN_ROOT)}
     completed = subprocess.run([sys.executable, str(script)], check=False, env=environment, timeout=60)
     assert completed.returncode == 0
+
+
+def test_pool_workers_end_when_only_their_parent_is_killed(tmp_path: pathlib.Path) -> None:
+    script = tmp_path / "pool.py"
+    script.write_text(
+        "import concurrent.futures, os, time\n"
+        "from agent_toolkit._common import background_priority\n"
+        "if __name__ == '__main__':\n"
+        "    pool = concurrent.futures.ProcessPoolExecutor(2, initializer=background_priority.start_pool_worker)\n"
+        "    pool.submit(os.getpid).result()\n"
+        "    print('ready', flush=True)\n"
+        "    time.sleep(600)\n",
+        encoding="utf-8",
+    )
+    environment = {**os.environ, "PYTHONPATH": str(run_script.PLUGIN_ROOT)}
+    with subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True, env=environment) as parent:
+        assert parent.stdout is not None
+        assert parent.stdout.readline() == "ready\n"
+        parent.kill()
+        # 子も標準出力を持つため、全部の子が終わるまで読み終わらない。 pyfltr: allow-comment(判断の理由)
+        assert parent.communicate(timeout=30)[0] == ""
