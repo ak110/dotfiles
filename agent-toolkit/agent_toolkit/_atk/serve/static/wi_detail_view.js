@@ -92,7 +92,7 @@ export function rememberReadingPosition(trackParagraph = false, content = byId("
       const rect = paragraph.getBoundingClientRect();
       const within = Math.max(0, fraction * rect.height - current.clientHeight / 8);
       current.scrollTop += rect.top - current.getBoundingClientRect().top + within;
-    } else if (offset >= bounds.height) current.scrollTop = top;
+    } else if (offset >= bounds.height || (current.matches("dialog") && !top && !current.querySelector("textarea:focus, input:focus"))) current.scrollTop = top;
     else current.scrollTop += content.getBoundingClientRect().top - current.getBoundingClientRect().top - offset;
   };
 }

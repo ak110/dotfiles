@@ -841,6 +841,13 @@ async def test_request_thread(browser_harness: _BrowserHarness, scroll: int) -> 
     await expect(answer).to_be_focused()
     await page.locator("#save-answer-button").press("Enter")
     await expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
+    await page.set_viewport_size({"width": 844, "height": 390})
+    dialog = page.locator("#detail-dialog")
+    actions = page.locator("#detail-scroll-actions")
+    await actions.get_by_role("button", name="末尾へ").click()
+    assert await measure(dialog, "d => d.scrollTop") > 0
+    await actions.get_by_role("button", name="先頭へ").click()
+    assert await measure(dialog, "d => d.scrollTop") == 0
     assert question.read_text(encoding="utf-8").endswith("はい\n")
 
 
