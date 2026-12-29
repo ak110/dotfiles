@@ -52,7 +52,8 @@ def command(environment: Mapping[str, str]) -> str:
             atomic_write(config, body)
         else:
             with contextlib.suppress(OSError):
-                if now - config.lstat().st_mtime >= _TOUCH_INTERVAL_SECONDS:
+                cutoff = now - _TOUCH_INTERVAL_SECONDS
+                if config.lstat().st_mtime <= cutoff:
                     os.utime(config, (now, now))
         _prune_stale_configs(directory, config, now=now)
         # ControlMasterの常駐プロセスが呼び出し元の作業ツリーをcwdとして保持し、レーン回収を止めないよう`/`へ移る。
@@ -75,7 +76,8 @@ def _prune_stale_configs(
     current_time = time.time() if now is None else now
     marker = directory / _PRUNE_MARKER
     with contextlib.suppress(OSError):
-        if current_time - marker.lstat().st_mtime < prune_interval:
+        cutoff = current_time - prune_interval
+        if marker.lstat().st_mtime > cutoff:
             return 0
     active_scopes: set[str] = set()
     candidates: list[tuple[str, os.DirEntry[str]]] = []
@@ -96,6 +98,7 @@ def _prune_stale_configs(
     except OSError:
         return 0
     removed = 0
+    cutoff = current_time - stale_seconds
     for scope, entry in candidates:
         if scope in active_scopes:
             continue
@@ -103,7 +106,7 @@ def _prune_stale_configs(
             info = entry.stat(follow_symlinks=False)
             if not stat.S_ISREG(info.st_mode):
                 continue
-            if current_time - info.st_mtime >= stale_seconds:
+            if info.st_mtime <= cutoff:
                 os.unlink(entry.path)
                 removed += 1
         except OSError:
