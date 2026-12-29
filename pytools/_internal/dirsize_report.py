@@ -85,6 +85,8 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
     existing = history.read_text(encoding="utf-8-sig", newline="") if history.exists() else ""
     stream = io.StringIO(newline="")
     stream.write(existing)
+    if existing and not existing.endswith(("\n", "\r")):
+        stream.write("\r\n")
     writer = csv.writer(stream)
     if not existing:
         writer.writerow(_FIELDS)
