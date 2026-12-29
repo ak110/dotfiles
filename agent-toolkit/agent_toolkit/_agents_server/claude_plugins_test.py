@@ -478,24 +478,30 @@ async def test_failed_reload_restores_only_a_switched_input(
         reloading = asyncio.create_task(reloader.reload(client))
         if failure != "unchanged":
             (root / "skills/content.md").write_text("未確定内容", encoding="utf-8")
-        if failure == "stage":
-            monkeypatch.setattr(reloader, "_stage", Mock(side_effect=OSError("複製に失敗")))
-        if failure == "cancelled-switch":
-            loop = asyncio.get_running_loop()
-            switch = reloader._switch
+        with monkeypatch.context() as patch:
+            if failure == "stage":
+                patch.setattr(reloader, "_stage", Mock(side_effect=OSError("複製に失敗")))
+            if failure == "cancelled-switch":
+                loop = asyncio.get_running_loop()
+                switch = reloader._switch
 
-            def switch_while_cancelled(generation: Path) -> None:
-                loop.call_soon_threadsafe(reloading.cancel)
-                switch(generation)
+                def switch_while_cancelled(generation: Path) -> None:
+                    loop.call_soon_threadsafe(reloading.cancel)
+                    switch(generation)
 
-            monkeypatch.setattr(reloader, "_switch", switch_while_cancelled)
-        else:
-            previous = mirror.parent / "previous"
-            shutil.copytree(mirror, previous)
-            (previous / "skills/content.md").write_text("前回の残り", encoding="utf-8")
-        with pytest.raises((TimeoutError, OSError, asyncio.CancelledError)):
-            await reloading
+                patch.setattr(reloader, "_switch", switch_while_cancelled)
+            else:
+                previous = mirror.parent / "previous"
+                shutil.copytree(mirror, previous)
+                (previous / "skills/content.md").write_text("前回の残り", encoding="utf-8")
+            with pytest.raises((TimeoutError, OSError, asyncio.CancelledError)):
+                await reloading
         assert content.read_text(encoding="utf-8") == "初期内容"
+
+        (root / "skills/content.md").write_text("次の内容", encoding="utf-8")
+        client._query._send_control_request = AsyncMock(return_value=_response(mirror))
+        await reloader.reload(client)
+        assert content.read_text(encoding="utf-8") == "次の内容"
 
 
 @pytest.mark.parametrize("failure", ["error-count", "version", "missing", "unexpected", "shape"])

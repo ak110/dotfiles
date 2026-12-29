@@ -713,6 +713,8 @@ class ClaudePluginReloader:
             candidate = private_directory.make_temporary(self._area, "mirror-")
             shutil.copytree(generation, candidate, dirs_exist_ok=True, symlinks=True, copy_function=_link_or_copy)
             if self._mirror.exists():
+                if previous.exists():
+                    shutil.rmtree(previous)
                 os.replace(self._mirror, previous)
             try:
                 os.replace(candidate, self._mirror)
