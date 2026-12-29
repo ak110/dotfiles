@@ -348,7 +348,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             host=host,
             launch=launch,
             own_records=own_records,
-            cli_in_system_prompt=host == "claude"
+            # agents_serverは、どのホストの担当にも同じ案内をシステムプロンプトで渡す。 pyfltr: allow-comment(判断の理由)
+            cli_in_system_prompt=host in {"claude", "codex", "agy"}
             and not payload.get("agent_id")
             and delegated_session.is_delegated(os.environ),
         )

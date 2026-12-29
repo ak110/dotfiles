@@ -6,6 +6,10 @@ required_inputs:
 - 引き継ぎ記録先
 optional_inputs: []
 writes_worktree: false
+skills:
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:review-external-writes
+- agent-toolkit:run-commands
 ---
 
 # 自動コードレビュー監査担当タスク

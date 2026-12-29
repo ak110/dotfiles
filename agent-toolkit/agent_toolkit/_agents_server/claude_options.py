@@ -187,9 +187,10 @@ def _build_options(
             disallowed_tools=["Skill"],
             tools={"type": "preset", "preset": "claude_code"},
         )
-    elif (declared := claude_skills.role_skills(handoff_prompt)) is not None:
+    else:
         options["disallowed_tools"] = list(claude_skills.UNUSED_TOOLS)
-        if (listed := claude_skills.listed_skills(declared, cwd)) is not None:
+        declared = claude_skills.role_skills(handoff_prompt)
+        if declared is not None and (listed := claude_skills.listed_skills(declared, cwd)) is not None:
             options["skills"] = listed
     if launch_kind in LIGHTWEIGHT_LAUNCH_KINDS:
         options["allowed_tools"] = _LAUNCH_ALLOWED_TOOLS[launch_kind]

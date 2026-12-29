@@ -33,6 +33,19 @@ continuations:
   paths: [原稿, 方針, 判定の記録]
   references: [指摘の扱い, ユーザー向け部分, dry-run出力]
   condition: 指摘ごとの扱いを確定した後、または前回の指摘が0件で改稿した後
+skills:
+- agent-toolkit:confirm-with-user
+- agent-toolkit:draft-wi
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:manage-wi
+- agent-toolkit:query-session-records
+- agent-toolkit:run-commands
+- agent-basics:agent-document-standards
+- agent-basics:bugfix
+- agent-basics:design-standards
+- agent-basics:fetch-sources
+- agent-basics:review-standards
+- agent-basics:writing-standards
 ---
 
 # WI原稿の投入前レビュータスク

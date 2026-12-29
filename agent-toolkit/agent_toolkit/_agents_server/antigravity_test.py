@@ -219,7 +219,7 @@ def test_delegate_prompt_carries_language_condition(tmp_path: pathlib.Path, monk
     asyncio.run(scenario())
 
     prompt = captured.read_text(encoding="utf-8")
-    assert prompt.startswith(launch_prompts.launch_prompt("delegate"))
+    assert prompt.startswith(launch_prompts.launch_prompt("delegate", auto_resume=False))
     assert launch_prompts.base_instructions() in prompt
     assert "原稿を推敲して" not in prompt
 

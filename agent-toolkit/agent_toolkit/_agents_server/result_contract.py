@@ -26,22 +26,32 @@ _CLASSIFICATION_PREFIX = "続行できない区分:"
 
 _STATE_HEAD = "状態: completed"
 
-INITIAL_FREEFORM_RESULT_GUIDANCE = (
+_RESULT_GUIDANCE = (
     "初回依頼の返却書式:\n"
     "正常に終えたときは、最終応答の先頭を次の行にする。その下に指定の項目を書く。"
     "項目の指定がなければ「結果:」と「根拠:」を使う。\n"
     f"{_STATE_HEAD}\n"
     "続行できないときは、該当する結果の行を次の2行に置き換える。インデントは揃える。\n"
     f"{_CLASSIFICATION_PREFIX} <所定の区分>\n"
-    f"{_REASON_PREFIX} <不足する前提と再開条件>\n"
-    "完了通知で同じセッションが再開される対象を待つだけなら、最後の行に次の待機表明を置く。"
+    f"{_REASON_PREFIX} <不足する前提と再開条件>"
+)
+INITIAL_FREEFORM_RESULT_GUIDANCE = _RESULT_GUIDANCE + (
+    "\n完了通知で同じセッションが再開される対象を待つだけなら、最後の行に次の待機表明を置く。"
     "前に状況の説明を書いてよいが、返却の固定行と続行できない区分・理由は混ぜない。\n"
     "待機中: <実行識別子>"
 )
 
 
-def initial_result_guidance(launch_kind: str, role: object) -> str:
-    return "\n\n" + INITIAL_FREEFORM_RESULT_GUIDANCE if launch_kind in FREEFORM_RESULT_CONTRACT_KINDS and not role else ""
+_ENGINES_WITHOUT_AUTO_RESUME = frozenset({"agy"})
+"""`antigravity.py`が、待機表明でターンを終えないよう求める`PUBLIC_WAIT_NOTICE`を渡すエンジン。
+pyfltr: allow-comment(連動先)
+"""
+
+
+def initial_result_guidance(launch_kind: str, role: object, engine: str) -> str:
+    if launch_kind not in FREEFORM_RESULT_CONTRACT_KINDS or role:
+        return ""
+    return "\n\n" + (_RESULT_GUIDANCE if engine in _ENGINES_WITHOUT_AUTO_RESUME else INITIAL_FREEFORM_RESULT_GUIDANCE)
 
 
 def declared_result_heads(document: pathlib.Path | None) -> tuple[str, ...]:
