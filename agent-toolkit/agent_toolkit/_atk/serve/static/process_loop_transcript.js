@@ -99,6 +99,7 @@ function showSwitching(host) {
 
 function switchHost(host) {
   mismatchRetried = false;
+  unread = false;
   const page = keptFor("transcript", host);
   if (!page) {
     showSwitching(host);

@@ -239,6 +239,8 @@ def register(
         op = process_loop_remote.REPORTS
         try:
             sample = store.get("loop-reports", host) if host is not None else None
+            if sample is not None and sample.value is None and sample.error is None:
+                return json_no_store({"host": host, "state": "reading"})
             result = (
                 sample.value or {} if sample is not None else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )
@@ -266,6 +268,8 @@ def register(
         op = process_loop_remote.DIRECTIVES
         try:
             sample = store.get("loop-directives", host) if host is not None else None
+            if sample is not None and sample.value is None and sample.error is None:
+                return json_no_store({"host": host, "state": "reading"})
             result = (
                 sample.value or {} if sample is not None else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )

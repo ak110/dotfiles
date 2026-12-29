@@ -641,6 +641,10 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
 
 
+def _is_read(kind: str) -> typing.Callable[[playwright.async_api.Response], bool]:
+    return lambda response: f"/api/process-loop/{kind}" in response.url
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_log_says_it_is_being_read_until_the_first_utterances_arrive(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -656,8 +660,7 @@ async def test_log_says_it_is_being_read_until_the_first_utterances_arrive(
     async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
             return {"status": {"at": args["at"]}}
-        if op == process_loop_remote.TRANSCRIPT:
-            await release.wait()
+        await release.wait()
         return process_loop_remote.payload(op, args, directory=directory)
 
     monkeypatch.setattr(process_loop_remote, "running_places", places)
@@ -666,7 +669,13 @@ async def test_log_says_it_is_being_read_until_the_first_utterances_arrive(
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     async with _serve(app, browser) as (_context, page, port):
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        answers = {kind: page.wait_for_event("response", _is_read(kind)) for kind in ("reports", "directives")}
+        await asyncio.gather(page.goto(f"http://127.0.0.1:{port}/process-loop"), *answers.values())
+        reports, directives = page.locator("#process-loop-report-state"), page.locator("#process-loop-directives-state")
+        await expect(reports.get_by_role("progressbar", name="点検報告を取得中")).to_be_visible()
+        await page.locator("#process-loop-directives-button").click()
+        await expect(directives.get_by_role("progressbar", name="指示を取得中")).to_be_visible()
+        await expect(page.locator("#process-loop-directives-body")).to_be_hidden()
         await page.locator("#process-loop-log-button").click()
         transcript = page.locator("#process-loop-transcript")
         try:
@@ -675,6 +684,8 @@ async def test_log_says_it_is_being_read_until_the_first_utterances_arrive(
         finally:
             release.set()
         await expect(transcript.locator(".event").last).to_contain_text(texts[-1])
+        await expect(reports).to_have_text("まだ報告はありません。")
+        await expect(directives).to_be_hidden()
         await expect(transcript).not_to_contain_text("読み込んでいます")
         await expect(transcript).not_to_have_attribute("aria-busy", "true")
         await _wait_async_condition(page, KEPT, ["/api/shell", "/api/process-loop/status", "/api/process-loop/transcript"])
