@@ -6,9 +6,10 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import Mock
 
+import filelock
 import pytest
 
-from pytools._internal import winutils
+from pytools._internal import cleanup_user_path, prune_foreign_tools, winutils
 
 from ._test_helpers import FakeEnvironmentRegistry
 
@@ -157,3 +158,40 @@ def test_environment_broadcast_uses_pointer_sized_result(monkeypatch: pytest.Mon
     assert send.argtypes[-1] == ctypes.POINTER(ctypes.c_size_t)
     assert send.restype == ctypes.c_ssize_t
     assert ctypes.sizeof(send.call_args.args[-1]._obj) == ctypes.sizeof(ctypes.c_void_p)
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("updater", ["append", "prune", "cleanup"])
+def test_user_path_is_read_and_written_under_lock(monkeypatch: pytest.MonkeyPatch, updater: str) -> None:
+    removed = rf"{_PROFILE}\pnpm"
+    registry = FakeEnvironmentRegistry(user_path=rf"C:\keep;{removed}", system_path=removed if updater == "cleanup" else "")
+    registry.install(monkeypatch)
+    accesses: list[str] = []
+
+    def assert_locked(name: str, access: str) -> None:
+        if name == "Path":
+            with pytest.raises(filelock.Timeout):
+                winutils.user_path_lock().acquire(blocking=False)
+            accesses.append(access)
+
+    def read(name: str) -> tuple[str | None, int]:
+        assert_locked(name, "read")
+        return registry.read_user(name)
+
+    def write(name: str, value: str, reg_type: int) -> None:
+        assert_locked(name, "write")
+        registry.write_user(name, value, reg_type)
+
+    monkeypatch.setattr(winutils, "read_user_env_var", read)
+    monkeypatch.setattr(winutils, "write_user_env_var", write)
+
+    if updater == "append":
+        assert winutils.append_user_path(r"C:\added")
+    elif updater == "prune":
+        prune_foreign_tools._remove_windows_pnpm_registration(Path(removed))
+    else:
+        assert cleanup_user_path.run().changed
+
+    assert accesses == ["read", "write"]
+    assert registry.user_path() == (rf"C:\keep;{removed};C:\added" if updater == "append" else r"C:\keep")
+    winutils.user_path_lock().acquire(blocking=False).lock.release()

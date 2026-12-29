@@ -247,8 +247,8 @@ def _download_by_pattern(
             child_url = html.unescape(m.group(2))
             if child_url == "#":
                 continue
-            download_uri = urllib.parse.urljoin(url, child_url)
-            if not download_uri.startswith(site.base_url):
+            download_uri = _resolve_dots(urllib.parse.urljoin(url, child_url))
+            if not _is_in_site(download_uri, site.base_url):
                 continue
             if first_pattern.search(download_uri):
                 if len(patterns) == 1:
@@ -275,6 +275,19 @@ def _download_by_pattern(
     return failures
 
 
+def _resolve_dots(uri: str) -> str:
+    # `urljoin`は、ホストを含むリンクのパスにある`..`を解決しない。 pyfltr: allow-comment(外部制約)
+    if ".." not in uri:
+        return uri
+    return urllib.parse.urljoin(uri, urllib.parse.urlunsplit(("", "", *urllib.parse.urlsplit(uri)[2:])))
+
+
+def _is_in_site(uri: str, base_url: str) -> bool:
+    if not uri.startswith(base_url):
+        return False
+    return not base_url or base_url.endswith("/") or "?" in base_url or uri[len(base_url) :][:1] in ("", "/", "?", "#")
+
+
 def _download_data(
     site: Site,
     client: httpx.Client,
@@ -295,8 +308,11 @@ def _download_data(
         else:
             for c in '?:*"><|':
                 rel = rel.replace(c, "_")
-            rel = rel.lstrip("/\\").replace("/", os.sep)
-        download_path = Path(site.download_folder_path) / rel
+            rel = rel.replace("\\", "/").lstrip("/")
+        folder = Path(os.path.abspath(site.download_folder_path))
+        download_path = Path(os.path.abspath(folder / rel))
+        if not download_path.is_relative_to(folder):
+            raise ValueError(f"保存先フォルダーの外を指すリンクのため保存しません: {download_path}")
         if not download_path.exists():
             download_path.parent.mkdir(parents=True, exist_ok=True)
             print("データのダウンロード中: " + download_uri)

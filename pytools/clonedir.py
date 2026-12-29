@@ -3,6 +3,7 @@
 import argparse
 import fnmatch
 import logging
+import os
 import pathlib
 import sys
 
@@ -16,7 +17,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="ディレクトリを同期する")
     parser.add_argument("src", type=pathlib.Path, help="コピー元ディレクトリ")
     parser.add_argument("dst", type=pathlib.Path, help="コピー先ディレクトリ")
-    parser.add_argument("--exclude", type=pathlib.Path, help="除外パターンを改行区切りで書いたファイル")
+    parser.add_argument(
+        "--exclude",
+        type=pathlib.Path,
+        help="除外する名前かパスを1行に1つ書いたファイル（ワイルドカード可。名前の一部だけでは一致しない）",
+    )
     parser.add_argument("-m", "--mirror", action="store_true", help="コピー先の不要ファイルを削除する")
     parser.add_argument("-t", "--top-only", action="store_true", help="最上位ディレクトリのみ処理する")
     parser.add_argument("-d", "--dry-run", action="store_true")
@@ -35,12 +40,41 @@ def _load_excludes(path: pathlib.Path | None) -> list[str]:
 
 
 def _is_excluded(path: pathlib.Path, root: pathlib.Path, excludes: list[str]) -> bool:
-    relative = path.relative_to(root).as_posix()
-    anchored = f"/{relative}"
+    parts = path.relative_to(root).parts
+    relative = "/".join(parts)
     prefix = root.as_posix()
-    excludes = [pattern.removeprefix(prefix) if pattern.startswith(f"{prefix}/") else pattern for pattern in excludes]
-    return any(
-        fnmatch.fnmatch(relative, pattern) or fnmatch.fnmatch(anchored, pattern) or pattern in anchored for pattern in excludes
+    for pattern in excludes:
+        from_root = pattern.startswith(f"{prefix}/")
+        if from_root:
+            pattern = pattern.removeprefix(prefix)
+        if fnmatch.fnmatch(relative, pattern) or fnmatch.fnmatch(f"/{relative}", pattern):
+            return True
+        names = [name for name in pattern.split("/") if name]
+        starts = range(1 if from_root else len(parts))
+        if any(_match_names(parts[start : start + len(names)], names) for start in starts):
+            return True
+    return False
+
+
+def _match_names(parts: tuple[str, ...], names: list[str]) -> bool:
+    return len(parts) == len(names) and all(
+        part == name or fnmatch.fnmatch(part, name) for part, name in zip(parts, names, strict=True)
+    )
+
+
+# 時刻の刻みは、NTFSが100ナノ秒、exFATが10ミリ秒、FATが2秒で、ほかに1マイクロ秒と1秒のファイルシステムがある。
+# pyfltr: allow-comment(外部制約)
+_MTIME_UNITS_NS = (100, 1_000, 10_000_000, 1_000_000_000, 2_000_000_000)
+
+
+def _is_same_mtime(source: os.stat_result, target: os.stat_result) -> bool:
+    """転送先の時刻が粗い刻みに載り、差がその刻み未満で、サイズも同じなら、保存時に端数が落ちただけとみなす。
+    pyfltr: allow-comment(判断の理由)
+    """
+    difference = abs(source.st_mtime_ns - target.st_mtime_ns)
+    return difference == 0 or (
+        source.st_size == target.st_size
+        and any(target.st_mtime_ns % unit == 0 and difference < unit for unit in _MTIME_UNITS_NS)
     )
 
 
@@ -116,10 +150,10 @@ def clone(
                 failures.add(target, f"転送元はファイルで、転送先はディレクトリ: {sub}")
                 continue
             if file_ops.is_file(target):
-                src_mtime = sub.stat().st_mtime
-                dst_mtime = target.stat().st_mtime
-                needs_copy = src_mtime != dst_mtime if mirror else dst_mtime < src_mtime
-                if not needs_copy:
+                source_stat, target_stat = sub.stat(), target.stat()
+                if _is_same_mtime(source_stat, target_stat) or (
+                    not mirror and target_stat.st_mtime_ns > source_stat.st_mtime_ns
+                ):
                     continue
                 logger.info("update: %s", target)
             else:

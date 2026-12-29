@@ -117,7 +117,6 @@ def test_draft_retry_without_body(tmp_path: Path, fingerprinted: bool, capsys: p
             notes,
             [({"key": "a", "proposal_id": proposal}, body)],
             entry_type="awi",
-            namespace=None,
             timestamp=_ID[:15],
             depends_on=(),
         )

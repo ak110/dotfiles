@@ -333,6 +333,52 @@ def test_base_url_without_trailing_slash_saves_under_folder(tmp_path: Path) -> N
     assert [path.read_bytes() for path in dl.rglob("a.jpg")] == [b"IMG"]
 
 
+def test_base_url_matches_whole_path_segment(tmp_path: Path) -> None:
+    dl = tmp_path / "dl"
+    links = ["/dir/a.jpg", "/dir2/b.jpg", "http://example.com/dir/../dir2/c.jpg", "http://example.com/dir/x/../d.jpg"]
+    site = Site(
+        download_folder_path=str(dl),
+        first_url="http://example.com/dir/index.html",
+        base_url="http://example.com/dir",
+        link_patterns=[r"\.jpg$"],
+    )
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        return httpx.Response(200, text="".join(f'<a href="{link}">x</a>' for link in links))
+
+    with _client(handler) as client:
+        assert download_custom_sites([site], client) == 0
+
+    assert requested == ["/dir/index.html", "/dir/a.jpg", "/dir/d.jpg"]
+    assert sorted(path.name for path in dl.iterdir()) == ["a.jpg", "d.jpg"]
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("link", [r"..\..\evil.jpg", "a.php?x=/../../../evil.jpg", r"img\..\..\..\evil.jpg"])
+def test_links_outside_the_folder_are_not_saved(tmp_path: Path, capsys: pytest.CaptureFixture[str], link: str) -> None:
+    dl = tmp_path / "parent" / "dl"
+    site = Site(
+        download_folder_path=str(dl),
+        first_url="http://example.com/dir/index.html",
+        base_url="http://example.com/dir",
+        link_patterns=[r"\.jpg$"],
+    )
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        return httpx.Response(200, text=f'<a href="{link}">x</a><a href="img\\ok.jpg">y</a>')
+
+    with _client(handler) as client:
+        assert download_custom_sites([site], client) == 1
+
+    assert [path for path in tmp_path.rglob("*") if path.is_file()] == [dl / "img" / "ok.jpg"]
+    assert len(requested) == 2
+    assert "保存先フォルダーの外" in capsys.readouterr().out
+
+
 def test_crawl_two_patterns(tmp_path: Path):
     dl = tmp_path / "dl"
     base = "http://example.com/"

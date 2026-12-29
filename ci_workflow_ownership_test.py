@@ -70,7 +70,8 @@ def test_only_the_calls_depend_on_the_ownership(workflow_data: dict[str, object]
         "(github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')))"
     )
     assert workflow_mapping(workflow_steps(version)[-1]["env"])["BASE_SHA"] == (
-        "${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || '' }}"
+        "${{ github.event.pull_request.base.sha || github.ref == 'refs/heads/master' && github.event.before || "
+        "'refs/remotes/origin/master' }}"
     )
     assert workflow_data["concurrency"] == {
         "group": (
@@ -135,7 +136,8 @@ def test_owner_checkout_does_not_fetch_the_commit_removed_by_a_force_push(
     _run_git(tmp_path, "clone", "-q", f"--filter={checkout['filter']}", origin.as_uri(), str(clone))
     variables = tmp_path / "variables"
     monkeypatch.setenv("GITHUB_ENV", str(variables))
-    for step in steps[3:owner]:
+    after_checkout = max(i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/checkout@")) + 1
+    for step in steps[after_checkout:owner]:
         subprocess.run(["bash", "-c", str(step["run"])], cwd=clone, check=True)
     for line in variables.read_text(encoding="utf-8").splitlines():
         monkeypatch.setenv(*line.split("=", 1))

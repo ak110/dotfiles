@@ -218,3 +218,50 @@ def test_mirror_keeps_entries_excluded_by_absolute_destination_path(tmp_path: pa
     assert clonedir.clone(source, destination, excludes=excludes, mirror=True) == 0
 
     assert _tree(destination) == {"file": "1", "keep/file": "2"}
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("pattern", ["log", "log/", "/log", "{source}/log", "log*/a.txt"])
+def test_excludes_do_not_match_part_of_a_name(tmp_path: pathlib.Path, pattern: str) -> None:
+    kept = {"catalog/item.jpg": "1", "logs.txt": "2", "sub/xlog/a.txt": "3"}
+    source = _write(tmp_path / "source", {**kept, "log/a.txt": "4"})
+
+    pattern = pattern.format(source=source.resolve().as_posix())
+    assert clonedir.clone(source, tmp_path / "destination", excludes=[pattern]) == 0
+
+    assert _tree(tmp_path / "destination") == kept
+
+
+def test_excludes_match_names_at_any_depth_but_absolute_paths_only_there(tmp_path: pathlib.Path) -> None:
+    source = _write(tmp_path / "source", {"a/log/x": "1", "a/b[1]/x": "2", "a/tmp/x": "3", "tmp/x": "4"})
+
+    excludes = ["log", "a/b[1]", f"{source.resolve().as_posix()}/tmp"]
+    assert clonedir.clone(source, tmp_path / "destination", excludes=excludes) == 0
+
+    assert _tree(tmp_path / "destination") == {"a/tmp/x": "3"}
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("mirror", [False, True])
+@pytest.mark.parametrize(
+    ("source_ns", "target_ns", "content", "copied"),
+    [
+        (1_700_000_001_987_654_300, 1_700_000_000_000_000_000, "old", False),
+        (1_700_000_001_987_654_300, 1_700_000_001_980_000_000, "old", False),
+        (1_700_000_001_987_654_300, 1_700_000_000_000_000_000, "longer", True),
+        (1_700_000_001_987_654_300, 1_700_000_001_123_456_700, "old", True),
+        (1_700_000_002_000_000_000, 1_700_000_000_000_000_000, "old", True),
+    ],
+    ids=["fat", "exfat", "size", "precise", "beyond-unit"],
+)
+def test_coarse_destination_timestamp_is_not_an_update(
+    tmp_path: pathlib.Path, mirror: bool, source_ns: int, target_ns: int, content: str, copied: bool
+) -> None:
+    source = _write(tmp_path / "source", {"file": "new"})
+    destination = _write(tmp_path / "destination", {"file": content})
+    os.utime(source / "file", ns=(source_ns, source_ns))
+    os.utime(destination / "file", ns=(target_ns, target_ns))
+
+    assert clonedir.clone(source, destination, mirror=mirror) == 0
+
+    assert _tree(destination) == {"file": "new" if copied else content}

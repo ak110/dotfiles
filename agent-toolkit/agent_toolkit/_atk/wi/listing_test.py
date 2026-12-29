@@ -22,6 +22,23 @@ from agent_toolkit._testing.wi_listing_support import _clear_agent_environment a
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
+@pytest.mark.parametrize("operation", [["list"], ["grep", "本文"], ["show", "--all"]])
+def test_scan_skips_unknown_entries(tmp_path, capsys, operation):
+    notes = _setup_notes(tmp_path)
+    valid = _write_awi_file(notes, "valid.md", body="# 本文")
+    for name, field in [("future-type.md", "type"), ("future-state.md", "state")]:
+        path = _write_awi_file(notes, name)
+        old = "awi" if field == "type" else "inbox"
+        path.write_text(path.read_text(encoding="utf-8").replace(f"{field}: {old}", f"{field}: future"), encoding="utf-8")
+    if operation[0] == "show":
+        valid.with_name("broken.md").write_text("本文", encoding="utf-8")
+    result = _run_wi(capsys, tmp_path, 0, ["wi", *operation, "--skip-pull"])
+    assert valid.name in result.out
+    assert "future-type.md" in result.err and "future-state.md" in result.err
+    if operation[0] == "show":
+        assert "broken.md" in result.err and "broken.md" not in result.out
+
+
 def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
     with pytest.raises(SystemExit) as exc_info:
         atk.main(argv, home=tmp_path)
@@ -239,11 +256,11 @@ class TestListSingle:
 
 class TestListMalformedFrontmatter:
     @pytest.mark.parametrize(
-        ("content", "label", "expected_exit"),
+        ("content", "label", "unknown"),
         [
-            ("本文のみ\n", "frontmatterなし", 0),
-            ("---\ncreated: 2024\n本文\n", "閉じ区切りなし", 0),
-            ("---\nstate: inbox\ncreated: 2024\n---\n\n本文\n", "target_repo欠落", 2),
+            ("本文のみ\n", "frontmatterなし", True),
+            ("---\ncreated: 2024\n本文\n", "閉じ区切りなし", True),
+            ("---\nstate: inbox\ncreated: 2024\n---\n\n本文\n", "type欠落", False),
         ],
     )
     def test_malformed_frontmatter_falls_back_to_unknown(
@@ -252,7 +269,7 @@ class TestListMalformedFrontmatter:
         capsys: pytest.CaptureFixture[str],
         content: str,
         label: str,
-        expected_exit: int,
+        unknown: bool,
     ) -> None:
         del label
         notes = _setup_notes(tmp_path)
@@ -264,16 +281,16 @@ class TestListMalformedFrontmatter:
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list", "--skip-pull"], home=tmp_path)
 
-        assert exc_info.value.code == expected_exit
+        assert exc_info.value.code == 0
         captured = capsys.readouterr()
-        if expected_exit == 0:
+        if unknown:
             assert captured.out.startswith("# unknown\n")
             assert "[inbox/frontmatter-broken/blocked]" in captured.out
             assert "blocked_reason=frontmatter-broken" not in captured.out
             assert not captured.err
         else:
             assert not captured.out
-            assert "失敗: frontmatterのtypeが不正または欠落" in captured.err
+            assert "警告: frontmatterのtypeが不正または欠落" in captured.err
             assert "atk wi edit" in captured.err.split("\n次の操作: ", 1)[1]
 
     @pytest.mark.parametrize("content", ["本文のみ\n", "---\ncreated: 2024\n本文\n"])
