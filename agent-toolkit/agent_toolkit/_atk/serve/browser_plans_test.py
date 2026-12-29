@@ -128,6 +128,25 @@ async def test_plan_filename_link_supports_get_and_shift_click(screen_harness: _
     assert not await _shift_click_default_prevented(link)
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_deleted_open_plan_clears_preview_and_selection(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md&q=plan")
+    await expect(page.locator("#preview h1")).to_have_text("初回")
+    await expect(page.locator("#files .file")).to_have_count(1)
+    await page.locator("#copy-btn").focus()
+    screen_harness.plan_path.unlink()
+    await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    await expect(page.locator("#files .file")).to_have_count(0)
+    await expect(page.locator("#preview")).to_contain_text("選択したレビューの記録は見つかりません。")
+    await expect(page.locator("#preview")).not_to_contain_text("本文-初回")
+    await expect(page.locator("#copy-btn")).to_be_disabled()
+    await expect(page.locator("#copy-path-btn")).to_be_disabled()
+    await expect(page.locator("#plans-filter")).to_be_focused()
+    assert urllib.parse.parse_qs(urllib.parse.urlsplit(page.url).query) == {"q": ["plan"]}
+
+
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("delay_auto_opened_body", [False, True])
@@ -679,6 +698,7 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
         if warm:
             await page.goto(screen_harness.base_url + "/plans")
             await expect(preview).to_contain_text("本文-初回")
+            await page.route("**/api/review-records/files", lambda route: route.fulfill(json=[]), times=1)
         first = asyncio.Event()
         release = asyncio.Event()
         retried = asyncio.Event()
@@ -710,9 +730,10 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
                 await expect(notice).to_be_hidden()
             if warm:
                 await expect(preview).to_contain_text("本文-初回")
+                screen_harness.plan_path.write_text("# 復帰後\n", encoding="utf-8")
         finally:
             release.set()
-        await expect(preview).to_contain_text("本文-初回")
+        await expect(preview).to_contain_text("復帰後" if warm else "本文-初回")
         await expect(page.locator("#update-status")).to_be_hidden()
         assert attempts == failures + 1
 

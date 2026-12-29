@@ -363,11 +363,10 @@ async function resyncFromServer({trigger = "resync", event = null, receivedAt} =
   });
   try {
     await refreshFiles(operation.timing);
-    if (!planPreview.selection.path || !planPreview.selection.host) return;
     // 更新時刻は同じ時刻刻み内の連続した書き換えで変わらないため、本文の変化の判定には使わない。
     // 本文を毎回取り直し、変化の有無は`current_read.js`が表示済みの内容との比較で判定する。
     // pyfltr: allow-comment(判断の理由)
-    if (files.some(isSelectedFile)) await (planPreview.updatePreview(operation.timing));
+    await planPreview.updatePreview(operation.timing);
   } finally {
     operation.end();
   }
