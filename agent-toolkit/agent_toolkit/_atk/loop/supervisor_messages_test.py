@@ -291,6 +291,53 @@ def test_progress_of_a_running_agent_is_reported_without_losing_the_record(
     assert not warned("dotfiles lane-51-execの返却の後に残りを割り当てる")
 
 
+def test_old_parts_and_ended_references_are_shown_without_losing_the_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
+) -> None:
+    directory, notes = tmp_path / "supervisor", tmp_path / "notes"
+    monkeypatch.setattr(runner, "root", lambda: directory)
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
+    monkeypatch.setattr(cli.private_notes, "default_private_notes", lambda *_: notes)
+    clock = NOW
+    monkeypatch.setattr(judgment_module.time, "time", lambda: clock)
+    supervisor, first = started()
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: first)
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    cli.build_judgment_parser(parser)
+
+    def write(part: str, text: str) -> str:
+        assert cli.cmd_judgment(parser.parse_args(["lane-reason", "--part", part, "--text", text])) == 0
+        return capsys.readouterr().err
+
+    path = directory / "judgment.json"
+    old = {"text": "【公開】\n【公開】\n検収を待つ", "at": NOW - 3600, "lanes": [], "parts": {"公開": "【公開】\n検収を待つ"}}
+    path.write_text(json.dumps({"lane_reason": old}), encoding="utf-8")
+    month = notes / "2026" / "12"
+    month.mkdir(parents=True)
+    for name, state in (("20261230-000000-001.md", "adopted"), ("20261230-000000-002.md", "processing")):
+        (month / name).write_text(f"---\ntype: awi\nstate: {state}\n---\n\n本文\n", encoding="utf-8")
+    running, ended = "a2-0d1e2f30-0000-4000-8000-000000000001", "a2-0d1e2f31-0000-4000-8000-000000000002"
+    for agent_id in (running, ended):
+        agent_rows.start(agent_id, first)
+    with agents_db.connect() as connection:
+        agents_db.update(connection, ended, state="closed")
+
+    assert "終わった" not in write("割り当て", f"【割り当て】\n20261230-000000-002と{running}を待つ")
+    warning = write("調査: 起動", "20261230-000000-001.mdと20261230-000000-002.md、a2-0d1e2f31の続き")
+    assert "終わったWIか担当がある: 20261230-000000-001.md、a2-0d1e2f31\n" in warning
+    reason = judgment_module.lane_reason(directory)
+    assert reason is not None and "part_at" in reason
+    assert reason["text"].count("【割り当て】") == reason["text"].count("【公開】") == 1
+    assert reason["part_at"] == {"公開": NOW - 3600, "割り当て": NOW, "調査: 起動": NOW}
+
+    clock = NOW + 23 * 3600
+    prompt = supervisor._boot_prompt()  # noqa: SLF001
+    assert "書き直していない部分: 公開（24時間前）。" in prompt
+    write("公開", "検収を終えた")
+    clock = NOW + 30 * 3600
+    assert "書き直していない部分: 割り当て（30時間前）。" in supervisor._boot_prompt()  # noqa: SLF001
+
+
 def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:

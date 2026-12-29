@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import re
@@ -9,13 +10,18 @@ from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._atk.loop import agent_names
 from agent_toolkit._atk.loop_state import state_file
-from agent_toolkit._atk.wi import assignments
-from agent_toolkit._common import agents_db
+from agent_toolkit._atk.wi import assignments, layout
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
+from agent_toolkit._common import agents_db, agents_db_reads, wi_archive
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 _WRITTEN_AGENT = re.compile(rf"(?<![0-9A-Za-z-]){agents_db.ID_PREFIX}[0-9a-f]{{8}}[0-9a-f-]*")
 _PROGRESS = re.compile(r"(?:実行|処理|稼働|動作|作業|進行|起票|起草|反証|調査|点検|依頼|提出|取り込み|扱い)中|起動済み")
+_WRITTEN_WI = re.compile(r"(?<![0-9-])[0-9]{8}-[0-9]{6}-[0-9]{3,}(?![0-9])")
+_STALE_SECONDS = 24 * 3600.0
+_LASTING_PART = "調査"
 _LANE = re.compile(r"(?:improvement-)?lane-[0-9]{2}(?=-)")
 
 
@@ -24,6 +30,7 @@ class LaneReason(TypedDict):
     at: float
     lanes: list[str]
     parts: NotRequired[dict[str, str]]
+    part_at: NotRequired[dict[str, float]]
 
 
 class Judgment(TypedDict, total=False):
@@ -64,6 +71,9 @@ def _valid(value: dict[str, Any]) -> TypeGuard[Judgment]:
         parts = item.get("parts", {})
         if not isinstance(parts, dict) or any(not isinstance(text, str) for text in parts.values()):
             return False
+        part_at = item.get("part_at", {})
+        if not isinstance(part_at, dict) or any(type(at) not in (int, float) for at in part_at.values()):
+            return False
     return True
 
 
@@ -92,6 +102,40 @@ def lane_reason(directory: pathlib.Path) -> LaneReason | None:
     return record.get("lane_reason")
 
 
+def _part_times(reason: LaneReason) -> dict[str, float]:
+    """部分ごとの時刻を持たない記録では、どの部分も全体の時刻より後には書かれていない。 pyfltr: allow-comment(判断の理由)"""
+    known = reason.get("part_at", {})
+    return {name: known.get(name, reason["at"]) for name in reason.get("parts", {"": reason["text"]})}
+
+
+def stale_parts(reason: LaneReason, now: float) -> list[tuple[str, float]]:
+    return [
+        (name or "名前なし", now - at)
+        for name, at in _part_times(reason).items()
+        if now - at >= _STALE_SECONDS and not name.startswith(_LASTING_PART)
+    ]
+
+
+def ended_references(text: str, private_notes: pathlib.Path) -> list[str]:
+    names = [f"{stem}.md" for stem in dict.fromkeys(_WRITTEN_WI.findall(text))]
+    try:
+        archived = wi_archive.records(private_notes, names) if names else {}
+    except ActionableError:
+        archived = {}
+    found = [name for name in names if name in archived or _finished(private_notes, name)]
+    with contextlib.suppress(OSError, sqlite3.Error):
+        found += agents_db_reads.closed_agents(dict.fromkeys(_WRITTEN_AGENT.findall(text)))
+    return found
+
+
+def _finished(private_notes: pathlib.Path, name: str) -> bool:
+    path = layout.unique_dated_entry_path(private_notes, name)
+    try:
+        return path is not None and layout.entry_state_of(path) in (WI_STATE_ADOPTED, WI_STATE_REJECTED)
+    except ActionableError, OSError, UnicodeDecodeError:
+        return False
+
+
 def running_agents(text: str, orchestrator: str | None) -> list[str]:
     written = tuple(_WRITTEN_AGENT.findall(text))
     progress = [sentence for sentence in re.split(r"[。\n;]", text) if _PROGRESS.search(sentence)]
@@ -118,6 +162,13 @@ def _named(label: str, sentences: list[str]) -> bool:
     return any(pattern.search(sentence) for sentence in sentences)
 
 
+def _without_heading(name: str, body: str) -> str:
+    heading, rest = f"【{name}】", body.strip()
+    while name and rest.startswith(heading):
+        rest = rest.removeprefix(heading).lstrip()
+    return rest or body
+
+
 def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: str, *, part: str | None = None) -> list[str]:
     """`text`には全部の部分をつないだ文を持つ。部分を知らないバージョンのホストの画面も、`text`だけを読んで表示する。
     pyfltr: allow-comment(判断の理由)
@@ -125,10 +176,14 @@ def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: st
     record = _current_record(directory, session_id)
     path = directory / "judgment.json"
     parts: dict[str, str] = {}
+    times: dict[str, float] = {}
+    now = time.time()
     if part is not None and (saved := record.get("lane_reason")) is not None:
-        parts = dict(saved.get("parts", {"": saved["text"]}))
+        parts = {name: _without_heading(name, body) for name, body in saved.get("parts", {"": saved["text"]}).items()}
+        times = _part_times(saved)
     if text:
-        parts[part or ""] = text
+        parts[part or ""] = _without_heading(part or "", text)
+        times[part or ""] = now
     else:
         parts.pop(part or "", None)
     if parts:
@@ -136,7 +191,13 @@ def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: st
         if current_lanes is None:
             raise ValueError("現在のレーン登録を確かめられない")
         joined = "\n\n".join(f"【{name}】\n{body}" if name else body for name, body in parts.items())
-        record["lane_reason"] = {"text": joined, "at": time.time(), "lanes": sorted(current_lanes), "parts": parts}
+        record["lane_reason"] = {
+            "text": joined,
+            "at": now,
+            "lanes": sorted(current_lanes),
+            "parts": parts,
+            "part_at": {name: times[name] for name in parts},
+        }
     else:
         record.pop("lane_reason", None)
     atomic_write(path, json.dumps(record, ensure_ascii=False))
