@@ -417,7 +417,7 @@ class ClaudeServerManager(ClaudeStream):
             try:
                 await run_file_operation(reserve, on_success=reserved)
             except asyncio.CancelledError:
-                if session_id is None and payg is not None:
+                if payg is not None:
                     await run_file_operation(payg.release_unbound)
                 raise
         elif session_id is not None:

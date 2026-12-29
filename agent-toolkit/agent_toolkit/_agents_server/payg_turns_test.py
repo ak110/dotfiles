@@ -260,7 +260,8 @@ async def test_claude_failure_before_init_holds_only_for_the_week(tmp_path, monk
 
 
 @pytest.mark.asyncio
-async def test_claude_cancelled_during_reservation_releases_unsent_turn(tmp_path, monkeypatch, spending):
+@pytest.mark.parametrize("session_id", [None, "claude-session"])
+async def test_claude_cancelled_during_reservation_releases_unsent_turn(tmp_path, monkeypatch, spending, session_id):
     _budget(monkeypatch, 20)
     loop = asyncio.get_running_loop()
     reserve = config_resolution.open_payg_turn
@@ -272,7 +273,7 @@ async def test_claude_cancelled_during_reservation_releases_unsent_turn(tmp_path
 
     monkeypatch.setattr(config_resolution, "open_payg_turn", cancel_after_reservation)
     async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
-        launch = asyncio.create_task(_launch_claude(backend, tmp_path, None))
+        launch = asyncio.create_task(_launch_claude(backend, tmp_path, session_id))
         with pytest.raises(asyncio.CancelledError):
             await launch
     assert _reserved(spending) == 0
