@@ -112,7 +112,7 @@ function keepOpenedInput({mode, rewrites, sendable}, {state, cooldown_until, ans
 // 読んだ最新の内容を、書いた内容と選びかけの設定を残して示す。更新の通知でも、断られた操作の後でも、ここを通す。
 // 描き直さずに欄を保った時は`kept`を返す。 pyfltr: allow-comment(判断の理由)
 export function receiveLatest(entry, {keep = true, unchanged = false} = {}) {
-  const input = openedInput();
+  const input = openedInput(entry);
   const shown = wiState.currentEntry;
   const answering = input?.mode === 'view' && entry.thread === true;
   const changed = entry.state !== shown.state || entry.content !== shown.content;

@@ -19,6 +19,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     OPERATION_TIMEOUT_SEC,
     REMOTE_BOOTSTRAP,
     REMOTE_STREAM_LIMIT_BYTES,
+    HostSessions,
     SessionsContext,
     SessionsState,
     SessionSummary,
@@ -176,7 +177,7 @@ async def read_remote(context: SessionsContext, host: str, op: str, args: dict[s
     return payload
 
 
-async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[SessionSummary], dict[str, str] | None]:
+async def _remote_sessions(context: SessionsContext, host: str, *, previous: HostSessions | None = None) -> HostSessions:
     try:
         payload = await _remote_call(context, host, "list", {})
     except Exception as error:  # noqa: BLE001  # 失敗を分類して警告として返す
@@ -187,7 +188,11 @@ async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[Se
             503: "一時的に取得できません。",
             500: "読む処理に不具合があります。「atk serve」のログに原因が残っています。",
         }[status]
-        return [], {"host": host, "reason": f"記録を取得できません: {reason}", "retryable": str(status == 503).lower()}
+        return previous[0] if previous else [], {
+            "host": host,
+            "reason": f"記録を取得できません: {reason}",
+            "retryable": str(status == 503).lower(),
+        }
     entries: list[SessionSummary] = []
     for item in payload.get("entries", []):
         if not isinstance(item, dict) or not isinstance(item.get("path"), str):

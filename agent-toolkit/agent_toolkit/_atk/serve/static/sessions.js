@@ -309,6 +309,7 @@ function showList(payload, timing) {
   renderWarnings(warningsEl, warnings.filter(warning => warning.retryable !== "true").map(warning =>
     diagnostic("セッション", warning.host, warning.path || warning.root || "記録一覧", warning.reason)));
   const failed = new Set(warnings.filter(warning => warning.retryable !== undefined).map(warning => warning.host));
+  if (failed.size) for (const entry of payload.sessions || []) failed.delete(entry.host);
   sessions = [...(payload.sessions || []), ...sessions.filter(entry => failed.has(entry.host))];
   const hasMetadataMatch = queryText && sessions.some(matchesMetadata);
   if (!searchInterrupted && hasMetadataMatch) cancelFullTextSearch();

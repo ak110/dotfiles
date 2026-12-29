@@ -497,7 +497,7 @@ async def test_remote_reports_are_separate_from_the_log(
         unsupported = True
         store.request("loop-reports")
         await _until(lambda: store.get("loop-reports", "busy").error)
-        assert (await (await client.get(url)).get_json())["reports"] == data["reports"]
+        assert (await (await client.get(url)).get_json()) == {**data, "stale": True}
         assert len((await (await client.get("/api/process-loop/transcript")).get_json())["events"]) == 2
 
 
@@ -558,6 +558,7 @@ async def test_directives_endpoint_returns_policies_and_lane_reason(tmp_path: pa
     async with serving(client.app):
         body = await (await client.get("/api/process-loop/directives")).get_json()
         assert body == {
+            "stale": False,
             "host": None,
             "state": "ok",
             "policies": [{"wi": _WI, "target": "process-loop", "text": "優先して進める", "release": "取り消した時"}],

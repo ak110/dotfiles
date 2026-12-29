@@ -59,7 +59,13 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
             "read_only"
         ):
             raise ValueError("このホストで変更できる設定を選んでください")
-    if action in ("temporary-remove", "temporary-value") and not snapshot.get("temporary", {}).get("individual"):
+    temporary = snapshot.get("temporary", {})
+    checked = action in config_screen.TEMPORARY_ACTIONS and (
+        payload.keys() & {"expected", "expected_values", "expected_until", "expected_reserve_until"}
+    )
+    if (checked and not temporary.get("checked_updates")) or (
+        action in ("temporary-remove", "temporary-value") and not temporary.get("individual")
+    ):
         raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
     update_payload: dict[str, typing.Any] | None = payload
     if not snapshot.get("legacy"):
@@ -86,6 +92,8 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unconfirmed_remote_save(f"（{reason}）" if reason else "")
     if result.returncode != 0:
         if (failure := config_access.remote_failure(result.stderr)) is not None:
+            if action in config_screen.TEMPORARY_ACTIONS and failure[1] == config_screen.temporary_conflict_action(action):
+                raise config_screen.SettingConflict(failure[0], next_action=failure[1])
             if failure[1].startswith(GENERIC_ACTION):
                 raise ValueError(failure[0])
             refused = WebInputError(failure[0], next_action=failure[1])
@@ -250,9 +258,10 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
             raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「接続・利用枠」で対象のアカウントを選ぶ")
         # 書き込みと同じ排他の中で照合する操作には、照合する値を残す。 pyfltr: allow-comment(判断の理由)
-        checked_on_write = payload.get("key") == "account_settings" or payload.get("action") in ("temporary", "temporary-value")
+        checked_on_write = payload.get("key") == "account_settings" or payload.get("action") in config_screen.TEMPORARY_ACTIONS
         expected = payload.get("expected") if checked_on_write else payload.pop("expected", None)
         warnings: list[str] = []
+        host = ""
         try:
             host = await read_thread.run(_request_host)
             async with locks.setdefault(host, asyncio.Lock()):
@@ -270,6 +279,10 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     ):
                         await asyncio.to_thread(config_screen.update_settings, payload)
         except config_screen.SettingConflict as error:
+            if host and payload.get("action") in config_screen.TEMPORARY_ACTIONS:
+                # 競合の再読込が取得中で終わると、別行で保存できた期限と入力が等しくなり、次の通知で入力を失う。
+                # pyfltr: allow-comment(判断の理由)
+                await observations.reread("settings", host)
             response = json_no_store({"error": str(error), "next_action": error.next_action})
             response.status_code = 409
             return response
@@ -294,13 +307,12 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         if not host and payload.get("key") == "remote_hosts":
             await observations.replace_hosts(await read_thread.run(config_access.remote_hosts))
         key, value = payload.get("key"), payload.get("value")
-        if (
-            payload.get("action") == "set"
-            and isinstance(key, str)
-            and isinstance(value, str)
-            and (public := env_values.public(key, value)) != value
-        ):
-            return json_no_store({"saved": True, "public_value": public})
+        if payload.get("action") in ("set", "temporary", "temporary-value") and isinstance(key, str) and isinstance(value, str):
+            public = env_values.public(key, value)
+            if key in config_settings.PAYG_BUDGET_KEYS or key in config_settings.PAYG_ACCOUNT_KEYS:
+                public = config_settings.normalize_setting(key, value)
+            if public != value:
+                return json_no_store({"saved": True, "public_value": public})
         if key in usage_settings.STAGE_MODEL_KEYS:
             prefix = f"{outcome.WARNING_PREFIX}{key} の "
             notes = [line for text in warnings for line in text.splitlines() if line.startswith(prefix)]

@@ -247,7 +247,7 @@ export async function recheckPush() {
 }
 
 async function displayNotifications(notices) {
-  await Promise.all(notices.map(({title, filename}) => registration.showNotification(title, {
-    body: filename, data: {url: './?' + new URLSearchParams({filename})}
+  await Promise.all(notices.map(({title, filename, tag}) => registration.showNotification(title, {
+    tag, body: filename, data: {url: './?' + new URLSearchParams({filename})}
   })));
 }
