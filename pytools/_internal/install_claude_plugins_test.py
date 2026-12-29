@@ -3,7 +3,6 @@ import pathlib
 
 import pytest
 
-from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
@@ -69,10 +68,7 @@ class TestReadTargetInfo:
         settings = tmp_path / "claude/settings.json"
         settings.write_text("{}", encoding="utf-8")
         monkeypatch.setattr(_common, "find_dotfiles_root", lambda: tmp_path)
-        monkeypatch.setattr(_claude_common, "INSTALLED_PLUGINS_PATH", installed)
-        monkeypatch.setattr(_claude_common, "SETTINGS_JSON_PATH", settings)
-        monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
-        monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", installed.with_name("known_marketplaces.json"))
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(settings.parent))
         monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
         monkeypatch.setattr(_install_claude_plugins, "_verify_target_plugins", lambda *_args: None)

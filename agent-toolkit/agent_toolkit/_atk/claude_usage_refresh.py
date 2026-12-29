@@ -85,10 +85,8 @@ def same_login(profile: Mapping[str, object]) -> bool:
     pyfltr: allow-comment(判断の理由)
     """
     environment = runtime_environment.environment()
-    configured = environment.get(host_homes.CLAUDE_CONFIG_DIR_ENV)
-    directory = host_homes.claude_config_dir(environment) if configured else storage_locations.home()
     try:
-        login = json.loads((directory / ".claude.json").read_text(encoding="utf-8"))["oauthAccount"]
+        login = json.loads(host_homes.claude_json_path(environment).read_text(encoding="utf-8"))["oauthAccount"]
         email = login["emailAddress"]
     except OSError, ValueError, KeyError, TypeError:
         return False

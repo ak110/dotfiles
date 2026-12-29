@@ -108,7 +108,7 @@ class TestUpdateClaudeSettings:
             "steward",
             "update-config",
         )
-        config_path = tmp_path / "claude.json"
+        config_path = tmp_path / ".claude.json"
         if existing:
             settings_path.write_text(
                 json.dumps(
@@ -318,8 +318,7 @@ class TestJsoncCommentPreservation:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config, platform: str, previous: int | None
     ) -> None:
         path = tmp_path / "settings.json"
-        monkeypatch.setattr(mod, "_SETTINGS_PATH", path)
-        monkeypatch.setattr(mod, "_CONFIG_PATH", tmp_path / "claude.json")
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
         monkeypatch.setattr(common, "find_dotfiles_root", lambda: pytestconfig.rootpath)
         monkeypatch.setattr(mod, "sys", SimpleNamespace(platform=platform))
         assert mod.run().changed
@@ -407,8 +406,7 @@ class TestJsoncCommentPreservation:
         reorder: bool,
     ) -> None:
         path = tmp_path / "settings.json"
-        monkeypatch.setattr(mod, "_SETTINGS_PATH", path)
-        monkeypatch.setattr(mod, "_CONFIG_PATH", tmp_path / "claude.json")
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
         monkeypatch.setattr(common, "find_dotfiles_root", lambda: pytestconfig.rootpath)
         monkeypatch.setattr(mod, "sys", SimpleNamespace(platform=platform))
         assert mod.run().changed
@@ -490,7 +488,7 @@ class TestJsoncCommentPreservation:
         outcome = mod.run()
         assert outcome.changed and outcome.failure and "読み込みに失敗" in outcome.failure
         assert path.read_bytes() == source
-        assert json.loads((tmp_path / "claude.json").read_bytes()) == {"managed": True}
+        assert json.loads((tmp_path / ".claude.json").read_bytes()) == {"managed": True}
 
     @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
     @pytest.mark.parametrize("add_key", [False, True], ids=["scalar", "add-keys"])
@@ -578,8 +576,7 @@ class TestMergeRecursive:
 def test_run_fails_without_dotfiles_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     settings_path = tmp_path / "settings.json"
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: None)
-    monkeypatch.setattr(mod, "_SETTINGS_PATH", settings_path)
-    monkeypatch.setattr(mod, "_CONFIG_PATH", tmp_path / "claude.json")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
 
     outcome = mod.run()
 

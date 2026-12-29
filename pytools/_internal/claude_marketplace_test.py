@@ -10,6 +10,7 @@ import pytest
 from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import common as _common
+from pytools._internal import external_web_guidance, prune_installation, update_claude_settings
 
 from ._test_helpers import _dotfiles_root as _dotfiles_root
 from ._test_helpers import _FakeResult, command_matches, write_known_entry, write_settings_entry
@@ -17,24 +18,25 @@ from ._test_helpers import _marketplace_paths as _marketplace_paths
 from ._test_helpers import _resolve_claude as _resolve_claude
 
 
-def test_custom_claude_home(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    custom = tmp_path / "custom"
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(custom))
-    code = """
-from pathlib import Path
-from pytools._internal import claude_common, claude_marketplace, update_claude_settings
-from pytools._internal import common
-common.find_dotfiles_root = Path.cwd
-assert not update_claude_settings.run().failure
-print(claude_common.INSTALLED_PLUGINS_PATH)
-print(claude_marketplace._KNOWN_MARKETPLACES_PATH)
-"""
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True)
-    assert (custom / "settings.json").is_file()
-    assert (custom / ".claude.json").is_file()
-    assert result.stdout.splitlines() == [
-        str(custom / "plugins" / name) for name in ("installed_plugins.json", "known_marketplaces.json")
-    ]
+@pytest.mark.parametrize("value", ["", "relative"])
+def test_claude_home_follows_environment_within_a_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, pytestconfig: pytest.Config, value: str
+) -> None:
+    monkeypatch.setattr(_common, "find_dotfiles_root", lambda: pytestconfig.rootpath)
+    home = pathlib.Path.home()
+    for setting, directory, config in (
+        (str(tmp_path / "first"), tmp_path / "first", tmp_path / "first/.claude.json"),
+        (str(tmp_path / "second"), tmp_path / "second", tmp_path / "second/.claude.json"),
+        (value, home / ".claude", home / ".claude.json"),
+    ):
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", setting)
+        assert not update_claude_settings.run().failure
+        assert (directory / "settings.json").is_file()
+        assert config.is_file()
+        assert _claude_common.installed_plugins_path() == directory / "plugins/installed_plugins.json"
+        assert _claude_common.known_marketplaces_path() == directory / "plugins/known_marketplaces.json"
+        assert directory / "plugins/cache" in prune_installation.removal_paths()
+        assert external_web_guidance._home("claude") == directory  # noqa: SLF001
 
 
 class TestMarketplaceAlreadyRegistered:

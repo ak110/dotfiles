@@ -47,7 +47,7 @@ import update_dotfiles_process  # noqa: E402
 import update_dotfiles_runtime  # noqa: E402
 import update_dotfiles_stages  # noqa: E402
 import update_stopped_services  # noqa: E402
-from agent_toolkit._common import dotfiles_mode, native_launch, process_tree  # noqa: E402
+from agent_toolkit._common import dotfiles_mode, host_homes, native_launch, process_tree  # noqa: E402
 from update_dotfiles_process import run_git_pull  # noqa: E402
 from update_dotfiles_runtime import child_env  # noqa: E402
 
@@ -372,8 +372,8 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
 
     def chezmoi_apply(stage: update_dotfiles_stages.Stage) -> int:
         timeout = stage.timeout_sec
-        claude = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR", ""))
-        if claude.is_absolute():
+        claude = host_homes.configured_claude_dir()
+        if claude is not None:
             started = time.monotonic()
             claude.mkdir(parents=True, exist_ok=True)
             source = update_dotfiles_runtime.DOTFILES_ROOT / ".chezmoi-source" / "dot_claude"

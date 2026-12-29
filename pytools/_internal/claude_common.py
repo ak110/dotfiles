@@ -10,15 +10,22 @@ from pytools._internal import common, log_format
 
 logger = logging.getLogger(__name__)
 
-CLAUDE_HOME = host_homes.claude_config_dir()
-SETTINGS_JSON_PATH = CLAUDE_HOME / "settings.json"
-
-INSTALLED_PLUGINS_PATH = CLAUDE_HOME / "plugins" / "installed_plugins.json"
-
 MARKETPLACE_NAME = "ak110-dotfiles"
 
 CLAUDE_TIMEOUT = 30
 PLUGIN_OPERATION_TIMEOUT = 300
+
+
+def settings_json_path() -> Path:
+    return host_homes.claude_config_dir() / "settings.json"
+
+
+def installed_plugins_path() -> Path:
+    return host_homes.claude_config_dir() / "plugins" / "installed_plugins.json"
+
+
+def known_marketplaces_path() -> Path:
+    return host_homes.claude_config_dir() / "plugins" / "known_marketplaces.json"
 
 
 def resolve_claude() -> Path | None:
