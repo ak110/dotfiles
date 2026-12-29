@@ -41,10 +41,11 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    `returns`が2以上のブランチは1本だけで試す。
 3. 作業ツリーをマージキューの`base`に合わせ、選んだブランチを順にマージする。
    `head`の完全OIDを使う。
+   前の検証が生成物を書き換えて残すことがあるので、`--force`で捨てる。
 
    ```sh
    git -C <記録先>/tree fetch origin
-   git -C <記録先>/tree checkout --detach <base>
+   git -C <記録先>/tree checkout --force --detach <base>
    git -C <記録先>/tree merge --no-ff --no-edit <head>
    ```
 
@@ -76,6 +77,9 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 以前から残っている分は、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「一時ブランチの片付け」のとおりに扱う。
 失敗しても取り込みは済んでいるので、やり直さずに続ける。
 原因の調査が要るブランチだけを`atk agents notify`で知らせる。
+
+1本だけの候補の不合格が、合格した候補を挟まずに残ったまま終える時は、起動の本文の「引き継ぎ記録先」へ、その本数とブランチとrunのURLを書く（前任から引き継いだ分も足す）。
+次の担当が本書「不合格の時」の手順5で続きから数え、`develop`の故障で正常な変更を戻し続けずに済む。
 
 最後に`git -C <REPO> worktree remove --force <記録先>/tree`で候補用の作業ツリーを消す。
 
@@ -118,8 +122,8 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    調べるのは、落ちたrunの候補に入っていたブランチのうち、合格して入ったものを除いた分とする。
    関係するブランチがないか、既に戻したブランチを含むなら、次の候補をそのまま渡す。
    まだ動いているジョブの終わりは待たない。
-5. 1本だけの候補の不合格が、合格した候補を間に挟まずに3本になったら（間でまとめた候補が落ちても数え続ける）、変更でなく`develop`か環境に問題がある疑いがある。
-   3本目は戻さず、`atk agents notify`で3本の失敗を知らせて終える。
+5. 1本だけの候補の不合格が、合格した候補を間に挟まずに3本以上になったら（間でまとめた候補が落ちても、担当が替わっても数え続ける）、変更でなく`develop`か環境に問題がある疑いがある。
+   最後の不合格の1本は戻さず、`atk agents notify`で数えた分の失敗を知らせて終える。
 
 ### 原因を絞る間
 
