@@ -12,6 +12,8 @@ skills: []
 
 ## 配分の基準
 
+まず`agent-toolkit:usage-planning/SKILL.md`で利用枠と支払いの条件を確かめる。
+
 - `materials`の`user_instructions`に利用枠や支払いの使い方の指示があれば、許可された範囲で、以下の基準より優先し、`reason`に指示のIDを書く。
   従量課金を控える指示では、`payg`の候補を、ほかの製品のサブスクリプションの候補より後ろへ並べ、`limits`の`continue_with`を`candidate`にする。
 - Claudeの従量課金の週予算がある場所では、サブスクリプションの週次枠を残さず先に使い切り、ペースの配分は従量課金の週予算に対して行う。
