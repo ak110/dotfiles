@@ -407,15 +407,17 @@ def test_unavailable_final_codex_notice_respects_permission_decision(decision, f
 
     module = importlib.import_module("agent_toolkit._hooks.pretooluse")
     monkeypatch.setattr(module, "main", emit)
-    result = _run_hook_in_process("pretooluse", payload)
-    assert result.returncode == 0 and not result.stderr
-    output = json.loads(result.stdout)
-    assert validate_hook_output("PreToolUse", output) == []
-    final = output["hookSpecificOutput"]
-    assert final["permissionDecision"] == decision
-    text = final["additionalContext"]
-    if decision == "deny":
-        assert "未適用を確認できた場合だけ" in text
-    else:
-        assert "元の操作は再発行せず" in text
-        assert "未適用を確認できた場合だけ" not in text
+    for _ in range(2):
+        result = _run_hook_in_process("pretooluse", payload)
+        assert result.returncode == 0 and not result.stderr
+        output = json.loads(result.stdout)
+        assert validate_hook_output("PreToolUse", output) == []
+        final = output["hookSpecificOutput"]
+        assert final["permissionDecision"] == decision
+        text = final["additionalContext"]
+        assert "未配送" in text
+        if decision == "deny":
+            assert "未適用を確認できた場合だけ" in text
+        else:
+            assert "元の操作は再発行せず" in text
+            assert "未適用を確認できた場合だけ" not in text
