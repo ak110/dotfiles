@@ -35,7 +35,7 @@
 
 ## 変更範囲の検証の値
 
-`agent-basics:check-execution/SKILL.md`「直接影響範囲の類型」で対象を選び、手元では変更と直接影響を検証して、網羅はCIに任せる（上限は同書「ローカルとCIの分担」）。
+`agent-basics:check-execution/SKILL.md`「直接影響範囲の類型」で対象を選び、手元では変更と直接影響を検証して、網羅はCI（レーンでは統合候補のCI）に任せる（上限は同書「ローカルとCIの分担」）。
 前提と再検証は`docs/development/audit-records-project-verification.md`の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」にある。
 実行コマンド、run_idと終了コード、対象と利用側、未実施理由を対応付けて`agent-basics:check-execution/SKILL.md`「合否の判定」で確かめ、記録は`agent-toolkit:report-to-user/SKILL.md`「検証結果と実行記録」に従う。
 
@@ -61,10 +61,10 @@
 | 主要な流れの持ち主のファイル | `scripts/golden_paths.json`の`tests`（node IDはルートからの相対なので、ルートをcwdにする） |
 | `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`と、それが呼ぶ実装（`_atk/`の`lane*.py`と`wi/`、`_agents_server/`） | `agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py` |
 | 役割の新設 | `scripts/sync_generated_files_test.py` |
-| `atk agents start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |
+| `atk agents start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server/`の試験を変更した引数名や検証関数名で検索し、直接影響する試験のファイルかnode IDを指定する |
 | `_agents_server/`の`codex_*.py`のうち接続先・利用上限・`thread/resume`の処理と、`_common/quota_failure.py`のCodexの判定 | `agent-toolkit/agent_toolkit/_agents_server/codex_usage_limit_integration_test.py`（CIでは動かない。`codex`のあるLinuxで実行し、スキップを成功とみなさない） |
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |
-| `_atk/serve/static/`のJavaScriptと`index.html`、`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
+| `_atk/serve/static/`のJavaScriptと`index.html`、`_testing/serve_support.py` | `agent-toolkit/agent_toolkit/_atk/serve/`の試験を変更したファイル名・関数名・要素のIDで検索し、直接影響する試験のnode IDを指定する。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、`atk lane submit`の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
 | serveのAPIの辞書の項目 | 辞書全体を完全一致で比べる試験（`_atk/serve/`の`assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など） |
 | `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定 | `ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py`、`scripts/ci_result_test.py`（結果の再利用が読む名前と判定）、`scripts/interleaving_checks_test.py` |
 | `agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録、`hook.py`と各イベント処理が読むモジュール | `agent-toolkit/agent_toolkit/hook_test.py`（フック設定を新たに読む処理では、その処理を実行する試験のフィクスチャも） |
