@@ -3,10 +3,10 @@
 依存はそのスクリプトで使える`filelock`・`platformdirs`と標準ライブラリに限る。 pyfltr: allow-comment(判断の理由)
 """
 
-import contextlib
 import datetime
 import functools
 import json
+import logging
 import pathlib
 from collections.abc import Callable
 from typing import Literal, TypedDict
@@ -54,11 +54,11 @@ def read() -> dict[str, object]:
 def _serialized[**P](write: Callable[P, None]) -> Callable[P, None]:
     @functools.wraps(write)
     def save(*args: P.args, **kwargs: P.kwargs) -> None:
-        with (
-            contextlib.suppress(OSError),
-            filelock.FileLock(REPORT_PATH.with_suffix(".lock"), timeout=5, preserve_lock_file=True),
-        ):
-            write(*args, **kwargs)
+        try:
+            with filelock.FileLock(REPORT_PATH.with_suffix(".lock"), timeout=5, preserve_lock_file=True):
+                write(*args, **kwargs)
+        except OSError as error:
+            logging.getLogger(__name__).warning("同期報告を保存できない: %s: %s", REPORT_PATH, error)
 
     return save
 

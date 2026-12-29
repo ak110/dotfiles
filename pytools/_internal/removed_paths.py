@@ -8,6 +8,8 @@ import logging
 import sys
 from pathlib import Path
 
+from agent_toolkit._common import host_homes
+
 from pytools._internal import cleanup_paths, log_format, post_apply_outcome
 
 logger = logging.getLogger(__name__)
@@ -117,6 +119,8 @@ def cleanup() -> post_apply_outcome.PostApplyOutcome:
     total_removed = 0
     failures: list[str] = []
     for base_dir, entries in _REMOVED_PATHS.items():
+        if base_dir == Path.home() / ".claude" and base_dir != host_homes.claude_config_dir():
+            continue
         total_removed += cleanup_paths.cleanup_paths(
             base_dir, [e.path for e in entries if not e.empty_dir_only], failures=failures
         )

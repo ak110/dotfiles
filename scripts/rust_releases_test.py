@@ -29,11 +29,13 @@ class _GitHub:
         self.rejected = ""
         self.verified: list[list[str]] = []
         self.created: list[list[str]] = []
+        self.fail_upload = False
 
     def run(self, *argv: str, cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
         assert cwd == self.repo
         code, output = self._answer(list(argv))
-        return subprocess.CompletedProcess(argv, code, output, "" if code == 0 else "失敗")
+        error = "release not found" if argv[1:3] == ("release", "view") else "失敗"
+        return subprocess.CompletedProcess(argv, code, output, "" if code == 0 else error)
 
     def _answer(self, argv: list[str]) -> tuple[int, str]:
         if argv[:2] == ["git", "ls-remote"]:
@@ -52,7 +54,17 @@ class _GitHub:
         if argv[1:3] == ["attestation", "verify"]:
             self.verified.append(argv)
             return (1 if self.rejected and argv[3].endswith(self.rejected) else 0), ""
-        assert argv[1:3] == ["release", "create"], argv
+        if argv[1:3] == ["release", "upload"]:
+            assert self.releases[argv[3]]["isDraft"] and "--clobber" in argv
+            names = [pathlib.Path(arg).name for arg in argv if pathlib.Path(arg).name in self.artifacts]
+            self.releases[argv[3]]["assets"] = [{"name": name} for name in (names[:1] if self.fail_upload else names)]
+            return int(self.fail_upload), ""
+        if argv[1:3] == ["release", "edit"]:
+            assert "--draft=false" in argv and "--latest=false" in argv
+            self.releases[argv[3]]["isDraft"] = False
+            return 0, ""
+        assert argv[1:3] == ["release", "create"] and "--draft" in argv
+        self.releases[argv[3]] = {"isDraft": True, "isPrerelease": "--prerelease" in argv, "assets": []}
         self.created.append(argv)
         return 0, ""
 
@@ -251,6 +263,20 @@ def test_publish_reuses_the_same_source_and_only_checks_master(
     assert code == (0 if problem is None else 1)
     assert (problem or "") in capsys.readouterr().err
     assert github.created == []
+
+
+def test_interrupted_upload_resumes_the_draft(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    github = _github(monkeypatch, repo)
+    github.artifacts = dict.fromkeys(_LAUNCHER.assets, b"binary")
+    github.fail_upload = True
+    with pytest.raises(RuntimeError, match="配布物の送信"):
+        rust_releases.publish(repo, _LAUNCHER, branch="develop", head="HEAD", run_id="7")
+    [tag] = github.releases
+    assert github.releases[tag]["isDraft"]
+    github.fail_upload = False
+    rust_releases.publish(repo, _LAUNCHER, branch="develop", head="HEAD", run_id="7")
+    assert len(github.created) == 1
+    assert not rust_releases.release_problems(repo, _LAUNCHER, tag, prerelease=True)
 
 
 def test_release_workflow_publishes_every_crate_from_the_successful_ci_run() -> None:

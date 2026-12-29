@@ -372,3 +372,20 @@ def test_linked_claude_skills_directory_keeps_the_skill_body(home: Path, parent:
     connect_personal_norms.run()
     assert not common.is_link_like(source.parent) and source.read_text(encoding="utf-8") == "本文\n"
     assert (claude / "operate-ak110-projects/SKILL.md").read_text(encoding="utf-8") == "本文\n"
+
+
+def test_update_preserves_text_and_second_block(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    custom = home / "custom"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(custom))
+    rule = _write(home / connect_personal_norms.RULES / "own.md", "before")
+    _connect(changed=True)
+    assert (custom / "rules/agent-toolkit-personal/own.md").samefile(rule)
+    assert not (home / ".claude/rules/agent-toolkit-personal").exists()
+    path = home / ".codex/AGENTS.md"
+    first = path.read_text(encoding="utf-8")
+    suffix = "my text\n<!-- agent-toolkit-personal:end -->\n" + first
+    _write(path, first + suffix)
+    _write(rule, "after")
+    _connect(changed=True)
+    _connect(changed=False)
+    assert path.read_text(encoding="utf-8") == first.replace("before", "after") + suffix
