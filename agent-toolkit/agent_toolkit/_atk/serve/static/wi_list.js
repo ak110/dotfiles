@@ -1,4 +1,4 @@
-import {contentShown, hurryReads, orderedRepositories} from "./common.js";
+import {BASE_PATH, contentShown, hurryReads, orderedRepositories} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {recheckPush, showPageNotifications} from "./wi_push.js";
 import {
@@ -314,6 +314,7 @@ async function updateKnownEntries(payload, notify) {
     : [];
   const notices = added.map(entry => ({
     filename: entry.filename,
+    tag: JSON.stringify([BASE_PATH, entry.filename, entry.notify_posts?.[0]]),
     title: Array.isArray(entry.notify_posts) && notifyKeys(entry)
       .some(key => !wiState.knownEntryFilenames.has(key) && key !== `${entry.filename}#${entry.first_post}`)
       ? 'UWIに新しい投稿' : '新規未回答UWI'

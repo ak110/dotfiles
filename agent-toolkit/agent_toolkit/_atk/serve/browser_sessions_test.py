@@ -845,6 +845,8 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
         content = await base.json()
         if failure != "temporary" or attempts <= 2:
             content["warnings"] = [warning]
+            if failure == "temporary":
+                content["sessions"].append({**content["sessions"][0], "host": host, "path": "/records/previous.jsonl"})
         else:
             content["sessions"].append({**content["sessions"][0], "host": host, "path": "/records/recovered-list.jsonl"})
         await route.fulfill(response=base, json=content)
@@ -860,6 +862,7 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
             await _step_read_retry(page, lambda: attempts)
             notice = page.locator("#update-status")
             await expect(notice).to_contain_text(host)
+            await expect(page.locator('.session-item[data-path="/records/previous.jsonl"]')).to_have_count(1)
             await expect(notice.get_by_role("button", name="再取得")).to_be_visible()
         else:
             notice = page.locator("#warnings")

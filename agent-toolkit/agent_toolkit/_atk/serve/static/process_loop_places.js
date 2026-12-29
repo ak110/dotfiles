@@ -54,7 +54,7 @@ export function keepTranscript(host, page) {
   if (!last && !page.events.length) return;
   const events = last && page.joined ? [...last.events, ...page.events] : page.events;
   if (events.length > 2 * PAGE_SIZE) kept.delete(`transcript ${host}`);
-  else kept.set(`transcript ${host}`, {host, events, before: last && page.joined ? last.before : page.before});
+  else kept.set(`transcript ${host}`, {host, events, stale: page.stale, before: last && page.joined ? last.before : page.before});
 }
 
 // 開いた時の最初の読み取りは、場所を選んだ時だけURLに場所が入る。 pyfltr: allow-comment(判断の理由)

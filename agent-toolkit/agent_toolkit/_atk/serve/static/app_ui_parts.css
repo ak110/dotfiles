@@ -457,6 +457,11 @@
     }
     .ui-toast-message { padding-inline: var(--space-3); }
   }
+  @media (height <= 24rem) {
+    [data-notice-area] > .ui-toast { inset-block-end: 0; margin-block-end: 0; }
+    [data-notice-area] > .ui-toast .ui-toast-message { max-block-size: max(2lh, var(--field-height)); padding-block: 0; }
+    [data-notice-area] > .ui-toast .ui-toast-close { margin-block: 0; }
+  }
   /* 1つの枠に並べる知らせ。失敗の枠に入る、失敗ではない結果は面の色で分ける。 pyfltr: allow-comment(判断の理由) */
   .ui-toast-item { display: flex; align-items: flex-start; gap: var(--space-2); }
   .ui-toast-text { flex: 1; min-inline-size: 0; }

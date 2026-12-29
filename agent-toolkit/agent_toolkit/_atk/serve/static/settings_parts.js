@@ -84,7 +84,9 @@ export function withSaved(data, payload, publicValue) {
     if (action === "temporary-remove") delete values[key];
     else if (action !== "temporary-clear") values[key] = value;
     const until = action === "temporary" ? payload.until : data.temporary.until;
-    return {...data, temporary: {...data.temporary, values, until: Object.keys(values).length ? until : null}};
+    const shared = Object.keys(values).some(name => name !== "claude_weekly_reserve");
+    const reserve = action === "temporary-clear" || key === "claude_weekly_reserve" ? null : data.temporary.claude_weekly_reserve_until;
+    return {...data, temporary: {...data.temporary, values, until: shared ? until : null, claude_weekly_reserve_until: reserve}};
   }
   return data;
 }

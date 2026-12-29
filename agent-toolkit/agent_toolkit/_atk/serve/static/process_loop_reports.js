@@ -76,14 +76,17 @@ export function failReports() {
   reportUnavailable();
 }
 
-function reportUnavailable() {
+function reportUnavailable(previous = reports.length) {
   reportState.hidden = false;
-  reportState.textContent = reports.length ? "最新の報告を取得できません。前回取得した内容です。" : "報告を取得できません。";
+  reportState.textContent = previous ? "最新の報告を取得できません。前回取得した内容です。" : "報告を取得できません。";
 }
 
 function applyReports(data) {
-  reportState.hidden = data.reports.length > 0;
-  reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";
+  if (data.stale) reportUnavailable(true);
+  else {
+    reportState.hidden = data.reports.length > 0;
+    reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";
+  }
   if (JSON.stringify(reports) === JSON.stringify(data.reports)) return;
   const selected = reportIndex > 0 ? reports[reportIndex] : null;
   reports = data.reports;
@@ -99,7 +102,7 @@ const reportRead = createCurrentRead({
   kept: true, keptLoading: keptLoading("点検報告を取得中"),
   read: (host, {signal, opening, kept}) => readPlace("reports", host, {signal, fresh: !opening, kept}),
   show: applyReports,
-  refuse: reportUnavailable,
+  refuse: () => reportUnavailable(),
 });
 
 export function refreshReports(host) {
