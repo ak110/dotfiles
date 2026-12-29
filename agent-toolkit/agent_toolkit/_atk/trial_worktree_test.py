@@ -515,12 +515,19 @@ def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
         ("direct", "資源を参照中: pid=-42"),
         ("unknown", "shell"),
         ("prefix-path", "資源を参照中: pid=-42"),
+        ("after-unresolvable", "資源を参照中: pid=-42"),
+        ("starts-unresolvable", "資源を参照中: pid=-42"),
     ],
 )
 def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processes, monkeypatch, command, expected):
     trial = trial_worktree.create(repo, _target(), branch=True)
     overlong = f"printf '%s\\n' {OVERLONG_WORD}"
+    loop = repo.parent / "loop"
+    loop.symlink_to(loop)
+    after_loop = f"cat '{loop / 'x'}'; cat '{trial.path / 'tracked.txt'}' && {overlong}"
     user_command = {
+        "after-unresolvable": after_loop,
+        "starts-unresolvable": after_loop,
         "unrelated": f"{overlong} > '{repo / 'out.txt'}'",
         "unrelated-heredoc": f"cat > '{repo / 'out.txt'}' <<'EOF'\n{OVERLONG_WORD}\nEOF",
         "direct": f"cat '{trial.path / 'tracked.txt'}' && {overlong}",
@@ -529,6 +536,8 @@ def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processe
     }[command]
     base = trial.path if command == "prefix-path" else repo.parent.resolve()
     body = _claude_bash_body(base, user_command, stdin=command != "unrelated-heredoc")
+    if command == "starts-unresolvable":
+        body = f"{loop}/x; {after_loop}"
     assert_overlong_shell_body(body)
     observed = SimpleNamespace(
         pid=-42,
