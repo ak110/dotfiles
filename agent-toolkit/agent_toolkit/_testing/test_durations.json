@@ -1937,7 +1937,6 @@
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[hook_posttooluse_delegated]": 1.467,
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[serve_idle]": 11.005,
   "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[sessionend_body]": 2.48,
-  "agent-toolkit/agent_toolkit/wait_ci_configuration_test.py::test_gitlab_can_recover_from_initial_wrong_pipeline_id[True]": 40.036,
   "agent-toolkit/agent_toolkit/warning_actionability_invariant_test.py::test_warning_actionability_invariant": 3.819,
   "agent-toolkit/browser_measurement_invariant_test.py::test_screen_tests_measure_through_the_shared_helpers": 2.632,
   "agent-toolkit/comment_file_reference_invariant_test.py::test_comment_and_docstring_file_names_exist[0]": 1.974,

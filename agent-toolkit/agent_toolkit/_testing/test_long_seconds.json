@@ -327,7 +327,6 @@
     "agent-toolkit/agent_toolkit/perf_regression_controls_test.py::test_old_version_fails_and_fix_passes[fbc3255e3]": 6.213,
     "agent-toolkit/agent_toolkit/perf_regression_controls_test.py::test_old_version_fails_and_fix_passes[fc08c908a]": 6.298,
     "agent-toolkit/agent_toolkit/perf_regression_test.py::test_entry_work_matches_its_scale[serve_idle]": 11.005,
-    "agent-toolkit/agent_toolkit/wait_ci_configuration_test.py::test_gitlab_can_recover_from_initial_wrong_pipeline_id[True]": 40.036,
     "agent-toolkit/fixed_wait_limit_invariant_test.py::test_tests_do_not_wait_with_short_fixed_limits": 6.196,
     "agent-toolkit/runtime_sharing_acceptance_test.py::test_real_shared_environment_offline_public_entries_and_current_code": 20.439,
     "agent-toolkit/skills/atk-mode/scripts/session_review_resources_test.py::test_prepare_bounds_initial_documents_and_keeps_full_evidence[64-40]": 12.224,
