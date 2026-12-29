@@ -776,20 +776,26 @@ class ClaudePluginReloader:
         source = self._select_source(installed)
         staged: Path | None = None
         requested = False
+        switched = False
         fingerprint: str | None = None
+
+        def mark_switched(_result: None) -> None:
+            nonlocal switched
+            switched = True
+
         try:
             if self._mirror is not None:
                 assert source is not None
                 fingerprint = await run_file_operation(_tree_fingerprint, source)
             if fingerprint is not None and fingerprint != self._staged_fingerprint:
                 staged = await run_file_operation(self._stage, source)
-                await run_file_operation(self._switch, staged)
+                await run_file_operation(self._switch, staged, on_success=mark_switched)
             expected = await run_file_operation(self._expected_plugins)
             requested = True
             response = await client._query._send_control_request({"subtype": "reload_plugins"})
             self._validate_response(response, expected)
         except BaseException:
-            if self._mirror is not None:
+            if switched:
                 await run_file_operation(self._restore)
             # 要求を送った後は、応答がなくても、CLIのフックの起動先がこの世代へ替わっていることがある。
             # pyfltr: allow-comment(判断の理由)

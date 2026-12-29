@@ -280,6 +280,46 @@ async def test_claude_cancelled_during_reservation_releases_unsent_turn(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_claude_repeated_cancellation_stops_the_owner_before_releasing_the_turn(tmp_path, monkeypatch, spending):
+    _budget(monkeypatch, 20)
+    loop = asyncio.get_running_loop()
+    events: list[str] = []
+    connecting = asyncio.Event()
+    client = FakeClaudeClient([[]])
+
+    async def connect() -> None:
+        connecting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(client, "connect", connect)
+    end = spending.end
+
+    def end_while_cancelled(*args: Any) -> None:
+        loop.call_soon_threadsafe(launch.cancel)
+        end(*args)
+        events.append("released")
+
+    monkeypatch.setattr(spending, "end", end_while_cancelled)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
+        stop = backend._release_unstarted_task
+
+        async def stop_while_cancelled(task: asyncio.Task[Any]) -> None:
+            launch.cancel()
+            await stop(task)
+            events.append("stopped")
+
+        monkeypatch.setattr(backend, "_release_unstarted_task", stop_while_cancelled)
+        launch = asyncio.create_task(_launch_claude(backend, tmp_path, None))
+        await connecting.wait()
+        launch.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await launch
+        assert events == ["stopped", "released"]
+    assert _reserved(spending) == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("dispatched", [False, True])
 @pytest.mark.parametrize("error", [None, claude.SessionOwnerGoneError, OSError, asyncio.CancelledError])
 async def test_claude_next_query_releases_only_before_dispatch(tmp_path, monkeypatch, spending, error, dispatched):
