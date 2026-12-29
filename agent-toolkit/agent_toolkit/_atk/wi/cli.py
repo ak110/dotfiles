@@ -10,8 +10,8 @@ from agent_toolkit._atk.wi.cli_process_parsers import _add_mq_process_loop_parse
 from agent_toolkit._atk.wi.cli_read_parsers import _add_mq_read_parsers, _add_mq_search_and_answer_parsers
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import cli_support as _cli_support
+lazy from agent_toolkit._atk import environment, git_sync_diagnostics
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
-lazy from agent_toolkit._atk import git_sync_diagnostics
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.wi import add_cli
@@ -405,19 +405,9 @@ def dispatch(
         "reconcile-remote": lambda: _remote_reconcile.cmd_reconcile_remote(args, private_notes, now),
     }
     local_save = (
-        sub
-        in {
-            "add",
-            "hold",
-            "unhold",
-            "return-to-inbox",
-            "adopt",
-            "reject",
-            "rm",
-            "set-dependencies",
-            "check-after-release",
-            "reply",
-        }
+        sub in {"add", "set-dependencies", "check-after-release", "reply"}
+        or sub in {"hold", "unhold", "return-to-inbox", "adopt", "rm"}
+        and not environment.is_agent_environment()
         or sub in {"edit", "answer"}
         and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
     ) and not getattr(args, "dry_run", False)

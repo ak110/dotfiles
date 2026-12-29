@@ -439,6 +439,14 @@ def test_wait_summary_keeps_earlier_bodies_and_skips_oversized_or_unreadable(tmp
     assert wait_summary.terminal_session_ids(wait_summary.render(rows)) == {"session-1", "session-2", "session-3"}
 
 
+@pytest.mark.parametrize("label", ["前半\n後半", "調査 status=running 後半", "検証\u2028次の行"])
+def test_wait_summary_recognizes_terminal_status_after_label(label: str) -> None:
+    line = wait_summary.terminal_line({"session_id": "session-1", "label": label, "status": "completed"})
+    assert line.splitlines() == [line]
+    assert wait_summary.terminal_session_ids(line) == {"session-1"}
+    assert json.loads(line.partition(" label=")[2].rpartition(" status=")[0]) == label
+
+
 def test_wait_summary_shows_error_and_next_action_for_failed_row(tmp_path: pathlib.Path) -> None:
     body_path = tmp_path / "body.md"
     body_path.write_text("", encoding="utf-8")

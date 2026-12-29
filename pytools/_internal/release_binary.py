@@ -129,12 +129,27 @@ def _not_installed(binary: Binary, reason: str, *, existing: bool) -> Installed:
     )
 
 
-def _release_tags(repo_root: pathlib.Path, binary: Binary) -> tuple[tuple[str, ...], bool]:
+def verified_path(repo_root: pathlib.Path, binary: Binary, *, commit: str | None = None) -> pathlib.Path | None:
+    path = binary.install_path
+    if not os.access(path, os.X_OK):
+        return None
+    try:
+        saved = binary.marker_path.read_text(encoding="utf-8")
+        current = path.read_bytes()
+    except OSError, UnicodeError:
+        return None
+    releases, _ = _release_tags(repo_root, binary, commit=commit)
+    return path if any(is_installed(saved, release, current) for release in releases) else None
+
+
+def _release_tags(repo_root: pathlib.Path, binary: Binary, *, commit: str | None = None) -> tuple[tuple[str, ...], bool]:
     source = binary.source.as_posix()
-    status = _git(repo_root, binary, "status", "--porcelain=v1", "--untracked-files=all", "--", source)
-    if status is None or status.returncode != 0 or status.stdout.strip():
-        return (), False
-    tree = _git(repo_root, binary, "rev-parse", f"HEAD:{source}")
+    if commit is None:
+        status = _git(repo_root, binary, "status", "--porcelain=v1", "--untracked-files=all", "--", source)
+        if status is None or status.returncode != 0 or status.stdout.strip():
+            return (), False
+        commit = "HEAD"
+    tree = _git(repo_root, binary, "rev-parse", f"{commit}:{source}")
     if tree is None or tree.returncode != 0 or not re.fullmatch(r"[a-f0-9]{40}", oid := tree.stdout.strip()):
         return (), False
     stable = f"{binary.crate}-{oid}"

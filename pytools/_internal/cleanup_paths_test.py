@@ -9,15 +9,15 @@ from pytools._internal.cleanup_paths import cleanup_empty_dirs, cleanup_paths, c
 
 
 class TestCleanupPaths:
-    def test_directory_is_removed(self, tmp_path: Path):
+    def test_files_in_a_registered_directory_are_preserved(self, tmp_path: Path):
         target = tmp_path / "skills" / "old-skill"
         target.mkdir(parents=True)
         (target / "SKILL.md").write_text("body", encoding="utf-8")
 
         removed = cleanup_paths(tmp_path, (Path("skills/old-skill"),))
 
-        assert removed == 1
-        assert not target.exists()
+        assert removed == 0
+        assert (target / "SKILL.md").read_bytes() == b"body"
 
     def test_file_is_removed(self, tmp_path: Path):
         target = tmp_path / "old.txt"

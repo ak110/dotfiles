@@ -20,6 +20,7 @@
 | --- | --- |
 | WIを詳細化するか、`方針確認`の対象かを確かめる | `agent-toolkit:draft-wi/SKILL.md`（「詳細化と方針確認」「方針確認の印」） |
 | ユーザー原文のWI（`source`がないか、`human`か`user`） | `agent-toolkit:intake-request/SKILL.md` |
+| 通し番号の付け方を設計・レビューする | `agent-basics:design-standards/SKILL.md`「設計の判定順」 |
 | WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「WI外の条項を基準にする時」 |
 | 条文を足す・移す・消すか、担当の起動の本文に入る資料を変える | `agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」 |
 | 不具合を直す前（WIの原因分析がない、現物と合わない、同じ失敗が続く、のいずれか） | `agent-basics:bugfix/SKILL.md`で原因を確かめる |

@@ -645,7 +645,8 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-disabled") === "true") return;
       if (bottom) options.beforeEnd?.();
-      scroller.scrollTop = bottom ? scroller.scrollHeight : 0;
+      const area = options.scrollArea?.() ?? scroller;
+      area.scrollTop = bottom ? area.scrollHeight : 0;
     });
     group.append(button);
   };
@@ -653,7 +654,8 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   move("末尾へ", true);
   toolbar.append(group);
   const update = () => {
-    const disabled = !scroller.clientHeight || !(options.hasMore?.() || scroller.scrollHeight > scroller.clientHeight + 1);
+    const area = options.scrollArea?.() ?? scroller;
+    const disabled = !area.clientHeight || !(options.hasMore?.() || area.scrollHeight > area.clientHeight + 1);
     for (const button of group.children) button.setAttribute("aria-disabled", String(disabled));
   };
   const resize = new ResizeObserver(update);

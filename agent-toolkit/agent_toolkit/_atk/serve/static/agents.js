@@ -40,6 +40,7 @@ function displayKind(agent, state) {
 }
 
 function attentionReasons(agent, state, kind = displayKind(agent, state)) {
+  if (agent.path_only) return [];
   return [
     ...(!state ? ["unknown"] : []),
     ...(["interrupted", "expired"].includes(state) ? [state] : []),
@@ -157,25 +158,20 @@ function agentList() {
   return list;
 }
 
-function anonymous(root) {
-  return !root.name && !root.engine && !root.title && statusOf(root) === "unknown";
-}
-
 function agentTree(roots) {
   const top = [];
   for (const root of roots) {
     const ancestors = [];
-    const base = anonymous(root) ? 1 : 0;
     const place = (agent, depth) => {
       const node = {agent, children: []};
       (depth ? ancestors[depth - 1].children : top).push(node);
       ancestors.length = depth;
       ancestors.push(node);
     };
-    if (!base) place(root, 0);
+    place(root, 0);
     for (const child of root.children) {
       const nested = Number.isInteger(child.depth) && child.depth > 0 ? child.depth : 1;
-      place(child, Math.min(nested - base, ancestors.length));
+      place(child, Math.min(nested, ancestors.length));
     }
   }
   return top;

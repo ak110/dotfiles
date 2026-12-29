@@ -132,7 +132,12 @@ def publish(repo: pathlib.Path, binary: Binary, *, branch: str, head: str, run_i
     tag = binary.tag(oid, develop=develop)
     if develop and not release_problems(repo, binary, stable := binary.tag(oid, develop=False)):
         return f"同じソースの正式版を使う: {stable}"
-    if _tag_exists(repo, tag):
+    viewed = _run("gh", "release", "view", tag, "--repo", _REPOSITORY, "--json", "isDraft,isPrerelease", cwd=repo)
+    if viewed.returncode and viewed.stderr.strip() != "release not found":
+        _require(viewed, f"{tag}の下書きの照会")
+    existing = json.loads(viewed.stdout) if not viewed.returncode else None
+    draft = existing is not None and existing["isDraft"] and existing["isPrerelease"] is develop
+    if not draft and (existing is not None or _tag_exists(repo, tag)):
         if problems := release_problems(repo, binary, tag, prerelease=develop):
             raise RuntimeError("、".join(problems))
         return f"同じソースの配布物は公開済み: {tag}"
@@ -144,12 +149,14 @@ def publish(repo: pathlib.Path, binary: Binary, *, branch: str, head: str, run_i
             "リリースブランチのRelease Rust binariesの実行結果を確かめ、リリースブランチで公開してください。"
         )
     with tempfile.TemporaryDirectory() as directory:
-        _download_and_create(repo, binary, tag, branch=branch, head=head, run_id=run_id, folder=pathlib.Path(directory))
+        _download_and_create(
+            repo, binary, tag, branch=branch, head=head, run_id=run_id, folder=pathlib.Path(directory), draft=draft
+        )
     return f"公開した: {tag}"
 
 
 def _download_and_create(
-    repo: pathlib.Path, binary: Binary, tag: str, *, branch: str, head: str, run_id: str, folder: pathlib.Path
+    repo: pathlib.Path, binary: Binary, tag: str, *, branch: str, head: str, run_id: str, folder: pathlib.Path, draft: bool
 ) -> None:
     pattern = f"{binary.artifact_prefix}*"
     download = ("gh", "run", "download", run_id, "--repo", _REPOSITORY, "--pattern", pattern, "--dir", str(folder))
@@ -172,8 +179,13 @@ def _download_and_create(
     # リポジトリ全体の latest は、更新前のバージョンが使う最後の`statusline-v`のReleaseに残す。
     # pyfltr: allow-comment(判断の理由)
     options = ["--latest=false", *(["--prerelease"] if branch == _DEVELOP else [])]
-    create = ("gh", "release", "create", tag, *files, "--repo", _REPOSITORY, "--target", head)
-    _require(_run(*create, *options, "--title", tag, "--notes", notes, cwd=repo), f"{tag}のReleaseの作成")
+    target = (tag, "--repo", _REPOSITORY)
+    if not draft:
+        create = ("gh", "release", "create", *target, "--draft", "--target", head)
+        _require(_run(*create, *options, "--title", tag, "--notes", notes, cwd=repo), f"{tag}の下書きの作成")
+    _require(_run("gh", "release", "upload", *target, *files, "--clobber", cwd=repo), f"{tag}の配布物の送信")
+    edit = ("gh", "release", "edit", *target, "--draft=false", "--target", head)
+    _require(_run(*edit, *options, cwd=repo), f"{tag}の公開")
 
 
 def _write_output(values: dict[str, str]) -> None:

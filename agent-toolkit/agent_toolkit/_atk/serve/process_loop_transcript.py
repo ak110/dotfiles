@@ -238,10 +238,9 @@ def register(
         host = loop_observations.active(store, quart.request.args.get("place"))
         op = process_loop_remote.REPORTS
         try:
+            sample = store.get("loop-reports", host) if host is not None else None
             result = (
-                store.get("loop-reports", host).value or {}
-                if host is not None
-                else await read_thread.run(process_loop_remote.payload, op, {}, root)
+                sample.value or {} if sample is not None else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )
             reports = []
             for row in result["reports"]:
@@ -251,7 +250,14 @@ def register(
                 reports.append(report)
         except Exception:  # noqa: BLE001
             return json_no_store({"host": host, "state": "unavailable"})
-        return json_no_store({"host": host, "state": "ok" if reports else "none", "reports": reports})
+        return json_no_store(
+            {
+                "host": host,
+                "state": "ok" if reports else "none",
+                "reports": reports,
+                "stale": sample is not None and sample.error is not None,
+            }
+        )
 
     @app.get("/api/process-loop/directives")
     async def process_loop_directives() -> quart.Response:
@@ -259,11 +265,11 @@ def register(
         host = loop_observations.active(store, quart.request.args.get("place"))
         op = process_loop_remote.DIRECTIVES
         try:
+            sample = store.get("loop-directives", host) if host is not None else None
             result = (
-                store.get("loop-directives", host).value or {}
-                if host is not None
-                else await read_thread.run(process_loop_remote.payload, op, {}, root)
+                sample.value or {} if sample is not None else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )
+            stale = sample is not None and sample.value is not None and sample.error is not None
             policies = await read_thread.run(_policies, private_notes)
         except Exception:  # noqa: BLE001
             return json_no_store({"host": host, "state": "unavailable"})
@@ -274,7 +280,15 @@ def register(
             lane_reason = {"lane_reason_state": "none"}
         else:
             lane_reason = {"lane_reason_state": "unavailable"}
-        return json_no_store({"host": host, "state": "ok", "policies": policies, **lane_reason})
+        return json_no_store(
+            {
+                "host": host,
+                "state": "ok",
+                "policies": policies,
+                "stale": stale,
+                **lane_reason,
+            }
+        )
 
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:
@@ -296,8 +310,10 @@ def register(
         host = loop_observations.active(store, quart.request.args.get("place"))
         if before is not None and "host" in arguments and arguments["host"] != (host or ""):
             return json_no_store({"events": [], "before": None, "running": running, "host": host})
+        stale = False
         if host is not None:
             sample = store.get("loop-log", host)
+            stale = sample.error is not None
             if sample.value is None and sample.error is not None:
                 response = json_no_store({"error": f"{host}の発話を取得できません。"})
                 response.status_code = 503
@@ -319,6 +335,7 @@ def register(
         return json_no_store(
             {
                 **joined,
+                "stale": stale,
                 "events": with_assistant_html({"events": events})["events"],
                 "before": older,
                 "running": running,

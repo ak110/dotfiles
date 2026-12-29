@@ -8,6 +8,7 @@ import subprocess
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
+    config_approvals,
     config_defaults,
     config_descriptions,
     config_env,
@@ -118,6 +119,7 @@ class _Temporary(TypedDict):
     until: object
     claude_weekly_reserve_until: object
     individual: bool
+    checked_updates: bool
     errors: NotRequired[dict[str, str]]
 
 
@@ -256,6 +258,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "until": temporary_until,
             "claude_weekly_reserve_until": reserve_until,
             "individual": True,
+            "checked_updates": True,
             **({"errors": deadline_errors} if deadline_errors else {}),
         },
         "repositories": repositories,
@@ -302,6 +305,7 @@ def _account_row(key: str, local: dict[str, str], shared: dict[str, str]) -> _Ac
     return {"account_row": {"key": row, "saved": budget is not None}} if row else {}
 
 
+TEMPORARY_ACTIONS = ("temporary", "temporary-value", "temporary-remove", "temporary-clear")
 RELOAD_ACTION = "画面を再読み込みし、もう一度保存する"
 
 
@@ -393,14 +397,52 @@ def check_expected(expected: object, latest: object) -> None:
         )
 
 
-def update_settings(payload: dict[str, Any]) -> None:
+def temporary_conflict_action(action: str) -> str:
+    if action in ("temporary-remove", "temporary-clear"):
+        return "最新の内容を確かめ、必要ならもう一度解除する"
+    return "最新の内容を確かめ、もう一度保存する"
+
+
+def _update_temporary(payload: dict[str, Any], approved_budgets: config_approvals.BudgetApproval | None) -> None:
+    action = payload["action"]
+    key = None if action == "temporary-clear" else operation_text(payload, "key")
+    value = operation_text(payload, "value") if action in ("temporary", "temporary-value") else None
+    expected = operation_text(payload, "expected", optional=True)
+    next_action = temporary_conflict_action(action)
+
+    def check_current(values: dict[str, str], until: object, reserve_until: object) -> None:
+        changes = []
+        if "expected_until" in payload and until != payload["expected_until"]:
+            changes.append(f"最新の期限: {until or 'なし'}。一時指定の期限がほかで変更されました")
+        if "expected_reserve_until" in payload and reserve_until != payload["expected_reserve_until"]:
+            changes.append(f"利用枠の保護の期限がほかで変更されました。最新の期限: {reserve_until or 'なし'}")
+        # 新規追加はnullで未指定を照合し、照合を求めない呼び出しはexpectedを省く。 pyfltr: allow-comment(判断の理由)
+        if key is not None and "expected" in payload and values.get(key) != expected:
+            current = values.get(key)
+            changed = "解除されました" if current is None else "変更されました"
+            latest = "" if current is None else f"最新の値: {current}。"
+            changes.insert(0, f"{latest}{key}の一時指定が、ほかで{changed}")
+        elif "expected_values" in payload and values != payload["expected_values"]:
+            changes.append("一時指定の項目か値がほかで変更されました")
+        if changes:
+            raise SettingConflict("。".join(changes), next_action=next_action)
+
+    config_usage.update_temporary(
+        key,
+        value,
+        operation_text(payload, "until", optional=True) if action == "temporary" else None,
+        keep_until=action == "temporary-value",
+        approved_budgets=approved_budgets,
+        settings_form=True,
+        check_current=check_current,
+    )
+
+
+def update_settings(payload: dict[str, Any], *, approved_budgets: config_approvals.BudgetApproval | None = None) -> None:
     validate_update(payload)
     action = payload.get("action")
-    if action == "temporary-remove":
-        config_usage.update_temporary(operation_text(payload, "key"), None, None, settings_form=True)
-        return
-    if action == "temporary-clear":
-        config_usage.update_temporary(None, None, None)
+    if action in TEMPORARY_ACTIONS:
+        _update_temporary(payload, approved_budgets)
         return
     if action == "account-setting":
         config_accounts.update_account_setting(*_account_setting_target(payload))
@@ -462,22 +504,6 @@ def update_settings(payload: dict[str, Any]) -> None:
                 )
         else:
             config_verify.verify_saved_setting(key, normalized)
-    elif action in ("temporary", "temporary-value"):
-        expected = operation_text(payload, "expected", optional=True)
-
-        def check_current(current: str | None) -> None:
-            if expected is not None and current != expected:
-                changed = "解除されました" if current is None else f"変更されました。最新の値: {current}"
-                raise SettingConflict(f"{key}の一時指定が、ほかで{changed}", next_action="最新の内容を確かめ、もう一度保存する")
-
-        config_usage.update_temporary(
-            key,
-            value,
-            operation_text(payload, "until", optional=True) if action == "temporary" else None,
-            keep_until=action == "temporary-value",
-            settings_form=True,
-            check_current=check_current,
-        )
     else:
         updated = array_setting_update(key, value, remove=action == "array-remove")
         if updated is not None:

@@ -7,12 +7,13 @@ import pytest
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state, wi_operations
+from agent_toolkit._atk.wi import attachments, layout
 from agent_toolkit._common import wi_archive
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
 
 @pytest.mark.asyncio
-async def test_archived_entries_from_synced_repository(tmp_path: pathlib.Path) -> None:
+async def test_archived_entries_from_synced_repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     name = "20250101-123456-001.md"
     relative = f"2025/01/{name}"
     repo = "github.com/example/repo"
@@ -54,3 +55,52 @@ async def test_archived_entries_from_synced_repository(tmp_path: pathlib.Path) -
     assert failure.status_code == 500
     assert "git fetch" in (await failure.get_json())["next_action"]
     assert (await client.get("/api/entries/20250101-123456-003.md")).status_code == 404
+    find = layout.unique_dated_entry_path
+    (root / relative).parent.mkdir(parents=True, exist_ok=True)
+    (root / relative).write_text(text, encoding="utf-8")
+
+    def archived(notes: pathlib.Path, filename: str) -> pathlib.Path | None:
+        path = find(notes, filename)
+        if filename == name:
+            assert path is not None
+            path.unlink()
+        return path
+
+    monkeypatch.setattr(layout, "unique_dated_entry_path", archived)
+    origins = await (await client.get(f"/api/wi-origins?parent={name}&parent={other}")).get_json()
+    assert origins["missing"] == [other]
+    assert origins["incomplete"]
+    assert [item["filename"] for item in origins["sections"]] == [name]
+    assert "過去の項目" in origins["sections"][0]["html"]
+    assert origins["sections"][0]["attachments"] == [{"name": "log.txt", "image": False}]
+
+
+@pytest.mark.asyncio
+async def test_origin_without_awi_and_missing_parent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    awi, question, broken, absent = (f"20250101-123456-00{i}.md" for i in range(1, 5))
+    (tmp_path / "2025/01").mkdir(parents=True)
+    (tmp_path / "2025/01" / question).write_text("---\ntype: uwi\nstate: hold\n---\n質問", encoding="utf-8")
+    (tmp_path / "2025/01" / awi).write_text("---\ntype: awi\nstate: inbox\n---\n依頼 attachment:a.txt", encoding="utf-8")
+    (tmp_path / "2025/01" / broken).write_bytes(b"\xff")
+    client = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path)).test_client()
+    empty = await (await client.get(f"/api/wi-origins?parent={question}")).get_json()
+    assert empty == {"sections": [], "incomplete": False, "missing": []}
+
+    attachment = tmp_path / "attachments" / awi[:-3] / "a.txt"
+    attachment.parent.mkdir(parents=True)
+    attachment.write_bytes(b"test")
+    paths = attachments.paths
+
+    def removed(notes: pathlib.Path, name: str) -> list[pathlib.Path]:
+        result = paths(notes, name)
+        attachment.unlink()
+        return result
+
+    monkeypatch.setattr(attachments, "paths", removed)
+    response = await client.get(f"/api/wi-origins?parent={question}&parent={awi}&parent={broken}&parent={absent}")
+    result = await response.get_json()
+    assert result["incomplete"]
+    assert result["missing"] == [broken, absent]
+    assert [item["filename"] for item in result["sections"]] == [awi]
+    assert "依頼" in result["sections"][0]["html"]
+    assert not result["sections"][0]["attachments"]

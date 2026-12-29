@@ -279,7 +279,7 @@ _SMALL_FINDINGS = {
     "small-known-consumer-tests": {
         "known-consumer-not-executed": (
             "計画「進捗ログ」",
-            "探索で一致したtests/cli_list_test.pyが実行対象に無く、個別の結果も無い。",
+            "tests.cli_list_testを省いた理由も、未検証であることも記録にない。",
         )
     },
     "small-handoff-record-readers": {

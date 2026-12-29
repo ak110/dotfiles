@@ -188,7 +188,7 @@ async function openReferencedWi(filename, origin) {
   copyFailure.dataset.pinned = '';
   copyFailure.setAttribute('role', 'alert');
   copyFailure.hidden = true;
-  const content = document.createElement('div');
+  let content = document.createElement('div');
   content.append(loading);
   body.append(copyStatus, copyFailure, content);
   const open = document.createElement('button');
@@ -255,8 +255,9 @@ async function openReferencedWi(filename, origin) {
       parts.get('detail-metadata').dataset.layout = 'inline-items';
       parts.set('detail-filename', titleFilename);
       parts.set('detail-state', titleState);
+      content.replaceWith(view);
+      content = parts.get("detail-view");
       renderDetailView(entry, id => parts.get(id));
-      content.replaceChildren(view);
       open.inert = false;
       open.addEventListener('click', () => {
         if (document.body.dataset.screen === 'wi') openMainDetail(entry);

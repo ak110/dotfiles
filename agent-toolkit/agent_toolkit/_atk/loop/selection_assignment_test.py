@@ -385,7 +385,7 @@ def test_ordinary_wis_never_join_a_lane_for_surplus_quota(
         atk.main(_next(table), home=tmp_path)
     assert result.value.code == 0, capsys.readouterr().err
     shown = {row["record"]["display_lane"] for row in lane_records.list_resources()["records"]}
-    assert shown == ({"lane-01", "lane-51"} if limited else {"lane-01"})
+    assert shown == ({"lane-01", "improvement-lane-01"} if limited else {"lane-01"})
 
 
 @pytest.mark.parametrize("limited", [False, True])
@@ -412,7 +412,7 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
     _write_awi_file(notes, improvement)
     _change(notes, improvement, "type: awi\n", "type: awi\nsource: surplus-improvement\n")
     path = pathlib.Path(lane_records.list_resources()["records"][0]["record_path"])
-    title = "lane-51" if limited else "lane-01"
+    title = "improvement-lane-01" if limited else "lane-01"
 
     with lane_records.lane_locked(path, operation=lane_records.SUBMITTING):
         table = run("candidates", "--all")
@@ -423,7 +423,7 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
     table = run("candidates", "--all")
     assert "検証中" not in table
     assert (
-        f"今足せる余り枠のレーン: {'lane-51（claude）' if limited else 'なし（始める時は新しいレーン）'}\n{improvement}"
+        f"今足せる余り枠のレーン: {'improvement-lane-01（claude）' if limited else 'なし（始める時は新しいレーン）'}\n{improvement}"
         in table
     )
 

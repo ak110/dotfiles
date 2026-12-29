@@ -62,6 +62,8 @@ POLL_SECONDS = 0.2
 STEWARD_CHECK_SECONDS = 2.0
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
+HANDOFF_PREPARATION_SECONDS = 270.0
+"""`session_handoff.prepare_prompt`の会話抽出の上限を起動の待ち時間に足す。 pyfltr: allow-comment(連動先)"""
 EFFORT_SECONDS = 30.0
 DIRECT_SECONDS = 10.0
 REQUIRED_DIRECT_SECONDS = 120.0
@@ -187,6 +189,10 @@ async def start(
     launch_kind = cast(state.LaunchKind, mode)
     payload, withheld = await asyncio.to_thread(caller_credentials.split, caller)
     await asyncio.to_thread(_require_credentials_of, parent or place.orchestrator, caller, withheld)
+    display_parent = runtime_environment.environment().get(allocation_trigger.DISPLAY_PARENT_ENV)
+    payload["environment"].pop(allocation_trigger.DISPLAY_PARENT_ENV, None)
+    if display_parent and parent is None:
+        payload["display_parent_id"] = display_parent
     if place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
     engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
@@ -251,9 +257,16 @@ async def start(
     try:
         message_id = await asyncio.shield(creation)
         role = None if startup_document is None else startup_document.name
-        await asyncio.to_thread(allocation_trigger.after_start, caller, role, pathlib.Path(root))
+        await asyncio.to_thread(
+            allocation_trigger.after_start,
+            caller,
+            role,
+            pathlib.Path(root),
+            display_parent=place.parent_id or place.orchestrator or place.owner_root,
+        )
         await asyncio.to_thread(steward.ensure)
         _accepted()
+        deadline = time.monotonic() + state.HOST_BACKGROUND_THRESHOLD_SECONDS
         try:
             response = await _response(message_id, TAKE_SECONDS)
         except TimeoutError:
@@ -265,7 +278,7 @@ async def start(
                 if await asyncio.to_thread(_stop_requested, agent_id):
                     raise _interrupted(agent_id) from None
                 raise refused from None
-            response = await _response(message_id)
+            response = await _opening_response(message_id, agent_id, deadline)
     except asyncio.CancelledError:
         if submitted is not None:
             raise
@@ -388,6 +401,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
     # 答えた直後に受付のプロセスが終わっても新しい会話が始まるよう、常駐を先に始める。 pyfltr: allow-comment(判断の理由)
     await asyncio.to_thread(steward.ensure)
     _accepted()
+    deadline = time.monotonic() + HANDOFF_PREPARATION_SECONDS + state.HOST_BACKGROUND_THRESHOLD_SECONDS
     try:
         response = await _response(message_id, TAKE_SECONDS)
     except TimeoutError:
@@ -396,7 +410,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
                 f"交代を始めるプロセスが動き出していない: {agent_id}",
                 next_action="交代の依頼は保存済みなので再発行せず、`atk agents show <session_id>`で状態を確かめる",
             ) from None
-        response = await _response(message_id)
+        response = await _opening_response(message_id, agent_id, deadline)
     if (error := response.get("error")) is not None and "session_id" not in response:
         raise _raised(error)
     return cast(manager_types.HandoffStarted, response)
@@ -597,12 +611,19 @@ def _read_response(message_id: int) -> dict[str, Any] | None:
     return None if value is None else json.loads(value)
 
 
-async def _response(message_id: int, timeout: float | None = None) -> dict[str, Any]:
+async def _opening_response(message_id: int, agent_id: str, deadline: float) -> dict[str, Any]:
+    try:
+        return await _response(message_id, deadline - time.monotonic())
+    except TimeoutError:
+        raise session_errors.OpeningTimeout(agent_id) from None
+
+
+async def _response(message_id: int, timeout: float) -> dict[str, Any]:
     started = checked = time.monotonic()
     await asyncio.to_thread(steward.ensure)
     while (response := await asyncio.to_thread(_read_response, message_id)) is None:
         moment = time.monotonic()
-        if timeout is not None and moment - started >= timeout:
+        if moment - started >= timeout:
             raise TimeoutError
         if moment - checked >= STEWARD_CHECK_SECONDS:
             checked = moment
@@ -665,7 +686,8 @@ async def send(
             acknowledged = await asyncio.to_thread(_acknowledge, message_id, queued)
         if acknowledged:
             return queued
-        response = await _response(message_id)
+        response = await asyncio.to_thread(_read_response, message_id)
+        assert response is not None
     if (error := response.get("error")) is not None and "message" in error:
         raise _raised(error)
     return {**responses.public_send_message_response(response), "session_id": agent_id}

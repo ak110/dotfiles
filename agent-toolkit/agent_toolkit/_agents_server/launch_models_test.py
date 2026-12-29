@@ -19,6 +19,21 @@ from agent_toolkit._testing.agents_server_support import FakeBackend, Unavailabl
 pytestmark = pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 
 
+@pytest.mark.parametrize("last", ["subscription", "credits"])
+@pytest.mark.asyncio
+async def test_agy_reselection_stops_at_the_first_revisited_connection(monkeypatch, last):
+    order = iter(("subscription", "credits", last))
+
+    def select(*_):
+        return next(order, None) or pytest.fail("再訪後も接続の選び直しが続いた")
+
+    monkeypatch.setattr(launch_models, "connection", select)
+    candidate = ("agy", "gemini-4-neon", "medium")
+    models = launch_models.LaunchModels("execute", explicit=True)
+    attempts = models.attempts([candidate], "all", {}, set(), lambda _: pytest.fail("unexpected backend"))
+    assert [item async for item in attempts] == [(0, candidate, candidate, config_stage_models.connection_scope("agy", last))]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("origin", "expected"), [("decision", "agy"), ("user", "claude"), ("explicit", "claude")])
 async def test_only_automatic_choice_can_downgrade(monkeypatch, tmp_path, origin, expected):

@@ -9,7 +9,7 @@ from pytools._internal import claude_common, codex_plugin_manifests, common, log
 logger = logging.getLogger(__name__)
 
 
-_KNOWN_MARKETPLACES_PATH = Path.home() / ".claude" / "plugins" / "known_marketplaces.json"
+_KNOWN_MARKETPLACES_PATH = claude_common.CLAUDE_HOME / "plugins" / "known_marketplaces.json"
 
 
 _SETTINGS_JSON_PATH = claude_common.SETTINGS_JSON_PATH

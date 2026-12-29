@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.isolation import restore_host_environment
 
 from pytools._internal import apply_dotfiles_plugins, common, connect_personal_norms
@@ -168,3 +169,37 @@ def test_plugin_distributing_the_name_of_a_connected_skill_keeps_the_body(plugin
     assert (Path.home() / ".claude/skills/sample/SKILL.md").read_text(encoding="utf-8") == "プラグインのスキル\n"
     (notice,) = connect_personal_norms.run().notices
     assert "sample" in notice.message
+
+
+@pytest.mark.real_host
+def test_conflicted_plugin_is_skipped_until_resolved(plugin_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.invalid")
+    plugin = _plugin(plugin_root, "bad")
+    _plugin(plugin_root, "good")
+    demo = plugin / ".chezmoi-source/dot_demo"
+    demo.write_bytes(b"base\n")
+    git_repository.init_repository(plugin, initial_branch="upstream", commit_message="base")
+    git_repository.run_git(plugin, "branch", "local")
+    demo.write_bytes(b"upstream\n")
+    git_repository.commit_all(plugin, "incoming")
+    git_repository.run_git(plugin, "switch", "local")
+    demo.write_bytes(b"local\n")
+    git_repository.commit_all(plugin, "local")
+    target = Path.home() / ".demo"
+    target.write_bytes(b"working")
+    assert git_repository.run_git(plugin, "rebase", "upstream", check=False).returncode == 1
+    assert "UU .chezmoi-source/dot_demo" in git_repository.git_output(plugin, "status", "--short")
+    for _ in range(2):
+        result = apply_dotfiles_plugins.run()
+        assert target.read_bytes() == b"working"
+        assert result.failure and "bad" in result.failure
+    order = Path.home() / "order"
+    assert order.read_text() == "good:good\ngood:good\n"
+    demo.write_bytes(b"resolved")
+    git_repository.run_git(plugin, "add", ".")
+    git_repository.run_git(plugin, "-c", "core.editor=true", "rebase", "--continue")
+    assert apply_dotfiles_plugins.run().failure is None
+    assert target.read_bytes() == b"resolved"
+    assert order.read_text().endswith("bad:bad\ngood:good\n")

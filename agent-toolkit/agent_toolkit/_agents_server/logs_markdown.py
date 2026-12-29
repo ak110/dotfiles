@@ -78,52 +78,67 @@ def render_session(
     session_id: str,
     record_path: pathlib.Path,
     *,
+    additional: typing.Sequence[tuple[pathlib.Path, list[dict[str, typing.Any]]]] = (),
     include_thinking: bool = False,
     include_subagents: bool = False,
     tool_details: bool = True,
 ) -> str:
-    metadata = metadata_from_records(engine, records, session_id)
-    lines = [f"# Session: {metadata.title}", "", "| 項目 | 値 |", "| --- | --- |"]
+    parts = [(record_path, records), *additional]
+    metadata = metadata_from_records(engine, [row for _, rows in parts for row in rows] if additional else records, session_id)
+    sources = [metadata_from_records(engine, rows, session_id) for _, rows in parts] if additional else [metadata]
+    fields = {
+        "プロジェクト": [item.cwd for item in sources],
+        "ブランチ": [item.branch for item in sources],
+        "タイトル": [item.title for item in sources],
+    }
+    common = {name: values[0] for name, values in fields.items() if len(set(values)) == 1}
+    title = common.get("タイトル") or session_id[:8]
+    lines = [f"# Session: {title}", "", "| 項目 | 値 |", "| --- | --- |"]
     for label, value in (
         ("セッションID", metadata.session_id),
-        ("プロジェクト", metadata.cwd),
-        ("ブランチ", metadata.branch),
-        ("タイトル", metadata.title),
+        *common.items(),
         ("期間", _period(metadata.started_at, metadata.ended_at)),
     ):
         lines.append(f"| {label} | {_escape_cell(value or '記録なし')} |")
     lines.append("")
-    _render_events(
-        lines,
-        session_record_format.record_events(engine, _display_records(engine, records)),
-        heading_level=2,
-        include_thinking=include_thinking,
-        tool_details=tool_details,
-    )
-    if include_subagents and engine == "claude":
-        for item in session_record_format.claude_subagents(record_path) or []:
-            raw_path = item.get("path")
-            if not isinstance(raw_path, str):
-                continue
-            child_path = pathlib.Path(raw_path)
-            try:
-                child_records, _ = session_record_format.parse_records(child_path.read_bytes())
-            except OSError:
-                continue
-            description = _optional_text(item.get("description")) or _optional_text(item.get("agent_id")) or "Subagent"
-            lines.extend([f"## Subagent: {description}", ""])
-            agent_type = _optional_text(item.get("agent_type"))
-            if agent_type:
-                lines.extend([f"Type: {agent_type}", ""])
-            _render_events(
-                lines,
-                session_record_format.record_events(
-                    "claude", _display_records("claude", child_records, is_subagent=True), subagent=True
-                ),
-                heading_level=3,
-                include_thinking=include_thinking,
-                tool_details=tool_details,
-            )
+    level = 2 if len(common) == len(fields) else 3
+    for index, (record_path, records) in enumerate(parts):
+        if len(common) != len(fields):
+            lines.extend(["---", "", f"## 記録 {index + 1}", ""])
+        for name, values in fields.items():
+            if name not in common:
+                lines.extend([f"{name}: {_escape_cell(values[index] or '記録なし')}", ""])
+        _render_events(
+            lines,
+            session_record_format.record_events(engine, _display_records(engine, records)),
+            heading_level=level,
+            include_thinking=include_thinking,
+            tool_details=tool_details,
+        )
+        if include_subagents and engine == "claude":
+            for item in session_record_format.claude_subagents(record_path) or []:
+                raw_path = item.get("path")
+                if not isinstance(raw_path, str):
+                    continue
+                child_path = pathlib.Path(raw_path)
+                try:
+                    child_records, _ = session_record_format.parse_records(child_path.read_bytes())
+                except OSError:
+                    continue
+                description = _optional_text(item.get("description")) or _optional_text(item.get("agent_id")) or "Subagent"
+                lines.extend([f"{'#' * level} Subagent: {description}", ""])
+                agent_type = _optional_text(item.get("agent_type"))
+                if agent_type:
+                    lines.extend([f"Type: {agent_type}", ""])
+                _render_events(
+                    lines,
+                    session_record_format.record_events(
+                        "claude", _display_records("claude", child_records, is_subagent=True), subagent=True
+                    ),
+                    heading_level=level + 1,
+                    include_thinking=include_thinking,
+                    tool_details=tool_details,
+                )
     return "\n".join(lines).rstrip() + "\n"
 
 

@@ -157,7 +157,6 @@ class ManagerSend(manager_start.ManagerStart):
             sends.discard(task)
             if not sends:
                 self._active_sends.pop(session_id, None)
-                self._resume_locks.pop(session_id, None)
 
     async def _send_message_response(
         self,
@@ -202,13 +201,13 @@ class ManagerSend(manager_start.ManagerStart):
         if "error" in response:
             snapshot["error"] = response["error"]
         _REPLY_AT_TIMEOUT.set(snapshot)
-        if contract_changes:
-            launch_prompt = current.prompt if current.launch_kind != "shell" else ""
-            await subagent_contract.record_followup(response, contract_changes, launch_prompt)
         session = self.sessions.get(session_id)
         if session is not None and response["delivery"] != "reply_failed":
             session.followup_prompts += (prompt,)
             session.touch()
+        if contract_changes:
+            launch_prompt = current.prompt if current.launch_kind != "shell" else ""
+            await subagent_contract.record_followup(response, contract_changes, launch_prompt)
         return response
 
     async def _continuation_handoff_reason(
@@ -309,29 +308,26 @@ class ManagerSend(manager_start.ManagerStart):
 
     async def _deliver_reply(self, session_id: str, prompt: str) -> manager_types.Delivered:
         validate_prompt(prompt)
-        await self._wait_for_resource_release(session_id)
         prompt = wrap_delivery_body(prompt)
-        resume_lock = self._resume_locks.setdefault(session_id, asyncio.Lock())
         while True:
-            async with resume_lock:
-                pending = self._pending_resumes.get(session_id)
-                if pending is not None:
-                    ticket, changed = pending.prompt.submit_or_observe(prompt)
-                    if ticket is not None:
-                        return cast(manager_types.Delivered, await self._resume_response(pending, ticket))
+            await self._wait_for_resource_release(session_id)
+            if (pending := self._pending_resumes.get(session_id)) is not None:
+                ticket, changed = pending.prompt.submit_or_observe(prompt)
+                if ticket is None:
                     if changed is not None:
                         await changed.wait()
                     else:
                         await asyncio.shield(pending.task)
                     continue
-                if (resume_state := self.expired_sessions.get(session_id)) is not None:
-                    previous_result = cast(manager_types.StoppedResult | None, self._stopped_result_response(resume_state))
-                    return await self._resume_and_reply(
-                        resume_state,
-                        prompt,
-                        previous_result,
-                    )
-                session = await self._get_session(session_id)
+                return cast(manager_types.Delivered, await self._resume_response(pending, ticket))
+            if (resume_state := self.expired_sessions.get(session_id)) is not None:
+                await launch_requests.reject_stale_role_reply(resume_state)
+                if self.expired_sessions.get(session_id) is not resume_state:
+                    continue
+                previous_result = cast(manager_types.StoppedResult | None, self._stopped_result_response(resume_state))
+                pending, ticket = self._start_resume(resume_state, prompt, previous_result)
+                return cast(manager_types.Delivered, await self._resume_response(pending, ticket))
+            session = await self._get_session(session_id)
             async with session.turn_control_lock:
                 if session.interrupt_requested and not session.terminal:
                     raise result_projection.resend_after_wait(f"session is being interrupted: {session_id}")
@@ -340,17 +336,9 @@ class ManagerSend(manager_start.ManagerStart):
                 with NEW_INSTRUCTION.set((session.session_id, session.turn_seq + 1)):
                     result = await self._send_with_resources(session, prompt)
             except SessionOwnerGoneError:
-                async with resume_lock:
-                    if self.sessions.get(session_id) is not session:
-                        continue
+                if self.sessions.get(session_id) is session:
                     self._expire_session(session_id)
-                    resume_state = self.expired_sessions[session_id]
-                    previous_result = cast(manager_types.StoppedResult | None, self._stopped_result_response(resume_state))
-                    return await self._resume_and_reply(
-                        resume_state,
-                        prompt,
-                        previous_result,
-                    )
+                continue
             delivery = result["delivery"]
             if delivery in {"reply_started", "reply_ambiguous"}:
                 session.reset_progress()

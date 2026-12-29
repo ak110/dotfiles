@@ -348,3 +348,28 @@ def test_exclusive_claim_does_not_resend_after_temporary_rejection(tmp_path: pat
 
     assert log.read_text(encoding="utf-8").split() == ["rejected"]
     assert not sleeps
+
+
+@pytest.mark.parametrize("peer_advances", [False, True])
+def test_guarded_push_keeps_delivered_revision_after_lost_response(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, peer_advances: bool
+) -> None:
+    remote, local, peer = _clones(tmp_path)
+    run = wi_sync.run_git
+    pushed: list[str] = []
+
+    def lose_response(args, cwd, **kwargs):
+        run(args, cwd, **kwargs)
+        if args == ["push"]:
+            pushed.append(git_repository.git_output(remote, "rev-parse", "main"))
+            if peer_advances:
+                git_repository.run_git(peer, "pull", "--ff-only")
+                (peer / "other.md").write_text("peer", encoding="utf-8")
+                git_repository.commit_all(peer, "peer")
+                git_repository.run_git(peer, "push", "--quiet")
+            raise subprocess.CalledProcessError(128, args, stderr="Connection reset by peer")
+
+    monkeypatch.setattr(wi_sync, "run_git", lose_response)
+    _save(local, "wi.md", "state: adopted\n", guarded=True, verify=lambda: _verify_wi_unchanged(local))
+    assert pushed == [git_repository.git_output(local, "rev-parse", "HEAD")]
+    assert git_repository.git_output(remote, "show", "main:wi.md") == "state: adopted"

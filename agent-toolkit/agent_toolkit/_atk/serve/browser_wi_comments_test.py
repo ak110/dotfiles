@@ -334,6 +334,29 @@ async def test_user_comment_ui_keeps_input_when_sse_moves_entry_to_processing(
     await playwright.async_api.expect(detail.locator("#save-user-comment-button")).to_be_disabled()
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_external_comment_change_blocks_overwriting_it(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "awi.md")
+    original = (
+        "---\ntype: awi\nstate: inbox\nsource: session-review\n---\n\n# 設定の保存\n\n## ユーザーコメント\n\n最初のコメント\n"
+    )
+    path.write_text(original, encoding="utf-8")
+    await page.goto(browser_harness.base_url + "/?filename=awi.md")
+    await _wait_connected(page)
+    await _open_detail_more_if_needed(page, "#user-comment-button")
+    await page.locator("#user-comment-button").press("Enter")
+    field = page.locator("#user-comment-input")
+    await field.fill("手元の入力")
+    latest = original.replace("最初のコメント", "別端末のコメント")
+    path.write_text(latest, encoding="utf-8")
+    browser_harness.current_state.publish()
+    await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("詳細を開き直して")
+    await playwright.async_api.expect(field).to_have_value("手元の入力")
+    await playwright.async_api.expect(page.locator("#save-user-comment-button")).to_be_disabled()
+    assert path.read_text(encoding="utf-8") == latest
+
+
 @routed_responses
 @pytest.mark.parametrize("send", [False, True])
 @pytest.mark.asyncio(loop_scope="session")

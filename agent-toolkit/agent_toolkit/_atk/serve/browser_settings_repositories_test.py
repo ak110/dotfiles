@@ -549,6 +549,8 @@ async def test_change_publisher(
         await expect(places).to_have_value(str(target))
         await save.click()
         await confirmation.get_by_role("button", name="保存").click()
+        # 同じリポジトリの前回の成功通知と区別するため、今回の全行の保存完了を待つ。 pyfltr: allow-comment(判断の理由)
+        await expect(item.locator("[data-saving]")).to_have_count(0)
         await expect_saved(item)
         await expect(save).to_have_attribute("aria-disabled", "true")
         await expect(places).to_have_value(str(target))

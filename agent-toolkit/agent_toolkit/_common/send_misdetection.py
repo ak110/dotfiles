@@ -5,7 +5,7 @@ import json
 import re
 import time
 from collections import defaultdict
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 lazy from agent_toolkit._common import session_record_paths, session_state
 lazy from agent_toolkit._common.file_lock import locked_rotate_and_append
@@ -66,6 +66,7 @@ _REJECTIONS = "send_misdetection_body_rejections"
 class _Rejection(TypedDict):
     status: str
     sources: dict[str, str]
+    reservation_id: NotRequired[str]
 
 
 def remember_rejection(session_id: str, check: str, message: str, location: str) -> bool:
@@ -76,7 +77,7 @@ def remember_rejection(session_id: str, check: str, message: str, location: str)
     def update(state: dict) -> dict:
         seen: dict[str, _Rejection] = state.setdefault(_REJECTIONS, {})
         entry = seen.pop(key, None)
-        if entry is None or entry["status"] not in {"pending", "reserved"}:
+        if entry is None or entry["status"] != "pending":
             entry = _Rejection(status="pending", sources={})
         entry["sources"][check] = location
         seen[key] = entry
@@ -102,7 +103,7 @@ class RejectionStateError(RuntimeError):
     pass
 
 
-def take_rejections(session_id: str, checks: set[str], message: str) -> dict[str, str] | None:
+def take_rejections(session_id: str, checks: set[str], message: str, reservation_id: str) -> dict[str, str] | None:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
         return None if checks else {}
     key = _body_key(message)
@@ -120,6 +121,7 @@ def take_rejections(session_id: str, checks: set[str], message: str) -> dict[str
             return None
         taken.update(entry["sources"])
         entry["status"] = "reserved"
+        entry["reservation_id"] = reservation_id
         return state
 
     if session_state.update_state(session_id, update):
@@ -129,11 +131,12 @@ def take_rejections(session_id: str, checks: set[str], message: str) -> dict[str
     return None
 
 
-def finish_rejection(session_id: str, message: str, *, failed: bool) -> None:
+def finish_rejection(session_id: str, message: str, reservation_id: str, *, failed: bool) -> None:
     def update(state: dict) -> dict | None:
         entry = state.get(_REJECTIONS, {}).get(_body_key(message))
-        if entry is None or entry["status"] != "reserved":
+        if entry is None or entry["status"] != "reserved" or entry.get("reservation_id") != reservation_id:
             return None
+        del entry["reservation_id"]
         entry["status"] = "pending" if failed else "sent"
         return state
 

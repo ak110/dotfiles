@@ -1,5 +1,18 @@
 @layer screens {
 .wi-dialog-frame { display: contents; }
+@media (height <= 30rem) {
+  /* 短い参照本文でも、元の依頼の高さだけ上へ送れる余白を残す。 pyfltr: allow-comment(判断の理由) */
+  .wi-reference-dialog[data-stable-height] .detail-body > .entry-content { min-block-size: 50svh; }
+  .detail-dialog[data-stable-height]:not(:has(.ui-notice[data-pinned]:not([hidden]))) {
+    scroll-padding-block-start: 7rem;
+    .ui-dialog-header {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: var(--layer-raised);
+      background: var(--color-surface);
+    }
+  }
+}
 dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
 dialog.detail-dialog:has(.waiting-navigation:not([hidden])) { block-size: calc(100svh - 2 * var(--space-3)); }
 /* ずらす幅は`top`と`left`の両方で使うため、縦横を問わず有効な`anchor-size()`で求める（`top`に`anchor(left)`を使うと指定
@@ -117,10 +130,15 @@ dialog[data-dropping] .ui-dialog-body {
     transition: none !important;
   }
 }
+/* 上に依頼が届いても、短い質問を元の位置までスクロールできる高さを残す。 pyfltr: allow-comment(判断の理由) */
+@media (height > 30rem) {
+  .detail-dialog[data-stable-height] .ui-dialog-body > .ui-stack:has(> .detail-body):not(:has(~ section:not([hidden]))) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    block-size: 100%;
+  }
+  .detail-body > .entry-content { min-block-size: calc(100% + var(--space-4)); }
 }
-
-@layer screens {
-#request-history .markdown-body h1 { font-size: var(--font-size-base); }
-#request-history-toggle { font-size: var(--font-size-secondary); white-space: nowrap; }
-#request-history-toggle:not(:hover) { background: var(--color-button); }
+.wi-origins .markdown-body h1 { font-size: var(--font-size-base); }
 }

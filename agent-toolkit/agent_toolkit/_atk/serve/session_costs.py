@@ -250,27 +250,34 @@ class FamilyCostWarmer:
                     self._condition.wait(None if deadline is None else deadline - time.monotonic())
                     continue
                 engine, raw_path = self._pending.pop(0)
-            if self._cache.get(pathlib.Path(raw_path), launches=launches) is not None:
-                continue
-            # 算出の間に起動の関係が変わり得るため、次の家族から読み直す。 pyfltr: allow-comment(判断の理由)
-            launches.cache_clear()
-            result = self._compute(engine, raw_path)
-            if result is None:
-                continue
-            self._cache.request_prices(result["cost"])
-            if result.get("reusable"):
-                self._cache.put(
-                    pathlib.Path(raw_path),
-                    [pathlib.Path(member) for member in result["members"]],
-                    result["cost"],
-                    result["started_ns"],
-                    prices=result["prices"],
-                    conversations=result["conversations"],
-                    launched=result["launched"],
-                    save=False,
+            try:
+                if self._cache.get(pathlib.Path(raw_path), launches=launches) is not None:
+                    continue
+                # 算出の間に起動の関係が変わり得るため、次の家族から読み直す。 pyfltr: allow-comment(判断の理由)
+                launches.cache_clear()
+                result = self._compute(engine, raw_path)
+                if result is None:
+                    continue
+                self._cache.request_prices(result["cost"])
+                if result.get("reusable"):
+                    self._cache.put(
+                        pathlib.Path(raw_path),
+                        [pathlib.Path(member) for member in result["members"]],
+                        result["cost"],
+                        result["started_ns"],
+                        prices=result["prices"],
+                        conversations=result["conversations"],
+                        launched=result["launched"],
+                        save=False,
+                    )
+                    if deadline is None:
+                        deadline = time.monotonic() + _FLUSH_INTERVAL_SEC
+            except OSError as error:
+                logger.warning(
+                    "この記録の推定費用の背景計算を見送り、次の記録に進みます: %s: %s。記録の読取権限を確認してください",
+                    raw_path,
+                    error,
                 )
-                if deadline is None:
-                    deadline = time.monotonic() + _FLUSH_INTERVAL_SEC
 
     def _compute(self, engine: str, raw_path: str) -> dict[str, typing.Any] | None:
         with self._condition:
@@ -307,10 +314,10 @@ class FamilyCostWarmer:
             process.stdin.write(json.dumps({"engine": engine, "path": raw_path, **self._homes}) + "\n")
             process.stdin.flush()
             line = process.stdout.readline()
+            result = json.loads(line) if line.endswith("\n") else None
         except OSError, ValueError:
-            line = ""
-        if line:
-            result = json.loads(line)
+            result = None
+        if isinstance(result, dict) and result.get("path") == raw_path:
             if "error" in result:
                 logger.debug("推定費用を背景で算出できません: %s: %s", raw_path, result["error"])
                 return None

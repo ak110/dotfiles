@@ -207,6 +207,40 @@ def test_minimal_does_not_prepare_agent_toolkit_environment(monkeypatch: pytest.
     assert ["chezmoi", "apply"] in [call[:2] for call in calls]
 
 
+@pytest.mark.real_host
+@pytest.mark.skipif(shutil.which("chezmoi") is None, reason="chezmoiで配布先を確認する")
+@pytest.mark.parametrize("custom", [True, False])
+def test_claude_distribution(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, custom: bool) -> None:
+    source = tmp_path / ".chezmoi-source"
+    original = pathlib.Path(".chezmoi-source")
+    shutil.copytree(original / "dot_claude", source / "dot_claude")
+    shutil.copyfile(original / ".chezmoiignore", source / ".chezmoiignore")
+    default = pathlib.Path.home() / ".claude"
+    default.mkdir(exist_ok=True, parents=True)
+    (default / "keybindings.json").write_bytes(b"keep")
+    target = tmp_path / "custom" if custom else default
+    if custom:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(target))
+    else:
+        monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    calls: list[list[str]] = []
+    with monkeypatch.context() as faked:
+        faked.setattr(subprocess, "Popen", _fake_popen({}, calls))
+        faked.setattr(subprocess, "run", _fake_run({}, calls))
+        faked.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
+        faked.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        assert update_dotfiles.main([]) == 0
+    for call in calls:
+        if call[:2] == ["chezmoi", "apply"]:
+            if call[-1] == "--force":
+                call.extend([f"--source={source}", f"--destination={default.parent}"])
+            subprocess.run(call, check=True)
+    for relative in ("keybindings.json", "docs/session-review-dotfiles.md"):
+        assert (target / relative).read_bytes() == (original / "dot_claude" / relative).read_bytes()
+    if custom:
+        assert (default / "keybindings.json").read_bytes() == b"keep"
+
+
 class TestFiveStepsInOrder:
     def test_all_steps_succeed(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]

@@ -26,7 +26,7 @@ class TestDefaultSteps:
         "OpenCode CLI の導入": {"mise セットアップ", "Codex CLI の導入", "Claude Code CLI の導入"},
         "OpenCode toolkit の同期": {"OpenCode CLI の導入", "Codexプラグインスナップショットの生成"},
         "Antigravityプラグインの生成と登録": {"Antigravity CLI の導入", "Codexプラグインスナップショットの生成", "Gemini 設定"},
-        "Antigravity Web品質ガイド": {"Antigravity CLI の導入"},
+        "Antigravity Web品質ガイド": {"Antigravity CLI の導入", "mise セットアップ", "npm/pnpm サプライチェーン対策"},
         "Codexプラグインのインストール": {
             "Codexプラグインスナップショットの生成",
             "Codex リンクの同期",

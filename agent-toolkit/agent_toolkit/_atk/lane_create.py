@@ -152,22 +152,53 @@ def _held_by_other_allocation(common: str, worktree: pathlib.Path, lane: str) ->
     return False
 
 
-_SURPLUS_FIRST_NUMBER = 51
+def _slot_range(
+    repo: pathlib.Path, branch: str, subscription_only: str | None, wis: typing.Collection[str]
+) -> tuple[str, range]:
+    prefix = _lane_records.slot_prefix(subscription_only)
+    limit = (
+        _lane_records.lane_limit(repo, branch)
+        if subscription_only is None
+        else _lane_records.lane_limit(repo, branch, surplus_wis=wis)
+    )
+    return prefix, range(1, limit + 1)
 
 
-def _numbers(repo: pathlib.Path, branch: str, subscription_only: str | None, wis: typing.Collection[str]) -> range:
-    # 番号の範囲を分け、通常のレーンと余り枠のレーンが互いの空きを待たないようにする。 pyfltr: allow-comment(判断の理由)
-    if subscription_only is None:
-        return range(1, _lane_records.lane_limit(repo, branch) + 1)
-    limit = _lane_records.lane_limit(repo, branch, surplus_wis=wis)
-    return range(_SURPLUS_FIRST_NUMBER, _SURPLUS_FIRST_NUMBER + limit)
+def _same_kind_held(common: str, path: pathlib.Path, *, surplus: bool, scope: str | None) -> list[str]:
+    found: list[str] = []
+    for entry in _lane_records.list_resources()["records"]:
+        record = entry["record"]
+        if not _lane_records.holds_slot(record, common) or entry["record_path"] == str(path):
+            continue
+        if scope is not None and config_repositories.branch_slug(str(record.get("base_branch") or "")) != scope:
+            continue
+        if (record.get("subscription_only") is not None) == surplus:
+            found.append(f"{_lane_records.display_lane(record)}: {record.get('lane')}")
+    return found
 
 
-def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], numbers: range) -> tuple[str, pathlib.Path]:
+def _free_slot(
+    repo: pathlib.Path,
+    scope: str | None,
+    occupied: dict[str, str],
+    prefix: str,
+    numbers: range,
+    *,
+    same_kind: list[str] | None = None,
+) -> tuple[str, pathlib.Path]:
+    if same_kind is not None and len(same_kind) >= len(numbers):
+        raise ValueError(
+            Check.OWNER.explain(
+                f"上限{len(numbers)}の内側に空き番号が無い（{'; '.join(same_kind)}）。上限外の番号では作らない。"
+                "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
+                "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
+                "取り込みを終えた割当は公開前でも回収できる"
+            )
+        )
     registered = _lane_records.worktrees(repo)
     held = []
     for number in numbers:
-        slot = f"lane-{number:02d}"
+        slot = f"{prefix}-{number:02d}"
         worktree = _lane_records.fixed_worktree(repo, slot, scope)
         owner = occupied.get(str(worktree)) or occupied.get(_lane_records.resource_name(slot, scope))
         if owner is None and str(worktree) not in registered and not worktree.exists():
@@ -184,13 +215,16 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
 
 
 def _resume_suspended(
-    repo: pathlib.Path, scope: str | None, record: dict[str, typing.Any], path: pathlib.Path, numbers: range
+    repo: pathlib.Path, scope: str | None, record: dict[str, typing.Any], path: pathlib.Path, prefix: str, numbers: range
 ) -> None:
     with _lane_records.placement_locked(record["common_dir"], scope):
         branch_head = _lane_records.git(repo, "rev-parse", f"refs/heads/{record['branch']}")
         if branch_head != record["recovery"]["head"]:
             raise ValueError(Check.DATA.explain("中断した専用ブランチのHEADが変わっている。保存した成果を確認する"))
-        slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), numbers)
+        same_kind = _same_kind_held(
+            record["common_dir"], path, surplus=prefix == _lane_records.slot_prefix("claude"), scope=scope
+        )
+        slot, worktree = _free_slot(repo, scope, _occupied(record["common_dir"], path), prefix, numbers, same_kind=same_kind)
         _lane_records.exclude_placement(_lane_records.main_worktree(repo))
         worktree.parent.mkdir(parents=True, exist_ok=True)
         record.update(
@@ -404,13 +438,18 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         if force:
             raise ValueError(Check.MISTAKE.explain("--forceは既存レーンの--wi縮小でのみ指定できる"))
         drain.require_new_lane()
-        numbers = _numbers(repo, limit_branch, subscription_only, args.wi)
+        prefix, numbers = _slot_range(repo, limit_branch, subscription_only, args.wi)
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
         commands_source = None if args.commands_file is None else str(args.commands_file)
         if commands_source is None and (tracked := _tracked_commands(repo, initial_head)) is not None:
             commands, commands_source = tracked
             _require_single_creator(project_hook, commands)
-        branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))
+        branch_lane = (
+            f"improvement-{args.lane}"
+            if subscription_only is not None and not args.lane.startswith("improvement-")
+            else args.lane
+        )
+        branch = args.branch or _lane_records.resource_name(branch_lane, config_repositories.branch_slug(args.base_branch))
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
         if branch in _lane_records.branches(repo):
             raise ValueError(
@@ -419,17 +458,22 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         with _lane_records.placement_locked(common, scope):
             display = args.lane
             occupied = _occupied(common, path)
-            if not automatic and int(display[5:]) not in numbers:
+            same_kind = _same_kind_held(common, path, surplus=subscription_only is not None, scope=scope)
+            parts = _lane_records.slot_parts(display)
+            if not automatic and (parts is None or parts[0] != prefix or parts[1] not in numbers):
                 if args.worktree is not None:
                     raise ValueError(
                         Check.MISTAKE.explain(
                             f"指定番号{display}はレーン数の上限{len(numbers)}の範囲外。"
-                            f"lane-{numbers.start:02d}から始まる上限内の番号を指定する"
+                            f"{prefix}-{numbers.start:02d}から始まる上限内の番号を指定する"
                         )
                     )
                 fixed, automatic = None, True
             if automatic:
-                display, worktree = _free_slot(repo, scope, occupied, numbers)
+                display, worktree = _free_slot(repo, scope, occupied, prefix, numbers, same_kind=same_kind)
+            elif len(same_kind) >= len(numbers):
+                _free_slot(repo, scope, occupied, prefix, numbers, same_kind=same_kind)
+                raise AssertionError
             elif fixed is None:
                 worktree = args.worktree.resolve()
                 if worktree.exists():
@@ -443,7 +487,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             else:
                 worktree = fixed
                 if str(worktree) in occupied or _lane_records.resource_name(display, scope) in occupied:
-                    display, worktree = _free_slot(repo, scope, occupied, numbers)
+                    display, worktree = _free_slot(repo, scope, occupied, prefix, numbers, same_kind=same_kind)
                 elif worktree.exists() or str(worktree) in _lane_records.worktrees(repo):
                     raise ValueError(
                         Check.DATA.explain(
@@ -596,8 +640,8 @@ def _reuse(
     if _lane_records.recovered(existing):
         if not bounded and not lost_worktree:
             raise ValueError(Check.MISTAKE.explain("中断したレーンは--integration-worktreeで再開する"))
-        numbers = _numbers(repo, limit_branch, existing.get("subscription_only"), current["remaining_wis"])
-        _resume_suspended(repo, scope, existing, path, numbers)
+        prefix, numbers = _slot_range(repo, limit_branch, existing.get("subscription_only"), current["remaining_wis"])
+        _resume_suspended(repo, scope, existing, path, prefix, numbers)
     if not existing.get("ready"):
         prepare(existing, path)
         return dict(existing, record_path=str(path), reused=True)

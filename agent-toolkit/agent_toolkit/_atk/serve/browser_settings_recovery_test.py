@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    _pause_clock,
     expect_saved,
     press_when_ready,
 )
@@ -354,7 +355,7 @@ async def test_failed_refresh_keeps_the_field_being_edited(
     }[form]
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await page.clock.install()
+    await _pause_clock(page)
     await page.route("**/api/settings**", settings)
     await page.goto(f"{screen_harness.base_url}/settings?group={group}")
     item = page.locator(selector)
@@ -367,11 +368,10 @@ async def test_failed_refresh_keeps_the_field_being_edited(
     value = "1"
     for broken in ("remote", "", "all", ""):
         await page.evaluate(_READ_AGAIN)
-        if broken:
-            target = failed_host if broken == "remote" else failed_screen
-            async with asyncio.timeout(15):
-                while await target.count() == 0:
-                    await page.clock.run_for(5_000)
+        target = failed_host if broken == "remote" else failed_screen
+        async with asyncio.timeout(15):
+            while await target.count() != int(bool(broken)):
+                await page.clock.run_for(5_000)
         await expect(failed_host).to_have_count(int(broken == "remote"))
         await expect(failed_screen).to_have_count(int(bool(broken)))
         await expect(item).to_have_attribute("open", "")

@@ -351,10 +351,12 @@ class RecoveryBridge:
         async def request(method: str, params: dict[str, Any]) -> Any:
             return await self._request(front, back, method, params)
 
-        status = await server_status(request, thread, "agents_server")
-        if status.get("runtimeStatus") == "failed":
-            with contextlib.suppress(RuntimeError, TimeoutError):
+        try:
+            status = await server_status(request, thread, "agents_server")
+            if status.get("runtimeStatus") == "failed":
                 await self._mcp_recovery.queue_reload(request, thread, "agents_server")
+        except (RuntimeError, TimeoutError) as error:
+            _LOG.warning("Codexのagents_server再接続に失敗: %s: %s", type(error).__name__, error)
 
     async def _recover_mcp(self, front: RpcChannel, back: RpcChannel, event: DeferredMcpEvent) -> None:
         message, rpc_target = event.message, event.rpc_target

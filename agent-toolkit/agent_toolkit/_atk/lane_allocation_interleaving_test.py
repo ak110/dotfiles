@@ -113,12 +113,12 @@ _SCENARIOS = (
 )
 
 
-def _one_more(real: Callable[..., range]) -> Callable[..., range]:
-    def numbers(*arguments: Any) -> range:
-        found = real(*arguments)
-        return range(found.start, found.stop + 1)
+def _one_more(real: Callable[..., tuple[str, range]]) -> Callable[..., tuple[str, range]]:
+    def slot_range(*arguments: Any) -> tuple[str, range]:
+        prefix, found = real(*arguments)
+        return prefix, range(found.start, found.stop + 1)
 
-    return numbers
+    return slot_range
 
 
 def _adding_before_the_lock(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
@@ -508,7 +508,7 @@ MUTANTS = Mutants(
             "shared-limit",
             "余り枠のレーンを、通常のレーンと同じ番号の範囲で数える。",
             WITHIN_LIMIT,
-            (Swap(lane_create, "_numbers", lambda real: lambda repo, branch, _only, wis: real(repo, branch, None, wis)),),
+            (Swap(lane_create, "_slot_range", lambda real: lambda repo, branch, _only, wis: real(repo, branch, None, wis)),),
             ("test_every_interleaving_keeps_lane_allocation_contract[limit-apart]",),
             detail="通常のレーンと余り枠のレーンが互いの空きを待った",
         ),
@@ -516,7 +516,7 @@ MUTANTS = Mutants(
             "past-limit",
             "上限より1つ多い番号まで配置する。",
             WITHIN_LIMIT,
-            (Swap(lane_create, "_numbers", _one_more),),
+            (Swap(lane_create, "_slot_range", _one_more),),
             ("test_every_interleaving_keeps_lane_allocation_contract[limit-surplus]",),
             detail="上限1の外の番号へ配置した",
         ),
