@@ -105,7 +105,9 @@ def _remove_unused(tree: pathlib.Path, draft: lane_handoff_draft.Draft, head: st
     except (ValueError, OSError, subprocess.SubprocessError, git_sync.RebaseInProgressError, SystemExit) as error:
         outcome.report_warning(
             f"一時ブランチを削除できなかった: origin/{draft.branch}: {error}",
-            next_action="WIの参照とリモートの先端を確かめ、未使用で先端が変わっていない場合だけ削除する",
+            next_action=for_error(
+                error, known="WIの参照とリモートの先端を確かめ、未使用で先端が変わっていない場合だけ削除する"
+            ),
         )
 
 
