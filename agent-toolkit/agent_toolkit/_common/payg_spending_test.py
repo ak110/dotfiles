@@ -444,6 +444,22 @@ def _write_claude_record(
     return path
 
 
+@pytest.mark.parametrize("defect", ["model", "usage"])
+def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, clock, monkeypatch, defect):
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    turn = _open(spending, "ten", "partial")
+    record = _write_claude_record(tmp_path, "partial", [clock.now, clock.now])
+    first, second = map(json.loads, record.read_text(encoding="utf-8").splitlines())
+    second["message"][defect] = "unpriced" if defect == "model" else None
+    record.write_text("\n".join(map(json.dumps, [first, second])), encoding="utf-8")
+    spending.end(turn, "finished", session_id="partial")
+    monkeypatch.setattr(payg_spending, "_default", spending)
+    status = payg_budget.check_payg_budget("claude", "100", now=clock.now)
+    assert status.used_usd == _unit()
+    assert spending.reserved_usd("claude") == 10 - _unit()
+    assert payg_budget.display_fields(status, key_configured=True)["usage_state"] == "unknown"
+
+
 def _unit() -> float:
     unit = model_pricing.response_price("claude-opus-5-5", {"input_tokens": 1_000_000})
     assert unit is not None
@@ -536,7 +552,7 @@ def test_judged_amount_is_the_itemized_total_and_the_running_turns(
         record.unlink()
     complete = spending.refresh("claude")
     counted = 2 if finish == "switched" or loss == "before-first-read" else 3
-    held = (50.0 - counted * _unit() if finish == "unknown" else 0.0) + 50.0 - _unit()
+    held = (50.0 - counted * _unit() if finish == "unknown" or loss == "before-first-read" else 0.0) + 50.0 - _unit()
     assert complete is (loss == "none")
     assert spending.balance("claude") == (
         payg_spending._micro((counted + 1) * _unit()),

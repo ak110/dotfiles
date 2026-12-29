@@ -18,6 +18,7 @@ _UNUSED_SECONDS = 24 * 3600.0
 class Charges(NamedTuple):
     amounts: dict[str, tuple[float, float]]
     complete: bool
+    tier_recorded: tuple[str, ...] = ()
 
 
 def session_charges(
@@ -45,6 +46,7 @@ def session_charges(
             amounts,
             not all(session_record_paths.is_subagent_record(path) for path in paths)
             and all(path in records and records[path].complete for path in paths),
+            tuple(key for path in paths if path in records for key in records[path].tier_recorded),
         )
     return found
 
@@ -79,6 +81,7 @@ def _record_charges(
             else all(valid_usage(engine, entry) for entry in current)
         )
         amounts: dict[str, tuple[float, float]] = {}
+        tiers = []
         for price in session_cost.response_prices(engine, entries):
             if price.moment is None:
                 complete = False
@@ -87,7 +90,9 @@ def _record_charges(
                     complete = False
                 else:
                     amounts[repr(price.identity)] = (price.moment.timestamp(), price.usd)
-        return Charges(amounts, complete)
+                    if price.tier_recorded:
+                        tiers.append(repr(price.identity))
+        return Charges(amounts, complete, tuple(tiers))
 
     values = derived_index.refreshed(index, code, _listed(paths), derive, list, _decode_charges)
     return {path: values[str(path)] for path in paths if str(path) in values}
@@ -127,8 +132,8 @@ def gemini_record_models(paths: list[pathlib.Path]) -> dict[pathlib.Path, set[st
 
 
 def _decode_charges(fields: list[Any]) -> Charges:
-    amounts, complete = fields
-    return Charges({key: (float(moment), float(usd)) for key, (moment, usd) in amounts.items()}, bool(complete))
+    amounts, complete, tiers = fields
+    return Charges({key: (float(moment), float(usd)) for key, (moment, usd) in amounts.items()}, bool(complete), tuple(tiers))
 
 
 def _discard_unused(directory: pathlib.Path, engine: str, week: str, index: pathlib.Path) -> None:

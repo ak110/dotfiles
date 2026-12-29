@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS payg_turn(
     actual INTEGER,
     estimate INTEGER,
     closed_at REAL,
-    launcher TEXT
+    launcher TEXT,
+    priority INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS payg_recorded(
     request TEXT NOT NULL,
@@ -97,6 +98,7 @@ class Refused(ValueError):
 class Turn:
     engine: str
     request: str
+    priority: bool = False
 
 
 class Balance(NamedTuple):
@@ -147,6 +149,7 @@ class _Row:
     following: float | None
     earlier: int
     launcher: str | None
+    priority: bool
 
     @property
     def until(self) -> float:
@@ -176,6 +179,8 @@ class _Row:
         if self.ended_at is None:
             return None
         if total > 0:
+            if not measured and self.actual is None:
+                return -1 if self.ended_at <= week_start else None
             return max(total, self.actual or 0)
         if self.actual is not None:
             return self.actual
@@ -248,7 +253,12 @@ class Spending:
             if statement.strip():
                 db.execute(statement)
         columns = {row[1] for row in db.execute("PRAGMA table_info(payg_turn)")}
-        for name, kind in (("estimate", "INTEGER"), ("closed_at", "REAL"), ("launcher", "TEXT")):
+        for name, kind in (
+            ("estimate", "INTEGER"),
+            ("closed_at", "REAL"),
+            ("launcher", "TEXT"),
+            ("priority", "INTEGER NOT NULL DEFAULT 0"),
+        ):
             if name not in columns:
                 db.execute(f"ALTER TABLE payg_turn ADD COLUMN {name} {kind}")
 
@@ -277,7 +287,7 @@ class Spending:
         rows = [
             _Row(**dict(row))
             for row in db.execute(
-                "SELECT request, turn, session_id, started_at, ended_at, closed_at, outcome, actual, estimate, model, role, launcher,"
+                "SELECT request, turn, session_id, started_at, ended_at, closed_at, outcome, actual, estimate, model, role, launcher, priority,"
                 " (SELECT MIN(later.started_at) FROM payg_turn later WHERE later.session_id=payg_turn.session_id"
                 "   AND later.started_at>payg_turn.started_at) AS following,"
                 " (SELECT COALESCE(SUM(amount), 0) FROM payg_recorded WHERE payg_recorded.request=payg_turn.request"
@@ -464,6 +474,7 @@ class Spending:
         model: str | None,
         role: str,
         session_id: str | None = None,
+        priority: bool = False,
         reserve_shared: Callable[[payg_budget.PaygBudgetStatus, int, int], str] | None = None,
     ) -> Turn:
         engine = status.engine
@@ -525,7 +536,7 @@ class Spending:
                     launcher = json.dumps({"host": self._host, "process": process.payload()})
                 db.execute(
                     "INSERT INTO payg_turn(request, engine, account, launch, turn, attempt, model, role, session_id,"
-                    " started_at, estimate, launcher) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " started_at, estimate, launcher, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         request,
                         engine,
@@ -539,9 +550,10 @@ class Spending:
                         now,
                         _micro(estimate),
                         launcher,
+                        priority,
                     ),
                 )
-        return Turn(engine, request)
+        return Turn(engine, request, priority)
 
     def fits(self, status: payg_budget.PaygBudgetStatus, model: str | None, role: str) -> bool:
         status = self.with_reservations(status)
@@ -586,9 +598,9 @@ class Spending:
                 "UPDATE payg_turn SET ended_at=COALESCE("
                 " CASE WHEN session_id IS NOT NULL OR closed_at IS NOT NULL THEN ended_at END, ?),"
                 " actual=CASE WHEN session_id IS NULL AND closed_at IS NULL THEN NULL ELSE actual END,"
-                " outcome=?, session_id=COALESCE(session_id, ?)"
+                " outcome=?, session_id=COALESCE(session_id, ?), priority=?"
                 " WHERE request=? AND outcome IS NULL",
-                (self._clock().timestamp(), outcome, session_id, turn.request),
+                (self._clock().timestamp(), outcome, session_id, turn.priority, turn.request),
             )
 
     def leave(self, session_id: str | None) -> None:
@@ -714,7 +726,7 @@ def _ready(db: sqlite3.Connection) -> bool:
 
 
 def _current_schema(db: sqlite3.Connection) -> bool:
-    return _ready(db) and any(row[1] == "launcher" for row in db.execute("PRAGMA table_info(payg_turn)"))
+    return _ready(db) and any(row[1] == "priority" for row in db.execute("PRAGMA table_info(payg_turn)"))
 
 
 def _balance(db: sqlite3.Connection, engine: str, start: float) -> Balance:
@@ -757,9 +769,13 @@ def _attributed(rows: list[_Row], charges: dict[str, payg_ledgers.Charges]) -> d
     counted: set[str] = set()
     for row in sorted(rows, key=lambda row: -row.started_at):
         found = charges.get(row.session_id or "")
-        for key, (moment, usd) in (found.amounts if found is not None else {}).items():
+        if found is None:
+            continue
+        for key, (moment, usd) in found.amounts.items():
             if key not in counted and row.started_at <= moment < row.until:
                 counted.add(key)
+                if row.priority and key not in found.tier_recorded:
+                    usd *= model_pricing.CODEX_PRIORITY_MULTIPLIER
                 amounts[row.request] += usd
     return {request: _micro(amount) for request, amount in amounts.items()}
 
