@@ -390,7 +390,7 @@ def plugin_resource_instructions(
     if not toolkit_root.is_dir() or not (toolkit_root / "skills").is_dir():
         raise plugin_roots.PluginRootError(f"agent-toolkitの実在するskillsを確認できません: {toolkit_root}")
     basics_root = plugin_roots.resolve_plugin_root("agent-basics", toolkit_root, host, project)
-    toolkit_notice = f"agent-toolkit plugin root: {toolkit_root}\n" if host == "claude" else ""
+    toolkit_notice = f"agent-toolkit plugin root: {toolkit_root}\n" if host in {"claude", "agy"} else ""
     completion = "\n\n" + CODEX_COMPLETION_GUIDANCE if starting and host == "codex" else ""
     if starting and host == "codex" and launch_kind == "delegate":
         completion += "\n\n" + _reading_notice(toolkit_root, basics_root)

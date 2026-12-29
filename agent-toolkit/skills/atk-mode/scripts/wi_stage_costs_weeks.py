@@ -14,6 +14,7 @@ from typing import Any
 
 from wi_stage_costs_daily import Span, adoptions_by_day, money
 from wi_stage_costs_quality import quality_rows
+from wi_stage_costs_size import size_rows
 
 WEEKS_KIND = "wi-stage-costs-weeks"
 
@@ -81,5 +82,6 @@ def weekly_tables(
         "",
         "費用は、全部の場所の記録がある日だけを、その日の採用で割る。日数の違う週は、そのまま比べない。",
         *quality_rows(wi_dir, processed, weeks),
+        *size_rows(wi_dir, processed, weeks),
     ]
     return lines

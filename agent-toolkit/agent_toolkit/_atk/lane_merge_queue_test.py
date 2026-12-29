@@ -476,6 +476,21 @@ def test_failed_return_changes_no_entry(queue: _Queue) -> None:
     assert queue.wi(first) == before
 
 
+def test_returned_entries_name_the_whole_branch(queue: _Queue) -> None:
+    first, branch, head = queue.add("first", {"a": "1"})
+    second = _add_awi(queue.flow, "second")
+
+    def handed(data: dict[str, Any], body: str) -> str:
+        data["merge_branch"] = branch
+        return f"{body}\n先端: {head}\n"
+
+    git_repository.run_git(queue.flow.notes, "push", "--quiet", "origin", "HEAD:main")
+    _edit_elsewhere(queue.flow, second, handed)
+    returned = lane_merge_queue.return_entry(queue.repo, "main", branch=branch, reason="競合した")["returned"]
+    assert sorted(returned) == sorted([first, second])
+    assert all(first in queue.wi(name)[1] and second in queue.wi(name)[1] for name in (first, second))
+
+
 def test_returned_branch_leaves_the_queue_with_the_reason(queue: _Queue) -> None:
     wi, branch, head = queue.add("first", {"a": "1"})
     reason = queue.flow.tmp / "reason"

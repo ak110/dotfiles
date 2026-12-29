@@ -278,7 +278,13 @@ KILL = (
         default=False,
         flags=("--stop",),
     ),
-    Argument("force", bool, "委譲先のCLIと子孫をすぐに止め、終了を確かめる。", default=False, flags=("--force",)),
+    Argument(
+        "force",
+        bool,
+        "委譲先のCLIとその子プロセスをすぐに止め、終了を確かめる。委譲先が起動した担当は止まらない。",
+        default=False,
+        flags=("--force",),
+    ),
 )
 
 STOP = (SESSION_ID,)
