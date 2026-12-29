@@ -40,11 +40,14 @@ async def _row_boxes(row: playwright.async_api.Locator) -> list[typing.Any]:
 
 
 async def _assert_row_readable(row: playwright.async_api.Locator, original: list[typing.Any]) -> None:
-    assert await _row_boxes(row) == original
-    assert await measure(row.locator(".entry-copy"), "element => element.scrollWidth <= element.clientWidth")
     metrics = await measure(
         row,
         """row => {
+      const box = selector => {
+        const rect = row.querySelector(selector).getBoundingClientRect();
+        return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
+      };
+      const copy = row.querySelector('.entry-copy');
       const summary = row.querySelector('.summary-cell');
       const summaryRect = summary.getBoundingClientRect();
       const statusRect = row.querySelector('.status-cell').getBoundingClientRect();
@@ -52,6 +55,9 @@ async def _assert_row_readable(row: playwright.async_api.Locator, original: list
       const context = canvas.getContext('2d');
       context.font = getComputedStyle(summary).font;
       return {
+        boxes: [box('.entry-select'), box('.summary-cell')],
+        copyFits: copy.scrollWidth <= copy.clientWidth,
+        docFits: document.documentElement.scrollWidth <= window.innerWidth,
         width: summaryRect.width,
         prefixWidth: context.measureText(summary.textContent.slice(0, 6) + '…').width,
         summaryLeft: summaryRect.left,
@@ -61,8 +67,10 @@ async def _assert_row_readable(row: playwright.async_api.Locator, original: list
       };
     }""",
     )
+    assert metrics["boxes"] == original
+    assert metrics["copyFits"], metrics
     assert metrics["width"] >= metrics["prefixWidth"], metrics
-    assert await row.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert metrics["docFits"], metrics
     assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
 
 

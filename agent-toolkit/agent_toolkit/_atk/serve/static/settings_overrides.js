@@ -97,6 +97,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       },
     });
     row.removing = false;
+    sync(record);
   }
 
   async function removeAll(record, host, clear) {

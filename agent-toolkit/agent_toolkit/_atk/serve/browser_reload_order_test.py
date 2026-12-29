@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
@@ -21,6 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
     _wait_screen_requests_consumed,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -97,12 +99,10 @@ async def test_late_source_information_updates_the_displayed_records(screen_harn
 
 
 @routed_responses
+@pytest.mark.cpu_limit(3.0, reason="4通りの画面サイズで遅れて届く保存先の警告を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(("width", "height"), [(1280, 640), (320, 640), (844, 400), (320, 400)])
 @pytest.mark.parametrize("count", [2, 40])
-async def test_late_source_warning_does_not_move_the_records(
-    screen_harness: _ScreenHarness, width: int, height: int, count: int
-) -> None:
+async def test_late_source_warning_does_not_move_the_records(screen_harness: _ScreenHarness, count: int) -> None:
     page = screen_harness.page
     listed = [{"host": "remote", "path": f"record-{index:02}.md", "ctime": "", "mtime": 0} for index in range(count)]
     warned = {"remote": {"one": {"status": "warning", "message": "保存先を読めません。" * 30}}}
@@ -112,30 +112,33 @@ async def test_late_source_warning_does_not_move_the_records(
         await release.wait()
         await route.fulfill(json=warned)
 
-    await page.set_viewport_size({"width": width, "height": height})
     await page.route("**/api/review-records/files", lambda route: route.fulfill(json=listed))
     await page.route("**/api/review-records/root-status", root_status)
     records = page.locator("#files .file")
     warning = page.locator("#root-warnings")
-    try:
-        await page.goto(screen_harness.base_url + "/plans")
-        await _expect(records).to_have_count(count)
-        await _expect(warning).to_be_hidden()
-        before = await measured_box(records.first)
-    finally:
-        release.set()
-    await _expect(warning).to_be_in_viewport(ratio=1)
-    assert await measured_box(records.first) == before
-    search, notice = await measured_box(page.locator("#screen-plans .ui-sidebar-bar")), await measured_box(warning)
-    assert search is not None and notice is not None
-    focused = page.locator("#files .file:focus")
-    await records.first.focus()
-    for key in ["Tab"] * min(count - 1, 12) + ["Shift+Tab"] * min(count - 1, 12):
-        await page.keyboard.press(key)
-        row = await measured_box(focused)
-        assert row is not None
-        assert search["y"] + search["height"] <= row["y"] + 1, (key, row)
-        assert row["y"] + row["height"] <= notice["y"] + 1, (key, row)
+    for width, height in ((1280, 640), (320, 640), (844, 400), (320, 400)):
+        release.clear()
+        async with _at_viewport(page, width, height):
+            try:
+                await page.goto(screen_harness.base_url + "/plans")
+                await _expect(records).to_have_count(count)
+                await _expect(warning).to_be_hidden()
+                before = await measured_box(records.first)
+            finally:
+                release.set()
+            await _expect(warning).to_be_in_viewport(ratio=1)
+            assert await measured_box(records.first) == before
+            search, notice = await measured_box(page.locator("#screen-plans .ui-sidebar-bar")), await measured_box(warning)
+            assert search is not None and notice is not None
+            focused = page.locator("#files .file:focus")
+            await records.first.focus()
+            for key in ["Tab"] * min(count - 1, 12) + ["Shift+Tab"] * min(count - 1, 12):
+                await page.keyboard.press(key)
+                row = await measured_box(focused)
+                assert row is not None
+                assert search["y"] + search["height"] <= row["y"] + 1, (key, row)
+                assert row["y"] + row["height"] <= notice["y"] + 1, (key, row)
+            await assert_screen_layout(page)
 
 
 @routed_responses
