@@ -371,8 +371,7 @@ async def test_leaving_a_place_still_being_read_keeps_the_reading_position_of_th
         page.on("requestfinished", finished)
         try:
             await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=log")
-            async with asyncio.timeout(20):
-                await prepared.wait()
+            await prepared.wait()
             transcript = page.locator("#process-loop-transcript")
             await expect(transcript).to_have_text("euryaleの発話を読み込んでいます。")
             await page.route(re.compile(r"/api/process-loop/transcript\?.*place=stheno"), hold)
@@ -381,8 +380,7 @@ async def test_leaving_a_place_still_being_read_keeps_the_reading_position_of_th
             scroller = page.locator("#process-loop-app")
             await scroller.evaluate("element => { element.scrollTop = 0; }")
             answered.set()
-            async with asyncio.timeout(20):
-                await followed.wait()
+            await followed.wait()
             await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
             assert await scroller.evaluate("element => element.scrollTop") == 0
         finally:

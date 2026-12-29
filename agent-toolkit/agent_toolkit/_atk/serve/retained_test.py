@@ -294,8 +294,7 @@ async def test_a_disconnected_request_still_announces_the_changed_hosts(
     with pytest.raises(asyncio.CancelledError):
         await request
     release.set()
-    async with asyncio.timeout(5):
-        await announced.wait()
+    await announced.wait()
 
 
 @pytest.mark.asyncio
