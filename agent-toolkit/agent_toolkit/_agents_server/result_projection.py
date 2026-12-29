@@ -346,6 +346,8 @@ class ApiError(TypedDict):
     type: object
     http_status: object
     elapsed_seconds: int
+    first_at: NotRequired[object]
+    count: NotRequired[object]
     limit_type: NotRequired[object]
     resets_at: NotRequired[object]
     connection_failures: NotRequired[object]
@@ -396,7 +398,7 @@ def activity_projection(
                 "http_status": api_error.get("http_status"),
                 "elapsed_seconds": elapsed,
             }
-            for key in (*API_ERROR_USAGE_LIMIT_KEYS, "retry_at"):
+            for key in ("first_at", "count", *API_ERROR_USAGE_LIMIT_KEYS, "retry_at"):
                 if api_error.get(key) is not None:
                     projection["api_error"][key] = api_error[key]
     return projection

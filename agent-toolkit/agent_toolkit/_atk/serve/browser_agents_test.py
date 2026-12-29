@@ -373,6 +373,8 @@ async def test_agent_activity_records_drive_root_states(
                 "status": "running",
                 "label": "再試行中の委譲先",
                 "engine": "claude",
+                "started_at": started,
+                "updated_at": started,
                 "context_tokens": 92500,
                 "context_window": 840000,
                 "api_error": {"type": "overloaded", "first_at": started, "http_status": 529, "count": 3},
@@ -415,6 +417,9 @@ async def test_agent_activity_records_drive_root_states(
         grandchild = child.locator(':scope > ul > li[data-agent-id="live-grandchild"]')
         await playwright.async_api.expect(grandchild.locator(".agent-action")).to_have_text("API再試行 overloaded")
         await playwright.async_api.expect(grandchild.locator(".agent-http .agent-value")).to_have_text("HTTP 529")
+        await playwright.async_api.expect(grandchild.locator(".agent-elapsed .agent-value")).to_have_text(
+            re.compile(r"^\d+[smhd]")
+        )
         await playwright.async_api.expect(grandchild.locator(".agent-count .agent-value")).to_have_text("3回")
         await playwright.async_api.expect(page.get_by_text("API再試行 1件", exact=True)).to_have_count(0)
         await playwright.async_api.expect(page.get_by_text("unknown 2件", exact=True)).to_have_count(0)
@@ -432,18 +437,19 @@ async def test_agent_activity_records_drive_root_states(
         )
         await playwright.async_api.expect(grandchild.locator(".agent-usage .agent-value")).to_have_text("92.5k/11%")
         await page.set_viewport_size({"width": 1280, "height": 900})
-        parent_boxes, child_boxes = await measure(
+        parent_boxes, child_boxes, finished_boxes = await measure(
             panel,
             """(panel) =>
-            ["live", "live-child"].map(id => ["elapsed", "usage"].map(column => {
+            ["live", "live-child", "finished-child"].map(id => ["elapsed", "usage"].map(column => {
               const cell = panel.querySelector(`[data-agent-id="${id}"] > .agent-row .agent-${column}`);
               const {x, width} = cell.getBoundingClientRect();
               return [x, width];
             }))""",
         )
-        for parent_box, child_box in zip(parent_boxes, child_boxes, strict=True):
-            assert parent_box[1] > 0 and child_box[1] > 0
+        for parent_box, child_box, finished_box in zip(parent_boxes, child_boxes, finished_boxes, strict=True):
+            assert parent_box[1] > 0 and child_box[1] > 0 and finished_box[1] > 0
             assert parent_box == pytest.approx(child_box)
+            assert parent_box == pytest.approx(finished_box)
         for width in (1280, 360):
             await page.set_viewport_size({"width": width, "height": 900})
             await playwright.async_api.expect(grandchild.locator(".agent-elapsed")).to_have_css(
