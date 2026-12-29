@@ -77,32 +77,34 @@ def test_server_runs_requests_and_ignores_unknown_channels() -> None:
             ("open", 1, {"cmd": _python("print(7)"), "stdin": False}),
         )
     )
-    source = io.BytesIO(b"garbage\n" + requests)
-    sink = _Sink()
-    ssh_mux_server.serve(source, sink)
-    frames = sink.wait_for_exit(1)
+    stream = _Stream(b"garbage\n" + requests)
+    ssh_mux_server.serve(stream, stream)
+    frames = stream.frames
     assert frames[0] == {"t": "ready", "c": 0, "v": 1}
     assert b"".join(base64.b64decode(f["d"]) for f in frames if f["t"] == "out").strip() == b"7"
     assert frames[-1] == {"t": "exit", "c": 1, "code": 0}
 
 
-class _Sink:
-    def __init__(self) -> None:
-        self._data = bytearray()
-        self._changed = threading.Condition()
+class _Stream:
+    def __init__(self, requests: bytes) -> None:
+        self._source = io.BytesIO(requests)
+        self.frames: list[dict[str, typing.Any]] = []
+        self._exited = threading.Event()
+
+    def readline(self) -> bytes:
+        line = self._source.readline()
+        if not line:
+            assert self._exited.wait(10)
+        return line
 
     def write(self, data: bytes) -> None:
-        with self._changed:
-            self._data.extend(data)
-            self._changed.notify_all()
+        frame = json.loads(data)
+        self.frames.append(frame)
+        if frame["t"] == "exit" and frame["c"] == 1:
+            self._exited.set()
 
     def flush(self) -> None:
         pass
-
-    def wait_for_exit(self, channel: int) -> list[dict[str, typing.Any]]:
-        with self._changed:
-            assert self._changed.wait_for(lambda: f'"t":"exit","c":{channel}'.encode() in self._data)
-            return [json.loads(line) for line in bytes(self._data).splitlines()]
 
 
 @pytest.mark.windows
@@ -160,9 +162,10 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         assert process.stdout is not None
         remote_pid = int(await process.stdout.readline())
         process.kill()
-        assert await process.wait() == 255
-        while not process_state.stopped(remote_pid):
-            await asyncio.sleep(0.05)
+        assert process.returncode is None
+        code = await process.wait()
+        assert code != 0 if sys.platform == "win32" else code == 255
+        assert process_state.stopped(remote_pid)
         with pytest.raises(subprocess.TimeoutExpired) as raised:
             await asyncio.to_thread(ssh_mux.run, _ssh(token, sleeper), input=None, timeout=0.5)
         assert isinstance(raised.value, OSError)
@@ -206,10 +209,21 @@ async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(
         connection = _connection(token)
         await pass_idle_timeout()
         assert ssh_mux._lookup(token) is None
-        await connection.stop()
         renewed = await _path(transport)
         assert renewed != token
         assert launches.count == 2
+        await _check_reclaimed(connection)
+
+
+async def _check_reclaimed(connection: typing.Any) -> None:
+    async with asyncio.timeout(10):
+        await connection._stop_task
+    assert connection._reader.done() and connection._stderr_reader.done()
+    assert connection._process._transport.is_closing()
+    assert connection._process.returncode is not None
+    assert connection._process.stdin.is_closing()
+    assert connection._process.stdout.at_eof()
+    assert connection._process.stderr.at_eof()
 
 
 @pytest.mark.windows
@@ -229,7 +243,6 @@ async def test_disconnect_separates_unsent_from_unknown_and_only_a_new_path_reco
         connection = _connection(token)
         connection._process.kill()
         unknown = await running.communicate()
-        await connection.stop()
         assert running.returncode == 255
         assert b"Shared connection to host closed." in unknown[1]
         assert remote.RemoteHelperError(255, unknown[1]).failure_kind == "transport"
@@ -246,6 +259,7 @@ async def test_disconnect_separates_unsent_from_unknown_and_only_a_new_path_reco
         assert renewed != token
         assert await remote.run_ssh(_ssh(renewed, _python("print(5)")), timeout=10) == (0, b"5" + _newline(), b"")
         assert launches.count == 2
+        await _check_reclaimed(connection)
 
 
 def _newline() -> bytes:
@@ -293,20 +307,65 @@ async def test_connection_failure_reports_ssh_status_and_tries_the_next_python()
     assert remote._remote_pythons.pop("fallback") == "3.15.1"
 
 
+@pytest.mark.windows
 @pytest.mark.asyncio
 async def test_closed_transport_rejects_new_connections_and_ends_running_channels() -> None:
-    transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=_Launches())
-    token = await _path(transport)
-    running = await ssh_mux.create_process(
-        *_ssh(token, _python("import time; time.sleep(30)")),
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    await asyncio.to_thread(transport.close)
-    assert await running.wait() == 255
+    async with _transport() as transport:
+        token = await _path(transport)
+        child = (
+            "import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "print(os.getpid(), flush=True); time.sleep(30)"
+        )
+        parent = f"import subprocess, sys; subprocess.run([sys.executable, '-I', '-c', '{child}'])"
+        running = await ssh_mux.create_process(
+            *_ssh(token, _python(parent)),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        assert running.stdout is not None
+        descendant = int(await running.stdout.readline())
+        assert not process_state.stopped(descendant)
+    code = await running.wait()
+    assert code != 0 if sys.platform == "win32" else code == 255
+    assert process_state.stopped(descendant)
     with pytest.raises(OSError, match="受付を終了"):
         await _path(transport)
+
+
+@pytest.mark.windows
+@pytest.mark.asyncio
+async def test_close_reclaims_connection_still_waiting_for_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    original = asyncio.create_subprocess_exec
+    processes: list[asyncio.subprocess.Process] = []
+
+    async def start(*args: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
+        process = await original(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    async def hold_ready(stream: asyncio.StreamReader) -> bool:
+        assert json.loads(await stream.readline())["t"] == "ready"
+        started.set()
+        await release.wait()
+        return True
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    monkeypatch.setattr(ssh_mux, "_wait_ready", hold_ready)
+    async with _transport() as transport:
+        opening = asyncio.create_task(asyncio.to_thread(transport.path, "host", 600))
+        try:
+            await started.wait()
+            await asyncio.to_thread(transport.close)
+            [process] = processes
+            assert process.returncode is not None
+            assert typing.cast(typing.Any, process)._transport.is_closing()  # noqa: SLF001
+        finally:
+            release.set()
+            with pytest.raises(OSError, match="受付を終了"):
+                await opening
 
 
 @pytest.mark.asyncio
