@@ -1,5 +1,16 @@
 @layer screens {
 .wi-dialog-frame { display: contents; }
+@media (height <= 30rem) {
+  .detail-dialog[data-stable-height]:not(:has(.ui-notice[data-pinned]:not([hidden]))) {
+    scroll-padding-block-start: 7rem;
+    .ui-dialog-header {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: var(--layer-raised);
+      background: var(--color-surface);
+    }
+  }
+}
 dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
 dialog.detail-dialog:has(.waiting-navigation:not([hidden])) { block-size: calc(100svh - 2 * var(--space-3)); }
 /* ずらす幅は`top`と`left`の両方で使うため、縦横を問わず有効な`anchor-size()`で求める（`top`に`anchor(left)`を使うと指定

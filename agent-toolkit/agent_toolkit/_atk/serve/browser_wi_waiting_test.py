@@ -786,10 +786,10 @@ async def test_next_skips_a_missing_question_and_ignores_an_earlier_list(browser
     await expect(page.locator("#loading-indicator")).to_be_hidden()
 
 
-@pytest.mark.parametrize("scroll", [0, 800])
+@pytest.mark.parametrize("scroll", [0, 800, None])
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-async def test_request_thread(browser_harness: _BrowserHarness, scroll: int) -> None:
+async def test_request_thread(browser_harness: _BrowserHarness, scroll: int | None) -> None:
     harness = browser_harness
     source = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
     header = "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/a\n"
@@ -807,7 +807,7 @@ async def test_request_thread(browser_harness: _BrowserHarness, scroll: int) -> 
     question.write_text(
         question.read_text(encoding="utf-8")
         .replace("type: uwi", f"type: uwi\norigin_awi: [{source.name}, {branch.name}, {other.name}]")
-        .replace("## 質問", "## 質問\n\n" + "説明\n\n" * (60 if scroll else 0)),
+        .replace("## 質問", "## 質問\n\n" + "説明\n\n" * (60 if scroll != 0 else 0)),
         encoding="utf-8",
     )
     branch.with_name("20200101-000000-005.md").write_text(
@@ -819,6 +819,8 @@ async def test_request_thread(browser_harness: _BrowserHarness, scroll: int) -> 
     started, release = asyncio.Event(), asyncio.Event()
 
     await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
+    if scroll is None:
+        await page.set_viewport_size({"width": 844, "height": 390})
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
@@ -828,8 +830,9 @@ async def test_request_thread(browser_harness: _BrowserHarness, scroll: int) -> 
     try:
         await expect(content).to_contain_text("この方針で進めてよいか？")
         await started.wait()
-        await answer.fill("はい")
-        await page.locator("#detail-dialog-body").evaluate("(b, top) => b.scrollTop = top", scroll)
+        if scroll is not None:
+            await answer.fill("はい")
+            await page.locator("#detail-dialog-body").evaluate("(b, top) => b.scrollTop = top", scroll)
         top = await measure(content, "c => c.getBoundingClientRect().top")
     finally:
         release.set()
@@ -837,6 +840,10 @@ async def test_request_thread(browser_harness: _BrowserHarness, scroll: int) -> 
     await expect(requests.get_by_role("link")).to_have_text([source.name, other.name])
     await expect(requests.locator(".markdown-body")).to_have_text(["画像を変換したい", "向きを保って"])
     assert await measure(content, "c => c.getBoundingClientRect().top") == pytest.approx(top, abs=1)
+    if scroll is None:
+        await expect(page.locator("#detail-close-button")).to_be_in_viewport(ratio=1)
+        await expect(page.locator("#detail-scroll-actions")).to_be_in_viewport(ratio=1)
+        return
     await expect(answer).to_have_value("はい")
     await expect(answer).to_be_focused()
     await page.locator("#save-answer-button").press("Enter")
