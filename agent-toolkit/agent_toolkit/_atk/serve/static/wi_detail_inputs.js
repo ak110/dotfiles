@@ -100,6 +100,7 @@ export function enterEdit() {
   openInputMode('edit');
   offerEditDraft();
   byId('edit-content').focus();
+  byId('edit-panel').querySelector('[data-draft-notice]:not([hidden])')?.scrollIntoView({block: 'nearest', behavior: 'instant'});
 }
 
 function resetEditInput() {

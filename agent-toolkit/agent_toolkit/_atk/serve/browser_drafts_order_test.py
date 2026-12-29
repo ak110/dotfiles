@@ -402,6 +402,7 @@ async def test_attachment_changes_after_save(
     }""")
     await save.press("Enter")
     await page.wait_for_function("!!window.resumeRead")
+    await _expect(save).to_have_attribute("aria-busy", "true")
     await detail.get_by_role("button", name=f"{drop}.txtを外す").click()
     add_later = reply or drop == "a"
     if add_later:
@@ -454,10 +455,13 @@ async def test_edit_keeps_other_tabs_reply(browser_harness: _BrowserHarness) -> 
         browser_harness.current_state.publish()
         await page.evaluate(_RESYNC)
         await _expect(detail.get_by_text("別の回答", exact=True)).to_be_visible()
+        await _expect(detail.locator("#detail-status")).to_contain_text("新しい投稿として送れます")
+        await _expect(detail.locator("#answer-input")).to_have_value("修正した文")
+        await _expect(detail.locator("#cancel-answer-edit-button")).to_be_hidden()
         await detail.locator("#save-answer-button").click()
-        await _expect(detail.locator("#detail-alert")).to_contain_text("更新")
+        await _expect(detail.locator(".uwi-post-user").filter(has_text="修正した文")).to_be_visible()
         posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
-        assert [post.body for post in posts if post.is_user] == ["最初の回答", "別の回答"]
+        assert [post.body for post in posts if post.is_user] == ["最初の回答", "別の回答", "修正した文"]
     finally:
         held.release.set()
         await other.close()
