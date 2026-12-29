@@ -197,7 +197,7 @@
 - `atk serve`の画面の不統一・操作性の不備・見た目の不良は、指摘箇所の修正で終えず、同じ種類の不備が起きない作り方へ規範と現行の画面を作り直して防ぐ。
 - `atk serve`の画面と通知は、[ユーザー像](concepts-user-entrypoints.md#ユーザー像)（CLIも使う開発者のユーザー1人、自動で回復する状態には打てる手がない）に照らし、ユーザーが行う操作か選択を名指しできるものだけを出す。
 - UWIでは[既報の案内を省き、指示に条件を足さない](concepts-confirmation-format.md#確認の提示形式)。
-- UWIでは[ユーザーの理解・判断・操作に影響しない内部の区別を省き、誰が対処するかは本文で答える](concepts-confirmation-format.md#確認の提示形式)。
+- UWIでは[ユーザーの理解・判断・操作に関係のない内部の区別を省く](concepts-confirmation-format.md#確認の提示形式)。
 - 仕様の不備を指摘されたら、エージェントが以前の案を見直し、[より適切な仕様を提案する](concepts-confirmation-decisions.md#確認要否の判定)。
 - 同じ話題の返事と確認は担当が替わっても[元のUWIで続ける](concepts-confirmation-format.md#確認の提示形式)。
 - ユーザーに届けるUWIは、ユーザーが確認するまで`atk serve`の通常表示か判断待ちに出し続ける（[確認の提示形式](concepts-confirmation-format.md#確認の提示形式)）。
