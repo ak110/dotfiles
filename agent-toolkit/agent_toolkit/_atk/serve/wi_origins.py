@@ -73,8 +73,9 @@ def _request(body: str) -> str:
     quotes = []
     for section in section_ranges.sections(body):
         title = quotation_heading.current_heading(section.heading)
-        if title.startswith(quotation_heading.QUOTATION_HEADING):
-            quotes.append("".join(lines[section.body_start : section.stop]))
         if title == "処理結果" or title.startswith("追記:"):
             stop = min(stop, section.start)
+            continue
+        if section.start < stop and title.startswith(quotation_heading.QUOTATION_HEADING):
+            quotes.append("".join(lines[section.body_start : section.stop]))
     return "\n\n".join(quotes) if quotes else "".join(lines[:stop])
