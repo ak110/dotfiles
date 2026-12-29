@@ -16,7 +16,7 @@ from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import entry_index, uwi_thread
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _wait_async_condition, _wait_connected
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 
@@ -576,3 +576,15 @@ async def _start_input(page: playwright.async_api.Page, name: str) -> playwright
         await page.locator(button).click()
     await page.locator(field).fill("書いている途中の文")
     return page.locator(field)
+
+
+def _question(root: pathlib.Path, filename: str, *, repo: str = "a") -> pathlib.Path:
+    path = wi_entry_files.entry_path(root, filename)
+    path.write_text(
+        f"---\ntype: uwi\nstate: hold\ntarget_repo: github.com/example/{repo}\n"
+        "question_type: yes-no\n---\n\n"
+        "## 質問\n\nこの方針で進めてよいか？\n\n## 回答\n\n"
+        "<!-- ユーザーはこの行以降に回答を追記する -->\n",
+        encoding="utf-8",
+    )
+    return path
