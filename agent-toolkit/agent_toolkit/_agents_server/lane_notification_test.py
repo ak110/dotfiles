@@ -111,7 +111,7 @@ def test_only_a_confirmed_other_worker_receives_a_message(
         write_awi(notes, _WAITING)
         git_repository.commit_all(notes, "待ちを解く")
         notice = _create(capsys, repo, _NEW, _WAITING)["notification"]
-        assert notice["status"] == "届かなかった" and "本人" in notice["reason"]
+        assert notice["status"] == "届かなかった" and "実行者" in notice["reason"]
     place.release.set()
     asyncio.run(ended(worker))
     write_awi(notes, _BLOCKED)
@@ -134,7 +134,7 @@ def test_another_registration_in_the_same_worktree_is_not_the_target(
     assert notice["status"] == "判定不能" and len(place.prompts) == 1
 
 
-@pytest.mark.parametrize("delivery", ["reply_queued", "reply_ambiguous", "refused"])
+@pytest.mark.parametrize("delivery", ["reply_queued", "reply_ambiguous", "refused", "unknown"])
 @pytest.mark.usefixtures("notes", "place")
 def test_failed_or_pending_delivery_preserves_the_claim(
     repo: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, delivery: str
@@ -144,14 +144,19 @@ def test_failed_or_pending_delivery_preserves_the_claim(
     send = Mock(return_value={"delivery": delivery})
     if delivery == "refused":
         send.side_effect = delivery_class.mark(ActionableError("交代済み", next_action="後任を確認"), delivery_class.RESENDABLE)
+    if delivery == "unknown":
+        send.side_effect = ActionableError("応答なし", next_action="受信記録を確認")
     monkeypatch.setattr(tool_commands, "send_message", send)
     result = _create(capsys, repo, _NEW)
     assert result["started_wis"] == [_NEW]
     notice = result["notification"]
     if delivery == "refused":
         assert notice["status"] == "届かなかった" and "atk agents send-message" in notice["next_action"]
+        assert "後任を確認" in notice["next_action"] and "着手" in notice["next_action"]
     else:
         assert notice["status"] == "判定不能" and f"atk agents show {worker} --delivery-id" in notice["next_action"]
         assert "到達" in notice["reason"] and ("保存済み" in notice["reason"]) == (delivery == "reply_queued")
+        if delivery == "unknown":
+            assert "受信記録を確認" in notice["next_action"] and "着手" in notice["next_action"]
     assert "notification" not in _create(capsys, repo, _NEW)
     send.assert_called_once()

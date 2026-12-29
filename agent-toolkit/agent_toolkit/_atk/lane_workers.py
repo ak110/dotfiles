@@ -28,7 +28,7 @@ from agent_toolkit._common import (
     work_holder,
 )
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.process_identity import recorded_processes
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import worktree_usage
@@ -164,9 +164,13 @@ def notify_started(result: dict[str, Any], session_id: str | None, send: Callabl
         if not target:
             return unknown
         if any(name and agents_db.seat(name) == target for name in (caller, session_id)):
-            return {"status": "届かなかった", "reason": "実行者本人", "next_action": "started_wisを自分で進める"}
+            return {"status": "届かなかった", "reason": "担当が実行者と同じ", "next_action": "started_wisを自分で進める"}
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
-        return {**unknown, "reason": f"担当の照合に失敗: {diagnostic_redaction.exception_excerpt(error)}"}
+        return {
+            "status": "判定不能",
+            "reason": f"担当の照合に失敗: {diagnostic_redaction.exception_excerpt(error)}",
+            "next_action": f"割当と着手は有効。{for_error(error, known=follow)}",
+        }
 
     return _deliver(target, result["started_wis"], send, follow)
 
@@ -181,14 +185,16 @@ def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]
     except (asyncio.CancelledError, OSError, ValueError, RuntimeError, sqlite3.Error) as error:
         if delivery_class.classify(error) == delivery_class.UNDETERMINED:
             return {
-                **unconfirmed,
+                "status": "判定不能",
+                "session_id": target,
                 "reason": f"到達未確認: {diagnostic_redaction.exception_excerpt(error) or type(error).__name__}",
+                "next_action": f"割当と着手は有効。{check}。{for_error(error, known='照会結果に従う')}",
             }
         return {
             "status": "届かなかった",
             "session_id": target,
             "reason": diagnostic_redaction.exception_excerpt(error),
-            "next_action": follow,
+            "next_action": f"割当と着手は有効。{for_error(error, known='通知の失敗原因を解消する')}。{follow}",
         }
     delivery = reply.get("delivery")
     if delivery in {"steered", "reply_started"}:
