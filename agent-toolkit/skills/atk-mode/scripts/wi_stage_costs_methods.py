@@ -43,7 +43,13 @@ def method_shares(session_id: str, sessions: dict[str, _Session], merge: dict[st
 
 
 def method_costs(
-    usd: dict[str, float], processed: list[dict[str, Any]], adopted: set[str], has_wi_data: bool, target: int
+    usd: dict[str, float],
+    processed: list[dict[str, Any]],
+    adopted: set[str],
+    has_wi_data: bool,
+    target: int,
+    *,
+    cost_gap: bool = False,
 ) -> dict[str, Any]:
     """進め方ごとの採用と1件あたりの額、そこから求めた週`target`件の総額の見込み。
 
@@ -54,7 +60,7 @@ def method_costs(
     counts = collections.Counter("merge" if name in merge else "exec" for name in (adopted if has_wi_data else ()))
 
     def per(value: float, count: int) -> float | None:
-        return value / count if count else None
+        return value / count if count and not cost_gap else None
 
     rows = {}
     for method in METHODS:

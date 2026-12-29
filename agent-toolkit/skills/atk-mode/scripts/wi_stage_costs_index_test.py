@@ -90,11 +90,13 @@ class _Place:
         text = f"---\ntarget_repo: r\nstate: {state}\n---\n\n## 処理結果\n\n- 処理日時: {_at(5)}\n"
         path.write_text(text, encoding="utf-8")
 
-    def table(self, since: float, until: float, output: str = "--table") -> str:
+    def table(self, since: float, until: float, output: str = "--table", *extra: str) -> str:
         self.read.clear()
         places = {"state-dir": self.state, "claude-home": self.claude, "codex-home": self._codex, "wi-dir": self.notes}
         options = [text for name, value in places.items() for text in (f"--{name}", str(value))]
-        assert main(["period", *options, "--since", _at(since), "--until", _at(until), output]) == 0
+        assert (
+            main(["period", *options, "--since", _at(since), "--until", _at(until), *([output] if output else []), *extra]) == 0
+        )
         return self._capsys.readouterr().out
 
     def without_index(self, since: float, until: float, output: str = "--table") -> str:
@@ -177,3 +179,28 @@ def test_broken_index_is_rebuilt(place: _Place) -> None:
         path.write_text(json.dumps(saved), encoding="utf-8")
     assert place.table(0, 6) == expected
     assert set(place.read) == {ORCHESTRATOR, LANE, REVIEW, WRITER}
+
+
+def test_missing_review_follows_the_summary(place: _Place) -> None:
+    place.wi("adopted")
+    place.record(LANE, _response("lane", 1, 1_000_000))
+    intact = place.table(0, 6, "--summary", "--host", "peer")
+    path = place.claude / "projects" / "p" / f"{REVIEW}.jsonl"
+    moved = path.rename(place.state / "saved")
+    api = json.loads(place.table(0, 6, ""))["api_cost"]
+    assert api["missing_sessions"] == [REVIEW]
+    assert api["methods"]["weekly_forecast_usd"] is None
+    assert "合計と割合は既知分" in place.table(0, 6)
+    partial = place.table(0, 6, "--summary", "--host", "peer")
+    assert json.loads(partial)["missing_sessions"] == 1
+
+    def combined(remote: str) -> str:
+        return place.table(0, 6, "--table", "--host", "local", "--remote", remote)
+
+    assert "localで費用を読めない会話1件" in combined(intact)
+    moved.rename(path)
+    assert "peerで費用を読めない会話1件" in combined(partial)
+    assert "| 合計 |  | 4.00 | 不明 | 不明 | 不明 |" in combined(partial)
+    assert "| 合計 |  | 4.00 | 不明 | 4.00 | 不明 |" in combined(intact)
+    assert "欠測" not in combined(intact)
+    assert json.loads(place.table(0, 6, ""))["api_cost"]["methods"]["weekly_forecast_usd"] is not None

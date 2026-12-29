@@ -190,8 +190,8 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 
 | 操作 | 期待する結果 |
 | --- | --- |
-| `atk wi add --dry-run --body-file <原稿>` | `成功:`の行と原稿の冒頭が出る。送り先のコミットは増えない |
-| `atk wi add --body-file <原稿>` | 保存先`<S>/private-notes/<年>/<月>/<WI名>`が出る |
+| `atk wi add --dry-run --from-wi none --body-file <原稿>` | `成功:`の行と原稿の冒頭が出る。送り先のコミットは増えない |
+| `atk wi add --from-wi none --body-file <原稿>` | 保存先`<S>/private-notes/<年>/<月>/<WI名>`が出る |
 | `atk wi list`、`atk wi show <WI名>` | 状態が`inbox`で、原稿の本文が出る |
 | `atk wi start-processing <WI名>` | `processing`へ移る |
 | `atk wi adopt <WI名> --note=検証で採用` | `adopted`へ移り、`atk wi list --state adopted`に並ぶ |

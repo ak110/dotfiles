@@ -8,6 +8,7 @@ import sys
 import threading
 import typing
 
+import psutil
 import pytest
 
 from agent_toolkit._atk.ssh import remote, ssh_mux, ssh_mux_server, ssh_transport
@@ -161,13 +162,14 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         )
         assert process.stdout is not None
         remote_pid = int(await process.stdout.readline())
+        assert process.pid is not None
+        targets = [psutil.Process(pid) for pid in {process.pid, remote_pid}]
         process.kill()
         assert process.returncode is None
         code = await process.wait()
-        assert code != 0 if sys.platform == "win32" else code == 255
-        assert process.pid is not None and process_state.stopped(process.pid)
+        assert code not in (0, 255) if sys.platform == "win32" else code == 255
         # シェルを回収しても、同じグループの子がパイプを閉じてゾンビになるまでには間がある。 pyfltr: allow-comment(外部制約)
-        while not process_state.stopped(remote_pid):
+        while any(target.is_running() and not process_state.stopped(target.pid) for target in targets):
             await asyncio.sleep(0.01)
         with pytest.raises(subprocess.TimeoutExpired) as raised:
             await asyncio.to_thread(ssh_mux.run, _ssh(token, sleeper), input=None, timeout=0.5)
