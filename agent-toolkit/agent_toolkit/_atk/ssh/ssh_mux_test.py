@@ -165,7 +165,10 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         assert process.returncode is None
         code = await process.wait()
         assert code != 0 if sys.platform == "win32" else code == 255
-        assert process_state.stopped(remote_pid)
+        assert process.pid is not None and process_state.stopped(process.pid)
+        # シェルを回収しても、同じグループの子がパイプを閉じてゾンビになるまでには間がある。 pyfltr: allow-comment(外部制約)
+        while not process_state.stopped(remote_pid):
+            await asyncio.sleep(0.01)
         with pytest.raises(subprocess.TimeoutExpired) as raised:
             await asyncio.to_thread(ssh_mux.run, _ssh(token, sleeper), input=None, timeout=0.5)
         assert isinstance(raised.value, OSError)
