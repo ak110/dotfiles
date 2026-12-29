@@ -9,11 +9,13 @@ pyfltr: allow-comment(連動先)
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -40,17 +42,61 @@ class CheckError(Exception):
     pass
 
 
-def _git(repo_root: pathlib.Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
+        ["git", *args], cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", check=False
+    )
+
+
+def _stop_process_group(process: subprocess.Popen[str]) -> None:
+    if os.name == "nt":
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=5,
+            )
+        with contextlib.suppress(OSError):
+            process.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=5)
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=5)
+
+
+def _run_git_fetch(repo_root: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+    argv = ["git", "fetch", "--no-tags", "origin", "refs/heads/master"]
+    with subprocess.Popen(
+        argv,
         cwd=repo_root,
         stdin=subprocess.DEVNULL,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        check=False,
-        timeout=timeout,
-    )
+        start_new_session=os.name != "nt",
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _stop_process_group(process)
+            with contextlib.suppress(OSError, ValueError):
+                process.communicate(timeout=5)
+            raise
+    return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
 
 def _require(result: subprocess.CompletedProcess[str], operation: str) -> str:
@@ -111,7 +157,7 @@ def _commit(repo_root: pathlib.Path, revision: str, operation: str) -> str:
 def _fetch_master(repo_root: pathlib.Path, timeouts: tuple[float, ...] = _FETCH_TIMEOUTS_SECONDS) -> None:
     for attempt, timeout in enumerate(timeouts, start=1):
         try:
-            result = _git(repo_root, "fetch", "--no-tags", "origin", "refs/heads/master", timeout=timeout)
+            result = _run_git_fetch(repo_root, timeout)
         except subprocess.TimeoutExpired:
             if attempt == len(timeouts):
                 total = sum(timeouts)

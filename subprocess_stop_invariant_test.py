@@ -69,6 +69,14 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "_killed_in_kernel",
     ): "カーネル内の待ちで残る対象へ、強制終了を送れることを確かめる共通実装",
     (
+        "scripts/check_plugin_version.py",
+        "_stop_process_group",
+    ): "stdlibだけで動くCIスクリプトで、独立セッションとして起動したgit fetchのプロセスグループを子孫ごと有限時間で回収する",
+    (
+        "scripts/check_plugin_version.py",
+        "_run_git_fetch",
+    ): "stdlibだけで動くCIスクリプトで、独立セッションのgit fetchを時間上限付きで実行し、超過時は_stop_process_groupで子孫ごと回収する",
+    (
         "scripts/check_update_dotfiles_upgrade.py",
         "stop_selected_services",
     ): "独立起動した検証用管理サービスを検証ルートとプロセスの世代で特定してから有限時間で停止する",
