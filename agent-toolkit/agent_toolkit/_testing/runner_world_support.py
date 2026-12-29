@@ -95,7 +95,6 @@ class World:
     unanswered: list[str] = dataclasses.field(default_factory=list)
     hidden: bool = False
     sent: bool = False
-    waited: int = 0
     taken_back: bool | None = None
     renewed: bool = False
     accepted_in: str | None = None
@@ -121,10 +120,12 @@ class World:
         self.alive()
         if not self.arrived and (self.boundary == self.arrives or self.operation in REPLACING and self.boundary > self.arrives):
             self.arrive()
-        elif self.operation in TAKEN_BACK and self.posted is not None:
-            self.waited += 1
-            if self.waited > TAKEN_BACK.index(self.operation):
-                self.take_back()
+        elif (
+            self.operation in TAKEN_BACK
+            and self.posted is not None
+            and (self.operation == "send-taken-back" or message_is_taken(self.posted))
+        ):
+            self.take_back()
         if self.operation in REPLACING and self.posted is not None:
             self.hidden |= waiting_replacement_is_hidden()
         if self.boundary == self.kill_at:
@@ -293,6 +294,12 @@ def message_waits() -> bool:
         agent = agents_db.agent(connection, AGENT)
         waits = connection.execute("SELECT 1 FROM messages WHERE kind='send' AND response IS NULL").fetchone()
     return agent is not None and agent["state"] != "closed" and waits is not None
+
+
+def message_is_taken(message_id: int) -> bool:
+    with writes_uncounted(), agents_db.connect() as connection:
+        row = connection.execute("SELECT taken_by FROM messages WHERE id=?", (message_id,)).fetchone()
+    return row["taken_by"] is not None
 
 
 def works() -> bool:

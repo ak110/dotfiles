@@ -332,18 +332,17 @@ def test_every_junit_xml_is_annotated_on_failure() -> None:
 def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dict[str, object]) -> None:
     lint = yaml.load((REPO_ROOT / ".github/workflows/python-lint.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     jobs = {**workflow_jobs(workflow_data), **workflow_jobs(lint)}
-    installs = {"./.github/actions/prepare-python-check", "./.github/actions/ci-browser-e2e"}
     found = set()
     for name, value in jobs.items():
         job = workflow_mapping(value)
         steps = workflow_steps(job) if "steps" in job else []
-        sync = next((i for i, step in enumerate(steps) if step.get("uses") in installs), None)
+        sync = next((i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/prepare-python-check"), None)
         if sync is None:
             continue
         found.add(name)
         assert "--tmpfs /opt/pytest-env:exec,size=3g" in str(workflow_mapping(job["container"])["options"]), name
         assert "ln -s /opt/pytest-env .venv" in [step.get("run") for step in steps[:sync]], name
-    assert found == {"pytest-root", "pytest-toolkit", "browser-e2e-shards", "interleaving", "python-lint-other"}
+    assert found == {"pytest-root", "pytest-toolkit", "interleaving", "python-lint-other"}
 
 
 def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
@@ -355,6 +354,7 @@ def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
+    assert job["runs-on"] == "ubuntu-latest" and "container" not in job
     run = next(step for step in workflow_steps(job) if step.get("uses") == "./.github/actions/ci-browser-e2e")
     run_seconds = int(str(run["timeout-minutes"])) * 60
     assert 120 + 475 / 0.72 + 7 <= run_seconds <= 16 * 60
@@ -406,6 +406,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert summary["continue-on-error"] == "true"
     assert summary["if"] == "${{ !cancelled() }}"
     values = workflow_mapping(summary["env"])
+    assert values["UV_STATUS"] == "${{ steps.uv.outcome }}"
     assert values["DEPENDENCY_STATUS"] == "${{ steps.dependencies.outcome }}"
     assert values["CHROMIUM_STATUS"] == "${{ steps.chromium.outcome }}"
     assert values["JUNIT_ID"] == "${{ steps.junit.outputs.artifact-id }}"

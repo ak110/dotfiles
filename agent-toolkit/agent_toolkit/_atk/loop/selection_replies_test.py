@@ -4,7 +4,9 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import replied_wis
+from agent_toolkit import atk
+from agent_toolkit._atk import place
+from agent_toolkit._atk.loop import replied_wis, supervisor_lines
 from agent_toolkit._atk.loop.selection_test import Run, _change, _name
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
@@ -72,6 +74,94 @@ def test_a_reply_after_the_uwi_was_closed_shows_the_same_command(thread: Thread,
 
     thread.answer("答えになっていない")
     assert run("candidates").count(_COMMAND) == 1
+
+
+def test_reply_classification_is_shared_by_the_visible_candidates(thread: Thread, run: Run) -> None:
+    thread.ask()
+    thread.answer("なぜ？")
+    entry_path(thread.notes, _name(2)).write_text(thread.text, "utf-8")
+    table = run("candidates")
+    assert table.count("すぐ答えられる質問") == 1
+    assert all(f"atk wi start-processing {name}" in table for name in (_UWI, _name(2)))
+
+
+@pytest.mark.parametrize("outcome", ["declined", "investigated", "asked"])
+def test_only_one_host_can_claim_a_reply_before_launch(
+    outcome: str,
+    notes: pathlib.Path,
+    run: Run,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    git_repository.init_repository(notes, initial_branch="main", origin=str(remote), commit_message="キュー")
+    thread = Thread(notes)
+    thread.ask(**({"source": "glatasks"} if outcome == "investigated" else {}))
+    thread.answer("なぜ？")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    other = tmp_path / "other"
+    git_repository.run_git(tmp_path, "clone", str(remote), str(other))
+    notice = supervisor_lines.item_line({"id": "uwi-a", "uwi_answered": _UWI, "target_repo": "github.com/example/foo"})
+    table = run("candidates")
+    for guidance in (notice, table):
+        before, launch, after = guidance.partition(_COMMAND)
+        assert launch and f"`atk wi start-processing {_UWI}`" in before
+        assert f"`atk wi return-to-inbox {_UWI}`" in after
+
+    def execute(host: pathlib.Path, session: str, action: str, *args: str) -> int:
+        monkeypatch.setattr(place, "current", lambda: place.Place(host.name))
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(host))
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+        monkeypatch.setenv("CLAUDECODE", "1")
+        with pytest.raises(SystemExit) as result:
+            scope = [] if action == "attach" else ["--target-repo", "github.com/example/foo"]
+            atk.main(["wi", action, _UWI, *args, *scope], home=tmp_path)
+        return int(result.value.code or 0)
+
+    assert execute(notes, "sup", "start-processing") == 0
+    assert "state: inbox" in Thread(other).text
+    assert execute(other, "second", "start-processing") != 0
+    assert "この会話はその所有を持たない" in capsys.readouterr().err
+    if outcome == "investigated":
+        report = tmp_path / "report.md"
+        report.write_text("要求の全文と調査結果", "utf-8")
+        assert execute(notes, "sup", "attach", str(report)) == 0
+    elif outcome == "asked":
+        question, _, _ = uwi_thread.question_input_from_json(question_json("どこを直しますか？", ("入口", "出口")))
+        post = uwi_thread.last_user_post(thread.text)
+        assert post is not None
+        with monkeypatch.context() as context:
+            context.delenv("CLAUDECODE")
+            context.delenv("CLAUDE_CODE_SESSION_ID")
+            uwi_reply.reply_uwi(notes, filename=_UWI, body=question.body, question=question, read_post=post.id)
+    assert execute(notes, "sup", "return-to-inbox") == 0
+    assert "state: inbox" in thread.text
+    assert (_COMMAND in run("candidates")) == (outcome != "asked")
+    assert execute(other, "second", "start-processing") == 0
+    if outcome == "asked":
+        capsys.readouterr()
+        assert execute(other, "second", "show") == 0
+        assert "どこを直しますか？" in capsys.readouterr().out
+        assert execute(other, "second", "return-to-inbox") == 0
+        assert _COMMAND not in run("candidates")
+        Thread(other).answer("入口の仕様を調べてください")
+        assert _COMMAND in run("candidates")
+        for guidance in (notice, table):
+            assert "回答待ち" in guidance and "発話の理解" in guidance
+            assert (
+                guidance.index("atk wi start-processing") < guidance.index(f"`atk wi show {_UWI}`") < guidance.index(_COMMAND)
+            )
+        return
+    if outcome == "investigated":
+        capsys.readouterr()
+        assert execute(other, "second", "show") == 0
+        assert "添付: report.md" in capsys.readouterr().out
+        assert table.index("atk wi start-processing") < table.index(f"atk wi show {_UWI}") < table.index(_COMMAND)
+        return
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "second")
+    assert execute(other, "reply", "start-processing") == 0
+    assert lease.current_leases(other, [_UWI])[_UWI].session == "reply"
 
 
 @pytest.mark.parametrize("ending", ["processing", "released"])
@@ -162,6 +252,7 @@ def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Pa
     heading = f"対象: {written}\n"
     first = run("candidates")
     assert heading in first and first.count(f"--role {user_utterance.ROLE} --param 発話='WI <ファイル名>'") == 1
+    assert "atk wi start-processing" not in first.partition(heading)[2].splitlines()[0]
     assert "ユーザーが直接書いた" not in run("candidates")
     _change(notes, written, "本文", "まだ直っていない")
     assert heading in run("candidates")

@@ -16,12 +16,10 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
     WI_STATE_REJECTED,
     WI_STATES,
-    normalized_wi_type,
 )
-from agent_toolkit._atk.wi.entries import EntryRecord
+from agent_toolkit._atk.wi.entries import EntryRecord, scan_entry
 from agent_toolkit._atk.wi.entry_text import EntryText, parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_target_repo
-from agent_toolkit._atk.wi.layout import entry_state_from_metadata
 from agent_toolkit._atk.wi.readiness import active_dependency_names
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -112,7 +110,7 @@ def _closed_header(record: EntryRecord) -> _ClosedHeader | None:
     return text[: len(text) - len(body)], metadata, state, kind
 
 
-def _read_blobs(notes: pathlib.Path, objects: Sequence[tuple[pathlib.Path, bytes]]) -> Iterator[EntryRecord]:
+def _read_blobs(notes: pathlib.Path, objects: Sequence[tuple[pathlib.Path, bytes]]) -> Iterator[EntryRecord | None]:
     if not objects:
         return
     stream = io.BytesIO(_run(notes, ["cat-file", "--batch"], request=b"".join(oid + b"\n" for _, oid in objects)))
@@ -125,14 +123,8 @@ def _read_blobs(notes: pathlib.Path, objects: Sequence[tuple[pathlib.Path, bytes
         if len(raw) != size or stream.read(1) != b"\n":
             raise ValueError(f"WIの本文が完全ではない: {path.name}")
         text = EntryText(raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
-        if text.parsed is None:
-            yield path, parse_target_repo(text), text, "inbox", None
-            continue
-        metadata, _ = text.parsed
-        kind = normalized_wi_type(metadata.get("type"))
-        if kind is None:
-            raise ValueError(f"WIの種別が不正: {path.name}")
-        yield path, parse_target_repo(text), text, entry_state_from_metadata(path, metadata), kind
+        fields = scan_entry(path, text)
+        yield None if fields is None else (path, parse_target_repo(text), text, *fields)
 
 
 def _read_entries(notes: pathlib.Path, revision: str) -> Iterator[EntryRecord]:
@@ -146,6 +138,8 @@ def _read_entries(notes: pathlib.Path, revision: str) -> Iterator[EntryRecord]:
     try:
         for batch in itertools.batched(unread, _READ_BATCH, strict=False):
             for (path, oid), record in zip(batch, _read_blobs(notes, batch), strict=True):
+                if record is None:
+                    continue
                 records[path] = record
                 if (header := _closed_header(record)) is not None:
                     added[oid] = header
@@ -158,10 +152,12 @@ def _read_entries(notes: pathlib.Path, revision: str) -> Iterator[EntryRecord]:
         if state in WI_PROCESSABLE_STATES and (parsed := parse_frontmatter(text)) is not None
     )
     needed = [item for item in objects if item[1] in closed and item[0].name in dependencies]
-    records.update((record[0], record) for record in _read_blobs(notes, needed))
+    records.update((record[0], record) for record in _read_blobs(notes, needed) if record is not None)
     for path, oid in objects:
         if (record := records.get(path)) is not None:
             yield record
+            continue
+        if oid not in closed:
             continue
         text, metadata, state, kind = closed[oid]
         header = EntryText.from_parsed(text, (metadata, ""))

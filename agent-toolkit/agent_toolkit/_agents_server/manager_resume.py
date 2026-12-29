@@ -834,6 +834,10 @@ class ManagerResume(responses.ManagerResponses):
         session_id = resume_state.session_id
         if session_id in self._force_stopping:
             raise ResumeDeferred("強制停止中のため再開は未配送です", next_action="強制停止の結果を確認してから追送する")
+        if self._close_task is not None:
+            raise ResumeDeferred(
+                "サーバーの終了中のため再開は未配送です", next_action="同じ内容で`atk agents send-message`を再送する"
+            )
         self.expired_sessions.pop(session_id, None)
         resume_prompt = ResumePrompt(prompt)
         task = asyncio.create_task(self._run_resume(resume_state, resume_prompt))
@@ -873,10 +877,11 @@ class ManagerResume(responses.ManagerResponses):
         session = self.sessions.get(resume_state.session_id)
         if session is None or session.turn_seq <= resume_state.turn_seq:
             identifier = resume_state.session_id
-            if session is None:
-                self.expired_sessions[identifier] = resume_state
+            # 待っていた追送が先に次の再開を始めていれば、古い状態へ戻さない。 pyfltr: allow-comment(判断の理由)
             if self._pending_resumes.get(identifier) is pending:
                 self._pending_resumes.pop(identifier, None)
+                if session is None:
+                    self.expired_sessions[identifier] = resume_state
             await self._notify_waiters()
             raise ActionableError(
                 "再開待ちを取り消した。新しいターンが成立しておらず、中断要求は未配送です",

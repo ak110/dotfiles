@@ -62,7 +62,7 @@ def _error(position: int, reason: str) -> WebInputError:
     return WebInputError(f"{position + 1}件目の原稿: {reason}", next_action=_NEXT)
 
 
-def _draft(position: int, data: dict[str, object], body: str, namespace: str | None, entry_type: str) -> Draft:
+def _draft(position: int, data: dict[str, object], body: str, entry_type: str) -> Draft:
     key = data.get(KEY)
     if KEY in data and (not isinstance(key, str) or _KEY.fullmatch(key) is None):
         raise _error(position, Check.MISTAKE.explain("keyは英数字・ハイフン・アンダースコアで指定する"))
@@ -75,8 +75,6 @@ def _draft(position: int, data: dict[str, object], body: str, namespace: str | N
     proposal = data.get(PROPOSAL_ID_KEY)
     if PROPOSAL_ID_KEY in data and (not isinstance(proposal, str) or not proposal.strip()):
         raise _error(position, Check.MISTAKE.explain("proposal_idは空でない文字列で指定する"))
-    if proposal is None and namespace and isinstance(key, str):
-        proposal = f"{namespace}/{key}"
     metadata = {name: value for name, value in data.items() if name not in (KEY, NEEDS)}
     digest = None
     if isinstance(proposal, str):
@@ -167,11 +165,10 @@ def prepare(
     messages: list[tuple[dict[str, object], str]],
     *,
     entry_type: str,
-    namespace: str | None,
     timestamp: str | None,
     depends_on: tuple[str, ...],
 ) -> tuple[list[Insertion], dict[str, str]]:
-    drafts = [_draft(index, data, body, namespace, entry_type) for index, (data, body) in enumerate(messages)]
+    drafts = [_draft(index, data, body, entry_type) for index, (data, body) in enumerate(messages)]
     keys: dict[str, Draft] = {}
     for draft in drafts:
         if draft.key is not None:

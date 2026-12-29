@@ -119,6 +119,21 @@ def test_another_place_delivers_only_what_the_publishing_place_missed(
     assert not _held(notes)
 
 
+def test_delivery_skips_broken_notice(notes, tmp_path, capsys):
+    _add(tmp_path / "1", "# 報告: 正常な変更\n\n本文")
+    content = _held(notes)[0].read_text(encoding="utf-8")
+    markers = ("<!-- atk-uwi-thread-end -->", "<!-- atk-uwi-post {} -->", "<!-- ユーザーはこの行以降に回答を追記する -->")
+    for i, marker in enumerate(markers):
+        (notes / notices.DIRECTORY / f"marker{i}.md").write_text(f"{content}\n{marker}\n", encoding="utf-8")
+    broken = notes / notices.DIRECTORY / "broken.md"
+    broken.write_text("---\nnotice: change\n---\n\n# 欠損", encoding="utf-8")
+    filename = notices.deliver(notes, _YESTERDAY + _MINUTE, stopping=True)
+    assert filename and "正常な変更" in layout.entry_path(notes, filename).read_text(encoding="utf-8")
+    errors = capsys.readouterr().err
+    assert len(_held(notes)) == len(markers) + 1
+    assert all(path.name in errors for path in _held(notes))
+
+
 def test_stopping_place_leaves_nothing_behind(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
     _add(tmp_path / "1", "# 報告: 止める前の変更\n\n本文")
     assert notices.deliver(notes, _YESTERDAY + _MINUTE, stopping=True) is not None

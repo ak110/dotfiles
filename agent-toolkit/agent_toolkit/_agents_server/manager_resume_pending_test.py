@@ -4,6 +4,7 @@ import asyncio
 import pathlib
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -86,6 +87,79 @@ async def test_concurrent_followup_takes_over_a_cancelled_resume(
         finally:
             first.cancel()
             await asyncio.gather(first, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["kill", "kill-after-delivery", "failure"])
+async def test_waiting_followup_is_delivered_after_the_earlier_resume_ends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = BlockingResumeBackend(manager.sessions, "claude")
+        install_backend(manager, "claude", backend)
+        session = state.SessionState("expired", str(tmp_path), engine="claude")
+        _complete(session)
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        resume = backend.resume
+        fail_first = asyncio.Event()
+
+        async def resume_or_fail(*args: Any, **kwargs: Any) -> state.SessionState:
+            if backend.resume_started.is_set():
+                backend.release_resume.set()
+                return await resume(*args, **kwargs)
+            if ending == "kill-after-delivery":
+                await args[1].deliver(AsyncMock())
+            backend.resume_started.set()
+            await fail_first.wait()
+            raise RuntimeError("先行の再開に失敗")
+
+        monkeypatch.setattr(backend, "resume", resume_or_fail)
+        first = asyncio.create_task(manager.send_message(session.session_id, "先行"))
+        await backend.resume_started.wait()
+        pending = manager._pending_resumes[session.session_id]
+        observed = asyncio.Event()
+        submit = pending.prompt.submit_or_observe
+
+        def observe(body: str) -> tuple[int | None, asyncio.Event | None]:
+            observed.set()
+            return submit(body)
+
+        monkeypatch.setattr(pending.prompt, "submit_or_observe", observe)
+        second = asyncio.create_task(manager.send_message(session.session_id, "後続", timeout=5))
+        await observed.wait()
+        if ending.startswith("kill"):
+            with pytest.raises(ActionableError, match="中断要求は未配送"):
+                await manager.kill(session.session_id, timeout=1)
+        else:
+            # 終わりかけの再開を見た追送も、先行の失敗を受け取らない。 pyfltr: allow-comment(判断の理由)
+            pending.prompt.close()
+            fail_first.set()
+        assert (await second)["delivery"] == "reply_started"
+        with pytest.raises(RuntimeError if ending == "failure" else asyncio.CancelledError):
+            await first
+        assert session.session_id not in manager.expired_sessions
+        assert manager.sessions[session.session_id].followup_prompts == ("後続",)
+
+
+@pytest.mark.asyncio
+async def test_waiting_followup_does_not_reopen_the_session_while_the_manager_closes(tmp_path: pathlib.Path) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = BlockingResumeBackend(manager.sessions, "claude")
+        install_backend(manager, "claude", backend)
+        session = state.SessionState("expired", str(tmp_path), engine="claude")
+        _complete(session)
+        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        first = asyncio.create_task(manager.send_message(session.session_id, "先行"))
+        await backend.resume_started.wait()
+        backend.resume_started.clear()
+        second = asyncio.create_task(manager.send_message(session.session_id, "後続", timeout=5))
+        while len(manager._active_sends[session.session_id]) < 2:
+            await asyncio.sleep(0)
+        await manager.close()
+        with pytest.raises(ActionableError, match="未配送"):
+            await second
+        assert not backend.resume_started.is_set()
+        await asyncio.gather(first, return_exceptions=True)
 
 
 @pytest.mark.asyncio

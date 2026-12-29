@@ -67,7 +67,10 @@ def main() -> None:
     setup_logging(verbose=args.verbose)
 
     if args.pattern_file:
-        rules = load_pattern_file(args.pattern_file, ignore_case=args.ignore_case)
+        try:
+            rules = load_pattern_file(args.pattern_file, ignore_case=args.ignore_case)
+        except ValueError as error:
+            parser.error(str(error))
         if pattern and replacement is not None:
             flags = re.IGNORECASE if args.ignore_case else 0
             rules.append(RenameRule(pattern=re.compile(pattern, flags=flags), replacement=replacement))
@@ -104,21 +107,21 @@ def main() -> None:
             continue
         with failures.keep_going(src_path):
             if args.fullpath:
-                new_name = regex.sub(replacement, str(src_path))
+                replaced = new_name = regex.sub(replacement, str(src_path))
                 dst_path = pathlib.Path(new_name)
                 change = f"{src_path} -> {dst_path}"
             elif args.name:
-                new_name = regex.sub(replacement, src_path.name).strip()
+                replaced = new_name = regex.sub(replacement, src_path.name).strip()
                 dst_path = src_path.parent / new_name
                 change = f"{src_path.name} -> {new_name}"
             else:
-                dst_stem = regex.sub(replacement, src_path.stem).strip()
-                new_name = dst_stem + src_path.suffix
+                replaced = regex.sub(replacement, src_path.stem).strip()
+                new_name = replaced + src_path.suffix
                 dst_path = src_path.parent / new_name
-                change = f"{src_path.stem} -> {dst_stem}"
+                change = f"{src_path.stem} -> {replaced}"
             if str(src_path) == str(dst_path):
                 continue
-            if not new_name or new_name.endswith(("/", os.sep)):
+            if not replaced or replaced.endswith(("/", os.sep)):
                 failures.add(src_path, _EMPTY_NAME)
                 continue
             print(change)
@@ -166,7 +169,7 @@ def load_pattern_file(path: pathlib.Path, *, ignore_case: bool = False) -> list[
     rules: list[RenameRule] = []
     comment_re = re.compile(r"^\s*#")
     for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
-        if not raw or comment_re.match(raw):
+        if not raw.strip(" ") or comment_re.match(raw):
             continue
         parts = raw.split("\t")
         if len(parts) == 2:
@@ -180,8 +183,9 @@ def load_pattern_file(path: pathlib.Path, *, ignore_case: bool = False) -> list[
             elif prefix == "D":
                 target = "dir"
             else:
-                logger.warning("%s:%d: 不正なプレフィクス '%s' (F/D のみ有効)", path, lineno, prefix)
-                continue
+                raise ValueError(
+                    f"{path}:{lineno}: 不正なプレフィクス '{prefix}'。ファイルだけならF、ディレクトリだけならDへ修正してください。"
+                )
             rules.append(
                 RenameRule(
                     pattern=re.compile(pattern_str, flags=flags),
@@ -190,13 +194,9 @@ def load_pattern_file(path: pathlib.Path, *, ignore_case: bool = False) -> list[
                 )
             )
         else:
-            logger.warning(
-                (
-                    "%s:%d: 書式が不正な行をスキップ。"
-                    "UTF-8のTAB区切りで「正規表現<TAB>置換文字列」または「F/D<TAB>正規表現<TAB>置換文字列」へ修正してください。"
-                ),
-                path,
-                lineno,
+            raise ValueError(
+                f"{path}:{lineno}: 書式が不正な行です。"
+                "UTF-8のTAB区切りで「正規表現<TAB>置換文字列」または「F/D<TAB>正規表現<TAB>置換文字列」へ修正してください。"
             )
     return rules
 

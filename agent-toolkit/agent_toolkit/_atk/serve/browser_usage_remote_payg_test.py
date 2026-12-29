@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved, press_usage_refresh  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.usage_routes_support import measured_spend
 
 pytestmark = [pytest.mark.browser]
 
@@ -45,8 +46,7 @@ async def test_weekly_payg_remote_observation_states(
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([ready_host, delayed_host])})
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "12"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 1)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 1)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
     def unavailable(_host: str, **_options: bool) -> None:
@@ -309,8 +309,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 6)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 6)
     monkeypatch.setattr(payg_peers, "_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     period = payg_budget.week_start_jst().isoformat()
@@ -417,8 +416,7 @@ def _same_account_peer(monkeypatch: pytest.MonkeyPatch, *, store: bool) -> None:
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 6)
-    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    measured_spend(monkeypatch, 6)
     monkeypatch.setattr(payg_peers, "_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     period = payg_budget.week_start_jst().isoformat()

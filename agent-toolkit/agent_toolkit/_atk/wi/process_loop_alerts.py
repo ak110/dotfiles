@@ -3,6 +3,7 @@ import datetime
 import pathlib
 import re
 import shlex
+import subprocess
 
 from agent_toolkit._atk import config_repositories, config_settings, publisher
 from agent_toolkit._atk import outcome as _outcome
@@ -13,6 +14,7 @@ from agent_toolkit._atk.wi import github_submission as _github_submission
 from agent_toolkit._atk.wi import model_price_alerts as _model_price_alerts
 from agent_toolkit._atk.wi import public_post_alerts
 from agent_toolkit._atk.wi import repo as _wi_repo
+from agent_toolkit._common.next_action import ActionableError
 
 _CI_SUBMITTED = re.compile(r"CI失敗監視: .* AWI投入=(\d+)件")
 
@@ -125,6 +127,10 @@ def _check_repository(
                 import_result = " Issue・PR取込=無効"
             if imported.enabled and not imported.failed:
                 _outcome.report_success(f"GitHubのIssueとPRの取込: 対象={repo_id} WI投入={imported.submitted}件")
+    except (OSError, subprocess.SubprocessError, ActionableError) as error:
+        if not grouped:
+            raise
+        failures.append(f"監視・保存失敗: {error}")
     finally:
         scope = repo_id if settings is None else f"{repo_id}（ブランチ: {', '.join(settings.branches)}）"
         message = f"CI失敗監視: 対象={scope} AWI投入={submitted}件{import_result}"

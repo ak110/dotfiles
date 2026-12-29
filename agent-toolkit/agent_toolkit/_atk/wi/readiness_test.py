@@ -622,9 +622,8 @@ def test_readiness_preserves_invalid_type_diagnostic(
     path = tmp_path / "2026" / "10" / "invalid.md"
     path.parent.mkdir(parents=True)
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(SystemExit) as failure:
-        _wi_readiness.calculate_readiness(tmp_path, None)
-    assert failure.value.code == 2
+    write_awi(tmp_path, "other.md", target_repo="github.com/example/other")
+    assert _wi_readiness.calculate_readiness(tmp_path, None).ready == ("other.md",)
     diagnostic = capsys.readouterr().err
     assert "frontmatterのtypeが不正または欠落" in diagnostic
     assert str(path) in diagnostic
