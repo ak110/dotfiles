@@ -444,7 +444,7 @@ def _write_claude_record(
     return path
 
 
-@pytest.mark.parametrize("defect", ["model", "usage"])
+@pytest.mark.parametrize("defect", ["model", "usage", "tokens"])
 @pytest.mark.parametrize("late", [False, True])
 def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, clock, monkeypatch, defect, late):
     _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
@@ -457,7 +457,10 @@ def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, cl
         record.write_text(json.dumps(first), encoding="utf-8")
         assert spending.refresh("claude")
         assert spending.reserved_usd("claude") == 0
-    second["message"][defect] = "unpriced" if defect == "model" else None
+    if defect == "tokens":
+        second["message"]["usage"] = {"output_tokens": None}
+    else:
+        second["message"][defect] = "unpriced" if defect == "model" else None
     record.write_text("\n".join(map(json.dumps, [first, second])), encoding="utf-8")
     monkeypatch.setattr(payg_spending, "_default", spending)
     status = payg_budget.check_payg_budget("claude", "100", now=clock.now)

@@ -89,7 +89,7 @@ def _record_charges(
             if price.moment is None:
                 complete = False
             elif start <= price.moment < end:
-                if price.usd is None:
+                if price.usd is None or not valid_usage(engine, entries[price.index]):
                     complete = False
                     unpriced.append(price.moment.timestamp())
                 else:
