@@ -710,7 +710,14 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
         no_merge=landed,
     )
     # 手放したWIは、割り当て直すまで、別のレーンが処理していることがある。 pyfltr: allow-comment(判断の理由)
-    names = [name for name in subject.names if name in subject.active or lane_treatments.is_finished(facts[name])]
+    returning = lane_treatments.of(subject.interrupted, {"return"})
+    names = [
+        name
+        for name in subject.names
+        if name in subject.active
+        or lane_treatments.is_finished(facts[name])
+        or (name in returning and facts[name].state == WI_STATE_INBOX)
+    ]
     # 渡したWIの採否は取り込み担当が終える。 pyfltr: allow-comment(判断の理由)
     taken = {name for name in subject.waiting if name in facts and name not in names}
     carried = lane_treatments.carried(
