@@ -19,6 +19,7 @@ class Charges(NamedTuple):
     amounts: dict[str, tuple[float, float]]
     complete: bool
     tier_recorded: tuple[str, ...] = ()
+    unpriced: tuple[float, ...] = ()
 
 
 def session_charges(
@@ -47,6 +48,7 @@ def session_charges(
             not all(session_record_paths.is_subagent_record(path) for path in paths)
             and all(path in records and records[path].complete for path in paths),
             tuple(key for path in paths if path in records for key in records[path].tier_recorded),
+            tuple(moment for path in paths if path in records for moment in records[path].unpriced),
         )
     return found
 
@@ -82,17 +84,19 @@ def _record_charges(
         )
         amounts: dict[str, tuple[float, float]] = {}
         tiers = []
+        unpriced = []
         for price in session_cost.response_prices(engine, entries):
             if price.moment is None:
                 complete = False
             elif start <= price.moment < end:
                 if price.usd is None:
                     complete = False
+                    unpriced.append(price.moment.timestamp())
                 else:
                     amounts[repr(price.identity)] = (price.moment.timestamp(), price.usd)
                     if price.tier_recorded:
                         tiers.append(repr(price.identity))
-        return Charges(amounts, complete, tuple(tiers))
+        return Charges(amounts, complete, tuple(tiers), tuple(unpriced))
 
     values = derived_index.refreshed(index, code, _listed(paths), derive, list, _decode_charges)
     return {path: values[str(path)] for path in paths if str(path) in values}
@@ -132,8 +136,13 @@ def gemini_record_models(paths: list[pathlib.Path]) -> dict[pathlib.Path, set[st
 
 
 def _decode_charges(fields: list[Any]) -> Charges:
-    amounts, complete, tiers = fields
-    return Charges({key: (float(moment), float(usd)) for key, (moment, usd) in amounts.items()}, bool(complete), tuple(tiers))
+    amounts, complete, tiers, unpriced = fields
+    return Charges(
+        {key: (float(moment), float(usd)) for key, (moment, usd) in amounts.items()},
+        bool(complete),
+        tuple(tiers),
+        tuple(unpriced),
+    )
 
 
 def _discard_unused(directory: pathlib.Path, engine: str, week: str, index: pathlib.Path) -> None:

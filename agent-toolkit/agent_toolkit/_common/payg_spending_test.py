@@ -445,19 +445,28 @@ def _write_claude_record(
 
 
 @pytest.mark.parametrize("defect", ["model", "usage"])
-def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, clock, monkeypatch, defect):
+@pytest.mark.parametrize("late", [False, True])
+def test_incomplete_charges_hold_the_rest_of_the_estimate(tmp_path, spending, clock, monkeypatch, defect, late):
     _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
     turn = _open(spending, "ten", "partial")
     record = _write_claude_record(tmp_path, "partial", [clock.now, clock.now])
     first, second = map(json.loads, record.read_text(encoding="utf-8").splitlines())
+    original = record.read_text(encoding="utf-8")
+    spending.end(turn, "finished", session_id="partial")
+    if late:
+        record.write_text(json.dumps(first), encoding="utf-8")
+        assert spending.refresh("claude")
+        assert spending.reserved_usd("claude") == 0
     second["message"][defect] = "unpriced" if defect == "model" else None
     record.write_text("\n".join(map(json.dumps, [first, second])), encoding="utf-8")
-    spending.end(turn, "finished", session_id="partial")
     monkeypatch.setattr(payg_spending, "_default", spending)
     status = payg_budget.check_payg_budget("claude", "100", now=clock.now)
     assert status.used_usd == _unit()
     assert spending.reserved_usd("claude") == 10 - _unit()
     assert payg_budget.display_fields(status, key_configured=True)["usage_state"] == "unknown"
+    record.write_text(original, encoding="utf-8")
+    assert spending.refresh("claude")
+    assert spending.reserved_usd("claude") == 0
 
 
 def _unit() -> float:

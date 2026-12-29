@@ -16,7 +16,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import prevention
+from agent_toolkit._atk.wi import origins, prevention
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
@@ -46,6 +46,7 @@ from agent_toolkit._atk.wi.constants import (
     UNDECIDED_REPO,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
+    WI_PRIORITY_KEY,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
@@ -604,6 +605,7 @@ def prepare_entries(
                     "detailed": detailed,
                     "confirm_plan": confirm_plan,
                 }
+                options.update({name: data[name] for name in ("kind", WI_PRIORITY_KEY, origins.KEY) if name in data})
                 identity = _add_drafts.retry_fingerprint(draft_namespace, options, "")
                 data[_add_drafts.PROPOSAL_ID_KEY] = f"{identity}/{key}"
     return PreparedEntries(

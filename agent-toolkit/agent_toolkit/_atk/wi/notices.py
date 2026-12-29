@@ -88,6 +88,7 @@ def hold(
 
 def _read(path: pathlib.Path) -> _Notice:
     fields, body = frontmatter.parse_frontmatter(frontmatter.decode_entry_text(path.read_bytes())) or ({}, "")
+    uwi_thread.reject_reserved_markup(body, what="お知らせ")
     title, rest = uwi_thread.split_title(body)
     at = datetime.datetime.fromisoformat(str(fields["at"]))
     if at.tzinfo is None or not title or not fields.get("target_repo") or fields.get("notice") not in NOTICE_KINDS:

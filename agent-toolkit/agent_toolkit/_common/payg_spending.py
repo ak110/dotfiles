@@ -342,6 +342,9 @@ class Spending:
         amounts = _attributed(weekly, charges)
         for row in weekly:
             if row.session_id not in measured:
+                found = charges.get(row.session_id or "")
+                if found and any(row.started_at <= at < row.until for at in found.unpriced):
+                    row.actual = None
                 amounts[row.request] = max(amounts[row.request], stored.get(row.request, 0))
         for row in rows:
             row.actual = row.settled(

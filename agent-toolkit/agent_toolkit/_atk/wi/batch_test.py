@@ -422,7 +422,9 @@ def _show_all_output(notes: pathlib.Path, capsys: pytest.CaptureFixture[str]) ->
     return capsys.readouterr().out
 
 
+@pytest.mark.parametrize("fence", ["~~~", "```"])
 def test_show_all_output_round_trips_into_another_repository(
+    fence: str,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -435,8 +437,8 @@ def test_show_all_output_round_trips_into_another_repository(
     generated = add_module.add_entries(
         source_notes,
         messages=[
-            f"AWI本文\n\n~~~~md\n{quoted}~~~~\n\n末尾",
-            f"---\nsource: session-review\nscope_alignment: sha256:old\n---\n\n{AGENT_AWI_BODY}\n",
+            f"AWI本文\n\n~~~~md\n{quoted}~~~~\n\n末尾\n\n- {fence}\n  code\n  {fence}",
+            f"---\nsource: session-review\nscope_alignment: sha256:old\n---\n\n{AGENT_AWI_BODY}\n\n{fence}\ncode\n{fence}\n",
         ],
         target_repo="github.com/example/foo",
         source=None,
