@@ -34,6 +34,7 @@ from agent_toolkit._testing.interleaving_properties import Property
 from agent_toolkit._testing.runner_support import add_child, end_child
 
 AGENT = "a2-model"
+HELD = ("send-held", "send-held-together")
 UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
 OVERLOADED = ("send-overloaded", "interrupt-overloaded", "stop-overloaded")
@@ -171,6 +172,7 @@ class World:
             return
         kind, body = {
             "send-held": ("send", {"prompt": TOKENS[1]}),
+            "send-held-together": ("send", {"prompt": TOKENS[1]}),
             "send-unread": ("send", {"prompt": TOKENS[1]}),
             "send-unread-left": ("send", {"prompt": TOKENS[1]}),
             "send-unclosed": ("send", {"prompt": TOKENS[1]}),
@@ -191,6 +193,8 @@ class World:
             self.end_late()
         with writes_uncounted(), agents_db.connect() as connection:
             self.posted = agents_db.post(connection, AGENT, kind, body)
+            if self.operation == "send-held-together":
+                agents_db.post(connection, AGENT, "send", {"prompt": TOKENS[2]})
 
     def end_late(self) -> None:
         if not self.late_ended:
