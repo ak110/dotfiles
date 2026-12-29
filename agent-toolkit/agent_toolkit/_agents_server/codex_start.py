@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     codex_providers,
     codex_resume_state,
     codex_types,
+    codex_weekly_reserve,
     connection_kind,
     launch_prompts,
     session_identity,
@@ -345,6 +346,8 @@ class CodexStartMixin:
                             )
                         failures.append(f"{selection.primary}: 試していない。{skipped}")
                     for candidate in order:
+                        if candidate == selection.primary and selection.subscription and role == "delegate":
+                            await codex_weekly_reserve.check_subscription()
                         try:
                             tier = await _current_service_tier(
                                 client.request,

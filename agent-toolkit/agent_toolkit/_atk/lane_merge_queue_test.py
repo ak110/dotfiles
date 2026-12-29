@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_records, place
+from agent_toolkit._atk import config_repositories, lane_merge_queue, lane_records, place
 from agent_toolkit._atk.help_text import HELP
-from agent_toolkit._atk.wi import entries, frontmatter, partial_record, readiness, rework, sync, user_comment
+from agent_toolkit._atk.wi import branches, entries, frontmatter, partial_record, readiness, rework, sync, user_comment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
@@ -98,6 +98,21 @@ class _Queue:
 @pytest.fixture(name="queue")
 def _queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Queue:
     return _Queue(flow, monkeypatch)
+
+
+def test_remote_url_uses_registered_default_branch(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, branch, _ = queue.add("other", {"a": "1"})
+
+    def change(data: dict[str, Any], body: str) -> str:
+        data["target_repo"] = "https://GitHub.com/Test/Repo.git"
+        return body
+
+    _edit_elsewhere(queue.flow, wi, change)
+    settings = config_repositories.BranchSettings(("main", "stable"), "stable", {})
+    monkeypatch.setattr(branches, "registry", lambda: {"github.com/test/repo": settings})
+    assert lane_merge_queue.waiting_branches("github.com/test/repo", "stable") == [branch]
+    assert not lane_merge_queue.waiting_branches("github.com/test/repo", "main")
+    assert not queue.listed()["entries"]
 
 
 def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:

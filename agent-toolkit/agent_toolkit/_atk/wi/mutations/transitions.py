@@ -244,7 +244,7 @@ def _record_lane_returns(names: list[str]) -> None:
         assignments.record_returns(set(names), time.time())
     except (OSError, ValueError) as error:
         _outcome.report_warning(
-            f"差し戻しは成立したが、レーンの登録へ返却として残せなかった（{', '.join(names)}: {error}）",
+            f"差し戻しは成立したが、レーンの登録へ返却として残せなかった（{error}）",
             next_action=(
                 for_error(
                     error,
@@ -276,6 +276,17 @@ def _reject_report_with_pending_reply(paths: typing.Iterable[pathlib.Path]) -> N
                 "`atk serve`の詳細で返信を空にして保存してから確認する"
             ),
         )
+
+
+@contextlib.contextmanager
+def _transition_sync(
+    private_notes: pathlib.Path, filenames: list[str], action: str, *, inbox: bool, actor_is_agent: bool, skip_push: bool
+) -> collections.abc.Generator[bool]:
+    # `inbox`のままであることを条件に終える操作は、着手と同じく、先に着手した担当と競う。 pyfltr: allow-comment(判断の理由)
+    exclusive = action == "start-processing" or (action == "reject" and inbox)
+    synchronous = exclusive or (actor_is_agent and not skip_push and _lease.leased(private_notes, filenames))
+    with _wi_sync.local_save(False) if synchronous else contextlib.nullcontext():
+        yield exclusive
 
 
 def transition_entries(
@@ -329,11 +340,10 @@ def transition_entries(
     )
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
-    # `inbox`のままであることを条件に終える操作は、着手と同じく、先に着手した担当と競う。 pyfltr: allow-comment(判断の理由)
-    exclusive = action == "start-processing" or (action == "reject" and state == WI_STATE_INBOX)
-    synchronous = exclusive or (actor_is_agent and not skip_push and _lease.leased(private_notes, filenames))
     with (
-        _wi_sync.local_save(False) if synchronous else contextlib.nullcontext(),
+        _transition_sync(
+            private_notes, filenames, action, inbox=state == WI_STATE_INBOX, actor_is_agent=actor_is_agent, skip_push=skip_push
+        ) as exclusive,
         storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation,
         restore.restored(
             private_notes, filenames if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED} or action == "remove" else ()
@@ -441,8 +451,8 @@ def transition_entries(
             mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
-    if not unassigned and not handoff:
-        _record_lane_returns(returned)
+        if not unassigned and not handoff:
+            _record_lane_returns(returned)
     return [path.name for path in paths]
 
 
@@ -468,7 +478,17 @@ def apply_bulk_transition(
     cooldown = cooldown or Cooldown()
     paths = [entry[0] for entry in candidates]
     names = [path.name for path, _, _, state, _ in candidates if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}]
-    with restore.restored(notes, names) as restoration:
+    with (
+        _transition_sync(
+            notes,
+            [path.name for path in paths],
+            action,
+            inbox=any(entry[3] == WI_STATE_INBOX for entry in candidates),
+            actor_is_agent=actor_is_agent,
+            skip_push=skip_push,
+        ) as exclusive,
+        restore.restored(notes, names) as restoration,
+    ):
         _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
         _preflight.validate_transition_targets(
             paths,
@@ -487,7 +507,7 @@ def apply_bulk_transition(
         claims = _apply_transition(
             notes,
             paths,
-            exclusive=action == "start-processing",
+            exclusive=exclusive,
             action=action,
             now=now,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
@@ -500,7 +520,7 @@ def apply_bulk_transition(
         )
         message = _transition_commit_message(action, len(paths), note)
         changed = restoration.changes(paths)
-        if action == "start-processing":
+        if exclusive:
             _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=True, claims=claims)
         elif lease_check is not None and not skip_push:
             _wi_sync.commit_guarded(notes, message, changed, lease_check)

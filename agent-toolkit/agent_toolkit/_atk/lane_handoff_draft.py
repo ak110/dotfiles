@@ -50,7 +50,7 @@ def _merge_texts(
         data, body = frontmatter.parse_frontmatter(texts[wi]) or ({}, "")
         if (
             data.get("state") != WI_STATE_PROCESSING
-            or data.get("target_repo") != target
+            or remote.resolve_repo_identifier(str(data.get("target_repo", ""))) != target
             or data.get("type") != WI_TYPE_AWI
             or "merge_branch" in data
         ):

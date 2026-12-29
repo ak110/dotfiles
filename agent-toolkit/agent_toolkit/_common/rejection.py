@@ -12,6 +12,7 @@ class Check(StrEnum):
     OWNER = f"他の担当の作業や資源を守る検査です。{_KEEP_PROTECTION}ユーザーへ許可や中継を頼む必要はありません。"
     DATA = f"データ、未保存の差分や共有履歴を守る検査です。{_KEEP_PROTECTION}{_ASK_ONLY_FOR_DECISIONS}"
     AUTHORITY = f"公開や課金を含む操作の権限と利用条件を守る検査です。{_KEEP_PROTECTION}{_ASK_ONLY_FOR_DECISIONS}"
+    PRIVATE_TERM = "情報漏えいを防ぐ検査です。迂回しないでください。"
     SECRET = f"秘匿値などの公開を防ぐ検査です。{_KEEP_PROTECTION}{_ASK_ONLY_FOR_DECISIONS}"
 
     def explain(self, reason: str) -> str:

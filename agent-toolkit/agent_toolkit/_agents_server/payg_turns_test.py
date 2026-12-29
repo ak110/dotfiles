@@ -4,7 +4,7 @@ import asyncio
 import datetime
 import pathlib
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     claude_turns,
     connection_plan,
     resume_waits,
+    session_errors,
     shared_roots,
     state,
     turn_state,
@@ -229,6 +230,53 @@ async def test_claude_ambiguous_initial_query(tmp_path, monkeypatch, spending, s
             await _launch_claude(backend, tmp_path, session_id)
     spending.refresh("claude")
     assert spending.reserved_usd("claude") == 10
+
+
+@pytest.mark.parametrize("stage", ["connected", "query_sent", "receiving_messages"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_claude_failure_before_init_holds_only_for_the_week(tmp_path, monkeypatch, spending, stage):
+    _budget(monkeypatch, 20)
+    boundary = payg_budget.week_start_jst(_NOW) + datetime.timedelta(days=7)
+    monkeypatch.setattr(spending, "_clock", lambda: boundary - datetime.timedelta(hours=2))
+    client = FakeClaudeClient([[]])
+    error = session_errors.DelegateBackendError
+    if stage == "connected":
+        monkeypatch.setattr(client, "query", AsyncMock(side_effect=TimeoutError))
+        error = session_errors.SessionInitializationTimeoutError
+    elif stage == "query_sent":
+        monkeypatch.setattr(client, "receive_messages", Mock(side_effect=OSError("still loading your organization's settings")))
+        error = session_errors.OrganizationSettingsUnavailable
+    async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
+        with pytest.raises(error):
+            await _launch_claude(backend, tmp_path, None)
+        assert client.disconnected
+    monkeypatch.setattr(spending, "_clock", lambda: boundary - datetime.timedelta(hours=1))
+    assert _reserved(spending) == 10
+    monkeypatch.setattr(spending, "_clock", lambda: boundary)
+    assert _reserved(spending) == 0
+    config_resolution.open_payg_turn("claude", launch="next", turn="1", model="opus", role="delegate")
+    assert spending.reserved_usd("claude") == 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("session_id", [None, "claude-session"])
+async def test_claude_cancelled_during_reservation_releases_unsent_turn(tmp_path, monkeypatch, spending, session_id):
+    _budget(monkeypatch, 20)
+    loop = asyncio.get_running_loop()
+    reserve = config_resolution.open_payg_turn
+
+    def cancel_after_reservation(*args: Any, **kwargs: Any) -> payg_spending.Turn:
+        turn = reserve(*args, **kwargs)
+        loop.call_soon_threadsafe(launch.cancel)
+        return turn
+
+    monkeypatch.setattr(config_resolution, "open_payg_turn", cancel_after_reservation)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        launch = asyncio.create_task(_launch_claude(backend, tmp_path, session_id))
+        with pytest.raises(asyncio.CancelledError):
+            await launch
+    assert _reserved(spending) == 0
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,8 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_preflight
+from agent_toolkit._atk import config_repositories, lane_merge_preflight, lane_records
+from agent_toolkit._atk.wi import branches
 
 _REST = "- 確認: 直った\n"
 
@@ -16,7 +17,15 @@ def _check(prevention: str, source: str = "process-loop") -> lane_merge_prefligh
 
 @pytest.fixture(autouse=True)
 def _no_shared_branches(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_merge_preflight, "shared_branches", lambda *_args: {"develop"})
+    monkeypatch.setattr(lane_records, "git", lambda *_args: "")
+
+
+def test_registered_branch_is_protected_for_remote_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = config_repositories.BranchSettings(("stable",), "stable", {})
+    monkeypatch.setattr(branches, "registry", lambda: {"github.com/test/repo": settings})
+    text = "---\ntarget_repo: https://GitHub.com/Test/Repo.git\nmerge_branch: stable\n---\n"
+    problem = lane_merge_preflight.problem("20261226-000000-001.md", text, pathlib.Path.cwd(), "develop")
+    assert problem is not None and "共有ブランチ: stable" in problem.reason
 
 
 @pytest.mark.parametrize(

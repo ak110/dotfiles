@@ -17,6 +17,7 @@ from agent_toolkit._atk import config_approvals
 from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi, uwi_body, uwi_thread
 from agent_toolkit._common import config_confirmations, delegated_session, usage_observation, usage_settings
+from agent_toolkit._hooks import posttooluse
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
@@ -86,6 +87,12 @@ def _decide(capsys: pytest.CaptureFixture[str], command: str, *, codex: bool = F
 
 def _command(*arguments: str) -> str:
     return config_approvals.command_text(arguments)
+
+
+def _approve(monkeypatch: pytest.MonkeyPatch, decision: dict[str, Any]) -> None:
+    assert decision["permissionDecision"] == "ask"
+    name, value = decision["updatedInput"]["command"].splitlines()[0].removeprefix("export ").split("=")
+    monkeypatch.setenv(name, value.strip("'"))
 
 
 type _Host = Literal["claude", "delegated-claude", "codex", "antigravity"]
@@ -210,6 +217,26 @@ def test_rejected_value_does_not_use_up_the_confirmation(
     assert "0以上の数値" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("update", [False, True])
+def test_setting_question_distinguishes_saved_and_temporary_removal(
+    agent: Callable[[_Host], None], capsys: pytest.CaptureFixture[str], *, update: bool
+) -> None:
+    def question(command: str, action: str, key: str, **fields: str) -> str:
+        if update:
+            operation = {"action": action, "key": key, **fields}
+            command = f"atk config update <<'JSON'\n{json.dumps(operation)}\nJSON"
+        return _decide(capsys, command)["permissionDecisionReason"]
+
+    agent("claude")
+    key = "claude_payg_account"
+    save = question(f"atk config set {key} other", "set", key, value="other")
+    reset = question(f"atk config set {key} --clear", "clear", key)
+    release = question(f"atk config temporary clear {_KEY}", "temporary-remove", _KEY)
+    assert "保存する設定" in save and "アカウント名" in save
+    assert "保存値を削除して既定値に戻す" in reset and "アカウント名" in reset
+    assert "一時指定を解除" in release and "Codex" in release
+
+
 def test_confirmed_changes_are_saved_once(
     tmp_path: pathlib.Path,
     agent: Callable[[_Host], None],
@@ -221,15 +248,31 @@ def test_confirmed_changes_are_saved_once(
     command = f"cd work && {_command(*_ARGUMENTS)}; atk config update <<'JSON'\n{json.dumps(operation, indent=1)}\nJSON"
     decision = _decide(capsys, command)
     assert decision["permissionDecision"] == "ask"
-    assert config_approvals.SUBCOMMAND in decision["permissionDecisionReason"]
+    question = decision["permissionDecisionReason"]
+    assert "保存する設定" in question and "Code Mode" in question and "無効" in question
+    assert "一時指定" in question and "Codex" in question and _VALUE in question and _UNTIL in question
+    assert config_approvals.SUBCOMMAND not in question
+    assert not _decide(capsys, "echo parallel", attempt="2")
+    payload = {"session_id": "orchestrator", "tool_name": "Bash", "hook_event_name": "PostToolUse"}
+    assert posttooluse.main(json.dumps({**payload, "tool_use_id": "use-2", "tool_input": {"command": "echo parallel"}})) == 0
+    background = {
+        **payload,
+        "tool_use_id": "use-1",
+        "tool_input": {"command": command},
+        "tool_response": {"backgroundTaskId": "job"},
+    }
+    assert posttooluse.main(json.dumps(background)) == 0
 
+    _approve(monkeypatch, decision)
     assert _main(tmp_path, "config", "temporary", "set", _KEY, "31", "--until", _UNTIL) == 2
     assert _run_update(tmp_path, monkeypatch, {**operation, "value": "true"}) == 2
     assert [_main(tmp_path, "config", *_ARGUMENTS) for _ in range(2)] == [0, 2]
     assert [_run_update(tmp_path, monkeypatch, operation) for _ in range(2)] == [0, 2]
 
 
-@pytest.mark.parametrize("invalidation", ["next-command", "expired", "other-session"])
+@pytest.mark.parametrize(
+    "invalidation", ["same-call", "expired", "other-session", "PermissionDenied", "PostToolUseFailure", "PostToolUse"]
+)
 def test_confirmation_does_not_outlive_its_command(
     tmp_path: pathlib.Path,
     agent: Callable[[_Host], None],
@@ -238,15 +281,51 @@ def test_confirmation_does_not_outlive_its_command(
     invalidation: str,
 ) -> None:
     agent("claude")
-    assert _decide(capsys, _command(*_ARGUMENTS))["permissionDecision"] == "ask"
-    if invalidation == "next-command":
+    _approve(monkeypatch, _decide(capsys, _command(*_ARGUMENTS)))
+    if invalidation == "same-call":
         assert not _decide(capsys, "sh change.sh")
     elif invalidation == "expired":
         monkeypatch.setattr(config_confirmations, "VALID_SECONDS", -1)
-    else:
+    elif invalidation == "other-session":
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "another")
+    else:
+        payload = {
+            "session_id": "orchestrator",
+            "tool_use_id": "use-1",
+            "tool_name": "Bash",
+            "tool_input": {"command": _command(*_ARGUMENTS)},
+            "hook_event_name": invalidation,
+        }
+        assert posttooluse.main(json.dumps(payload)) == 0
 
     assert _main(tmp_path, "config", *_ARGUMENTS) == 2
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_only_the_confirmed_shell_consumes_its_change(
+    tmp_path: pathlib.Path,
+    agent: Callable[[_Host], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    order: tuple[str, str],
+) -> None:
+    agent("claude")
+    command = _command(*_ARGUMENTS)
+    assert _decide(capsys, command, attempt="denied")["permissionDecision"] == "ask"
+    assert not _decide(capsys, "sh change.sh", attempt="other")
+    assert _main(tmp_path, "config", *_ARGUMENTS) == 2
+    pending = {key: _decide(capsys, command, attempt=key) for key in ("a", "b")}
+    for key in order:
+        _approve(monkeypatch, pending[key])
+        assert [_main(tmp_path, "config", *_ARGUMENTS) for _ in range(2)] == [0, 2]
+        payload = {
+            "session_id": "orchestrator",
+            "tool_name": "Bash",
+            "tool_use_id": f"use-{key}",
+            "tool_input": pending[key]["updatedInput"],
+            "hook_event_name": "PostToolUse",
+        }
+        assert posttooluse.main(json.dumps(payload)) == 0
 
 
 @pytest.mark.parametrize("host", _HOST_ENVIRONMENTS)

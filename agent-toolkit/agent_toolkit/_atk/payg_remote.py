@@ -15,6 +15,14 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_resolution
 
 
+class _Departure(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid", strict=True)
+    op: Literal["departure"]
+    engine: Literal["claude", "codex", "gemini"]
+    account: str
+    week: str
+
+
 class _Message(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True)
     op: Literal["reserve", "inspect"]
@@ -121,6 +129,20 @@ def _issue(message: _Message, hosts: tuple[str, ...]) -> dict[str, Any]:
 
 
 def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("op") == "departure":
+        request = _Departure.model_validate(payload)
+        week = payg_budget.week_start_jst()
+        spending = payg_spending.default()
+        account = payg_budget.parse_account(
+            config_resolution.resolve_mutable_setting(payg_budget.account_setting_key(request.engine))
+        )
+        clear = (
+            bool(account)
+            and account != request.account
+            and request.week == week.isoformat()
+            and spending.inactive_since(request.engine, request.account, week)
+        )
+        return {"host": _id(spending.host), "week": week.isoformat(), "clear": clear}
     message = _Message.model_validate_json(json.dumps(payload))
     own = _own_status(message)
     hosts = _hosts()

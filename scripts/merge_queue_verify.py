@@ -55,6 +55,9 @@ _CROSS_FILE_TESTS = (
     "guide_size_invariant_test.py",
     "regex_word_boundary_invariant_test.py",
     "agent-toolkit/display_time_invariant_test.py",
+    "agent-toolkit/agent_toolkit/_atk/serve/assets_style_tokens_test.py",
+    "agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py",
+    "decision_dates_invariant_test.py",
 )
 """横断の試験は全部で約50秒かかるため、候補を実際に不合格にしたものに絞る。
 pyfltr: allow-comment(判断の理由)

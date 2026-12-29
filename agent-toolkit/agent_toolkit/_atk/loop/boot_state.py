@@ -87,15 +87,15 @@ def _lane_line(
     try:
         stage = str(lane_stage.stage(dict(record)))
         allocation = lane_records.allocation(dict(record))
-        rest = allocation["remaining_wis"]
+        rest = sorted(lane_records.held_wis(dict(record)))
         wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(allocation['lane_wis']) - len(rest)}件"
-        state, _ = lane_records.lane_wi_ownership(dict(record), callers)
+        state, owned = lane_records.lane_wi_ownership(dict(record), callers)
         ownership = {
             "owned": "",
             "unleased": "。所有する会話なし",
             "foreign": "。他のセッションが所有するWIを含む",
         }[state]
-        sessions = lane_records.delegate_agents(allocation["lane_wis"])
+        sessions = lane_records.delegate_agents(owned)
         ownership += "。委譲先: " + ("、".join(sessions) or "なし")
         if visible is not None and (missing := sorted(set(sessions) - visible)):
             ownership += f"。担当一覧にない{'、'.join(missing)}は`atk agents send-message`で同じセッションを続けられる"
