@@ -253,9 +253,10 @@ class AntigravityManager(CliTurnManager):
                 if repeated and not session.interrupt_requested:
                     raise repeated_output.RepeatedOutputError
         elif kind in {"tool_call", "agent_thought_chunk"}:
-            if kind == "tool_call":
-                self._new_text.add(session.session_id)
-                session.repeated_lines.next_message()
+            # 裏の処理の完了で再開した応答は、ツールを呼ばずに思考から始まることがある。
+            # `tool_call_update`と`usage_update`は1つの応答の途中にも届くため、区切りにしない。 pyfltr: allow-comment(外部制約)
+            self._new_text.add(session.session_id)
+            session.repeated_lines.next_message()
             first_output = not session.current_turn_output_observed
             session.observe_model_output()
             if first_output:
