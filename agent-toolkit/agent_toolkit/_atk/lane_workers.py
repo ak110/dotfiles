@@ -277,11 +277,12 @@ def _require_lane_engine(lane: Lane) -> None:
 
 
 @contextlib.contextmanager
-def reserve(lane: Lane, *, excluded: Collection[str] = ()) -> Generator[None]:
+def reserve(lane: Lane, *, excluded: Collection[str] = (), moving: bool = False) -> Generator[None]:
     path = _reservation(lane)
     token = uuid.uuid4().hex
     with _locked(path):
-        _require_lane_engine(lane)
+        if not moving:
+            _require_lane_engine(lane)
         held = _read(path)
         if any(process.exists() for process in recorded_processes(held)):
             raise _conflict(
@@ -318,3 +319,19 @@ def reserve(lane: Lane, *, excluded: Collection[str] = ()) -> Generator[None]:
         with _locked(path):
             if _read(path).get("token") == token:
                 path.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def vacate(lane: Lane) -> Generator[None]:
+    """枠待ちの子も自動で再開し、新しい担当と同じ作業ツリーへ書くため、残る会話が1つもない時だけ通す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    with reserve(lane, moving=True):
+        if running := worktree_usage.running_sessions(pathlib.Path(lane.record["worktree"])):
+            names = "、".join(item.session_id for item in running)
+            raise _conflict(
+                lane,
+                f"残した会話が動作中か枠待ち（session_id={names}）",
+                "その会話の結果を`atk agents wait`で待つか、`atk agents kill`で止めてから、同じ指定で再実行する",
+            )
+        yield

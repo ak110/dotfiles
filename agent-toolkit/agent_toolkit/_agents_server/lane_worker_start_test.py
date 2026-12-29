@@ -5,6 +5,7 @@ import json
 import pathlib
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -137,6 +138,18 @@ async def test_finished_worker_is_not_resumed_beside_its_successor(lane: lane_wo
         _publish("successor", "続きの仕事", lane, running=False)
         await manager.send_message(identifier, "再開せよ")
         assert backend.send_calls
+
+
+def test_a_lane_is_not_vacant_while_a_child_of_its_worker_remains(
+    lane: lane_workers.Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lane_workers.worktree_usage, "running_sessions", lambda _tree: [Mock(session_id="waiting-child")])
+    with pytest.raises(lane_workers.LaneWorkerConflict, match="waiting-child"), lane_workers.vacate(lane):
+        pass
+    monkeypatch.setattr(lane_workers.worktree_usage, "running_sessions", lambda _tree: [])
+    with lane_workers.vacate(lane):
+        assert lane_workers._read(lane_workers._reservation(lane))
+    assert not lane_workers._read(lane_workers._reservation(lane))
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])

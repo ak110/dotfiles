@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import datetime
 import json
@@ -299,23 +300,17 @@ def _require_single_creator(project_hook: bool, commands: dict[str, typing.Any])
         raise ValueError(Check.MISTAKE.explain("WorktreeCreateフックとcreate手順は同時に指定できない"))
 
 
-def _change_subscription(
-    path: pathlib.Path, existing: dict[str, typing.Any], requested: str | None, callers: frozenset[str]
-) -> None:
+def _changes_subscription(existing: dict[str, typing.Any], requested: str | None) -> bool:
     current = existing.get("subscription_only")
     if requested is None or requested == current:
-        return
+        return False
     if current is None:
         raise ActionableError(
             Check.MISTAKE.explain(f"既存の割当{existing['lane']}は通常のレーンで、--subscription-onlyを後から付けられない"),
             next_action="余った枠だけで進めるWIは、別の--laneで新しいレーンを作って割り当てる",
         )
     _require_no_unfinished_integration(existing)
-    _lane_records.require_writable(existing, callers)
-    # 担当の起動と再開も同じ予約を取るため、元の製品の担当が動き出すのと重ならない。 pyfltr: allow-comment(判断の理由)
-    with lane_workers.reserve(lane_workers.Lane(path, existing)):
-        existing["subscription_only"] = requested
-        _lane_records.save(path, existing)
+    return True
 
 
 def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool = False) -> dict[str, typing.Any]:
@@ -353,7 +348,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):
                 raise ValueError(Check.MISTAKE.explain("既存レーンのリポジトリか統合先が入力と異なる。登録の値で再実行する"))
-            _change_subscription(path, existing, subscription_only, callers)
+            moves = _changes_subscription(existing, subscription_only)
             _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))
             active = _lane_claims.active(existing)
@@ -369,10 +364,15 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             else:
                 _lane_records.require_writable({**existing, "wis": sorted(active)}, callers)
                 wis_only = _adds_wis_only(existing, args)
+            if moves and existing.get("ready") and not existing.get("recovery") and pathlib.Path(existing["worktree"]).is_dir():
+                # 途中の成果を引き継ぐため、ブランチを統合先へ進めない。 pyfltr: allow-comment(判断の理由)
+                wis_only = True
             existing["wis"] = sorted(set(args.wi))
             existing.pop(_lane_records.RETURNED_KEY, None)
             drain.require_assignable(set(existing["wis"]) - set(previous_wis))
-            with _lane_records.placement_locked(common, scope):
+            # 担当の起動と再開も同じ予約を取るため、元の製品の担当が動き出すのと重ならない。 pyfltr: allow-comment(判断の理由)
+            vacant = lane_workers.vacate(lane_workers.Lane(path, existing)) if moves else contextlib.nullcontext()
+            with vacant, _lane_records.placement_locked(common, scope):
                 reopened = _restarted(existing, callers)
                 _reopen(existing, reopened)
                 _forget_removed(existing)
@@ -385,6 +385,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     saved.pop(key, None)
                 if set(existing["wis"]) - set(previous_wis):
                     saved[_lane_records.ASSIGNED_BY] = existing[_lane_records.ASSIGNED_BY] = sorted(callers)
+                if moves:
+                    saved["subscription_only"] = existing["subscription_only"] = subscription_only
                 _reopen(saved, reopened)
                 _forget_removed(saved)
                 changed = {"wis"} | {key for key in original | saved if original.get(key) != saved.get(key)}
