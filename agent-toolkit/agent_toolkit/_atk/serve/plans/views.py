@@ -152,11 +152,14 @@ async def create_context_async(**kwargs: typing.Any) -> PlansContext:
     return await run_sync_operation(create_context, **kwargs)
 
 
+_SHARED_SOURCE_IDS = frozenset({NEW_SOURCE_ID, WI_LISTS_SAVED_SOURCE_ID})
+
+
 def _oldest_host_per_file(entries: list[FileEntry]) -> list[FileEntry]:
     kept: list[FileEntry] = []
     oldest: dict[tuple[str, str], FileEntry] = {}
     for entry in entries:
-        if entry.source_id not in (NEW_SOURCE_ID, WI_LISTS_SAVED_SOURCE_ID):
+        if entry.source_id not in _SHARED_SOURCE_IDS:
             kept.append(entry)
             continue
         key = (entry.source_id, entry.path)
@@ -234,12 +237,23 @@ async def search_entries(
             for candidate in ((source_id, path), (source_id, listed_plan_path(path)))
         }
     current = {context.hostname, *context.remote_hosts}
+    # 共有の保存先の記録は、代表の端末1台だけの項目にまとめてある。その端末が止まっていても、ほかの端末で一致すれば出す。
+    # pyfltr: allow-comment(判断の理由)
+    shared_matches = {
+        match for matches in (local_matches, *remote_matches.values()) for match in matches if match[0] in _SHARED_SOURCE_IDS
+    }
     return [
         entry
         for entry in entries
         if entry.host in current
         and (entry.source_id, entry.path)
-        in (local_matches if entry.host == context.hostname else remote_matches.get(entry.host, set()))
+        in (
+            shared_matches
+            if entry.source_id in _SHARED_SOURCE_IDS
+            else local_matches
+            if entry.host == context.hostname
+            else remote_matches.get(entry.host, set())
+        )
     ]
 
 

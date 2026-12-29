@@ -14,6 +14,8 @@ import pytest_asyncio
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve.plans import views as plan_views
+from agent_toolkit._atk.serve.plans.roots import FileEntry
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -48,6 +50,7 @@ class _MultiRootHarness:
     context: playwright.async_api.BrowserContext
     new_plan: Path
     legacy_plan: Path
+    plans_context: serve_plans.PlansContext
     plans_state: serve_plans.BroadcastState
     base_url: str
     base_path: str
@@ -86,6 +89,7 @@ async def _multi_root_harness_fixture(
             context=context,
             new_plan=new_plan,
             legacy_plan=legacy_plan,
+            plans_context=app.config["PLANS_CONTEXT"],
             plans_state=plans_state,
             base_url=f"http://127.0.0.1:{port}",
             base_path=base_path,
@@ -795,3 +799,44 @@ async def test_a_host_removed_by_the_cli_takes_its_failures_away(screen_harness:
     await expect(page.locator("#plans-search-loading")).to_be_hidden()
     await expect(notice).to_be_hidden()
     await expect(page.locator("#files .file")).to_have_count(1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_shared_match_stays_after_the_representative_host_is_searched_again(
+    multi_root_harness: _MultiRootHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searched: list[str] = []
+    waiting, release = asyncio.Event(), asyncio.Event()
+
+    async def search(host: str, *_args: object, **_options: object) -> set[tuple[str, str]]:
+        searched.append(host)
+        if len(searched) == 1:
+            raise TimeoutError
+        waiting.set()
+        await release.wait()
+        return set()
+
+    harness = multi_root_harness
+    page = harness.page
+    expect = playwright.async_api.expect
+    monkeypatch.setattr(plan_views, "search_remote_files", search)
+    context = harness.plans_context
+    context.remote_hosts[:] = ["peer"]
+    context.allowed_remote_hosts.add("peer")
+    name = harness.new_plan.name
+    context.state.remote_files["peer"] = [FileEntry("peer", name, name, "", "", 0, 0, serve_plans.NEW_SOURCE_ID)]
+    harness.new_plan.write_text("# 計画\n\nneedle-only-here\n", encoding="utf-8")
+    await page.goto(harness.base_url + "/plans")
+    await page.locator("#files .file").first.wait_for()
+    await page.locator("#plans-filter").fill("needle-only-here")
+    found = page.locator("#files .file")
+    try:
+        await waiting.wait()
+        await expect(found).to_have_count(1)
+        await expect(found.locator(".host")).to_have_text("peer")
+    finally:
+        release.set()
+    await expect(page.locator("#plans-search-loading")).to_be_hidden()
+    await expect(page.locator("#update-status")).to_be_hidden()
+    await expect(found).to_have_count(1)
+    assert searched == ["peer", "peer"]
