@@ -31,17 +31,17 @@ _JS_EXPORT = re.compile(
     re.MULTILINE,
 )
 _JS_EXPORT_LIST = re.compile(r"^\s*export\s+(?:type\s+)?\{([^}]*)\}", re.MULTILINE)
-_JS_TEST = re.compile(r"\b(?:test|it)(?:\.\w+)*\(\s*(['\"`])(.+?)\1")
+_JS_TEST = re.compile(r"(?<![A-Za-z0-9_])(?:test|it)(?:\.\w+)*\(\s*(['\"`])(.+?)\1")
 _RUST = re.compile(
     r"^\s*pub\s+(?:(?:async|unsafe|const|default|extern(?:\s+\"[^\"]*\")?)\s+)*"
     r"(?:fn|struct|enum|union|trait|type|const|static(?:\s+mut)?|mod|macro)\s+(\w+)",
     re.MULTILINE,
 )
-_RUST_TEST = re.compile(r"#\[(?:\w+::)*test\b[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)")
-_CSHARP = re.compile(r"^\s*public\s+[^=;{(\n]*?\b(\w+)\s*(?:<[^>\n]*>\s*)?(?=[({=;:]|$)", re.MULTILINE)
+_RUST_TEST = re.compile(r"#\[(?:\w+::)*test(?![A-Za-z0-9_])[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)")
+_CSHARP = re.compile(r"^\s*public\s+[^=;{(\n]*?(\w+)\s*(?:<[^>\n]*>\s*)?(?=[({=;:]|$)", re.MULTILINE)
 _VIM_FUNCTION = re.compile(r"^\s*fu\w*!?\s+((?:g:)?[A-Z]\w*|\w+(?:#\w+)+)\s*\(", re.MULTILINE)
 _VIM_COMMAND = re.compile(r"^\s*com\w*!?\s+(?:-\S+\s+)*([A-Z]\w*)", re.MULTILINE)
-_ASSERTION = re.compile(r"\bexpect\w*[(.]|\bassert\w*(?:!|\.\w+)?\s*\(|\bAssert\.\w+")
+_ASSERTION = re.compile(r"(?<![A-Za-z0-9_])(?:expect\w*[(.]|assert\w*(?:!|\.\w+)?\s*\(|Assert\.\w+)")
 _HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? ")
 
 
@@ -49,12 +49,15 @@ _HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? ")
 class _Source:
     definitions: dict[str, int]
     tests: dict[str, range]
-    checks: frozenset[int]
+    checks: dict[int, str]
+
+    def checks_of(self, test: str) -> collections.Counter[str]:
+        return collections.Counter(line for number, line in self.checks.items() if number in self.tests[test])
 
 
 @dataclasses.dataclass(frozen=True)
 class _File:
-    old: str
+    old: str | None
     new: str | None
     before: _Source
     after: _Source
@@ -94,29 +97,41 @@ def _message(lines: list[str]) -> str:
 
 def _rows(repo: pathlib.Path, base: str, head: str) -> list[str]:
     files = _changed_files(repo, base, head)
-    present = collections.defaultdict(list)
+    definitions: dict[str, _File] = {}
+    tests: dict[str, list[_File]] = {}
     for file in files:
-        for name in [*(file.after.definitions.keys() - file.before.definitions.keys()), *file.after.tests]:
-            present[name].append(file.new)
+        for name in file.after.definitions.keys() - file.before.definitions.keys():
+            definitions.setdefault(name, file)
+        for name in file.after.tests.keys() - file.before.tests.keys():
+            tests.setdefault(name, []).append(file)
     rows = []
     for file in files:
         gone = {name: line for name, line in file.before.definitions.items() if name not in file.after.definitions}
         if gone:
             names = [
-                f"{name}（{line}行{f'。{moved[0]}に同じ名前がある' if (moved := present.get(name)) else ''}）"
+                f"{name}（{line}行{f'。{moved.new}に同じ名前がある' if (moved := definitions.get(name)) else ''}）"
                 for name, line in gone.items()
                 if name.rpartition(".")[0] not in gone
             ]
             rows.append(f"- 公開の定義 {file.old}: {_joined(names)}")
-        # 別のファイルへ移しただけの試験は、確かめる内容を失わない。 pyfltr: allow-comment(判断の理由)
-        lost = {name: lines for name, lines in file.before.tests.items() if name not in file.after.tests}
-        if deleted := [f"{name}（{lines.start}行）" for name, lines in lost.items() if name not in present]:
+        deleted, rewritten = [], []
+        for name, lines in file.before.tests.items():
+            if name in file.after.tests:
+                continue
+            if not (moved_to := tests.get(name)):
+                deleted.append(f"{name}（{lines.start}行）")
+            # 確認の行がそろったまま別のファイルへ移した試験は、確かめる内容を失わない。 pyfltr: allow-comment(判断の理由)
+            elif not any(file.before.checks_of(name) <= target.after.checks_of(name) for target in moved_to):
+                rewritten.append(f"{name}（{lines.start}行。{moved_to[0].new}へ移動）")
+        if deleted:
             rows.append(f"- 消えた試験 {file.old}: {_joined(deleted)}")
         if file.before.checks and file.new is not None:
-            rewritten = _removed_lines(repo, base, head, file) & file.before.checks
-            kept = sorted(line for line in rewritten if not any(line in lines for lines in lost.values()))
-            if kept:
-                rows.append(f"- 書き換えた確認 {file.old}: {_joined(_by_test(kept, file.before.tests))}")
+            lost = [lines for name, lines in file.before.tests.items() if name not in file.after.tests]
+            changed = _removed_lines(repo, base, head, file) & file.before.checks.keys()
+            kept = sorted(line for line in changed if not any(line in lines for lines in lost))
+            rewritten += _by_test(kept, file.before.tests)
+        if rewritten:
+            rows.append(f"- 書き換えた確認 {file.old}: {_joined(rewritten)}")
     return rows
 
 
@@ -141,20 +156,21 @@ def _changed_files(repo: pathlib.Path, base: str, head: str) -> list[_File]:
         ).split("\0")
     }
     fields = iter(
-        command.output(["diff", "--name-status", "-M", "-z", "--diff-filter=MDRT", base, head, "--"], repo).split("\0")
+        command.output(["diff", "--name-status", "-M", "-z", "--diff-filter=AMDRT", base, head, "--"], repo).split("\0")
     )
-    pairs: list[tuple[str, str | None]] = []
+    pairs: list[tuple[str | None, str | None]] = []
     for status in fields:
         if not status:
             continue
-        old = next(fields)
-        new = next(fields) if status.startswith("R") else None if status == "D" else old
-        if (old in own or new in own) and _supported(old):
+        path = next(fields)
+        old = None if status == "A" else path
+        new = next(fields) if status.startswith("R") else None if status == "D" else path
+        if (old in own or new in own) and _supported(path):
             pairs.append((old, new))
-    names = [name for old, new in pairs for name in (f"{base}:{old}", f"{head}:{new or old}")]
+    names = [name for old, new in pairs for name in (f"{base}:{old or new}", f"{head}:{new or old}")]
     texts = blobs.read(repo, names)
     return [
-        _File(old, new, _source(old, before or ""), _source(new or old, after or "" if new is not None else ""))
+        _File(old, new, _source(old, before), _source(new, after))
         for (old, new), before, after in zip(pairs, texts[::2], texts[1::2], strict=True)
     ]
 
@@ -163,7 +179,9 @@ def _supported(path: str) -> bool:
     return path.endswith((".py", ".rs", ".cs", *_JS, *_VIM))
 
 
-def _source(path: str, text: str) -> _Source:
+def _source(path: str | None, text: str | None) -> _Source:
+    if path is None or text is None:
+        return _Source({}, {}, {})
     testing = _TEST_FILE.search(path) is not None
     if path.endswith(".py"):
         return _python(text, testing=testing)
@@ -190,11 +208,11 @@ def _source(path: str, text: str) -> _Source:
             for match in _JS_EXPORT_LIST.finditer(text):
                 for item in filter(None, (item.strip() for item in match[1].split(","))):
                     definitions.setdefault(item.split()[-1], _line(text, match.start(1)))
-    checks = frozenset(
-        number
+    checks = {
+        number: line.strip()
         for number, line in enumerate(text.splitlines(), 1)
         if _ASSERTION.search(line) and (testing or any(number in body for body in tests.values()))
-    )
+    }
     return _Source(definitions, tests, checks)
 
 
@@ -206,21 +224,22 @@ def _python(text: str, *, testing: bool) -> _Source:
     try:
         tree = ast.parse(text)
     except SyntaxError, ValueError:
-        return _Source({}, {}, frozenset())
+        return _Source({}, {}, {})
     named = list(_python_names(tree.body, ""))
     if not testing:
-        return _Source({name: node.lineno for name, node in named}, {}, frozenset())
+        return _Source({name: node.lineno for name, node in named}, {}, {})
     tests = {
         name: range(min([node.lineno, *(item.lineno for item in node.decorator_list)]), (node.end_lineno or node.lineno) + 1)
         for name, node in named
         if name.rpartition(".")[2].startswith("test") and not isinstance(node, ast.ClassDef)
     }
-    checks = {
+    numbers = {
         line
         for node in _python_checks(tree)
         for line in range(node.lineno, (getattr(node, "end_lineno", None) or node.lineno) + 1)
     }
-    return _Source({}, tests, frozenset(checks))
+    source = text.splitlines()
+    return _Source({}, tests, {number: source[number - 1].strip() for number in sorted(numbers) if number <= len(source)})
 
 
 type _Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -255,7 +274,18 @@ def _python_checks(tree: ast.AST) -> Iterator[ast.expr | ast.stmt]:
 def _removed_lines(repo: pathlib.Path, base: str, head: str, file: _File) -> set[int]:
     """字下げか位置だけを変えた行は、確かめる内容が同じなので除く。 pyfltr: allow-comment(判断の理由)"""
     diff = command.output(
-        ["diff", "-U0", "-M", "--no-ext-diff", "--no-textconv", "--no-color", base, head, "--", file.old, file.new or file.old],
+        [
+            "diff",
+            "-U0",
+            "-M",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            base,
+            head,
+            "--",
+            *filter(None, (file.old, file.new)),
+        ],
         repo,
     )
     removed: list[tuple[int, str]] = []

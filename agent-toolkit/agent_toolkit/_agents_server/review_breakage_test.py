@@ -46,6 +46,12 @@ def _write(repo: pathlib.Path, files: dict[str, str | None]) -> str:
         ("a.ts", "const a = 1;\nexport { a as b };\n", "const a = 1;\n", "b（2行）"),
         ("a.rs", "pub(crate) fn inner() {}\npub fn open() {}\n", "fn open() {}\n", "open（2行）"),
         ("A.cs", "public class A\n{\n    public static int Run(int x) => x;\n}\n", "public class A\n{\n}\n", "Run（3行）"),
+        (
+            "A.cs",
+            "public class A\n{\n    public void 残す() {}\n    public void 消す() {}\n}\n",
+            "public class A\n{\n    public void 残す() {}\n}\n",
+            "消す（4行）",
+        ),
         ("php.vim", "function PHPLint()\nendfunction\n", "function! s:Lint()\nendfunction\n", "PHPLint（1行）"),
     ],
 )
@@ -99,6 +105,31 @@ def test_a_weakened_test_is_listed(tmp_path: pathlib.Path, path: str, before: st
     base = git_output(repo, "rev-parse", "HEAD")
     _write(repo, {path: after})
     assert [line for line in _section(repo, base).splitlines() if line.startswith("- ")] == [f"- {expected}"]
+
+
+def test_only_what_really_moved_is_treated_as_moved(tmp_path: pathlib.Path) -> None:
+    files = {
+        "a.py": "def run(): ...\ndef split(): ...\n",
+        "a_test.py": "def test_main():\n    assert f()\n\n\ndef test_x():\n    assert f() == 1\n\n\ndef test_y():\n    assert g()\n",
+        "b_test.py": "def test_main():\n    assert g()\n",
+    }
+    repo = init_repository(tmp_path / "repo", files=files, commit_message="初期")
+    base = git_output(repo, "rev-parse", "HEAD")
+    _write(
+        repo,
+        {
+            "a.py": "def run(): ...\n",
+            "new.py": "def split(): ...\n",
+            "a_test.py": "",
+            "b_test.py": "def test_main():\n    assert g()\n\n\ndef test_x():\n    assert f() == 2\n",
+            "new_test.py": "def test_y():\n    assert g()\n",
+        },
+    )
+    assert [line for line in _section(repo, base).splitlines() if line.startswith("- ")] == [
+        "- 公開の定義 a.py: split（2行。new.pyに同じ名前がある）",
+        "- 消えた試験 a_test.py: test_main（1行）",
+        "- 書き換えた確認 a_test.py: test_x（5行。b_test.pyへ移動）",
+    ]
 
 
 def test_nothing_is_added_for_changes_that_keep_what_existed(tmp_path: pathlib.Path) -> None:
