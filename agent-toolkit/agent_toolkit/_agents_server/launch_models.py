@@ -130,7 +130,9 @@ class LaunchModels:
             return None
         try:
             cached = await run_file_operation(model_catalog.cached, scope)
-            if cached is not None or not self.configured:
+            # APIキーの接続で使えないモデルは拒否されて候補から外れるため、直接の指定でも一覧で先に確かめる。
+            # pyfltr: allow-comment(判断の理由)
+            if cached is not None or not (self.configured or engine == "agy" and kind != "subscription"):
                 return cached
             if engine == "codex" and kind == "subscription":
                 started = time.time()

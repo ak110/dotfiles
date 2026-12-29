@@ -9,6 +9,7 @@ from typing import Any
 from agent_toolkit._common import display_time, usage_observation, windows_job
 
 AUTO_UPDATE_ENV = "AGY_CLI_DISABLE_AUTO_UPDATE"
+API_KEY_AUTH = "gemini-api-key"
 
 QUOTA_REASON_PREFIX = "agyの利用枠が上限に達している"
 USAGE_ACCOUNT = "local-agy"

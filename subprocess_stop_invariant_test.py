@@ -85,8 +85,8 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "_close",
     ): "共通の停止処理で子孫を回収した後、App Serverの終了状態を上限付きで回収する",
     (
-        "agent-toolkit/agent_toolkit/_common/codex_models.py",
-        "with_app_server",
+        "agent-toolkit/agent_toolkit/_common/stdio_rpc.py",
+        "connect",
     ): "共通の停止処理で子孫を回収した後、asyncioの子の終了状態を上限付きで回収する",
     (
         "agent-toolkit/agent_toolkit/_agents_server/launch_requests_preflight.py",

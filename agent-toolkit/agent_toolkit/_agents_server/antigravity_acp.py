@@ -11,12 +11,11 @@ from typing import Any
 
 from agent_toolkit._agents_server.cli_turn import decode_event
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
-from agent_toolkit._common import stream_lines
+from agent_toolkit._common import antigravity_cli, stream_lines
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.next_action import ActionableError
 
 _INVALID_PARAMS = -32602
-_GEMINI_API_KEY_AUTH = "gemini-api-key"
 _GOOGLE_LOGIN_AUTH = "oauth-personal"
 _ALLOW_KINDS = ("allow_once", "allow_always")
 _CANCELLED = {"outcome": {"outcome": "cancelled"}}
@@ -125,9 +124,9 @@ class AcpSession:
             raise DelegateBackendError("Antigravity ACP does not support protocol version 1")
         methods = {item.get("id") for item in server.get("authMethods", ()) if isinstance(item, dict)}
         if api_key:
-            if _GEMINI_API_KEY_AUTH not in methods:
+            if antigravity_cli.API_KEY_AUTH not in methods:
                 raise DelegateBackendError("Antigravity ACP does not offer Gemini API key authentication")
-            await self._request("authenticate", {"methodId": _GEMINI_API_KEY_AUTH})
+            await self._request("authenticate", {"methodId": antigravity_cli.API_KEY_AUTH})
         elif _GOOGLE_LOGIN_AUTH in methods:
             await self._request("authenticate", {"methodId": _GOOGLE_LOGIN_AUTH})
         options: dict[str, Any] = {"cwd": cwd, "mcpServers": []}

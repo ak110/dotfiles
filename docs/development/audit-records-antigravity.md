@@ -48,6 +48,20 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 標準エラーには、slash command expansionを無効にすると`--mode plan`が適用されないという説明が1行出た。
 再検証は`agy --version`でバージョン番号を記録し、同じ指示で`--print-timeout`を`3600`と`3600s`へ変えて終了コード、標準エラーおよびイベント種別を確認する。
 
+### APIキーの接続で選べるモデル
+
+2026年12月30日、euryaleでAntigravity CLI 1.6.5を確認した。
+`agy models`は`GEMINI_API_KEY`を使わず、ログイン中のサブスクリプションの一覧を返す。
+ログイン情報のないホームでは、キーを渡しても「Please sign in to view available models」で終了1になった。
+`agy acp`へ`initialize`、`authenticate`（`gemini-api-key`）、`session/new`を順に送ると、応答の`models.availableModels`が、`agy models`と同じ形の完全スラッグ（`gemini-4-neon-high`など）を返した。
+この一覧はサブスクリプションの一覧と違い、`gemini-helium`がなく、`gemini-4-argon`があった。
+`gemini-helium`を`session/set_config_option`で指定すると、-32602（`Unknown model ID: gemini-helium`）で拒否された。
+無効なキーでも`session/new`までは成功し、同じ一覧を返した。
+3つの要求を応答を待たずにまとめて送ると、15回とも`session/new`が`Authentication required`で失敗した。
+`session/new`は、生成を要求しなくても会話のファイル（約430KB）をホームの`.gemini/antigravity-cli/conversations`に残した。
+`HOME`か`USERPROFILE`を一時ディレクトリへ向けると、Linuxとstheno（Windows）のどちらでも、元のホームの会話は増えなかった。
+再検証は、一時的なホームで同じ3つの要求を順に送り、`models.availableModels`を`agy models`の出力と比べる。
+
 ## 委譲先のACP切替
 
 2026年12月2日、LinuxでAntigravity ACP Server 1.5.22に接続し、認証方式は上書きしなかった。
