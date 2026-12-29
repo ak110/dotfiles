@@ -186,6 +186,8 @@ colloquial-check = true
 markdownlint-subproject-aware = false
 textlint-subproject-aware = false
 lychee-subproject-aware = false
+# 少数のファイルのリンクは0.1秒ほどで調べ終わるため、共有実行枠を待たせない。
+lychee-short-static = true
 sync-generated-files-subproject-aware = false
 dotfiles-test-copies-subproject-aware = false
 check-script-imports-subproject-aware = false
@@ -390,6 +392,8 @@ targets = ["*.py", "pyproject.toml"]
 # インポートの依存先と層の制約をリポジトリ全体で調べる。
 fast = false
 pass-filenames = false
+# 5〜12秒で終わり、外すと再レビューの直しが壊した入口をCIまで見つけられないため、共有実行枠を待たせずに動かす。
+short-static = true
 
 [tool.pyfltr.custom-commands.check-entry-imports]
 type = "linter"
@@ -399,6 +403,8 @@ targets = ["*.py", "pyproject.toml"]
 # 入口ごとの環境で、遅延インポートが隠す外部依存の不足と循環インポートを調べる。
 fast = false
 pass-filenames = false
+# 共有実行枠を待たせない理由は、上のcheck-script-importsと同じ。
+short-static = true
 
 [tool.pyfltr.custom-commands.check-cmd-encoding]
 type = "linter"

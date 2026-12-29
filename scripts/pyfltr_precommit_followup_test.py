@@ -7,6 +7,9 @@ from _pyfltr_precommit_test_support import _record_pyfltr as _record_pyfltr
 from _pyfltr_precommit_test_support import _repository as _repository
 from _pyfltr_precommit_test_support import slot_events as slot_events
 from agent_toolkit._testing.git_repository import commit_all, git_output, run_git
+from pyfltr.command.targets import filter_by_globs
+from pyfltr.config.config import load_config
+from pyfltr.config.model import command_setting
 
 _TEST = "def test_it():\n    assert {value}\n"
 
@@ -79,6 +82,21 @@ def test_after_a_success_only_the_fixed_files_are_checked(
     assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, launched[-1])
     assert slot_events == ["acquire", "release"]
     assert not verification_records.needs_review_static(repo, head)
+
+
+@pytest.mark.parametrize("name", ["a.md", "a.py", "a_test.py"])
+def test_no_check_of_a_fixed_document_or_module_waits_for_the_shared_slot(name: str) -> None:
+    config = load_config(config_dir=pathlib.Path(__file__).parents[1])
+    waiting = [
+        command
+        for command, tool in config.commands.items()
+        if tool.type == "linter"
+        and config.values.get(command)
+        and command != "arid"
+        and filter_by_globs([pathlib.Path(name)], tool.target_globs())
+        and not command_setting(config.values, command, "short-static", tool.short_static)
+    ]
+    assert not waiting, "外側の枠を外しても、pyfltrがこの検査のために共有実行枠を待つ"
 
 
 def test_failure_in_the_fixed_files_is_returned(
