@@ -145,7 +145,7 @@ def _claude_usages(
 
 
 class _NormalizedUsage(TypedDict):
-    service_tier: str | None
+    codex_service_tier: str | None
     input_tokens: int
     cache_creation_input_tokens: int
     cache_read_input_tokens: int
@@ -200,7 +200,7 @@ def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = F
         if not any(_number(value) for value in usage.values()):
             continue
         normalized: _NormalizedUsage = {
-            "service_tier": tier if isinstance(tier, str) else None,
+            "codex_service_tier": tier if isinstance(tier, str) else None,
             "input_tokens": max(_number(usage.get("input_tokens")) - _number(usage.get("cached_input_tokens")), 0),
             "cache_creation_input_tokens": _number(usage.get("cache_write_input_tokens")),
             "cache_read_input_tokens": _number(usage.get("cached_input_tokens")),
@@ -237,7 +237,7 @@ def _price_usage(model: str | None, usage: Mapping[str, Any]) -> tuple[dict[str,
     creation = usage.get("cache_creation")
     short_write = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
     price = model_pricing.response_price(model, tokens, short_write_tokens=short_write)
-    if price is not None and usage.get("service_tier") == "priority":
+    if price is not None and usage.get("codex_service_tier") == "priority":
         price *= model_pricing.CODEX_PRIORITY_MULTIPLIER
     return tokens, price
 
@@ -373,5 +373,12 @@ def response_prices(engine: str, entries: list[dict[str, Any]]) -> Iterator[Resp
         short = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
         short = min(short, tokens["cache_creation_input_tokens"])
         yield ResponsePrice(
-            moment, identity, model, tokens, short, price if raw else None, index, (raw or {}).get("service_tier") is not None
+            moment,
+            identity,
+            model,
+            tokens,
+            short,
+            price if raw else None,
+            index,
+            (raw or {}).get("codex_service_tier") is not None,
         )
