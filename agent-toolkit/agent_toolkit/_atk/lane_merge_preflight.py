@@ -6,12 +6,13 @@ from typing import NamedTuple
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import branches, frontmatter, prevention, user_comment
 from agent_toolkit._git import command as git_command
+from agent_toolkit._git import remote as git_remote
 
 _SHARED_BRANCHES = frozenset({"main", "master", "develop"})
 
 
 def shared_branches(worktree: pathlib.Path, base_branch: str, repository: object) -> set[str]:
-    settings = branches.registry().get(str(repository))
+    settings = branches.registry().get(git_remote.resolve_repo_identifier(str(repository)) or str(repository))
     registered = {settings.default_branch, *settings.branches} if settings else set()
     remote = lane_records.git(worktree, "for-each-ref", "--format=%(symref:lstrip=3)", "refs/remotes/origin/HEAD")
     return {base_branch, remote, *_SHARED_BRANCHES, *registered}

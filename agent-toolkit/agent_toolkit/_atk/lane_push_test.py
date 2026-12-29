@@ -518,7 +518,7 @@ def test_stopped_handoff_finishes_after_publisher_started(flow: _Flow, monkeypat
 def test_a_wi_changed_while_waiting_for_ci_is_named_and_the_rerun_finishes(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    wi, _, _, _, args = _ready_handoff(flow, monkeypatch)
+    wi, _, bare, _, args = _ready_handoff(flow, monkeypatch)
 
     def check(_text: str, *, head: str) -> merge_verification.Verification:
         _edit_elsewhere(flow, wi, lambda _data, body: f"{body}\n補足を足した。\n")
@@ -528,8 +528,32 @@ def test_a_wi_changed_while_waiting_for_ci_is_named_and_the_rerun_finishes(
         patch.setattr(merge_verification, "check", check)
         code, _, err = flow.atk(*args)
     assert code == 2 and f"WIの内容が変わったため、まだ渡していない: {wi}" in err and "`atk lane submit`を再実行" in err, err
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
     flow.ok(*args)
     assert "補足を足した。" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("case", ["existing", "linked", "moved"])
+def test_aborted_handoff_protects_other_uses(flow: _Flow, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    wi, record, bare, head, args = _ready_handoff(flow, monkeypatch)
+    ref = f"refs/heads/handoff/lane-01-{head}"
+    if case == "existing":
+        git_repository.run_git(pathlib.Path(record["worktree"]), "push", str(bare), f"{head}:{ref}")
+    send_back = lane_push.transition_entries
+
+    def stop(*args: Any, **kwargs: Any) -> None:
+        if case == "linked":
+            send_back(*args, **kwargs)
+        if case == "moved":
+            git_repository.run_git(bare, "update-ref", ref, "refs/heads/main")
+        raise OSError("返却中に停止")
+
+    monkeypatch.setattr(lane_push, "transition_entries", stop)
+    code, _, err = flow.atk(*args)
+    assert code == 2 and "返却中に停止" in err, err
+    assert ("警告:" in err) == (case == "moved"), err
+    assert git_repository.git_output(bare, "rev-parse", ref) == (record["initial_head"] if case == "moved" else head)
+    assert _states(flow, [wi]) == (["inbox"] if case == "linked" else ["processing"])
 
 
 def _advance_base(flow: _Flow, bare: pathlib.Path, name: str, message: str = "feat: elsewhere") -> None:
@@ -573,8 +597,8 @@ def test_a_conflict_with_the_latest_base_stops_before_anything_is_handed_off(
             and "実行レビュー" in err
         ), err
         assert _states(flow, [wi, dropped]) == ["processing", "processing"]
-    if moment == "before":
-        assert not checked and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    assert checked == ([] if moment == "before" else [head])
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
 
     git_repository.git_output(tree, "fetch", "--quiet", str(bare), "main")
     git_repository.git_output(tree, "merge", "--quiet", "--no-edit", "-X", "ours", "FETCH_HEAD")
@@ -642,6 +666,11 @@ def test_queue_repository_decides_the_handoff_with_its_own_command(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, code: int
 ) -> None:
     wi, _, bare, head, args = _ready_handoff(flow, monkeypatch)
+    path = entries.entry_path(flow.notes, wi)
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("github.com/test/repo", "https://GitHub.com/Test/Repo.git"), encoding="utf-8"
+    )
+    flow.ok("wi", "commit")
     monkeypatch.setattr(merge_verification, "check", None)
     verification = [sys.executable, "-c", f"import sys; print('検証', sys.argv[1]); sys.exit({code})"]
     config = merge_queue_settings.Settings(verification, "guide.md")

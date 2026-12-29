@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime
 import json
@@ -26,6 +27,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk.ci_query_failures import RATE_LIMIT_NEXT_ACTION, QueryFailures
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, merge_verification, sync
+from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError, for_error
@@ -55,27 +57,56 @@ def _lane_verification(tree: pathlib.Path, head: str, queue: merge_queue_setting
     return list(queue.lane_verification if known and queue.lane_verification else queue.verification)
 
 
-def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None) -> str:
+def _publish(
+    tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue_settings.Settings | None
+) -> tuple[str, bool]:
     if queue is not None:
         argv = _lane_verification(tree, head, queue)
         lane_merge_queue.verify(tree, argv, head)
-        _send(tree, ref, head)
-        return f"検証コマンドに合格: {' '.join(argv)}"
+        return f"検証コマンドに合格: {' '.join(argv)}", _send(tree, ref, head)
     results = []
+    created = False
     for text in texts:
-        _send(tree, ref, head)
+        created = _send(tree, ref, head) or created
         verified = _wait_ci(text, ref, head)
         if verified.info is not None:
             raise ActionableError(f"ブランチのCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
         results.append(verified.message)
-    return "、".join(results)
+    return "、".join(results), created
 
 
-def _send(tree: pathlib.Path, ref: str, head: str) -> None:
+def _send(tree: pathlib.Path, ref: str, head: str) -> bool:
+    created = False
     if not _remote_head(tree, ref):
-        lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}")
+        pushed = lane_records.git(
+            tree, "push", "--porcelain", "--no-follow-tags", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}"
+        )
+        created = any(line.split("\t")[:2] == ["*", f"{head}:{ref}"] for line in pushed.splitlines())
     if _remote_head(tree, ref) != head:
         raise ValueError("ブランチの先端がレビュー済みのOIDと異なる。上書きせずに由来を確認する")
+    return created
+
+
+def _remove_unused(tree: pathlib.Path, draft: lane_handoff_draft.Draft, head: str, notes: pathlib.Path) -> None:
+    try:
+        with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes):
+            wis = entries.iter_entries(
+                notes,
+                WI_STATES,
+                remote.resolve_repo_identifier(str(tree)),
+                indexed=True,
+                archive_states=WI_STATES,
+                archive_filter=lambda _, row: row.metadata.get("merge_branch") == draft.branch,
+            )
+            if any(draft.branch in text for _, _, text, _, _ in wis):
+                return
+            ref = draft.ref
+            lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{head}", "origin", f":{ref}")
+    except (ValueError, OSError, subprocess.SubprocessError, git_sync.RebaseInProgressError, SystemExit) as error:
+        outcome.report_warning(
+            f"一時ブランチを削除できなかった: origin/{draft.branch}: {error}",
+            next_action="WIの参照とリモートの先端を確かめ、未使用で先端が変わっていない場合だけ削除する",
+        )
 
 
 def _unconfirmed_ci_action(ref: str) -> str:
@@ -328,22 +359,26 @@ def _hand_off(
         del record["integration"]
     lane_records.save(path, record)
     queue = lane_merge_queue.settings(tree, request.base) if plan.finished else None
-    ci = _publish(tree, ref, head, draft.checks.values(), queue) if plan.finished else ""
-    if plan.finished:
-        # CIを待つ間に統合先が進む。採否を実行した後に止めると、渡さないWIだけが先に終わる。 pyfltr: allow-comment(判断の理由)
-        latest = published_base(tree, record["base_branch"])
-        if (conflict := lane_judgment.conflict(record, tree, f"origin/{record['base_branch']}", latest, head)) is not None:
-            lane_judgment.require([conflict])
-    # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
-    lane_treatments.check_answers(plan.rows)
-    _settle(record, state, plan.rows, tree)
-    record["treatments"] = record.get("treatments", {}) | {
-        row["name"]: row["treatment"]
-        for row in plan.rows
-        if row["treatment"] in lane_records.SETTLED_TREATMENTS and row["name"] not in plan.finished
-    }
-    lane_records.save(path, record)
-    _return(plan, tree, ref, head, branch, f"{draft.report}\n\n{_head_line(head)}\nCI: {ci}\n", draft.texts, notes)
+    with contextlib.ExitStack() as rollback:
+        ci, created = _publish(tree, ref, head, draft.checks.values(), queue) if plan.finished else ("", False)
+        if created:
+            rollback.callback(_remove_unused, tree, draft, head, notes)
+        if plan.finished:
+            # CIを待つ間に統合先が進む。採否を実行した後に止めると、渡さないWIだけが先に終わる。 pyfltr: allow-comment(判断の理由)
+            latest = published_base(tree, record["base_branch"])
+            if (conflict := lane_judgment.conflict(record, tree, f"origin/{record['base_branch']}", latest, head)) is not None:
+                lane_judgment.require([conflict])
+        # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
+        lane_treatments.check_answers(plan.rows)
+        _settle(record, state, plan.rows, tree)
+        record["treatments"] = record.get("treatments", {}) | {
+            row["name"]: row["treatment"]
+            for row in plan.rows
+            if row["treatment"] in lane_records.SETTLED_TREATMENTS and row["name"] not in plan.finished
+        }
+        lane_records.save(path, record)
+        _return(plan, tree, ref, head, branch, f"{draft.report}\n\n{_head_line(head)}\nCI: {ci}\n", draft.texts, notes)
+        rollback.pop_all()
     return _finish(path, record)
 
 
@@ -401,8 +436,7 @@ def _return(
         if changed := [wi for wi, text in texts.items() if entries.entry_path(notes, wi).read_text(encoding="utf-8") != text]:
             raise ActionableError(
                 f"CIを待つ間にWIの内容が変わったため、まだ渡していない: {', '.join(changed)}",
-                next_action="atk wi showで変わった内容を読み、成果を変えずに済むなら同じ`atk lane submit`を再実行する。"
-                "プッシュとCIの待ちは繰り返さない",
+                next_action="atk wi showで変わった内容を読み、成果を変えずに済むなら同じ`atk lane submit`を再実行する",
             )
         return True
 
