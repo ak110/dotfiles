@@ -53,7 +53,7 @@ def _delegation_binary(environment: dict[str, str]) -> str:
 def _system_prompt(launch_kind: LaunchKind) -> str:
     root = plugin_roots.SERVER_PLUGIN_ROOT
     parts = [
-        launch_prompt(launch_kind),
+        launch_prompt(launch_kind, auto_resume=False),
         PUBLIC_WAIT_NOTICE,
         SCRIPT_INPUT_NOTICE,
         cli_runtime_instructions(root),

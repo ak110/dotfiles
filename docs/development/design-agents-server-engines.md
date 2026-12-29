@@ -271,6 +271,7 @@ OpenCodeは、Antigravityと共通のプロセス所有・継続・停止・ロ�
 - リンクの生成: chezmoiの`symlink_`はWindowsで特権不足により失敗するため、`chezmoi apply`後処理（`pytools.post_apply`）の専用ステップがリンクを作る（Windowsはディレクトリジャンクション）。
 - プロジェクト専用スキル: Codexはプロジェクト直下の`.claude/rules/`と`.claude/skills/`を自動では読まないため、`.agents/skills -> .claude/skills`のリンクで共有する。
   リンクのないプロジェクトでも名指しされたスキルを読めるよう、`agents_server`はCodexとAntigravityの通常の委譲の最初の入力に、作業ディレクトリからGitのルートまでの`.claude/skills/*/SKILL.md`の名前と絶対パスを載せる。
+  `.agents/skills/`に同じ名前があるスキルは、ホストが自分で読み込むため載せない。
 - `CLAUDE.md`を置かない: プロジェクト規範は`AGENTS.md`を実体とし、コピー欠落やシンボリックリンク非対応環境での障害を避けるため`CLAUDE.md`は置かない。
   Claude Codeは`CLAUDE.md`・`.claude/CLAUDE.md`・`CLAUDE.local.md`のいずれかがあると`AGENTS.md`を読まない。
   このため`CLAUDE.local.md`を置いたプロジェクトでは`atk setup-project`が`@AGENTS.md`だけの`CLAUDE.md`を置き、`.git/info/exclude`で追跡から外す。

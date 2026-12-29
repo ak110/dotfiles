@@ -45,6 +45,7 @@ AUTO_RESUME_HEADING = "自動再開"
 ROLE_HEADINGS: dict[LaunchKind, str] = {"delegate": "通常の委譲", "explore": "探索", "shell": "実行", "write": "書込"}
 RESULT_CONTRACT_START = "<!-- subagent-result-contract:start -->"
 RESULT_CONTRACT_END = "<!-- subagent-result-contract:end -->"
+WAIT_STATEMENT_START = "完了通知で自動再開される待機対象だけになった場合"
 
 CODEX_COMPLETION_GUIDANCE = (
     "許可された次の操作があるなら提案で止めず、要求を満たす検証まで行ってください。"
@@ -177,6 +178,14 @@ def result_contract() -> str:
     return body
 
 
+def _without_wait_statement(text: str) -> str:
+    lines = text.splitlines()
+    kept = [line for line in lines if not line.startswith(WAIT_STATEMENT_START)]
+    if len(kept) != len(lines) - 1:
+        raise _missing(f"「{WAIT_STATEMENT_START}」で始まる行が1つだけ無い")
+    return "\n".join(kept)
+
+
 def base_instructions() -> str:
     return _body(2, NOTICE_HEADING)
 
@@ -185,7 +194,7 @@ def _principles() -> str:
     return f"## {PRINCIPLES_HEADING}\n\n{_body(2, PRINCIPLES_HEADING)}"
 
 
-def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
+def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False, auto_resume: bool = True) -> str:
     if kind == "delegate":
         notice = _section(2, IMMEDIATE_NOTICE_HEADING)
         claude_agent = _section(3, CLAUDE_AGENT_NOTICE_HEADING, within=notice)
@@ -200,12 +209,15 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
             excluded.append(_section(2, NOTICE_HEADING))
         lines = (line for index, line in enumerate(_playbook_lines()) if not any(a <= index < b for a, b in excluded))
         whole = "\n".join(lines).strip()
+        if not auto_resume:
+            whole = _without_wait_statement(whole)
         return _normative(f"{whole}\n\n{_role_body(ROLE_HEADINGS[kind])}", kind=kind)
     role = _role_body(ROLE_HEADINGS[kind])
     if kind == "explore":
         role += f"\n\n{EXPLORE_CAPABILITIES}"
     scope = _body(3, "作業対象と認可", within=_section(2, "委譲時の厳守事項"))
-    sections = [_principles(), scope, role, result_contract()]
+    contract = result_contract()
+    sections = [_principles(), scope, role, contract if auto_resume else _without_wait_statement(contract)]
     if not notice_in_base:
         sections.insert(0, base_instructions())
     return _normative("\n\n".join(sections), kind=kind)
@@ -358,23 +370,27 @@ def _reading_notice(toolkit: pathlib.Path, basics: pathlib.Path) -> str:
 
 def _project_skills_notice(project: str) -> str:
     found: dict[str, pathlib.Path] = {}
+    native: set[str] = set()
     start = pathlib.Path(project)
     root = next((path for path in (start, *start.parents) if (path / ".git").exists()), start)
     for directory in (start, *start.parents):
         try:
             for path in sorted((directory / ".claude/skills").glob("*/SKILL.md")):
                 found.setdefault(path.parent.name, path)
+            # CodexとAntigravityは`.agents/skills/`を自分で読み込む。 pyfltr: allow-comment(外部制約)
+            native.update(path.parent.name for path in (directory / ".agents/skills").glob("*/SKILL.md"))
         except OSError as exc:
             _LOG.warning("プロジェクトのスキルを列挙できません: %s: %s", directory, exc)
         if directory == root:
             break
-    if not found:
+    listed = sorted((name, path) for name, path in found.items() if name not in native)
+    if not listed:
         return ""
     return "\n".join(
         [
             "プロジェクトのスキルは次のSKILL.mdにある。依頼が名指ししたか作業が該当するスキルは、"
             "プラグインのルートではなくこの絶対パスから読んで従う。",
-            *(f"{name}: {path}" for name, path in sorted(found.items())),
+            *(f"{name}: {path}" for name, path in listed),
         ]
     )
 

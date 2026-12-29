@@ -270,7 +270,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         uncertain_start = False
         creation = creation if creation is not None else _CreationProgress()
         display_label = label if label is not None else launch_kind
-        result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         write_guidance = ""
         if launch_kind == "delegate" and await run_file_operation(manager_start_lifecycle.write_unavailable):
             write_guidance = f"\n\n{launch_prompts.WRITE_UNAVAILABLE_NOTICE}"
@@ -341,6 +340,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             self._startup_documents, startup_document, startup_inputs, engine, cwd
                         )
                         initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
+                        result_guidance = result_contract.initial_result_guidance(
+                            launch_kind, role_document or task_role, engine
+                        )
                         delivery_body = resource_prefix.apply(
                             wrap_delivery_body(initial_body + result_guidance + write_guidance)
                         )
