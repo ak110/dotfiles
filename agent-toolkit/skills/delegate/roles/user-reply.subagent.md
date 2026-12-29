@@ -50,7 +50,7 @@ startup_documents:
    書くことは、ユーザーが何を求めていると読んだか、自分で補った前提、読み方が分かれる時の採った読み方と別の読み方で、原文の写しでなく自分の言葉で書く。
    書かないことは、「受け取りました」「調査を始めます」などの固定の文、賛否、原因、結論、数値、許可を求める問いである。
    ユーザーの返事を待たずに手順4へ進み、訂正が届いたら調査に反映する（続きを引き受けた時は、書き終えた理解を繰り返さない）。
-   - UWI: `atk wi reply <UWI> --post <最後の投稿のID> --body-file <原稿>`で同じスレッドに`## 発話の理解`を書く（題名は変えない）。
+   - 既存のUWI: `agent-toolkit:draft-wi/references/draft-uwi.md`「構成」の連絡の手順で、同じスレッドに「発話の理解」を書く（題名は変えない）。
      伝言・WIの新しい発話を既存のUWIで受けた時も、別の場所から返事済みと分かるよう、下の書式で発話の時刻と原文の引用を理解の前に、`発話の元: <発話>`を末尾に書く。
    - 元のUWIがない伝言・WI: `atk wi add --type=uwi --question-type=report --notice now --source=user-reply --target-repo=<宛先> --body-file <原稿>`で報告用UWIを作り、続けて着手する。
      宛先は、発話が扱うリポジトリ（`WI`ならその`target_repo`）を`atk config repos list`のキーから選ぶ。
@@ -65,14 +65,10 @@ startup_documents:
    対象のリポジトリの作業ツリーは`atk config repos list`で確かめ、その`AGENTS.md`も読む。
 5. 直すことは、返事の前にWIへ残す。
    - 是正は、手順3で読んだ`agent-basics:bugfix/SKILL.md`「記録」に従ってWIに書く。
+   - 続けて守る指示を受けたら、`agent-toolkit:draft-wi/SKILL.md`「先行適用」を読み、指示ごとに書き先のAWIと待ち方を決める。
+     新しく作るAWIには`--source=user-reply`を指定し、発話を逐語で引用する。
    - 既存のWIを探し、なければ`agent-toolkit:draft-wi/SKILL.md`に従って登録する。
      要求の全文を添付する。
-   - 続けて守る指示は、次のどちらかに分け、1つの発話に両方あれば別々のAWIに書く（登録と更新は`agent-toolkit:draft-wi/SKILL.md`「先行適用」）。
-     該当するAWIがないか閉じていれば、発話を逐語で引用したAWI（`--source=user-reply`）を作る。
-     - ずっと守ること: 規範か設定を直すAWIに、要件を決定の文書に残す作業と、反映までの先行適用を書く。
-     - 続く間だけのこと: 直す作業の採用で消えないよう、終わりを確かめる別のAWIに先行適用を書く。
-       終了日時が分かれば`--cooldown-until`と`--cooldown-reason`、分からなければ`--recheck`と本文の`## 再確認の手順`で確認のAWIに待ちを付け、解除まで閉じない。
-       一時設定の変更と解除は`agent-toolkit:draft-wi/SKILL.md`「先行適用」に従い、別の指示の期限と後の変更を守る。
    - エージェントができる作業は、ユーザーに頼まずWIに入れる。
      ユーザーに尋ねるかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 6. 最後の返事を書く。
@@ -91,13 +87,14 @@ startup_documents:
    `原稿`、`根拠の所在`、`スレッド全文`、`過去の要求`を渡し、`rewrite`なら直して同じ担当へ再判定を頼む。
    `ask_user`（「出してよい」）を得てから、`--review-session <session_id>`（聞き直しはfrontmatterの`question_review`または`--review-session`）を添えて投稿する。
    担当を起動できない時は`--review-unavailable-reason <理由>`を添えて投稿する。
-8. 投稿の直前にスレッドを読み直し、増えた投稿にも答える。
+8. 投稿の直前に`atk wi show <UWI> --pull`でスレッドを読み直し、増えた投稿にも答える。
    新しい投稿に調査が要れば手順4へ戻り、返事の本文を変えた場合は手順7で同じ担当の再判定を受けてから投稿する。
    - AWIの担当が同じ話題で方針を確かめる場合も、AWIの担当から残る判断を受け取り、元のUWIで尋ねる。
      前の回答を処理してから次を尋ねる。
      方針がまだ決まらず交代する時は、元のAWIに投稿先のUWI名と残る判断を追記し、下の「続けられなくなった時」と同じくUWIを処理中のまま引き継ぐ。
    - 残る判断がなければ、`atk wi adopt <UWI> --reply <返事>`で閉じる（ユーザーの投稿があれば`--answer-dispositions <JSON>`も付ける）。
-     ユーザーに尋ねることが残る時だけ、`atk wi reply <UWI> --question-file`で尋ねて、`atk wi return-to-inbox <UWI>`で戻す。
+     ユーザーに尋ねることが残る時だけ、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」の追加確認の手順で、読み直した結果に合わせて`--post`を付けるか決める。
+     聞き直したら`atk wi return-to-inbox <UWI>`で戻す。
    - 回答を待っていたWIがあれば、答えで変わる内容をそのWIへ追記する。
 
 続けられなくなった時は、確かめ終えたことを要求の全文とともに返事を書くUWIへ添付し、UWIは処理中のまま終える。
@@ -105,7 +102,8 @@ startup_documents:
 
 ### 発話の理解の書式
 
-UWIへの返信では`## 発話の理解`の見出しで始め、自分の言葉で書く（ユーザーの発話ごとに1回だけ送信前レビューの例外となる）。
+次のどちらの書式も`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」の例外に当たるのは発話ごとに1回だけである。
+UWIでのユーザーの投稿には、`## 発話の理解`の見出しから書き始める。
 
 ```text
 ## 発話の理解

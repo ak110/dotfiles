@@ -284,11 +284,24 @@ def parse_shared(value: str) -> Repositories:
             raise ValueError(Check.MISTAKE.explain(f"共有する登録は正規化したリモートURLで指定する: {key}"))
         if not isinstance(raw, dict) or "path" in raw:
             raise ValueError(Check.MISTAKE.explain(f"共有する登録{key}にはpathを含めない"))
-        item = _parse_item(key, raw, None, check_paths=False, require_path=False)
-        if "process_loop" not in raw:
+        known = {name: value for name, value in raw.items() if name in RepositoryAttributes.model_fields}
+        item = _parse_item(key, known, None, check_paths=False, require_path=False, stored_shared=True)
+        if item and "process_loop" not in raw:
             item.pop("process_loop")
         repositories[key] = item
     return repositories
+
+
+def preserve_unknown_attributes(previous: str, updated: str) -> str:
+    before = _load_object(previous)
+    after = _load_object(updated)
+    for repo in before.keys() & after.keys():
+        if not after[repo]:
+            after[repo] = before[repo]
+            continue
+        for name in before[repo].keys() - RepositoryAttributes.model_fields.keys():
+            after[repo].setdefault(name, before[repo][name])
+    return json.dumps(after, ensure_ascii=False, sort_keys=True)
 
 
 def is_link(item: RepositoryEntry) -> bool:
@@ -356,9 +369,16 @@ def parse_local(value: str) -> Repositories:
 
 
 def merge(shared: Repositories, local: Repositories, short_names: dict[str, str] | None = None) -> Repositories:
-    result: Repositories = {repo_id: {**shared_attributes(item), "process_loop": False} for repo_id, item in shared.items()}
+    result: Repositories = {
+        repo_id: {**shared_attributes(item), "process_loop": False}
+        if item
+        else {"edit": "deny", "platforms": [], "process_loop": False}
+        for repo_id, item in shared.items()
+    }
     for repo_id, item in local.items():
         if repo_id in shared:
+            if not shared[repo_id]:
+                continue
             combined = result[repo_id]
             if item.get("path"):
                 combined["path"] = item["path"]
@@ -412,11 +432,15 @@ def _parse_item(
     check_paths: bool,
     require_path: bool,
     repo_id: str | None = None,
+    stored_shared: bool = False,
 ) -> RepositoryEntry:
     repo_id = repo_id or key
     try:
         attributes = RepositoryAttributes.model_validate(raw)
     except pydantic.ValidationError as error:
+        if stored_shared and all(e["type"] == "literal_error" and isinstance(e["input"], str) for e in error.errors()):
+            # 登録を消すと端末に残る古い許可が有効になる。空の行は編集禁止とし、保存時に元の行を戻す。 pyfltr: allow-comment(判断の理由)
+            return {}
         raise ValueError(Check.MISTAKE.explain(f"{key}のリポジトリ属性が不正: {_attribute_errors(error)}")) from error
     enabled = attributes.process_loop
     platforms = attributes.platforms
