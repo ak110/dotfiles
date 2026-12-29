@@ -498,10 +498,10 @@ async def test_failed_reload_restores_only_a_switched_input(
                 await reloading
         assert content.read_text(encoding="utf-8") == "初期内容"
 
-        (root / "skills/content.md").write_text("次の内容", encoding="utf-8")
+        (root / "skills/content.md").write_text("次に反映する内容", encoding="utf-8")
         client._query._send_control_request = AsyncMock(return_value=_response(mirror))
         await reloader.reload(client)
-        assert content.read_text(encoding="utf-8") == "次の内容"
+        assert content.read_text(encoding="utf-8") == "次に反映する内容"
 
 
 @pytest.mark.parametrize("failure", ["error-count", "version", "missing", "unexpected", "shape"])
