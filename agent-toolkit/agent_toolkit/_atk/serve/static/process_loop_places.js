@@ -48,6 +48,8 @@ export async function readPlace(kind, host, {screen = SCREEN, ...options} = {}) 
   return data;
 }
 
+export const isReading = page => page.state === "reading";
+
 export function keepTranscript(host, page) {
   const last = keptFor("transcript", host);
   if (page.joined && !last) return;
@@ -71,7 +73,7 @@ export async function prepare(kind, host, options) {
     }
     const newest = keptFor(kind, host)?.events.at(-1)?.position;
     const page = await fetchPage(null, {limit: newest ? REFRESH_SIZE : PAGE_SIZE, after: newest, place: host, screen: OTHER_PLACES});
-    if ((page.host ?? "") === host && host !== view.wanted) keepTranscript(host, page);
+    if (!isReading(page) && (page.host ?? "") === host && host !== view.wanted) keepTranscript(host, page);
   } catch {}
 }
 

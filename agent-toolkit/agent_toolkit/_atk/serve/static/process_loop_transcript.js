@@ -1,6 +1,6 @@
 import {formatDisplayTime} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {REFRESH_SIZE, SCREEN, decidedHost, fetchPage, keepOpeningTranscript, keepTranscript, keptFor, keptLoading, tabTops, view} from "./process_loop_places.js";
+import {REFRESH_SIZE, SCREEN, decidedHost, fetchPage, isReading, keepOpeningTranscript, keepTranscript, keptFor, keptLoading, tabTops, view} from "./process_loop_places.js";
 import {renderSessionEvent} from "./session_event.js";
 
 const scroller = document.getElementById("process-loop-app");
@@ -20,6 +20,7 @@ let rendered = 0;
 let newest = null;
 let shownHost = null;
 let mismatchRetried = false;
+let unread = false;
 let followingTail = true;
 let lastScrollTop = 0;
 
@@ -82,6 +83,9 @@ function showNotice(text) {
   transcript.replaceChildren(notice);
 }
 
+const placeName = host => view.names.get(host) ?? (host || "serveのホスト");
+const showLoading = host => showNotice(`${placeName(host)}の発話を読み込んでいます。`);
+
 function showSwitching(host) {
   showLogState(false);
   shownHost = null;
@@ -89,10 +93,8 @@ function showSwitching(host) {
   tabTops.log = 0;
   before = null;
   newest = null;
-  const name = view.names.get(host) ?? (host || "serveのホスト");
-  showNotice(host === view.selected
-    ? `${name}の発話を読み込んでいます。`
-    : `スーパーバイザーのホストが${name}へ替わったため、発話を読み直しています。`);
+  if (host === view.selected) showLoading(host);
+  else showNotice(`スーパーバイザーのホストが${placeName(host)}へ替わったため、発話を読み直しています。`);
 }
 
 function switchHost(host) {
@@ -136,7 +138,17 @@ function showLatest(page) {
 const latestRead = createCurrentRead({
   screen: SCREEN, key: "transcript", message: error => error.message, kept: true,
   keptLoading: keptLoading("オーケストレーターの発話を取得中"),
-  read: (_target, {signal, opening, kept}) => fetchPage(null, {signal, fresh: !opening, kept}),
+  read: async (_target, {signal, opening, kept}) => {
+    const fresh = !opening || unread;
+    if (!kept) unread = false;
+    const page = await fetchPage(null, {signal, fresh, kept});
+    if (!kept) unread = isReading(page);
+    return page;
+  },
+  notYetRead: page => {
+    if (isReading(page) && shownHost === null && acceptable(page)) showLoading(page.host);
+    return isReading(page);
+  },
   show: (page, {kept}) => {
     if (kept) {
       if (view.wanted === null || (page.host ?? "") === view.wanted) showLatest(page);
@@ -151,6 +163,7 @@ const latestRead = createCurrentRead({
     }
     mismatchRetried = false;
     keepTranscript(page.host ?? "", page);
+    keepOpeningTranscript(page.host ?? "");
     showLatest(page);
     loadOlderNearTop();
   },
@@ -158,7 +171,7 @@ const latestRead = createCurrentRead({
     if (shownHost === null) showNotice("発話を取得できません。");
   },
   onBusy: ({reading}) => {
-    if (reading) transcript.setAttribute("aria-busy", "true");
+    if (reading || unread) transcript.setAttribute("aria-busy", "true");
     else transcript.removeAttribute("aria-busy");
   },
 });
@@ -180,6 +193,7 @@ function leavesShownHost(page) {
 const olderRead = createCurrentRead({
   screen: SCREEN, key: "older", message: error => error.message,
   read: (_target, {signal}) => fetchPage(before, {host: shownHost, signal, fresh: true}),
+  notYetRead: isReading,
   show: page => {
     if (leavesShownHost(page) || transcript.hidden) return;
     const height = scroller.scrollHeight;
@@ -193,6 +207,7 @@ const olderRead = createCurrentRead({
 const tailRead = createCurrentRead({
   screen: SCREEN, key: "refresh", message: error => error.message,
   read: (_target, {signal}) => fetchPage(null, {limit: REFRESH_SIZE, after: newest, signal, fresh: true}),
+  notYetRead: page => isReading(page) && (page.host ?? "") === shownHost && acceptable(page),
   show: page => {
     if (leavesShownHost(page)) return;
     showLogState(Boolean(page.stale));
@@ -221,7 +236,8 @@ const tailRead = createCurrentRead({
 export async function refresh() {
   if (document.hidden) return;
   await latestRead.settled();
-  if (shownHost !== null) void tailRead.refresh();
+  // 控えた発話を出している間にサーバーが読み終えたら、控えでなく応答の全体で描き直す。 pyfltr: allow-comment(判断の理由)
+  if (shownHost !== null && !unread) void tailRead.refresh();
   // 画面を開く時は続けて2回呼ばれる。もう1回読むと、描き直しで、さかのぼって読んでいる所から末尾へ戻る。
   // pyfltr: allow-comment(判断の理由)
   else if (latestRead.reading) return;

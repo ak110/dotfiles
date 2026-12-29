@@ -354,6 +354,7 @@ class RemoteList:
     read: asyncio.Task[HostSessions] | None = None
     overdue: bool = False
     changed: bool = False
+    appended: bool = False
     late: HostSessions | None = None
     late_until: float = -math.inf
 

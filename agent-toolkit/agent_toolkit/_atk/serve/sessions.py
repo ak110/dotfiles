@@ -136,10 +136,10 @@ async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSe
     kept = context.state.remote_lists.get(host)
     if kept is None:
         kept = context.state.remote_lists[host] = await _saved_remote_list(context, host)
-    if kept.late is not None and not kept.changed and time.monotonic() < kept.late_until:
+    if kept.late is not None and not (kept.changed or kept.appended) and time.monotonic() < kept.late_until:
         return kept.late
     if kept.read is None:
-        kept.changed, kept.overdue, kept.late = False, False, None
+        kept.changed, kept.appended, kept.overdue, kept.late = False, False, False, None
         kept.read = asyncio.create_task(_remote_sessions(context, host, previous=kept.shown))
         kept.read.add_done_callback(lambda done: _finish_remote_list(context.state, kept, done))
     read = kept.read
