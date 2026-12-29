@@ -187,9 +187,11 @@ def test_prepare_requires_resolvable_dependencies(
     command = ["node", "-p", "process.execPath"]
     installed = pathlib.Path(subprocess.run(command, check=True, capture_output=True, encoding="utf-8").stdout.strip())
     execute = runtime._run
+    node_calls: list[pathlib.Path] = []
 
-    def run(_directory: pathlib.Path, executable: str, *arguments: str) -> None:
-        if executable == "node.exe":
+    def run(directory: pathlib.Path, executable: str, *arguments: str) -> None:
+        if executable == node.name:
+            node_calls.append(directory / executable)
             execute(installed.parent, installed.name, *arguments)
 
     monkeypatch.setattr(runtime, "_run", run)
@@ -198,6 +200,8 @@ def test_prepare_requires_resolvable_dependencies(
 
     launch = runtime.prepare(node, gateway, commander)
 
+    assert node_calls and all(called == node for called in node_calls)
+    assert all(".mcp-stage-" not in str(called) for called in node_calls)
     assert runtime.prepare(node, gateway, commander) == launch
     shutil.rmtree(launch[3].parent.parent / "dependency")
     with pytest.raises(OSError, match="ERR_MODULE_NOT_FOUND"):

@@ -64,14 +64,17 @@ def _copy_python(base: Path, target: Path, source: Path) -> None:
     shutil.copytree(source, package / source.name, ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
 
 
-def _verify(directory: Path, paths: tuple[Path, ...]) -> None:
+def _verify(directory: Path, paths: tuple[Path, ...], node: Path | None = None) -> None:
     _run(directory, "pythonw.exe", "-I", "-c", "from pytools.desktop_commander_mcp import _launch, server")
+    # 改名直前のstage内のnode.exeを起動するとWindowsで終了直後に一時的に掴まれ改名が拒否されるため、
+    # 複製元のnodeで確認する。 pyfltr: allow-comment(外部制約)
+    verifier = directory / "node.exe" if node is None else node
     for path in paths:
-        _verify_entry(directory, path)
+        _verify_entry(verifier, path)
 
 
-def _verify_entry(directory: Path, path: Path) -> None:
-    _run(directory, "node.exe", "--input-type=module", "-e", _LOAD_DEPENDENCIES, str(path))
+def _verify_entry(node: Path, path: Path) -> None:
+    _run(node.parent, node.name, "--input-type=module", "-e", _LOAD_DEPENDENCIES, str(path))
 
 
 def _run(directory: Path, executable: str, *arguments: str) -> None:
@@ -140,10 +143,10 @@ def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Pat
                 common.copy_tree(modules, pending[package] / "node_modules")
             checks.append(pending.get(package, package) / relative)
             launch.append(package / relative)
-        for required in (stage / "pythonw.exe", stage / "Lib/os.py", *checks):
+        for required in (stage / "pythonw.exe", stage / "Lib/os.py", stage / "node.exe", *checks):
             if not required.is_file():
                 raise OSError(f"MCPの起動に必要なファイルがない: {required}")
-        _verify(stage, tuple(checks))
+        _verify(stage, tuple(checks), node)
         for package, staged in pending.items():
             staged.rename(package)
         if stage != destination:
