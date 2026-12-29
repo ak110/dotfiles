@@ -257,6 +257,7 @@ async def search_sessions(
     retry: SearchTargets = {}
     for warning in warnings:
         host = warning["host"]
+        by_host.pop(host, None)
         if targets is not None and host not in targets:
             continue
         if warning.get("retryable") == "true":
