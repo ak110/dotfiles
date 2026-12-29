@@ -412,6 +412,8 @@ def _overlong_argument_paths(argument: str, *, strict: bool) -> Iterator[pathlib
 
 def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) -> Iterator[pathlib.Path]:
     candidate = pathlib.Path(argument.split("=", 1)[-1])
+    if shell_body and not candidate.is_absolute():
+        candidate = pathlib.Path(os.sep, argument)
     drive = candidate.drive.casefold()
     if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
         return

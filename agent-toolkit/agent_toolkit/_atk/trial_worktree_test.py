@@ -517,6 +517,8 @@ def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
         ("prefix-path", "資源を参照中: pid=-42"),
         ("after-unresolvable", "資源を参照中: pid=-42"),
         ("starts-unresolvable", "資源を参照中: pid=-42"),
+        ("starts-word", "資源を参照中: pid=-42"),
+        ("starts-word-unrelated", None),
     ],
 )
 def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processes, monkeypatch, command, expected):
@@ -528,6 +530,8 @@ def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processe
     user_command = {
         "after-unresolvable": after_loop,
         "starts-unresolvable": after_loop,
+        "starts-word": after_loop,
+        "starts-word-unrelated": f"cat '{loop / 'x'}'; {overlong}",
         "unrelated": f"{overlong} > '{repo / 'out.txt'}'",
         "unrelated-heredoc": f"cat > '{repo / 'out.txt'}' <<'EOF'\n{OVERLONG_WORD}\nEOF",
         "direct": f"cat '{trial.path / 'tracked.txt'}' && {overlong}",
@@ -538,6 +542,8 @@ def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processe
     body = _claude_bash_body(base, user_command, stdin=command != "unrelated-heredoc")
     if command == "starts-unresolvable":
         body = f"{loop}/x; {after_loop}"
+    elif command.startswith("starts-word"):
+        body = user_command
     assert_overlong_shell_body(body)
     observed = SimpleNamespace(
         pid=-42,
