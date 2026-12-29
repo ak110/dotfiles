@@ -12,7 +12,6 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _open_setting,
     _screenshot,
-    isolate_observation_refresh,
 )
 from agent_toolkit._common import model_pricing, usage_allocation, usage_observation
 from agent_toolkit._testing import limit_policies

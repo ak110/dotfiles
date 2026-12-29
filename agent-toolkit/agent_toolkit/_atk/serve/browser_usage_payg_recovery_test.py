@@ -4,8 +4,9 @@ from urllib.parse import parse_qs, urlparse
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, usage_refresh
+from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.ssh import config_access
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -34,8 +35,8 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     host = "fixture-peer"
     last_host = "fixture-tail"
     config_screen.update_settings({"action": "set", "key": key, "value": "20"})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host, last_host) if failure == "conflict" else (host,))
+    fixed_responses.display(monkeypatch)
+    fixed_responses.hosts(monkeypatch, (host, last_host) if failure == "conflict" else (host,))
 
     def unexpected_remote(_host: str, **_options: bool) -> None:
         raise AssertionError("設定の遠隔応答はブラウザーのフィクスチャで置き換える")
@@ -139,7 +140,7 @@ async def test_settings_weekly_budgets_change_the_read_only_usage(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_screen.update_settings({"action": "set", "key": "gemini_payg_api_key", "value": "dummy-browser"})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    fixed_responses.display(monkeypatch)
     measured_spend(monkeypatch, 5)
     await screen_harness.prepare_values()
     page = screen_harness.page

@@ -11,7 +11,6 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _FakeRemotes,
     _open_setting,
     _screenshot,
-    isolate_observation_refresh,
 )
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,

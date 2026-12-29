@@ -19,11 +19,11 @@ from agent_toolkit._atk import (
     config_settings,
     config_stage_models,
     config_usage,
-    usage_refresh,
 )
 from agent_toolkit._atk.serve import plans, sessions, sessions_remote, settings_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import model_catalog
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -40,11 +40,6 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]
-
-
-@pytest.fixture(autouse=True)
-def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 async def _observe_settings_reads(page: playwright.async_api.Page) -> None:
@@ -596,7 +591,7 @@ async def test_settings_temporary_repository_and_array_operations(
     monkeypatch.setattr(sessions_remote, "read_remote", agents)
     monkeypatch.setattr(plans, "start_remote_watchers", lambda _documents: None)
     monkeypatch.setattr(sessions, "start_remote_clients", lambda _records: None)
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
+    fixed_responses.snapshot(monkeypatch, {"settings": {}})
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
 

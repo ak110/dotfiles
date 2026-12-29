@@ -16,7 +16,7 @@ from agent_toolkit._common import (
     usage_observation,
     usage_settings,
 )
-from agent_toolkit._testing import claude_usage, usage_routes_support
+from agent_toolkit._testing import claude_usage, fixed_responses, usage_routes_support
 
 usage_client = usage_routes_support.usage_client
 
@@ -319,7 +319,7 @@ async def test_antigravity_disconnect_keeps_ownership_of_the_active_read(usage_c
 
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
     store = retained.for_app(usage_client.app)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_options: {})
+    fixed_responses.display(monkeypatch)
     store.sources = {name: store.sources[name] for name in ("local-usage", "antigravity")}
     requested: list[str] = []
     request = store.request
@@ -460,7 +460,7 @@ async def test_earlier_manual_antigravity_read_does_not_end_a_later_one(usage_cl
         return []
 
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {})
+    fixed_responses.display(monkeypatch)
     store = retained.for_app(usage_client.app)
     store.sources = {name: store.sources[name] for name in ("antigravity", "local-usage")}
 

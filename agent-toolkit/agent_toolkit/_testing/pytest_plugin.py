@@ -326,7 +326,8 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
     short = launched or _is_short_run(config)
     config.stash[_SHORT_RUN] = short
-    if short or short_pytest.exhaustive_requested(os.environ):
+    parallel = short_pytest.take_exhaustive_parallel_mark()
+    if short or (short_pytest.exhaustive_requested(os.environ) and not parallel):
         config.option.numprocesses = 0
     # xdistの親プロセスは試験を集めないため、件数で判定する実行は分割しない。 pyfltr: allow-comment(外部制約)
     if screen_test_selection.counts_lane_tests(config):

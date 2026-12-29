@@ -1,4 +1,6 @@
 import asyncio
+import os
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -55,6 +57,10 @@ def test_install_registers_periodic_user_timer(monkeypatch, tmp_path, atk_comman
 @_linux
 @pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="systemd-analyzeが無い環境")
 def test_generated_units_are_valid_for_systemd(tmp_path, atk_command):
+    if runtime_dir := os.environ.get("XDG_RUNTIME_DIR"):
+        runtime_path = pathlib.Path(runtime_dir)
+        runtime_path.mkdir(parents=True, exist_ok=True)
+        runtime_path.chmod(0o700)
     for name, content in weekly_command.systemd_units(atk_command, "/usr/bin:/bin").items():
         (tmp_path / name).write_text(content, encoding="utf-8")
     calendar = subprocess.run(

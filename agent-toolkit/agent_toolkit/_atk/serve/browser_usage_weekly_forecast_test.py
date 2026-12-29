@@ -7,11 +7,11 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import antigravity_usage, usage_refresh
+from agent_toolkit._atk import antigravity_usage
 from agent_toolkit._atk.serve import usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import fixed_responses, isolation
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -110,11 +110,7 @@ async def test_needle_ticks_and_forecast_start_at_a_restart_within_the_week(
                 for name, scope, used in (("weekly_all", "all", shared), ("weekly_scoped", _FABLE, model))
             ]
         )
-    monkeypatch.setattr(
-        usage_refresh,
-        "refresh_for_display",
-        lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
-    )
+    fixed_responses.current_display(monkeypatch, include_settings=True)
     agy = {
         "group": "Gemini Models",
         "name": "Weekly Remaining",
@@ -137,7 +133,7 @@ async def test_needle_ticks_and_forecast_start_at_a_restart_within_the_week(
 
     displays = {"observer": remote("mail", started_at=start), "old-version": remote("other")}
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: tuple(displays))
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: tuple(displays))
+    fixed_responses.hosts(monkeypatch, tuple(displays))
     monkeypatch.setattr(
         config_access, "remote_snapshot", lambda host, **_: ({"settings": {}, "usage_display": displays[host]}, None)
     )

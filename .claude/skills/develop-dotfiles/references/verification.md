@@ -4,7 +4,7 @@
 
 ## テスト配置
 
-テストの要否は`agent-basics:testing-standards/SKILL.md`、期待値の出所と検証単位は同書「検証単位の選定」に従う。
+テストの要否は`agent-basics:testing-standards/SKILL.md`、検証単位は`agent-basics:testing-standards/references/test-scope.md`「検証単位の選定」、期待値の出所は同資料「期待値の出所とテストレイヤー」に従う。
 
 - テストは対象の近くに置く。
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`、実物を読むテストは対象と同じか最も近い上位のディレクトリに置き、離れた配置の理由はコミット本文に残す。
