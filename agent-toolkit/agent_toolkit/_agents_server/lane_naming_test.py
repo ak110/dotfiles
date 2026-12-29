@@ -153,6 +153,19 @@ def test_freeform_unnamed_delegate_names_lane_owner_and_leaves_same_lane_child_u
     assert lane_naming.caller_in_same_lane(str(worktree), None, caller_cwd=str(tmp_path), delegated=True) is False
 
 
+@pytest.mark.parametrize(
+    "lane_arg", ["improvement-lane-01", "improvement-lane-20261229-100000-001", "lane-20261229-100000-001"]
+)
+def test_improvement_lane_record_filename_is_visible_to_lane_naming(tmp_path: pathlib.Path, lane_arg: str) -> None:
+    worktree = tmp_path / lane_arg
+    path = _register(worktree, lane_arg, "improvement-lane-01")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["subscription_only"] = "claude"
+    lane_records.save(path, record)
+    assert lane_naming.write_label(str(worktree)) == "improvement-lane-01-exec"
+    assert lane_naming.subscription_only(str(worktree)) == "claude"
+
+
 @pytest.mark.parametrize("display", ["lane-01", "improvement-lane-01"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")

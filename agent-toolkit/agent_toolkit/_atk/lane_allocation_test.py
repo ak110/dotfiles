@@ -207,8 +207,6 @@ def test_ordinary_and_improvement_lanes_separate_slots_paths_branches_and_limits
 def test_improvement_lane_records_are_visible_to_all_readers_and_respect_legacy_lane_51(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_arg: str
 ) -> None:
-    from agent_toolkit._agents_server import lane_naming
-
     repo = _repo(tmp_path)
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: 1)
     code, created, stderr = _create(
@@ -217,8 +215,8 @@ def test_improvement_lane_records_are_visible_to_all_readers_and_respect_legacy_
     assert code == 0, stderr
     listed = lane_records.list_resources()["records"]
     assert len(listed) == 1 and listed[0]["record"]["display_lane"] == "improvement-lane-01"
-    assert lane_naming.write_label(created["worktree"]) == "improvement-lane-01-exec"
-    assert lane_naming.subscription_only(created["worktree"]) == "claude"
+    assert listed[0]["record"]["worktree"] == created["worktree"]
+    assert listed[0]["record"]["subscription_only"] == "claude"
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", lane_arg, "--discard")
     assert code == 0 and deleted["removed"] == [lane_arg], stderr
 
