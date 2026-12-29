@@ -317,3 +317,28 @@ def test_config_template_disables_experimental_context_management(existing: str)
             assert features["context_management"]["other"] == 1
         if not existing:
             assert features["user_feature"] is True
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="親の終了で届く信号はLinuxだけの機能")
+@pytest.mark.parametrize("option", ["-c", "-lc"])
+@pytest.mark.parametrize(
+    ("flags", "command"),
+    [
+        (["-e"], "false; echo continued"),
+        (["-u"], 'echo "$missing"'),
+        (["-o", "pipefail"], "false | true"),
+        (["-O", "failglob"], 'echo "$HOME"/*.missing'),
+        (["+B"], '[[ "{a,b}" != "$(echo {a,b})" ]]'),
+        (["-eu", "-o", "pipefail"], """bash -c '[[ $- == *e* || $- == *u* || -o pipefail || -v BASH_ENV ]]'"""),
+    ],
+)
+def test_clearing_parent_death_signal_preserves_bash_options(
+    tmp_path: pathlib.Path, option: str, flags: list[str], command: str
+) -> None:
+    args = ["/bin/bash", *flags, option, 'echo "$0:$1:${BASH_ENV-unset}"; ' + command, "name", "argument"]
+    environment = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    direct = subprocess.run(args, env=environment, capture_output=True, check=False)
+    environment["BASH_ENV"] = str(CLEAR_PARENT_DEATH_SIGNAL)
+    result = subprocess.run(args, env=environment, capture_output=True, check=False)
+    assert result.stdout == direct.stdout == b"name:argument:unset\n"
+    assert result.returncode == direct.returncode != 0
