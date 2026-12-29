@@ -1,8 +1,10 @@
+import contextlib
 import hashlib
 import os
 import pathlib
 import shlex
 import stat
+import time
 from collections.abc import Mapping
 
 from agent_toolkit._common import private_directory, storage_locations
@@ -10,6 +12,12 @@ from agent_toolkit._common.atomic_file import atomic_write
 
 _DEFAULT = ("ssh", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
 PLAIN_COMMAND = shlex.join(_DEFAULT)
+_CONFIG_PREFIX = "config."
+_PRUNE_MARKER = ".last-prune"
+_CONFIG_STALE_SECONDS = 3600.0
+_TOUCH_INTERVAL_SECONDS = 60.0
+_PRUNE_INTERVAL_SECONDS = 3600.0
+_PRUNE_BATCH_LIMIT = 5000
 
 
 def command(environment: Mapping[str, str]) -> str:
@@ -27,7 +35,7 @@ def command(environment: Mapping[str, str]) -> str:
         directory.mkdir(mode=private_directory.MODE, exist_ok=True)
         if not _private_directory(directory):
             return PLAIN_COMMAND
-        config = directory / f"config.{scope}"
+        config = directory / f"{_CONFIG_PREFIX}{scope}"
         if config.is_symlink():
             return PLAIN_COMMAND
         body = (
@@ -39,18 +47,82 @@ def command(environment: Mapping[str, str]) -> str:
             "    ControlPersist 600\n"
             f"    ControlPath {_quoted(directory / f'{scope}.%C')}\n"
         )
+        now = time.time()
         if not config.is_file() or config.read_text(encoding="utf-8") != body:
             atomic_write(config, body)
-        return shlex.join([*_DEFAULT, "-F", str(config)])
+        else:
+            with contextlib.suppress(OSError):
+                if now - config.lstat().st_mtime >= _TOUCH_INTERVAL_SECONDS:
+                    os.utime(config, (now, now))
+        _prune_stale_configs(directory, config, now=now)
+        # ControlMasterの常駐プロセスが呼び出し元の作業ツリーをcwdとして保持し、レーン回収を止めないよう`/`へ移る。
+        # pyfltr: allow-comment(判断の理由)
+        ssh_invocation = shlex.join([*_DEFAULT, "-F", str(config)])
+        return shlex.join(["sh", "-c", f'cd / && exec {ssh_invocation} "$@"', "_"])
     except OSError, ValueError:
         return PLAIN_COMMAND
 
 
+def _prune_stale_configs(
+    directory: pathlib.Path,
+    current_config: pathlib.Path,
+    *,
+    now: float | None = None,
+    stale_seconds: float = _CONFIG_STALE_SECONDS,
+    prune_interval: float = _PRUNE_INTERVAL_SECONDS,
+    batch_limit: int = _PRUNE_BATCH_LIMIT,
+) -> int:
+    current_time = time.time() if now is None else now
+    marker = directory / _PRUNE_MARKER
+    with contextlib.suppress(OSError):
+        if current_time - marker.lstat().st_mtime < prune_interval:
+            return 0
+    active_scopes: set[str] = set()
+    candidates: list[tuple[str, os.DirEntry[str]]] = []
+    truncated = False
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                name = entry.name
+                if name == _PRUNE_MARKER or name == current_config.name:
+                    continue
+                if name.startswith(_CONFIG_PREFIX):
+                    if len(candidates) < batch_limit:
+                        candidates.append((name.removeprefix(_CONFIG_PREFIX), entry))
+                    else:
+                        truncated = True
+                elif "." in name:
+                    active_scopes.add(name.split(".", 1)[0])
+    except OSError:
+        return 0
+    removed = 0
+    for scope, entry in candidates:
+        if scope in active_scopes:
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            if current_time - info.st_mtime >= stale_seconds:
+                os.unlink(entry.path)
+                removed += 1
+        except OSError:
+            continue
+    if not truncated:
+        with contextlib.suppress(OSError):
+            fd = os.open(marker, os.O_CREAT | os.O_WRONLY, 0o600)
+            os.close(fd)
+            os.utime(marker, (current_time, current_time))
+    return removed
+
+
 def _private_runtime(environment: Mapping[str, str]) -> pathlib.Path | None:
-    for candidate in (environment.get("XDG_RUNTIME_DIR"), f"/run/user/{os.getuid()}"):
-        if candidate and (path := pathlib.Path(candidate)).is_absolute() and _private_directory(path):
-            return path
-    return None
+    configured = environment.get("XDG_RUNTIME_DIR")
+    candidate = configured if configured is not None else f"/run/user/{os.getuid()}"
+    if not candidate:
+        return None
+    path = pathlib.Path(candidate)
+    return path if path.is_absolute() and _private_directory(path) else None
 
 
 def _private_directory(path: pathlib.Path) -> bool:
