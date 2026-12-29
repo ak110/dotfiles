@@ -15,6 +15,7 @@ from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
@@ -826,13 +827,13 @@ async def test_request_thread(browser_harness: _BrowserHarness) -> None:
         await started.wait()
         await answer.fill("はい")
         await page.locator("#detail-dialog-body").evaluate("b => b.scrollTop = 800")
-        top = await content.evaluate("c => c.getBoundingClientRect().top")
+        top = await measure(content, "c => c.getBoundingClientRect().top")
     finally:
         release.set()
     requests = page.locator(".wi-origins section")
     await expect(requests.get_by_role("link")).to_have_text([source.name, other.name])
     await expect(requests.locator(".markdown-body")).to_have_text(["画像を変換したい", "向きを保って"])
-    assert await content.evaluate("c => c.getBoundingClientRect().top") == pytest.approx(top, abs=1)
+    assert await measure(content, "c => c.getBoundingClientRect().top") == pytest.approx(top, abs=1)
     await expect(answer).to_have_value("はい")
     await expect(answer).to_be_focused()
     await page.locator("#save-answer-button").press("Enter")
