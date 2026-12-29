@@ -416,7 +416,7 @@ def _still_running(candidate: str, url: str) -> int:
 
 
 def _scope(prefix: str) -> str:
-    return "CI（Windows・更新・導入と、変更に関係のないRustのジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
+    return "CI（Windows・更新・導入と、変更に関係のないRust・画面の試験のジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
 
 
 def _passed(candidate: str, url: str, prefix: str) -> int:
