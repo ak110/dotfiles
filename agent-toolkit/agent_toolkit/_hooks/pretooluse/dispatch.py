@@ -5,7 +5,6 @@ import os
 lazy import dataclasses
 
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference, resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
@@ -45,11 +44,13 @@ lazy from agent_toolkit._hooks.notice import (
 lazy from agent_toolkit._hooks.notice_render import (
     bash_completion_record_failed,
     review_receipt_materials,
+    setting_change_question,
+    shell_not_executed,
     user_output_invalid_reference,
 )
 lazy from agent_toolkit._hooks.notice_text import (
     APPROVED_SETTING_CHANGE,
-    SHELL_BLOCK_NOT_EXECUTED_NOTICE,
+    PRIVATE_TERM_FIX,
     USER_OUTPUT_CONFLICTING_BODY,
     USER_OUTPUT_MAIN_ONLY,
 )
@@ -240,16 +241,15 @@ def _emit(
         hook_output["permissionDecision"] = "deny"
         reason = decision.block
         if shell_tool and not decision.shell_context_in_block:
-            reason += "\n\n" + llm_notice(SHELL_BLOCK_NOT_EXECUTED_NOTICE, "pretooluse")
+            reason += "\n\n" + llm_notice(shell_not_executed(chained=True, file_output=True), "pretooluse")
         hook_output["permissionDecisionReason"] = reason
     elif decision.ask is not None and not is_codex:
         hook_output["permissionDecision"] = "ask"
         hook_output["permissionDecisionReason"] = decision.ask
-    else:
-        if force_allow or decision.updated_input is not None:
-            hook_output["permissionDecision"] = "allow"
-        if decision.updated_input is not None:
-            hook_output["updatedInput"] = decision.updated_input
+    elif force_allow or decision.updated_input is not None:
+        hook_output["permissionDecision"] = "allow"
+    if decision.block is None and decision.updated_input is not None:
+        hook_output["updatedInput"] = decision.updated_input
     contexts = list(
         dict.fromkeys(
             [
@@ -268,7 +268,8 @@ def _emit(
 
 def _decide_model_settings(payload: dict, command: str, session_id: str, shell: Decision, *, is_codex: bool) -> Decision:
     actor = _agent_id.resolve_hook_agent_id(payload)
-    config_confirmations.discard(session_id, actor)
+    tool_use_id = str(payload.get("tool_use_id") or "")
+    config_confirmations.discard(session_id, actor, tool_use_id)
     powershell = payload.get("tool_name") == "PowerShell"
     changes = setting_changes.protected_changes(command, powershell=powershell)
     if not changes:
@@ -284,12 +285,12 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
     # pyfltr: allow-comment(外部制約)
     if is_codex or is_antigravity_payload(payload) or delegated_session.is_delegated(os.environ):
         return shell
-    config_confirmations.record(session_id, actor, map(operation_approvals.fingerprint, pending))
+    confirmation = config_confirmations.record(session_id, actor, tool_use_id, map(operation_approvals.fingerprint, pending))
+    updated = f"{setting_changes.confirmation_prefix(powershell=powershell)}'{confirmation}'\n{command}"
     return dataclasses.replace(
         shell,
-        ask="接続・課金の設定または一時指定の変更を許可しますか。"
-        + config_approvals.pace_release_guidance(pending)
-        + f"（確認に答える人がいない実行では、エージェントは`atk config {config_approvals.SUBCOMMAND}`で承認のUWIを出す）",
+        updated_input={**payload["tool_input"], "command": updated},
+        ask=setting_change_question(pending),
     )
 
 
@@ -341,11 +342,15 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
 
 
 def _decide_gh_posts(command: str, cwd: str, *, powershell: bool = False) -> Decision:
-    if "gh" not in command:
+    if "gh" not in (command.lower() if powershell else command):
         return Decision()
     refusal, notice = gh_content.check_posts(command, cwd, powershell=powershell)
     if refusal:
-        return Decision(block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET))
+        details = gh_content.post_not_executed(command, powershell=powershell)
+        return Decision(
+            block=_block_notice(refusal, fix=PRIVATE_TERM_FIX, check=Check.PRIVATE_TERM, details=details),
+            shell_context_in_block=True,
+        )
     if notice:
         return Decision(notices=(_llm_notice(notice, tag=_WARN_TAG),))
     return Decision()

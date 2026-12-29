@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,24 @@ def test_gh_posts(args: str, refused: bool, tmp_path: Path, monkeypatch: pytest.
     assert bool(decision.block) == refused
     if refused:
         assert decision.block and ("qz" in decision.block or "架空" in decision.block)
+
+
+@pytest.mark.parametrize(("tool", "post"), [("Bash", "gh"), ("PowerShell", "GH.EXE")])
+@pytest.mark.parametrize("chain", ["", "; echo ok", " | cat"])
+@pytest.mark.parametrize("output_file", ["", " > output"])
+def test_private_term_recovery(
+    tool: str, post: str, chain: str, output_file: str, public_post: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = f"{post} issue create -t Qz -b ok{chain}{output_file}"
+    payload = {"cwd": str(public_post), "tool_name": tool, "tool_input": {"command": command}}
+    assert dispatch.main(json.dumps(payload)) == 0
+    output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert output["permissionDecision"] == "deny"
+    reason = output["permissionDecisionReason"]
+    assert "-t" in reason and "'qz'" in reason and "一般的な表現" in reason
+    assert "終了を待つ" not in reason and reason.count("全体が実行されていない") == 1
+    assert ("前段" in reason) == ("連結" in reason) == bool(chain)
+    assert ("ファイルの作成" in reason) == bool(output_file)
 
 
 @pytest.mark.parametrize("encoding", ["cp932", "utf-16"])
@@ -330,6 +349,9 @@ def test_repo_template_takes_a_value_only_on_creation(public_post: Path, powersh
     ("command", "blocked", "warned"),
     [
         ("gh issue create -t Qz -b x", True, False),
+        ("GH issue create -t Qz -b x", True, False),
+        ("Gh.exe pr comment 1 -b Qz", True, False),
+        ("GH.EXE pr comment 1 -b 'missing", False, True),
         ("gh issue create -t Qz --help", False, False),
         ("gh pr create -t t --body-file .\\bad.md", True, False),
         ("gh pr create -t t --body-file .\\ok.md", False, False),
