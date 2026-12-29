@@ -52,6 +52,7 @@ IN_LANE = "レーンに割り当て済み"
 ELSEWHERE = "他のセッションが処理中"
 PUBLISHER_WAIT = "公開担当の取り込み待ち"
 DIVISIONS = (UNASSIGNED, RESUME, TOGETHER, WAITING, IN_LANE, ELSEWHERE, PUBLISHER_WAIT)
+BESIDES = (RESUME, TOGETHER, WAITING, ELSEWHERE, PUBLISHER_WAIT)
 UNSELECTED = (UNASSIGNED, RESUME, TOGETHER, WAITING)
 
 
@@ -68,8 +69,16 @@ class Divisions:
     def counts(self) -> dict[str, int]:
         return {division: self.count(division) for division in DIVISIONS}
 
+    @property
+    def empty(self) -> bool:
+        return not self.of
+
     def text(self) -> str:
         return "、".join(f"{division}{count}件" for division, count in self.counts().items() if count or division == UNASSIGNED)
+
+
+def idle_repositories(count: int, *, others: bool) -> str:
+    return f"{'ほか' if others else '全'}{count}リポジトリは未割当0件・稼働なし（ブランチごとに数える）"
 
 
 def responsible_here(repo: str) -> bool:

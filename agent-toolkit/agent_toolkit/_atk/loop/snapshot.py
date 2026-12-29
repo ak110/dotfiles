@@ -23,6 +23,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop.snapshot_format import _timeline_lines as _timeline_lines
 from agent_toolkit._atk.loop.snapshot_format import format_text as format_text
+from agent_toolkit._atk.loop.snapshot_format import repository_lines as repository_lines
 from agent_toolkit._atk.loop.snapshot_format import summary_lines as summary_lines
 from agent_toolkit._atk.loop.snapshot_lanes import LaneRow as LaneRow
 from agent_toolkit._atk.loop.snapshot_lanes import _active_wis as _active_wis
@@ -100,6 +101,7 @@ class QueueSummary(TypedDict):
     cooldown: int
     unanswered_uwi: int
     high: dict[str, str]
+    answered_uwi: list[str]
     undecided: list[str]
     neglect_candidates: dict[str, str]
 
@@ -314,6 +316,7 @@ def scan_queue(
         "cooldown": len(readiness.cooldown_pending),
         "unanswered_uwi": unanswered_uwi,
         "high": high,
+        "answered_uwi": candidates["回答済みUWI"],
         "undecided": undecided_names(entries, here.supervisor_id),
         "neglect_candidates": neglect_candidates,
     }

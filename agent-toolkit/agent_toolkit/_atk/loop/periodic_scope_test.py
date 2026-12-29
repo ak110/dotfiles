@@ -14,7 +14,7 @@ OTHER = publisher.Publisher("circe", "eco", "Linux")
 _DAY = 24 * 3600.0
 
 
-def _due(*, publishing: bool, pressed: bool = False, since: float = 0.0, now: float = 2 * _DAY) -> set[str]:
+def _due(*, publishing: bool, pressed: bool = False, since: float = 0.0, now: float = 8 * _DAY) -> set[str]:
     done = dict.fromkeys(periodic.KEYS, since)
     return {
         item.job.key
@@ -36,6 +36,16 @@ def test_every_job_decides_where_it_runs() -> None:
         "upstream": periodic.Scope.REPOSITORY,
         "efficiency": periodic.Scope.PUBLISHING_OR_PRESSED,
     }
+
+
+def test_the_followup_waits_a_week() -> None:
+    def due(now: float) -> set[str]:
+        return {
+            item.job.key
+            for item in periodic.due_jobs(dict.fromkeys(periodic.KEYS, 0.0), {}, 0.0, (), now, publishing=lambda: True)
+        }
+
+    assert "followup" not in due(7 * _DAY - 1) and "followup" in due(7 * _DAY)
 
 
 def test_the_publishing_place_keeps_every_job() -> None:

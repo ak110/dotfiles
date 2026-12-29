@@ -303,7 +303,7 @@ def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     monkeypatch.setattr(state_file, "read", lambda _directory: waiting)
     _limit_claude(monkeypatch, waits=True)
     monkeypatch.setattr(cli, "claude_guard_line", lambda _now: "")
-    monkeypatch.setattr(cli.config_usage_view, "stage_model_lines", list)
+    monkeypatch.setattr(cli.config_usage_view, "blocked_stage_lines", list)
     monkeypatch.setattr(service, "status_line", lambda: None)
     monkeypatch.setattr(
         orchestrator_status,

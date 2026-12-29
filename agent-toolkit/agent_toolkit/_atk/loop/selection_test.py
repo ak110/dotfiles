@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import output_file, place
-from agent_toolkit._atk.loop import cli, lane_presence, runner, selection, snapshot
+from agent_toolkit._atk.loop import cli, lane_presence, runner, selection, snapshot, surplus
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import assignments, constants, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
@@ -464,3 +464,63 @@ def test_every_save_of_the_selection_holds_its_lock(
     _judge(run, tmp_path, {name: "lane-01へ入れる"})
     selection._complete_mark(runner.root(), {name}, {name: {"text": "low", "at": 0.0, "digest": ""}}, frozenset())
     assert len(saved) == 3
+
+
+def _shares(monkeypatch: pytest.MonkeyPatch, *engines: str) -> None:
+    found = [surplus.Surplus(engine, 50, 2_000_000_000.0, 0) for engine in engines]
+    monkeypatch.setattr(surplus, "find", lambda *_args, **_kwargs: found)
+
+
+def _improvement(notes: pathlib.Path, number: int) -> str:
+    _write_awi_file(notes, name := _name(number))
+    _change(notes, name, "type: awi\n", "type: awi\nsource: surplus-improvement\n")
+    return name
+
+
+@pytest.mark.parametrize("engines", [(), ("agy",)])
+def test_surplus_work_is_only_counted_while_no_share_can_run_it(
+    notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, engines: tuple[str, ...]
+) -> None:
+    names = [_improvement(notes, number) for number in (1, 2)]
+    _shares(monkeypatch, *engines)
+    table = run("candidates")
+    assert "通常のレーンへ入れない） 2件" in table and "一覧を省いた（--allで全件を出す）" in table
+    assert not any(name in table for name in names)
+    everything = run("candidates", "--all")
+    assert all(name in everything for name in names)
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_later_tables_show_only_the_changed_surplus_work(
+    notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    kept, changed = _improvement(notes, 1), _improvement(notes, 2)
+    _shares(monkeypatch)
+    run("candidates")
+    _shares(monkeypatch, engine)
+    first = run("candidates")
+    assert kept in first and changed in first, "件数だけを出した表は、一覧を出したことにしない"
+    _change(notes, changed, "source: surplus", "priority: low\nsource: surplus")
+    added = _improvement(notes, 3)
+    later = run("candidates")
+    assert kept not in later and changed in later and added in later
+    assert "変わらない候補: 1件" in later and selection.LEGEND not in later
+    everything = run("candidates", "--all")
+    assert kept in everything and selection.LEGEND in everything
+    fresh = run("candidates", session="second")
+    assert kept in fresh and selection.LEGEND in fresh
+
+
+def test_repositories_without_work_are_gathered_into_one_line(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repos = {str(tmp_path / "repo"): {"edit": "allow", "process_loop": True}}
+    for name in ("quiet", "calm"):
+        repo = git_repository.init_repository(tmp_path / name, origin=f"https://github.com/example/{name}.git")
+        repos[str(repo)] = {"edit": "allow", "process_loop": True}
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps(repos))
+    _write_awi_file(notes, _name(1))
+    for text in (run("candidates"), run("snapshot"), run("status", "--local")):
+        assert "github.com/example/foo: 未割当1件" in text
+        assert "ほか2リポジトリは未割当0件・稼働なし" in text
+        assert "example/quiet" not in text and "example/calm" not in text

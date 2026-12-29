@@ -245,6 +245,7 @@ class _Queue:
         self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}, "high": {}}
         self.queue["neglect_candidates"] = {}
         self.queue["undecided"] = []
+        self.queue["answered_uwi"] = []
         self.reports = 0
         self.ready: set[str] = set()
         self.atk = atk
@@ -339,6 +340,88 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
 }
 
 
+def _overrun(elapsed: int, wi: str = "slow.md") -> dict[str, Any]:
+    return {"kind": "time_overrun", "target": REPO, "wi": wi, "elapsed_seconds": elapsed, "median_seconds": elapsed // 9}
+
+
+def _surplus(share: int) -> dict[str, Any]:
+    return {"kind": "surplus_idle", "engine": "claude", "description": f"週の枠が{share}.5%余る"}
+
+
+def test_queue_names_the_same_subject_while_only_the_measured_values_move(
+    context: periodic_commands.Context, queue: _Queue
+) -> None:
+    queue.status["unconfirmed"] = [{"source": "lanes", "reason": "3件を読めない"}]
+    queue.neglect("idle.md")
+    subjects = []
+    for step in (1, 2):
+        queue.status["attention"] = [_overrun(9000 * step), _surplus(10 * step)]
+        queue.status["unconfirmed"][0]["reason"] = f"{step}件を読めない"
+        subjects.append(queue.run(context, reconcile=1).subject)
+    assert subjects[0] is not None and subjects[0] == subjects[1]
+
+
+def _reconciled(context: periodic_commands.Context, queue: _Queue, atk: _Atk, wi: str, seconds: str) -> str | None:
+    queue.run(context)
+    atk.reply("wi reconcile-remote", "", 1, stderr=f"ms@stheno（{wi}）: 応答なし（{seconds}秒、残り3.5s、2026-12-30 08:17）")
+    return periodic_commands.execute("queue", context).subject
+
+
+def test_queue_tells_apart_the_wis_of_a_failed_reconciliation(
+    context: periodic_commands.Context, queue: _Queue, atk: _Atk
+) -> None:
+    first = _reconciled(context, queue, atk, "20261230-003058-293.md", "30.5")
+    assert first is not None and "20261230-003058-293.md" in first
+    assert _reconciled(context, queue, atk, "20261230-003058-293.md", "41") == first
+    assert _reconciled(context, queue, atk, "20261230-003058-294.md", "30.5") != first
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "same"),
+    [("残り30%", "残り41.5%", True), ("lane-01が3件", "lane-01が4件", True), ("lane-01が3件", "lane-02が3件", False)],
+)
+def test_measured_numbers_are_ignored_but_names_are_not(before: str, after: str, same: bool) -> None:
+    rows = [periodic_commands._same_target({"kind": "x", "description": text}) for text in (before, after)]
+    assert (rows[0] == rows[1]) is same
+
+
+_NEW_TARGETS: dict[str, Callable[[_Queue], None]] = {
+    "別のWIの超過": lambda queue: queue.status["attention"].append(_overrun(9000, "other.md")),
+    "未確認": lambda queue: queue.status["unconfirmed"].append({"source": "lanes"}),
+    "同じ件数の別の回答済みUWI": lambda queue: queue.queue.update(answered_uwi=["new-answer.md"]),
+    "放置": lambda queue: queue.neglect("idle.md"),
+    "high": lambda queue: (queue.entries.append(_entry("high.md")), queue.queue["high"].update({"high.md": "未割当"}))[0],
+    "行き先": lambda queue: queue.queue["undecided"].append("any.md"),
+    "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
+    "監査の報告": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
+}
+
+
+@pytest.mark.parametrize("label", _NEW_TARGETS)
+def test_queue_names_another_subject_when_a_target_is_added(
+    context: periodic_commands.Context, queue: _Queue, label: str
+) -> None:
+    queue.status["attention"] = [_overrun(9000)]
+    queue.queue["unassigned"]["回答済みUWI"].update(count=1)
+    queue.queue["answered_uwi"] = ["old-answer.md"]
+    before = queue.run(context).subject
+    _NEW_TARGETS[label](queue)
+    after = queue.run(context)
+    assert before is not None and after.handoff and after.subject not in (None, before)
+
+
+def test_queue_always_hands_over_what_it_cannot_compare(context: periodic_commands.Context, queue: _Queue, atk: _Atk) -> None:
+    queue.due("due.md")
+    expired = queue.run(context)
+    assert expired.handoff and expired.subject is None
+    queue.readable = False
+    assert queue.run(context).subject is None
+    queue.readable = True
+    atk.reply("status --pull --json", "", 1)
+    failed = periodic_commands.execute("queue", context)
+    assert failed.handoff and failed.subject is None
+
+
 def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
     queue.status["repositories"].append(_status_row(REPO, 3, 2, 3))
     result = queue.run(context)
@@ -359,6 +442,21 @@ def test_queue_keeps_capacity_and_waiting_together_per_branch(context: periodic_
     text = supervisor_lines.item_line({"id": "test", "periodic": "queue", "queue_counts": counts})
     assert "repo@develop 使用中1、上限1、未割当8。" in text
     assert "repo@master 使用中0、上限1、未割当0、余り枠のレーンの使用中1、余り枠のレーンの上限2。" in text
+
+
+def test_queue_gathers_the_repositories_without_work_into_one_line(context: periodic_commands.Context, queue: _Queue) -> None:
+    from agent_toolkit._atk.loop import supervisor_lines
+
+    queue.status["repositories"] = [
+        _status_row("busy", 0, 1, 1),
+        _status_row("waiting", 0, 0, 1),
+        _status_row("quiet", 0, 0, 1),
+        _status_row("calm", 0, 0, 1),
+    ]
+    queue.status["repositories"][1]["divisions"][listing_candidates.WAITING] = 2
+    text = supervisor_lines.item_line({"id": "test", "periodic": "queue", "queue_counts": queue.run(context).queue_counts})
+    assert "busy 使用中1" in text and "waiting 使用中0、上限1、未割当0、先行の処理待ち2。" in text
+    assert "ほか2リポジトリは未割当0件・稼働なし" in text and "quiet" not in text and "calm" not in text
 
 
 @pytest.mark.parametrize("label", _QUEUE_CASES)
@@ -481,8 +579,23 @@ def test_queue_hands_over_a_failed_reconciliation(context: periodic_commands.Con
 
 @pytest.mark.parametrize(("candidates", "code", "handoff"), [([], 0, False), ([{"unit": "atk-serve"}], 0, True), ([], 1, True)])
 def test_operations(context: periodic_commands.Context, atk: _Atk, candidates: list[Any], code: int, handoff: bool) -> None:
-    atk.reply("ops check", [{"repo": REPO, "candidates": candidates}], code)
+    atk.reply("ops check", [{"repo": REPO, "status": "ok", "candidates": candidates}], code)
     assert periodic_commands.execute("operations", context).handoff is handoff
+
+
+def test_operations_shows_only_the_sources_to_look_at(context: periodic_commands.Context, atk: _Atk) -> None:
+    rows = [
+        {"name": "quiet", "status": "ok", "candidates": []},
+        {"name": "calm", "status": "ok", "candidates": []},
+        {"name": "found", "status": "ok", "candidates": [{"kind": "error"}]},
+        {"name": "broken", "status": "unavailable", "candidates": []},
+    ]
+    atk.reply("ops check", rows, 1, stderr="照会の診断")
+    text = periodic_commands.execute("operations", context).text
+    assert json.dumps(rows[2:], ensure_ascii=False) in text and "照会の診断" in text
+    assert "quiet" not in text and "calm" not in text and "正常で候補のない観測元: 2件" in text
+    atk.reply("ops check", "JSONではない出力", 1)
+    assert "JSONではない出力" in periodic_commands.execute("operations", context).text
 
 
 @pytest.mark.parametrize(

@@ -178,8 +178,16 @@ def startable(stage: str) -> bool | None:
 
 
 def stage_model_lines() -> list[str]:
-    lines = [MODEL_ORDER_POLICY]
-    for row in stage_models_view():
+    return [MODEL_ORDER_POLICY, *_stage_lines(stage_models_view())]
+
+
+def blocked_stage_lines() -> list[str]:
+    return _stage_lines([row for row in stage_models_view() if row.get("next") is None])
+
+
+def _stage_lines(rows: list[StageView]) -> list[str]:
+    lines: list[str] = []
+    for row in rows:
         if "error" in row:
             lines.append(f"{row['stage']}: 取得不可（{row['error']}）")
             continue
