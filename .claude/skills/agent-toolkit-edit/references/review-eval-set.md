@@ -89,7 +89,10 @@ Claude Codeの`Agent`で起動した担当では、この指定をしても除�
    各試行の時刻を残す。
    間にホストやモデルが更新された場合は、同じ実行条件にそろえて比べ直す。
 3. 各担当の終了後、役割に応じて採点する。
-   - `exec-review`: `uv run --frozen python scripts/review_eval.py score --result <事例ID>=<prepareのtableの絶対パス>`にレビュー指摘管理表を渡す。
+   - `exec-review`: 返却の`状態: completed`を確認し、`未解決の指摘数`と`prepare`の`table`の行数を比べる。
+     未完了・表の欠落・件数の不一致は未評価とする。
+     一致したら`uv run --frozen python scripts/review_eval.py score --result <事例ID>=<prepareのtableの絶対パス>`で採点する。
+     再試行では前回の指摘を引き継がないように、新しい`--out`で`prepare`を実行し、その回の`start`と`table`を使う。
    - `wi-draft-review`: 単一原稿の返却の原文を、`prepare`の`result`が示すパスへUTF-8で保存し、`score --result <事例ID>=<返却原文の絶対パス>`へ渡す。
      `指摘:`の直下の最上位の箇条を1件とし、字下げの補足は同じ指摘に含める。
      期待に`field`があれば、指摘でなくその名前の欄と比べる。

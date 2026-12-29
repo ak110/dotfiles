@@ -9,6 +9,7 @@ optional_inputs:
 - CI記録
 - WI記録
 - 評価用WIの一覧
+- 評価用レビュー指摘管理表
 - 修正系列の開始時のHEAD
 - 原因commitOID
 - 開始時のHEAD

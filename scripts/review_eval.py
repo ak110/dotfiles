@@ -601,6 +601,8 @@ def _prepare_case(
         result["result"] = str(case_dir / "wi-draft-review.md")
     else:
         result["table"] = str(plan.with_suffix(".exec-review.tsv"))
+        if case.role == "exec-review":
+            result["start"]["params"]["評価用レビュー指摘管理表"] = result["table"]
     if continuation is not None:
         result["previous"] = continuation["previous"]
         result["send_message"] = continuation["send_message"]

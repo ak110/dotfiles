@@ -12,7 +12,9 @@ from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  
 from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._atk import review_table
 from agent_toolkit._atk.managed_temp import paths as trial_paths
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._plan import locations
 from agent_toolkit._testing import manager_conversation
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -257,17 +259,36 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
     )
     again_originals = json.loads(pathlib.Path(again["start"]["params"]["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
-    assert _cleanup(again) == 0
+    assert prepared["table"] != again["table"]
     try:
-        response = await agent_operations.start(**prepared["start"])
-        assert response["session_id"] == "review"
-        sender.assert_awaited_once()
-        sender.reset_mock()
+        for attempt in (prepared, again):
+            response = await agent_operations.start(**attempt["start"])
+            assert response["session_id"] == "review"
+            sender.assert_awaited_once()
+            delivered = task_documents.task_prompt_inputs(sender.await_args_list[0].args[1])
+            sender.reset_mock()
+            table = pathlib.Path(delivered["評価用レビュー指摘管理表"])
+            assert table.parent == pathlib.Path(attempt["start"]["cwd"]).parent
+            score = ["score", "--result", f"missed={attempt['table']}", "--retain-worktree"]
+            assert review_eval.main(score) == 1
+            assert str(table) in capsys.readouterr().err
+            if attempt is prepared:
+                review_table.add(table, "1", "exec-review", "file.py", "本文の配送が方針に反する")
+            else:
+                review_table.init(table)
+            capsys.readouterr()
+            assert review_eval.main(score) == 0
+            result, _ = _results(capsys)
+            assert result["detected"] == (["policy"] if attempt is prepared else [])
+            assert not result["unclassified"]
+        for directory in locations.PLAN_DIRECTORIES:
+            assert not list(locations.working_lists_root(None, directory).glob("*.exec-review.tsv"))
         pathlib.Path(originals["20261001-000000-001.md"]).unlink()
         with pytest.raises(ActionableError, match="評価用WIの一覧"):
             await agent_operations.start(**prepared["start"])
         sender.assert_not_awaited()
     finally:
+        assert _cleanup(again) == 0
         assert _cleanup(prepared) == 0
 
 
