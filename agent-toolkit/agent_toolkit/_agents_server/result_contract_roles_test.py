@@ -56,6 +56,7 @@ def test_wait_declaration_is_accepted_in_any_layout(message: str, only_wait: boo
     assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
 
 
+@pytest.mark.parametrize("other", ["", "external_wait", "context_handoff"])
 @pytest.mark.parametrize(
     ("role", "ci_result", "rechecked"),
     [
@@ -65,9 +66,11 @@ def test_wait_declaration_is_accepted_in_any_layout(message: str, only_wait: boo
         ("exec.subagent.md", "CIの結果: CI修正待ち\n", True),
     ],
 )
-def test_publication_waiting_for_a_ci_fix_is_not_rechecked(role: str, ci_result: str, rechecked: bool) -> None:
+def test_publication_waiting_for_a_ci_fix_is_not_rechecked(role: str, ci_result: str, rechecked: bool, other: str) -> None:
     session = _role_session(role)
     message = f"続行できない区分: owner_input\n続行できない理由: 委譲元の手配が必要\n{ci_result}診断: lintの失敗\n"
+    if other:
+        message += f"続行できない区分: {other}\n続行できない理由: 残りは待ち\n"
     for _reply in range(2):
         result = {"status": "completed", "agent_message": message, "error": None}
         assert result_contract.hold_invalid_result(session, result) is rechecked
