@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import itertools
 import json
 import logging
 import os
@@ -103,6 +104,7 @@ class Runner(RequestHandler):
         held = starting or self.session is not None and self._switchable(self.session)
         for request in requests:
             body = json.loads(request["body"])
+            together = [request["id"]]
             match request["kind"]:
                 case "start":
                     work = self._start(request["id"], body)
@@ -127,7 +129,9 @@ class Runner(RequestHandler):
                             agents_db.acknowledge(self.connection, request["id"], {"delivery": "queued"})
                         continue
                     self.reopening = self.session is None or self.session.result_available
-                    work = self._send(request["id"], body)
+                    batch = self._batch(requests[requests.index(request) :])
+                    together = [row["id"] for row in batch]
+                    work = self._send(batch)
                 case "interrupt" | "close" if starting:
                     # まだ会話を開いていない起動だけを取り消し、始まった起動は成立してから中断する。
                     # pyfltr: allow-comment(判断の理由)
@@ -143,14 +147,26 @@ class Runner(RequestHandler):
                 case _:
                     continue
             task = asyncio.create_task(work, name=request["kind"])
-            self.tasks[request["id"]] = task
+            self.tasks.update(dict.fromkeys(together, task))
+
+    def _batch(self, requests: list[sqlite3.Row]) -> list[sqlite3.Row]:
+        """実行中に入力を足せないエンジンでは、続けて待つ追送を1つのターンへまとめる。
+        1件ずつ渡すと、後の指示が前の指示のターンの終わりまで届かない。 pyfltr: allow-comment(判断の理由)
+        """
+        if self._accepts_while_running():
+            return requests[:1]
+        renews = [bool(json.loads(row["body"]).get("new_assignment")) if row["kind"] == "send" else None for row in requests]
+        return [row for row, _ in itertools.takewhile(lambda pair: pair[1] == renews[0], zip(requests, renews, strict=True))]
+
+    def _accepts_while_running(self) -> bool:
+        session = self.session
+        engine = json.loads(self.agent["row"])["engine"] if session is None else session.engine
+        backend = backends.backend_class(engine)
+        return backend is not None and backend.ACCEPTS_INPUT_WHILE_RUNNING
 
     def _takes_input(self) -> bool:
         session = self.session
-        if session is None or session.terminal or session.awaiting_auto_resume:
-            return True
-        backend = backends.backend_class(session.engine)
-        return backend is not None and backend.ACCEPTS_INPUT_WHILE_RUNNING
+        return session is None or session.terminal or session.awaiting_auto_resume or self._accepts_while_running()
 
     async def _recover(self) -> None:
         continuing = self.agent["state"] == "active"
