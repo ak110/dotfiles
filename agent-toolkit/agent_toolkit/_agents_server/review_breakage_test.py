@@ -162,6 +162,27 @@ def test_nothing_is_added_for_changes_that_keep_what_existed(tmp_path: pathlib.P
     assert not _section(repo, base), "統合先から入った変更を、担当の変更として挙げる"
 
 
+def test_changes_taken_over_from_a_returned_branch_are_listed(tmp_path: pathlib.Path) -> None:
+    files = {"a.py": "def run(): ...\n", "upstream.py": "def gone(): ...\n"}
+    repo = init_repository(tmp_path / "repo", files=files, commit_message="初期")
+    run_git(repo, "branch", "-M", "develop")
+    run_git(repo, "checkout", "--quiet", "-b", "returned")
+    _write(repo, {"a.py": ""})
+    run_git(repo, "checkout", "--quiet", "develop")
+    base = _write(repo, {"b.py": ""})
+    run_git(repo, "checkout", "--quiet", "-b", "lane")
+    run_git(repo, "merge", "--quiet", "--no-edit", "returned")
+    run_git(repo, "checkout", "--quiet", "develop")
+    _write(repo, {"upstream.py": ""})
+    run_git(repo, "checkout", "--quiet", "lane")
+    run_git(repo, "merge", "--quiet", "--no-edit", "develop")
+    expected = ["- 公開の定義 a.py: run（1行）"]
+    assert [line for line in _section(repo, base).splitlines() if line.startswith("- ")] == expected
+    run_git(repo, "checkout", "--quiet", "develop")
+    run_git(repo, "merge", "--quiet", "--ff-only", "lane")
+    assert expected[0] in _section(repo, base), "統合先に入った後のレビューで、一覧が黙って空になる"
+
+
 @pytest.mark.asyncio
 async def test_the_list_reaches_the_reviewer_at_launch_and_again_when_it_grows(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

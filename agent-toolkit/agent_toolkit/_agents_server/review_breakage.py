@@ -12,6 +12,8 @@ import re
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping
 
+from agent_toolkit._agents_server import lane_naming
+from agent_toolkit._atk import lane_merge_preflight
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._git import blobs, command
 
@@ -80,7 +82,7 @@ def section(document_name: str, params: Mapping[str, str], cwd: object, *, shown
         return _message(["依頼の有無を確かめる定義と試験は、起動時の一覧から増えていない。"])
     lines = [
         f"{base[:12]}から{head[:12]}までに消えたか改名された公開の定義と、消えたか書き換えられた既存の試験"
-        "（行は変更前の番号。マージで入っただけの変更は除く）。"
+        "（行は変更前の番号。統合先に入っている変更は除く）。"
         "役割文書「手順」に従い、1件ずつ依頼の有無を確かめる。",
         *added[:_LINES],
     ]
@@ -148,11 +150,32 @@ def _by_test(lines: list[int], tests: Mapping[str, range]) -> list[str]:
     return [f"{name}（{'・'.join(numbers[:3])}{'ほか' if len(numbers) > 3 else ''}行）" for name, numbers in found.items()]
 
 
+def _integrated(repo: pathlib.Path, head: str) -> list[str]:
+    """戻されたブランチを引き継ぐと、担当の変更もマージの第2親から入るため、マージかどうかでは見分けられない。
+    先端が統合先に入った後のレビューで全部を除かないよう、先端を含む統合先は使わない。 pyfltr: allow-comment(判断の理由)
+    """
+    base_branch = (lane_naming.lane_record(str(repo)) or {}).get("base_branch", "")
+    names = sorted(filter(None, lane_merge_preflight.shared_branches(repo, base_branch, repo)))
+    patterns = [f"{prefix}/{name}" for name in names for prefix in ("refs/heads", "refs/remotes/*")]
+    return command.output(["for-each-ref", "--format=%(refname)", f"--no-contains={head}", *patterns], repo).splitlines()
+
+
 def _changed_files(repo: pathlib.Path, base: str, head: str) -> list[_File]:
     own = {
         name.strip("\n")
         for name in command.output(
-            ["log", "--first-parent", "--no-merges", "--no-renames", "--format=", "--name-only", "-z", f"{base}..{head}"], repo
+            [
+                "log",
+                "--no-merges",
+                "--no-renames",
+                "--format=",
+                "--name-only",
+                "-z",
+                f"{base}..{head}",
+                "--not",
+                *_integrated(repo, head),
+            ],
+            repo,
         ).split("\0")
     }
     fields = iter(
