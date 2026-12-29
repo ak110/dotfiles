@@ -381,7 +381,9 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert '>> "$GITHUB_OUTPUT"' in command
     assert command.index('>> "$GITHUB_OUTPUT"') < command.index("--junitxml=")
     assert "-p agent_toolkit._testing.pytest_plugin" in command
-    assert command.strip().endswith('--junitxml="$junit" --test-shard="$TEST_SHARD"')
+    assert command.strip().endswith(
+        '--junitxml="$junit" --test-shard="$TEST_SHARD"\nuv run python scripts/ci_skipped_tests.py --browser "$junit"'
+    )
     assert failure["if"] == "${{ failure() }}"
     assert failure["id"] == "evidence"
     assert "continue-on-error" not in failure

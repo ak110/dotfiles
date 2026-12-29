@@ -33,6 +33,7 @@ runs:
         printf 'junit=%s\nartifact=%s\n' "$junit" "$artifact" >> "$GITHUB_OUTPUT"
         uv run pytest -v -m browser agent-toolkit/agent_toolkit/_atk/serve -o addopts='' \
           -n 4 --dist=worksteal -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin --junitxml="$junit" --test-shard="$TEST_SHARD"
+        uv run python scripts/ci_skipped_tests.py --browser "$junit"
       shell: bash
     - name: 失敗した試験を注釈に出す
       if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}

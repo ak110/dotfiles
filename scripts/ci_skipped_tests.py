@@ -74,8 +74,19 @@ def never_run(paths: list[pathlib.Path]) -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=pathlib.Path, help="JUnit XMLを置いたディレクトリ（下の階層も読む）")
-    paths = sorted(parser.parse_args(argv).directory.rglob("*.xml"))
+    parser.add_argument("--browser", action="store_true", help="ブラウザーE2Eの1組のスキップをすべて検出する")
+    parser.add_argument("path", type=pathlib.Path, help="JUnit XMLのディレクトリ。--browserではXMLファイル")
+    args = parser.parse_args(argv)
+    if args.browser:
+        skipped = ET.parse(args.path).findall(".//testcase[skipped]")
+        if not skipped:
+            return 0
+        print(f"::error::ブラウザーE2Eで{len(skipped)}件がスキップされた。試験の実行条件を確認する。")
+        for case in skipped:
+            print(f"  {case.get('classname', '')}::{case.get('name')}")
+        print(Check.MISTAKE)
+        return 1
+    paths = sorted(args.path.rglob("*.xml"))
     missing = [source for source in _SOURCES if not any(path.name.startswith(source) for path in paths)]
     if missing:
         print(
