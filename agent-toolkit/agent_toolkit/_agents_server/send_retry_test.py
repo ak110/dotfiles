@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -32,6 +33,52 @@ async def test_one_ui_success_per_rejection(tmp_path, monkeypatch, check, first_
     _, sources = await deliver(second_claimed)
     assert sources == {check: "new-call"}
     assert request.await_count == 3
+
+
+@pytest.mark.parametrize("first_failed", [False, True])
+@pytest.mark.asyncio
+async def test_old_response_cannot_finish_new_reservation(first_failed):
+    sid, body, check = "overlap", "同じ本文", "response-language"
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def deliver(request):
+        return await send_retry.deliver(request, {"message": body}, sid, {check}, body)
+
+    async def first_request(_name, _inputs):
+        started.set()
+        await release.wait()
+        if first_failed:
+            raise ActionableError("未送達", next_action="再試行") from function_hook_requests.HookRequestRejected(
+                "配置不可", not_delivered=True
+            )
+        return {"ok": True}
+
+    async def first_delivery():
+        if first_failed:
+            with pytest.raises(ActionableError, match="未送達"):
+                await deliver(first_request)
+        else:
+            await deliver(first_request)
+
+    async def second_request(_name, _inputs):
+        release.set()
+        await first
+        with pytest.raises(ValueError, match="未送達記録を確認できない"):
+            await deliver(AsyncMock())
+        raise ActionableError("未送達", next_action="再試行") from function_hook_requests.HookRequestRejected(
+            "配置不可", not_delivered=True
+        )
+
+    assert send_misdetection.remember_rejection(sid, check, body, "call")
+    async with asyncio.TaskGroup() as tasks:
+        first = tasks.create_task(first_delivery())
+        await started.wait()
+        assert send_misdetection.remember_rejection(sid, check, body, "call")
+        with pytest.raises(ActionableError, match="未送達"):
+            await deliver(second_request)
+    _, sources = await deliver(AsyncMock(return_value={"ok": True}))
+    assert sources == {check: "call"}
 
 
 @pytest.mark.asyncio
@@ -72,6 +119,11 @@ async def test_rejected_delivery_with_unknown_result_is_not_replayed(tmp_path, m
     with pytest.raises(ValueError, match="未送達記録を確認できない"):
         await send_retry.deliver(request, {"message": body}, sid, {"response-language"}, body)
     request.assert_awaited_once()
+    assert send_misdetection.remember_rejection(sid, "response-language", body, "new-call")
+    request.side_effect = None
+    request.return_value = {"ok": True}
+    result, sources = await send_retry.deliver(request, {"message": body}, sid, {"response-language"}, body)
+    assert result == {"ok": True} and sources == {"response-language": "new-call"}
 
 
 @pytest.mark.asyncio

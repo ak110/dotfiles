@@ -291,17 +291,8 @@ def exclusive(notes: pathlib.Path, *, timeout: float = 120.0) -> Generator[None]
         yield
 
 
-def _warn_other_copies(notes: pathlib.Path) -> None:
-    folder = notes / notes_merge.OTHER_COPIES
-    if copies := sorted(path.relative_to(notes).as_posix() for path in folder.rglob("*") if path.is_file()):
-        outcome.report_warning(
-            f"別の場所での変更と重なったファイルの、使わなかったバージョンが残っている: {'、'.join(copies)}",
-            next_action=notes_merge.OTHER_COPIES_ACTION,
-        )
-
-
 def warn_if_unhealthy(notes: pathlib.Path, *, reported: Exception | None = None) -> bool:
-    _warn_other_copies(notes)
+    notes_merge.warn_pending_copies(notes, include_wi=reported is None)
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"} or sync_record.already_shown(notes, status.get("reason")):
         return False

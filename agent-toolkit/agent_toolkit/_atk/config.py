@@ -558,9 +558,9 @@ def dispatch(
     sub = getattr(args, "config_subcommand", None) or "show"
     try:
         operation = json.load(sys.stdin.buffer) if sub == "update" else None
-        config_approvals.authorize(args, operation)
+        approved_budgets = config_approvals.authorize(args, operation)
         if sub in {"usage", "allocation", "temporary"}:
-            config_usage.dispatch(args, resolve=resolve_mutable_setting, refresh=refresh)
+            config_usage.dispatch(args, resolve=resolve_mutable_setting, refresh=refresh, approved_budgets=approved_budgets)
         elif sub in {"show", "list"}:
             return _cmd_config_show(home)
         elif sub == "snapshot":
@@ -581,7 +581,7 @@ def dispatch(
                 print(json.dumps(payg_remote.dispatch(payload)))
                 return 0
             try:
-                config_screen.update_settings(payload)
+                config_screen.update_settings(payload, approved_budgets=approved_budgets)
                 _outcome.report_success("設定操作を適用した")
             except config_defaults.SettingOverriddenError as error:
                 _outcome.report_success(f"設定操作を適用した（{error.reason}）")

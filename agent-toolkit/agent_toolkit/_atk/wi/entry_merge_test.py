@@ -276,7 +276,7 @@ def test_start_and_other_change_are_kept(hosts: _Hosts, monkeypatch: pytest.Monk
 def test_changes_needing_judgment_keep_both_versions(hosts: _Hosts, tmp_path: pathlib.Path, case: str) -> None:
     if case == "state":
         hosts.ok(hosts.a, "hold", _FIRST)
-        hosts.ok(hosts.b, "reject", _FIRST, "--note=不要")
+        hosts.ok(hosts.b, "reject", _FIRST, "--note=不要", "--skip-push")
         name = _FIRST
     else:
         hosts.ok(hosts.a, "answer", _ANSWERED, "回答の本文")

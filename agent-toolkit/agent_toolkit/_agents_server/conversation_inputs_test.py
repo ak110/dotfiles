@@ -39,10 +39,14 @@ def _lines(engine: str, text: str) -> list[object]:
 def test_only_the_recorded_input_counts(engine: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "record.jsonl"
     path.write_text("".join(f"{json.dumps(line, ensure_ascii=False)}\n" for line in _lines(engine, _ASKED)), encoding="utf-8")
-    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,))
-    monkeypatch.setattr(session_record_paths, "find_codex_records", lambda _id: (path,))
+    earlier = tmp_path / "earlier.jsonl"
+    earlier.touch()
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (earlier, path))
+    monkeypatch.setattr(session_record_paths, "find_codex_records", lambda _id: (earlier, path))
     monkeypatch.setattr(session_record_paths, "antigravity_record", lambda _id: path)
     assert [conversation_inputs.recorded(engine, "c", number) for number in (12, 1, 13)] == [True, False, False]
+    assert conversation_inputs.read(engine, "c", 12)
+    assert conversation_inputs.recorded("unknown", "c", 12) is None
 
 
 def test_claude_followup_is_read_only_when_the_model_answered_it(

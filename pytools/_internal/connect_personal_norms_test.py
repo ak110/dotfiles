@@ -325,39 +325,76 @@ def test_occupied_rules_location_is_kept_and_reported(home: Path, kind: str) -> 
     assert old.is_file()
 
 
-def _moved_skill(home: Path) -> tuple[Path, Path]:
-    source = _write(home / connect_personal_norms.SKILLS / "operate-ak110-projects/SKILL.md", "新しい本文\n")
-    return source, _write(home / ".claude/skills/operate-ak110-projects/SKILL.md", "旧い本文\n")
+@pytest.fixture(name="moved_skill", params=["apply-followup-ledger", "operate-ak110-projects"])
+def _moved_skill(home: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> tuple[Path, Path]:
+    name = request.param
+    monkeypatch.setitem(
+        connect_personal_norms._SKILL_FILES,
+        name,
+        {
+            "SKILL.md": {hashlib.sha256("旧い本文\n".encode()).hexdigest()},
+            "references/guide.md": {hashlib.sha256(text.encode()).hexdigest() for text in ("初版\n", "移行直前\n")},
+        },
+    )
+    source = _write(home / connect_personal_norms.SKILLS / name / "SKILL.md", "新しい本文\n")
+    _write(home / ".claude/skills" / name / "references/guide.md", "初版\n")
+    return source, _write(home / ".claude/skills" / name / "SKILL.md", "旧い本文\n")
 
 
-def test_distributed_skill_becomes_a_link_and_stays_linked(home: Path) -> None:
-    source, dest = _moved_skill(home)
+def test_distributed_skill_becomes_a_link_and_stays_linked(moved_skill: tuple[Path, Path]) -> None:
+    source, dest = moved_skill
     assert not _connect(changed=True)
     for _ in range(2):
         assert common.is_link_like(dest.parent) and dest.read_text(encoding="utf-8") == "新しい本文\n"
-        assert [path.name for path in dest.parent.parent.iterdir()] == ["operate-ak110-projects"]
+        assert [path.name for path in dest.parent.parent.iterdir()] == [dest.parent.name]
         _connect(changed=False)
     assert source.is_file()
 
 
-def test_distributed_skill_stays_usable_when_the_link_cannot_be_created(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _, dest = _moved_skill(home)
+def test_distributed_skill_stays_usable_when_the_link_cannot_be_created(
+    moved_skill: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, dest = moved_skill
 
     def denied(*_args: object) -> None:
         raise PermissionError("denied")
 
     monkeypatch.setattr(setup_codex_links, "_create_link", denied)
     outcome = connect_personal_norms.run()
-    assert outcome.failure is not None and "operate-ak110-projects" in outcome.failure
+    assert outcome.failure is not None and dest.parent.name in outcome.failure
     assert dest.read_text(encoding="utf-8") == "旧い本文\n"
 
 
-def test_interrupted_move_is_resumed(home: Path) -> None:
-    _, dest = _moved_skill(home)
-    dest.parent.rename(dest.parent.with_name(".operate-ak110-projects.agent-toolkit-personal"))
+def test_interrupted_move_is_resumed(moved_skill: tuple[Path, Path]) -> None:
+    _, dest = moved_skill
+    dest.parent.rename(dest.parent.with_name(f".{dest.parent.name}.agent-toolkit-personal"))
     _connect(changed=True)
     assert dest.read_text(encoding="utf-8") == "新しい本文\n"
-    assert [path.name for path in dest.parent.parent.iterdir()] == ["operate-ak110-projects"]
+    assert [path.name for path in dest.parent.parent.iterdir()] == [dest.parent.name]
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("edit", ["body", "reference", "extra", "both"])
+def test_custom_skill_survives_repeated_updates(moved_skill: tuple[Path, Path], interrupted: bool, edit: str) -> None:
+    source, body = moved_skill
+    dest = body.parent
+    saved = dest
+    if interrupted:
+        saved = dest.rename(dest.with_name(f".{dest.name}.agent-toolkit-personal"))
+        setup_codex_links.sync_directory_link(dest, source.parent)
+    if edit in {"body", "both"}:
+        _write(saved / "SKILL.md", "mine")
+    if edit == "reference":
+        _write(saved / "references/guide.md", "mine")
+    if edit in {"extra", "both"}:
+        _write(saved / "extra.txt", "private")
+    expected = {path: path.read_bytes() for path in saved.rglob("*") if path.is_file()}
+    for changed in (True, False):
+        (notice,) = _connect(changed=changed)
+        assert dest.name in notice
+        for path, data in expected.items():
+            assert path.read_bytes() == data
+        assert source.read_text(encoding="utf-8") == "新しい本文\n"
 
 
 @pytest.mark.parametrize("parent", ["whole", "elsewhere"])

@@ -203,10 +203,14 @@ def test_next_sync_keeps_one_update_after_failed_push(tmp_path: pathlib.Path, re
         if args == ["push"]:
             raise fault
 
-    with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError) as failed:
-        _atk_git_sync.push_pending_commits(local, run_git=push_without_response)
+    with _atk_git_sync.repo_lock(local):
+        if remote_accepted:
+            assert _atk_git_sync.push_pending_commits(local, run_git=push_without_response) == 1
+        else:
+            with pytest.raises(subprocess.CalledProcessError) as failed:
+                _atk_git_sync.push_pending_commits(local, run_git=push_without_response)
+            assert failed.value is fault
 
-    assert failed.value is fault
     assert git_repository.git_output(origin, "rev-parse", "refs/heads/main") == (update if remote_accepted else base)
     assert git_repository.git_output(local, "rev-parse", "HEAD") == update
     assert not git_repository.git_output(local, "status", "--porcelain")
