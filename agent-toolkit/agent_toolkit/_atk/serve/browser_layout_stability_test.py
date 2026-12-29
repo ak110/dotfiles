@@ -34,6 +34,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _pause_clock,
     _step_read_retry,
     _wait_read_retry,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -428,6 +429,7 @@ async def test_cost_arrival_keeps_the_search_in_place(screen_harness: _ScreenHar
                     await element_boxes(fixed, key_attribute="id"),
                     context=f"推定費用が届いた時（幅{width}・{length}文字）",
                 )
+                await assert_screen_layout(page)
 
 
 @routed_responses
@@ -684,6 +686,7 @@ async def test_vertical_scroll_does_not_move_controls(screen_harness: _ScreenHar
             )
             assert root[0] == "scroll" and "stable" in root[1].split(), root
             assert await measure(scroll, "el => getComputedStyle(el).scrollbarGutter") == "auto"
+            await assert_screen_layout(page)
             continue
         assert "stable" in (await measure(scroll, "el => getComputedStyle(el).scrollbarGutter")).split()
         await measure(
@@ -704,6 +707,7 @@ async def test_vertical_scroll_does_not_move_controls(screen_harness: _ScreenHar
         }""")
         assert await measure(scroll, "el => el.scrollHeight > el.clientHeight")
         assert_unmoved(short, await element_boxes(targets), context=f"{path}に縦スクロールバーを表示")
+        await assert_screen_layout(page)
 
 
 @pytest.mark.asyncio(loop_scope="session")

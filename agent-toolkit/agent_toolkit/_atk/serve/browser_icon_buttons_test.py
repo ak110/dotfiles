@@ -72,10 +72,11 @@ async def test_icon_buttons_have_one_size_on_every_screen(
                 await assert_sizes("参照先のWI")
                 await ref_close.click()
 
-        await page.set_viewport_size({"width": 1280, "height": 800})
-        await page.goto(base + "/plans")
         for width, height in ((1280, 800), (320, 640)):
             async with _at_viewport(page, width, height):
+                await page.goto(base + "/plans")
+                if width == 320:
+                    await page.locator("#files .file").first.click()
                 await assert_sizes("レビューの記録", "本文をコピー", "先頭へ")
 
         await page.set_viewport_size({"width": 1280, "height": 800})

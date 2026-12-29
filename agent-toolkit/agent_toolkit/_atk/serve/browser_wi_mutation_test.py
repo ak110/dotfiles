@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _open_filters,
     _wait_connected,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
@@ -210,14 +211,24 @@ async def test_edit_success_does_not_depend_on_auxiliary_detail_get(
 
 
 @routed_responses
-@pytest.mark.cpu_limit(3.5, reason="全11種の詳細更新操作の自己書き込み警告なしを同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.cpu_limit(2.0, reason="3〜4種の詳細更新操作の自己書き込み警告なしを同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.parametrize(
+    "case_names",
+    [
+        tuple(list(_DETAIL_MUTATION_CASES)[:4]),
+        tuple(list(_DETAIL_MUTATION_CASES)[4:8]),
+        tuple(list(_DETAIL_MUTATION_CASES)[8:]),
+    ],
+    ids=["group-1", "group-2", "group-3"],
+)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_detail_mutation_self_write_does_not_warn(browser_harness: _BrowserHarness) -> None:
+async def test_detail_mutation_self_write_does_not_warn(browser_harness: _BrowserHarness, case_names: tuple[str, ...]) -> None:
     harness = browser_harness
     page = harness.page
-    for case_name in _DETAIL_MUTATION_CASES:
+    for case_name in case_names:
         try:
             await _verify_detail_mutation_self_write(harness, page, case_name)
+            await assert_screen_layout(page)
         except BaseException as error:
             error.add_note(f"操作: {case_name}")
             raise
@@ -560,18 +571,27 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
 
 
 @routed_responses
-@pytest.mark.cpu_limit(3.5, reason="1つの操作の6通りの応答切断回復を同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.cpu_limit(2.5, reason="1つの操作の3通りの応答切断回復を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
+@pytest.mark.parametrize(
+    "recoveries",
+    [("resend", "watch-during", "reload"), ("press", "press-unsent", "watch-after")],
+    ids=["resend-group", "press-group"],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_save_response_lost(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, operation: str
+    browser_harness: _BrowserHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    recoveries: tuple[str, ...],
 ) -> None:
     server_started_long_ago(monkeypatch)
     harness, page = browser_harness, browser_harness.page
     await page.clock.install()
-    for recovery in ("resend", "watch-during", "reload", "press", "press-unsent", "watch-after"):
+    for recovery in recoveries:
         try:
             await _verify_detail_save_response_lost(harness, page, operation, recovery)
+            await assert_screen_layout(page)
         except BaseException as error:
             error.add_note(f"操作: {operation}、回復: {recovery}")
             raise
@@ -716,6 +736,7 @@ async def test_uwi_question_heading_and_answer_controls(browser_harness: _Browse
         await playwright.async_api.expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
         assert harness.operations.answer_calls == index + 1
         assert path.read_text(encoding="utf-8").endswith(answer + "\n")
+        await assert_screen_layout(page)
         await page.evaluate("localStorage.clear()")
 
 

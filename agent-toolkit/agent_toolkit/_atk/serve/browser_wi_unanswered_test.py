@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_connected,
     _wait_screen_requests_consumed,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -61,6 +62,7 @@ async def test_input_started_after_a_lost_response_stays_open_when_an_update_arr
     for operation, typed, state in cases:
         try:
             await _verify_input_started_after_lost_response(harness, page, operation, typed, state)
+            await assert_screen_layout(page)
         except BaseException as error:
             error.add_note(f"操作: {operation}、入力: {typed}、状態: {state}")
             raise
@@ -145,12 +147,19 @@ async def _submit_unanswered(
 
 
 @routed_responses
-@pytest.mark.cpu_limit(4.0, reason="10通りの未応答操作の更新反映を同じサーバーとブラウザーで順に検証する")
+@pytest.mark.cpu_limit(2.5, reason="5通りの未応答操作の更新反映を同じサーバーとブラウザーで順に検証する")
+@pytest.mark.parametrize(
+    "operations",
+    [tuple(_UNANSWERED[:5]), tuple(_UNANSWERED[5:])],
+    ids=["first-half", "second-half"],
+)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_unanswered_operation_shows_its_result_when_an_update_arrives(browser_harness: _BrowserHarness) -> None:
+async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
+    browser_harness: _BrowserHarness, operations: tuple[str, ...]
+) -> None:
     harness, page = browser_harness, browser_harness.page
     await page.clock.install()
-    for operation in _UNANSWERED:
+    for operation in operations:
         try:
             _path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
             case = _DETAIL_MUTATION_CASES.get(operation)
@@ -161,6 +170,7 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(brow
             await _expect(page.locator("#detail-dialog")).to_be_visible(visible=answered)
             await _expect(page.locator("#detail-alert")).to_be_hidden()
             assert len(sent) == SEND_ATTEMPTS and len(set(sent)) == 1
+            await assert_screen_layout(page)
         except BaseException as error:
             error.add_note(f"操作: {operation}")
             raise

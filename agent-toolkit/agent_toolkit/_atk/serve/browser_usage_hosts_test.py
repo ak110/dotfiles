@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -437,6 +438,7 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
         row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
         await expect(section.locator("h3")).to_have_text("Claude")
         await expect(row.locator(".metric-percent")).to_have_text("46%")
+        await assert_screen_layout(page)
 
 
 @pytest.mark.parametrize("reading", ["local", "remote"])

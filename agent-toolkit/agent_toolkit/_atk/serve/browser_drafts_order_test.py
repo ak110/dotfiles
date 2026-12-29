@@ -22,6 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_connected,
     _wait_screen_requests_consumed,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -227,27 +228,30 @@ async def test_restored_field_blocks_the_reload_for_new_assets(screen_harness: _
     await _expect(field).to_have_value(value)
 
 
-@pytest.mark.cpu_limit(4.0, reason="7通りの追記位置と種別を同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.cpu_limit(2.5, reason="3〜4通りの追記位置と種別を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.parametrize("unsynced", [False, True], ids=["saved", "unsynced"])
+@pytest.mark.parametrize(
+    "cases",
+    [
+        ((True, "fill"), (True, "start"), (True, "middle"), (True, "end")),
+        ((False, "end"), (True, ""), (False, "")),
+    ],
+    ids=["answer-edits", "edit-and-unchanged"],
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_draft_during_attachment_read(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, unsynced: bool
+    browser_harness: _BrowserHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    unsynced: bool,
+    cases: tuple[tuple[bool, str], ...],
 ) -> None:
-    cases = (
-        (True, "fill"),
-        (True, "start"),
-        (True, "middle"),
-        (True, "end"),
-        (False, "end"),
-        (True, ""),
-        (False, ""),
-    )
     for reply, position in cases:
         shutil.rmtree(browser_harness.root / "attachments" / "target", ignore_errors=True)
         try:
             await _verify_draft_during_attachment_read(
                 browser_harness, monkeypatch, reply=reply, unsynced=unsynced, position=position
             )
+            await assert_screen_layout(browser_harness.page)
         except BaseException as error:
             error.add_note(f"reply={reply}, unsynced={unsynced}, position={position!r}")
             raise

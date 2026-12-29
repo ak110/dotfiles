@@ -6,7 +6,12 @@ import pytest
 
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import _browser_harness_fixture  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    _BrowserHarness,
+    _wait_connected,
+    assert_screen_layout,
+)
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
@@ -118,6 +123,7 @@ async def test_every_operation_treats_a_failure_the_same_way(browser_harness: _B
     for result in _RESPONSES:
         try:
             await _verify_operation_failure(harness, page, name, operation, result)
+            await assert_screen_layout(page)
         except BaseException as error:
             error.add_note(f"操作: {name}、失敗種別: {result}")
             raise
@@ -340,6 +346,7 @@ async def test_notice_and_stop_follow_the_latest_entry(browser_harness: _Browser
     for outcome in ("notified", "refused", "lost"):
         try:
             await _verify_notice_and_stop(harness, page, name, outcome)
+            await assert_screen_layout(page)
         except BaseException as error:
             error.add_note(f"操作: {name}、結果: {outcome}")
             raise

@@ -27,6 +27,7 @@ from agent_toolkit._testing.serve_browser_layout_support import (
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    assert_screen_layout,
     expect_saved,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -264,6 +265,7 @@ async def test_typing_and_saving_do_not_move_other_settings(
         save_after = await _relative_boxes(section, save)
         (before_box,), (after_box,) = save_before.values(), save_after.values()
         assert_unmoved({"保存ボタン": before_box}, {"保存ボタン": after_box}, context=f"{group}の保存ボタン（幅{width}）")
+        await assert_screen_layout(page)
 
 
 @pytest.mark.cpu_limit(

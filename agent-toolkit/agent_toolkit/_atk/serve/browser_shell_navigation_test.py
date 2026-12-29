@@ -22,6 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
     _open_filters,
     _wait_connected,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -388,6 +389,7 @@ async def test_direct_entry_names_the_current_screen(screen_harness: _ScreenHarn
                 await page.set_viewport_size({"width": width, "height": 844})
                 await expect(section.get_by_role("combobox", name="画面を切り替える")).to_have_value(screen)
                 assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+        await assert_screen_layout(page)
 
 
 @pytest.mark.parametrize(

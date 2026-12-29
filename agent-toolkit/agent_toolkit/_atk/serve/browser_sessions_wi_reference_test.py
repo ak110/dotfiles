@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import _show_all_even
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _isolate_screen_server,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -118,6 +119,7 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
     await _open_reference(page, link)
     await _open_reference_in_new_page(page, link)
     assert page.url == original_url
+    await assert_screen_layout(page)
 
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     detail_url = (

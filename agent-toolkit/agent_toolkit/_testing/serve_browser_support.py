@@ -652,6 +652,16 @@ class _Server:
         await _wait_for_server(self._port)
 
 
+async def assert_screen_layout(page: playwright.async_api.Page, *, extra_misused: tuple[str, ...] = ()) -> None:
+    misused, scattered, uneven = await page.evaluate(serve_layout_guard.END_OF_TEST_CHECKS_SCRIPT)
+    all_misused = [*extra_misused, *misused]
+    assert not all_misused, (
+        f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {sorted(set(all_misused))}"
+    )
+    assert not scattered, f"一組の中の間隔が、隣の組までの間隔より狭くない: {sorted(set(scattered))}"
+    assert not uneven, f"アイコンだけのボタンに、部品（app.cssのbutton-iconの説明）を使っていない: {sorted(set(uneven))}"
+
+
 @contextlib.asynccontextmanager
 async def _serve(
     app: Any,
@@ -668,8 +678,6 @@ async def _serve(
             context = await browser.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
             misused: list[str] = []
-            scattered: list[str] = []
-            uneven: list[str] = []
 
             def record_misused(found: list[str]) -> None:
                 misused.extend(found)
@@ -682,18 +690,9 @@ async def _serve(
             with screen_order.applied(app):
                 yield context, page, port
             for shown in context.pages:
-                found_misused, found_scattered, found_uneven = await shown.evaluate(
-                    serve_layout_guard.END_OF_TEST_CHECKS_SCRIPT
-                )
-                misused += found_misused
-                scattered += found_scattered
-                uneven += found_uneven
+                await assert_screen_layout(shown, extra_misused=tuple(misused))
             assert not misused, (
                 f"取り消せない操作に、危険の部品（app.cssのbutton-dangerの説明）を使っていない: {sorted(set(misused))}"
-            )
-            assert not scattered, f"一組の中の間隔が、隣の組までの間隔より狭くない: {sorted(set(scattered))}"
-            assert not uneven, (
-                f"アイコンだけのボタンに、部品（app.cssのbutton-iconの説明）を使っていない: {sorted(set(uneven))}"
             )
         finally:
             try:

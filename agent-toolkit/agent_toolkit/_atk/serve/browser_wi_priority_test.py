@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _open_detail_more_if_needed
@@ -264,3 +265,4 @@ async def test_repository_name_wraps_only_when_it_cannot_fit(browser_harness: _B
             assert (measured["lines"] == 1) is one_line, (chips, name, measured)
             assert not measured["overflow"] and measured["outside"] <= 0, (chips, name, measured)
             assert not measured["split"], (chips, name, measured)
+        await assert_screen_layout(page)

@@ -264,8 +264,8 @@ async def test_pressed_retry_shows_progress_while_disconnected(
 async def _wait_ready_again(page: playwright.async_api.Page, retry: playwright.async_api.Locator) -> int:
     elapsed = 0
     while await retry.get_attribute("aria-busy"):
-        await page.clock.run_for(500)
-        elapsed += 500
+        await page.clock.run_for(200)
+        elapsed += 200
     return elapsed
 
 

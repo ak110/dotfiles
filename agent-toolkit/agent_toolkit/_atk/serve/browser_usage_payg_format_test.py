@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -235,6 +236,7 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
     for case in cases:
         try:
             await _verify_unused_gemini_payg(screen_harness, page, case)
+            await assert_screen_layout(page)
         except BaseException as error:
             error.add_note(f"条件: {case}")
             raise

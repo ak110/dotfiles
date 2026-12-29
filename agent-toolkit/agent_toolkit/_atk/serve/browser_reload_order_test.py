@@ -22,6 +22,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
     _wait_connected,
     _wait_screen_requests_consumed,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -137,6 +138,7 @@ async def test_late_source_warning_does_not_move_the_records(screen_harness: _Sc
                 assert row is not None
                 assert search["y"] + search["height"] <= row["y"] + 1, (key, row)
                 assert row["y"] + row["height"] <= notice["y"] + 1, (key, row)
+            await assert_screen_layout(page)
 
 
 @routed_responses

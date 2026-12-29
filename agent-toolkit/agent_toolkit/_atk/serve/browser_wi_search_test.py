@@ -29,6 +29,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
     _wait_screen_requests_consumed,
     _wait_wi_initial_load,
+    assert_screen_layout,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -605,6 +606,7 @@ async def test_empty_list_button_hands_focus_to_search_when_rows_appear(
                 await expect(page.locator("#entry-list .entry-select")).to_have_count(1)
                 await expect(focused).to_be_hidden()
                 await expect(page.locator("#search-input")).to_be_focused()
+                await assert_screen_layout(page)
 
 
 @routed_responses
@@ -837,6 +839,7 @@ async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: 
         await playwright.async_api.expect(page.locator("#period-filter")).to_have_value("all")
         await playwright.async_api.expect(page.locator("#state-filter")).to_have_value(state)
         await playwright.async_api.expect(page.locator("#wi-effective-conditions")).not_to_contain_text("全期間")
+        await assert_screen_layout(page)
 
 
 _ROW_INDEX = "row => [...document.querySelectorAll('#entry-list .entry-select')].indexOf(row)"

@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
+    assert_screen_layout,
     expect_saved,
     press_when_ready,
 )
@@ -400,6 +401,7 @@ async def test_each_temporary_failure_stays_nearer_to_its_own_row(screen_harness
                 await item.get_by_role("button", name="一時指定を全解除").click()
                 await page.get_by_role("button", name="全解除する").click()
                 await check(4)
+                await assert_screen_layout(page)
 
 
 @pytest.mark.parametrize("group", ["temporary", "models"])
