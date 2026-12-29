@@ -49,7 +49,8 @@ def changed_lines(repositories: list[pathlib.Path], since: datetime.datetime) ->
             *refs,
             "--no-merges",
             "--numstat",
-            f"--since={since.isoformat()}",
+            "--since",
+            since.isoformat(),
             "--format=%x01%(trailers:key=WI,valueonly,separator=%x2C)%x02",
         )
         for commit in output.split("\x01")[1:]:
