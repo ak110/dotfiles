@@ -227,9 +227,15 @@ def _run_hook(
         next_action.report(str(exc), next_action="フックへ有効なJSON入力を渡して再実行してください。")
         return 1
     cwd = decoded.get("cwd") if isinstance(decoded, dict) else None
-    if arguments[2:3] == ["antigravity"] and isinstance(decoded, dict):
-        workspace = decoded.get("workspacePaths")
+    command = arguments[2] if len(arguments) > 2 else None
+    if command in {"session_end_cleanup", "session_activity"} and isinstance(decoded, dict):
+        # 検査後から子の起動までの間にもworktreeは消えうる。 pyfltr: allow-comment(判断の理由)
+        cwd = root.anchor
+    elif command == "antigravity" and isinstance(decoded, dict):
+        workspace = decoded.get("workspacePaths", [])
         cwd = next((value for value in workspace if isinstance(value, str)), None) if isinstance(workspace, list) else None
+        if workspace == []:
+            cwd = root.anchor
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
         next_action.report(
             "フックの作業ディレクトリが絶対パスではありません。",

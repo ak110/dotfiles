@@ -519,12 +519,12 @@ class _Route:
             )
             if delivered is None:
                 return WaitExit.BODY_FILE_UNWRITABLE
-            outcome = self.collect(ordered_ids, current_origins, transferred, lock_deadline)
-            if outcome is not None:
-                return outcome
             if delivered:
                 _LOG.info("wait_return reason=collected runner_count=%d", delivered)
                 return WaitExit.COLLECTED
+            outcome = self.collect(ordered_ids, current_origins, transferred, lock_deadline)
+            if outcome is not None:
+                return outcome
             now = time.monotonic()
             if self.announce_vacancy(now):
                 _LOG.info("wait_return reason=vacancy asker=%s", self.asker)

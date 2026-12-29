@@ -41,11 +41,13 @@ class Problem(NamedTuple):
     next_action: str
 
 
-def problem(name: str, text: str, worktree: pathlib.Path, base_branch: str) -> Problem | None:
+def problem(name: str, text: str, worktree: pathlib.Path, base_branch: str, *, landed: bool = False) -> Problem | None:
     data, body = frontmatter.parse_frontmatter(text) or ({}, "")
     branch = str(data.get("merge_branch", "")).strip()
     if branch.startswith("release/") or branch in shared_branches(worktree, base_branch, data.get("target_repo")):
         return Problem(f"{name}: merge_branchが共有ブランチ: {branch}", f"{name}の変更を、共有しないブランチに移してから渡す")
+    if landed:
+        return None
     if user_comment.has_user_comment(text):
         return Problem(
             f"{name}: ユーザーコメントがある",

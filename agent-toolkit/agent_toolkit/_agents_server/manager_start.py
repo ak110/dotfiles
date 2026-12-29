@@ -307,8 +307,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
 
         for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
             pass_excluded = metered_excluded if payg_mode == "only" else regular_excluded
-            if payg_mode == "all":
-                pass_excluded.update(recorded)
             mode = "exclude" if payg_mode == "recorded" else payg_mode
             async for candidate_index, original, candidate, scope in models.attempts(
                 pass_candidates, mode, excluded, pass_excluded, self._backend

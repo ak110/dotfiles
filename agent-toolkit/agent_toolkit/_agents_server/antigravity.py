@@ -159,16 +159,16 @@ class AntigravityManager(CliTurnManager):
             digest = hashlib.sha256(rules.encode()).hexdigest()
             system = f"{self.system_prompt(launch_kind)}\n\n{rules}" if conversation_id is None else ""
             api_key = process in self._api_key_processes
-            self._api_key_processes.discard(process)
             name = await acp.open(cwd, conversation_id, system, model, effort, api_key=api_key)
-            self._acp[name] = acp
             if conversation_id is not None and self._rules.get(name) != digest:
                 prompt = f"{rules}\n\n{prompt}" if rules else prompt
-            self._rules[name] = digest
             yield {"method": "session/ready", "params": {"sessionId": name}}
+            self._acp[name] = acp
             async for event in acp.prompt(prompt):
+                self._rules[name] = digest
                 yield event
         finally:
+            self._api_key_processes.discard(process)
             if self._acp.get(acp.session_id) is acp:
                 self._acp.pop(acp.session_id, None)
             self._new_text.discard(acp.session_id)
@@ -178,7 +178,7 @@ class AntigravityManager(CliTurnManager):
     def use_api_key(self, process: asyncio.subprocess.Process) -> None:
         self._api_key_processes.add(process)
 
-    async def interrupt(self, session: SessionState) -> None:
+    async def _interrupt_locked(self, session: SessionState) -> None:
         if session.terminal:
             return
         session.interrupt_requested = True
@@ -186,7 +186,7 @@ class AntigravityManager(CliTurnManager):
         session.touch()
         try:
             if (acp := self._acp.get(session.session_id)) is None:
-                await super().interrupt(session)
+                await super()._interrupt_locked(session)
             else:
                 await acp.cancel()
         except BaseException as error:

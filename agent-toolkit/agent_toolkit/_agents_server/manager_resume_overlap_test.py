@@ -7,7 +7,7 @@ from typing import Any, override
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import resume_waits, state, turn_state
+from agent_toolkit._agents_server import resume_waits, state, state_publication, turn_state
 from agent_toolkit._testing.agents_server_support import FakeBackend, _install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -176,6 +176,36 @@ async def test_a_message_sent_while_an_automatic_resume_opens_the_turn_reaches_t
         assert (await sending)["delivery"] == "steered"
         await resuming
         assert session.status == "running" and session.turn_seq == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("superseded", [False, True])
+async def test_failed_effort_resume_publishes_only_its_own_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, superseded: bool
+) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        session, backend = _waiting(manager, tmp_path, "effort")
+        ended: list[str] = []
+
+        def record(current: state.SessionState) -> None:
+            if current is session:
+                ended.append(current.status)
+
+        async def fail(current: state.SessionState, _prompt: str) -> dict[str, Any]:
+            if superseded:
+                state.begin_reply(current)
+            return {"delivery": "reply_failed"}
+
+        monkeypatch.setattr(backend, "send_message", fail)
+        state_publication.add_terminal_listener(record)
+        try:
+            await manager._process_auto_resume()
+        finally:
+            state_publication.remove_terminal_listener(record)
+        if superseded:
+            assert not ended and session.status == "running" and session.error is None
+        else:
+            assert ended == ["failed"] and session.error["message"]
 
 
 @pytest.mark.asyncio

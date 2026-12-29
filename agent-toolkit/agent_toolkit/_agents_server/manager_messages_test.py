@@ -520,6 +520,7 @@ async def test_send_message_timeout_after_delivery_returns_confirmed_outcome(
             )
         assert response["delivery"] == "steered" and backend.send_calls == 1
         assert response["warnings"][0]["scope"] == "post-delivery"
+        assert predecessor.followup_prompts == ("継続",)
 
 
 @pytest.mark.asyncio
