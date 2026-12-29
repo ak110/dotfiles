@@ -174,6 +174,34 @@ def test_same_item_after_interruption_is_named(interrupted: Path, capsys: pytest
     assert not git_output(interrupted, "status", "--porcelain")
 
 
+@pytest.mark.parametrize("committed", [False, True])
+def test_interrupted_save_warns_about_broken_ledger(notes: Path, committed: bool, capsys: pytest.CaptureFixture[str]) -> None:
+    ledger = wi_archive.ledger_path(notes, "202601")
+    original = ledger.read_bytes()
+    ledger.write_bytes(b"[]")
+    if committed:
+        commit_all(notes, "破損した台帳")
+        ledger.write_bytes(original)
+    head = git_output(notes, "rev-parse", "HEAD")
+    with sync.repo_lock(notes):
+        restore.save_interrupted(notes)
+    warning = capsys.readouterr().err
+    target = "HEAD:wi-archive/202601.json" if committed else str(ledger)
+    assert "警告: " in warning and target in warning and "形式が不正" in warning
+    assert "次の操作: " in warning and "Git履歴" in warning
+    assert git_output(notes, "rev-parse", "HEAD") == head
+    assert ledger.read_bytes() == (original if committed else b"[]")
+
+
+def test_external_commit_warns_when_duplicate_check_fails(notes: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    ledger = wi_archive.ledger_path(notes, "202601")
+    ledger.write_bytes(b"[]")
+    assert targets.commit_entries(notes).changed
+    warning = capsys.readouterr().err
+    assert "警告: " in warning and str(ledger) in warning and "形式が不正" in warning
+    assert "次の操作: " in warning and "Git履歴" in warning
+
+
 def test_unrelated_edit_is_not_saved_by_an_operation(notes: Path) -> None:
     other = notes / "2026/01/20260101-120000-003.md"
     other.write_text(_TEXT, encoding="utf-8")

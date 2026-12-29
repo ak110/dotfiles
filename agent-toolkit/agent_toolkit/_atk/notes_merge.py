@@ -272,18 +272,24 @@ class _Merge:
         if self._report is None:
             return
         if attachment is not None:
-            self._keep_copy(attachment["stem"], local.oid, attachment["name"])
+            copy = self._keep_copy(attachment["stem"], local.oid, attachment["name"])
+            self._report.displaced[path] = (
+                f"写し「{copy}」と「{path}」を比べ、必要な内容を元の添付に反映してから、"
+                f"`atk wi detach {attachment['stem']}.md <写しの名前>`で写しだけを外す"
+            )
         else:
             copy = f"{OTHER_COPIES}/{local.oid[:12]}/{path}"
             self._result[copy] = local
             self._report.others.append(f"{path}（写し: {copy}）")
             self._report.displaced[path] = OTHER_COPIES_ACTION
 
-    def _keep_copy(self, stem: str, oid: str, name: str | None = None) -> None:
+    def _keep_copy(self, stem: str, oid: str, name: str | None = None) -> str:
         assert self._report is not None
         path = conflict_copy.copy_path(stem, oid, name)
         self._result[path] = Blob(_FILE, oid)
-        self._report.copies.setdefault(f"{stem}.md", []).append(path.rsplit("/", 1)[-1])
+        filename = path.rsplit("/", 1)[-1]
+        self._report.copies.setdefault(f"{stem}.md", []).append(filename)
+        return filename
 
 
 def _month(path: str) -> str | None:

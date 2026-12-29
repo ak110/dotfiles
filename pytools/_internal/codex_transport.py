@@ -12,7 +12,7 @@ import psutil
 from agent_toolkit._common import async_operations, process_identity, process_tree
 from pydantic import BaseModel, ConfigDict, model_validator
 from wsproto import ConnectionType, WSConnection
-from wsproto.events import AcceptConnection, CloseConnection, Ping, RejectConnection, Request, TextMessage
+from wsproto.events import AcceptConnection, CloseConnection, Ping, Pong, RejectConnection, Request, TextMessage
 
 type RpcMessage = dict[str, Any]
 
@@ -40,10 +40,22 @@ class RpcChannel:
         self._messages: deque[RpcMessage] = deque()
         self._fragments: list[str] = []
         self._closed = False
+        self._sending = asyncio.Lock()
 
     async def send(self, value: RpcMessage) -> None:
-        self.writer.write(self.codec.send(TextMessage(data=json.dumps(value, ensure_ascii=False))))
-        await self.writer.drain()
+        await self._send_frame(TextMessage(data=json.dumps(value, ensure_ascii=False)))
+
+    async def _send_frame(self, frame: TextMessage | CloseConnection | Pong) -> None:
+        async with self._sending:
+            if self._closed and not isinstance(frame, CloseConnection):
+                raise ConnectionError("CodexのWebSocket接続が終了した")
+            self.writer.write(self.codec.send(frame))
+            await self.writer.drain()
+
+    async def stop_sending(self) -> None:
+        self._closed = True
+        async with self._sending:
+            self.writer.close()
 
     async def receive(self) -> RpcMessage:
         while not self._messages:
@@ -51,18 +63,17 @@ class RpcChannel:
                 raise EOFError("CodexのWebSocket接続が終了した")
             data = await self.reader.read(65536)
             if not data:
+                self._closed = True
                 raise EOFError("CodexのIPC接続が終了した")
             self.codec.receive_data(data)
             for event in self.codec.events():
                 if isinstance(event, CloseConnection):
                     self._closed = True
                     with contextlib.suppress(ConnectionError):
-                        self.writer.write(self.codec.send(event.response()))
-                        await self.writer.drain()
+                        await self._send_frame(event.response())
                     break
                 if isinstance(event, Ping):
-                    self.writer.write(self.codec.send(event.response()))
-                    await self.writer.drain()
+                    await self._send_frame(event.response())
                 if isinstance(event, TextMessage):
                     self._fragments.append(event.data)
                     if event.message_finished:
@@ -148,7 +159,12 @@ async def native_proxy(binary: str, environment: Mapping[str, str], *, timeout: 
             await process.wait()
             diagnostic = (await stderr).decode("utf-8", errors="replace").strip()
             raise ConnectionError(f"Codexの制御用プロキシへ接続できない: {diagnostic or process.returncode}") from error
-        yield channel
+        try:
+            yield channel
+        finally:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(timeout):
+                    await channel.stop_sending()
     finally:
         await async_operations.finish_task(asyncio.create_task(_reclaim_proxy(process, identity, stderr)))
 

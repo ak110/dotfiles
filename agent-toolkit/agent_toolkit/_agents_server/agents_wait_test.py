@@ -19,6 +19,7 @@ from agent_toolkit._testing.agents_wait_support import _running_body, _wait_for_
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.output_policy_support import assert_output_policy
+from agent_toolkit._testing.runner_support import add_child
 
 
 @pytest.mark.parametrize("agent", [False, True], ids=["human", "agent"])
@@ -352,6 +353,22 @@ def test_agents_wait_uses_explicit_root_without_environment(
 
     response = json.loads(capsys.readouterr().out)
     assert (response["status"], response["session_id"]) == ("completed", "session-1")
+
+
+def test_wait_keeps_runner_result_when_legacy_result_is_unreadable(
+    wait_environment: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_child("a2-completed", None, status="completed", label="調査")
+    wait_environment.mkdir(parents=True)
+    (wait_environment / "session-2.json").write_text("{不正なJSON", encoding="utf-8")
+
+    assert agents_wait.wait_for_result() == 0
+    captured = capsys.readouterr()
+    assert not captured.err
+    row = json.loads(captured.out)
+    assert (row["session_id"], row["agent_message"]) == ("a2-completed", "結果")
+    assert agents_wait.wait_for_result() == 6
+    assert not capsys.readouterr().out
 
 
 def test_agents_wait_delivers_collected_results_before_reporting_read_failure(

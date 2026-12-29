@@ -9,6 +9,13 @@ from agent_toolkit._common import record_rows
 from agent_toolkit._common.json_lines import split_lines
 
 
+def _acp_usage(entry: dict[str, Any]) -> dict[str, Any] | None:
+    match entry:
+        case {"jsonrpc": "2.0", "result": {"stopReason": str(), "usage": dict() as usage}}:
+            return usage if "inputTokens" in usage or "outputTokens" in usage else None
+    return None
+
+
 def is_agy_entry(entry: dict[str, Any]) -> bool:
     return (
         "_agy_original" in entry
@@ -17,6 +24,7 @@ def is_agy_entry(entry: dict[str, Any]) -> bool:
         or entry.get("event") in {"init", "step_update", "result"}
         or entry.get("method") == "session/update"
         and entry.get("jsonrpc") == "2.0"
+        or _acp_usage(entry) is not None
         or entry.get("type") == "agent_toolkit_input"
         and entry.get("engine") == "agy"
     )
@@ -195,6 +203,8 @@ def _normalize_acp_entry(entry: dict[str, Any], index: int) -> dict[str, Any] | 
                 role = "assistant"
             case "agent_thought_chunk":
                 role, kind = "assistant", "thinking"
+            case "tool_call" | "tool_call_update":
+                return _acp_tool(entry, index, update)
             case "user_message_chunk":
                 return None
             case _:
@@ -203,12 +213,45 @@ def _normalize_acp_entry(entry: dict[str, Any], index: int) -> dict[str, Any] | 
         content = raw.get("text") if isinstance(raw, dict) and raw.get("type") == "text" else None
     if not isinstance(content, str) or not content:
         return None
+    return _acp_message(entry, index, role, [{"type": kind, kind: content}])
+
+
+def _acp_tool(entry: dict[str, Any], index: int, update: dict[str, Any]) -> dict[str, Any] | None:
+    call_id = update.get("toolCallId")
+    if not isinstance(call_id, str) or not call_id:
+        return None
+    blocks: list[dict[str, Any]] = []
+    if update["sessionUpdate"] == "tool_call":
+        args = update.get("rawInput", update.get("args"))
+        name = update.get("name") or update.get("title") or update.get("kind")
+        blocks.append({"type": "tool_use", "id": call_id, "name": name, "input": args})
+    if update.get("status") in ("completed", "failed"):
+        output = update.get("rawOutput")
+        if output is None:
+            output = [item["content"] for item in update.get("content") or [] if isinstance(item, dict) and "content" in item]
+        elif not isinstance(output, str):
+            output = json.dumps(output, ensure_ascii=False)
+        blocks.append(
+            {
+                "type": "tool_result",
+                "tool_use_id": call_id,
+                "content": output,
+                "is_error": update["status"] == "failed",
+            }
+        )
+    if not blocks:
+        return None
+    role = "assistant" if blocks[0]["type"] == "tool_use" else "user"
+    return _acp_message(entry, index, role, blocks)
+
+
+def _acp_message(entry: dict[str, Any], index: int, role: str, blocks: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "_agy_original": entry,
         "timestamp": entry.get("timestamp"),
         **_position(entry),
         "type": role,
-        "message": {"id": f"agy-{index}", "role": role, "content": [{"type": kind, kind: content}]},
+        "message": {"id": f"agy-{index}", "role": role, "content": blocks},
     }
 
 
@@ -295,10 +338,19 @@ def _result_mapping(value: Any) -> dict[str, Any] | None:
 
 def usage_tokens(entry: dict[str, Any]) -> dict[str, int] | None:
     entry = entry.get("_agy_original", entry)
-    body = entry.get("step_update", entry)
-    if not isinstance(body, dict) or body.get("type", body.get("step_type")) not in {"PLANNER_RESPONSE", "agent_response"}:
-        return None
-    usage = body.get("usage", body)
+    acp = _acp_usage(entry)
+    if acp is not None:
+        usage = {
+            "input_tokens": acp.get("inputTokens"),
+            "output_tokens": acp.get("outputTokens"),
+            "cache_read_tokens": acp.get("cachedReadTokens"),
+            "cache_write_tokens": acp.get("cachedWriteTokens"),
+        }
+    else:
+        body = entry.get("step_update", entry)
+        if not isinstance(body, dict) or body.get("type", body.get("step_type")) not in {"PLANNER_RESPONSE", "agent_response"}:
+            return None
+        usage = body.get("usage", body)
     if not isinstance(usage, dict) or not any(key in usage for key in ("input_tokens", "output_tokens")):
         return None
 
@@ -309,6 +361,6 @@ def usage_tokens(entry: dict[str, Any]) -> dict[str, int] | None:
     return {
         "input_tokens": number("input_tokens"),
         "output_tokens": number("output_tokens"),
-        "cache_creation_input_tokens": 0,
+        "cache_creation_input_tokens": number("cache_write_tokens"),
         "cache_read_input_tokens": number("cache_read_tokens"),
     }

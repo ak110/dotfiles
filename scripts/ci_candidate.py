@@ -641,8 +641,11 @@ def verify(
                 f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、プッシュしなかった。{action}"
             )
             return wait_ci.EXIT_TIMEOUT
-        if share and (code := _rerun_failed(repository, prefix, candidate, timeout)) is not None:
-            return code
+        if share:
+            started = time.monotonic()
+            if (code := _rerun_failed(repository, prefix, candidate, timeout)) is not None:
+                return code
+            timeout -= time.monotonic() - started
         if timeout <= 0:
             return wait_ci.EXIT_TIMEOUT
         baseline.parent.mkdir(parents=True, exist_ok=True)
@@ -665,6 +668,7 @@ def verify(
         f"残りのジョブは同じ候補を再プッシュせず、`gh run list --commit {candidate}`で既存のrunを特定し、"
         "`gh run view <run-id>`で確認する"
     ):
+        started = time.monotonic()
         code = wait_ci.main([*wait, *common])
     if code == wait_ci.EXIT_TIMEOUT:
         print(f"ci-candidate: CIは実行中。{branch} を残したので、同じ引数で再実行すると同じrunの待機を再開する。")
@@ -687,7 +691,17 @@ def verify(
     baseline.unlink(missing_ok=True)
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へプッシュして確かめる。", flush=True)
-        return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
+        timeout -= time.monotonic() - started
+        if timeout <= 0:
+            return wait_ci.EXIT_TIMEOUT
+        return verify(
+            base,
+            prefix=prefix,
+            timeout=timeout,
+            share=False,
+            local_check=local_check,
+            check_previous_failures=check_previous_failures,
+        )
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)

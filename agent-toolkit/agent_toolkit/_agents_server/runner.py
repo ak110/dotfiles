@@ -423,15 +423,20 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
 def _record_failure(connection: sqlite3.Connection, agent_id: str, runner: Runner | None, error: Exception) -> None:
     agent = agents_db.agent(connection, agent_id)
     assert agent is not None
-    if not agents_db.has_work(connection, agent):
-        return
-    failures = agent["fail_count"] + 1
-    if failures >= MAX_FAILURES:
+    if agents_db.has_work(connection, agent):
+        failures = agent["fail_count"] + 1
+        if failures < MAX_FAILURES:
+            agents_db.update(connection, agent_id, fail_count=failures, retry_at=_retry_at(failures))
+            return
         (runner or Runner(connection, agent, agent["run_id"])).fail(
             f"担当のプロセスが続けて{failures}回失敗した: {type(error).__name__}: {error}"
         )
-        return
-    agents_db.update(connection, agent_id, fail_count=failures, retry_at=_retry_at(failures))
+    if (runner is not None and runner.engine_stopped) or not stop_leftovers(agent["run_id"]):
+        agents_db.end_run(connection, agent_id)
+    else:
+        # 残りを止める印をクラッシュと区別し、追送・交代が書いた直接起動の猶予は保つ。 pyfltr: allow-comment(判断の理由)
+        with agents_db.transaction(connection):
+            connection.execute("UPDATE agents SET retry_at=? WHERE id=? AND retry_at IS NULL", (time.time(), agent_id))
 
 
 def main() -> int:

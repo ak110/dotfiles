@@ -411,6 +411,31 @@ def test_refused_push_is_retried_with_the_same_candidate(queue: _Queue, monkeypa
     assert queue.land(branch)[0] == 0
 
 
+@pytest.mark.parametrize("branch", ["main", "stable", "release/test"])
+def test_landed_shared_branch_is_neither_adopted_nor_deleted(
+    queue: _Queue, monkeypatch: pytest.MonkeyPatch, branch: str
+) -> None:
+    wi, _, head = queue.add("protected", {"a": "1"})
+    queue.git("push", "origin", f"{head}:refs/heads/main")
+    if branch != "main":
+        queue.git("push", "origin", f"{head}:refs/heads/{branch}")
+
+    def change(data: dict[str, Any], body: str) -> str:
+        data["merge_branch"] = branch
+        return body
+
+    _edit_elsewhere(queue.flow, wi, change)
+    settings = config_repositories.BranchSettings(("main", "stable"), "main", {})
+    monkeypatch.setattr(branches, "registry", lambda: {"github.com/test/repo": settings})
+    deleted = []
+    monkeypatch.setattr(lane_merge_queue, "_delete_branch", lambda _tree, item: deleted.append(item["branch"]))
+    code, _, _ = queue.land(branch)
+    assert deleted == []
+    assert code == 2 and queue.wi(wi)[0]["state"] == "inbox"
+    listed = queue.listed()
+    assert not listed["entries"] and "共有ブランチ" in listed["unfit"][0]["reason"]
+
+
 def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
     candidate = queue.merge(first[2], second[2])
@@ -429,6 +454,7 @@ def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatc
     assert code == 0, err
     assert json.loads(out)["pushed"] is False and queue.tip() == candidate
     assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
+    assert not queue.git("ls-remote", "--refs", "origin", "refs/heads/handoff/*")
 
 
 def test_reopened_change_is_not_adopted_again(queue: _Queue) -> None:
