@@ -17,7 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_connected,
     _wait_screen_requests_consumed,
-    assert_screen_layout,
+    looped_case,
 )
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -60,15 +60,8 @@ async def test_input_started_after_a_lost_response_stays_open_when_an_update_arr
         ("confirm", "edit", "adopted"),
     )
     for operation, typed, state in cases:
-        try:
+        async with looped_case(page, f"操作: {operation}、入力: {typed}、状態: {state}", clear_storage=True):
             await _verify_input_started_after_lost_response(harness, page, operation, typed, state)
-            await assert_screen_layout(page)
-        except BaseException as error:
-            error.add_note(f"操作: {operation}、入力: {typed}、状態: {state}")
-            raise
-        finally:
-            await page.unroute_all(behavior="ignoreErrors")
-            await page.evaluate("localStorage.clear()")
 
 
 async def _verify_input_started_after_lost_response(
@@ -160,7 +153,7 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
     harness, page = browser_harness, browser_harness.page
     await page.clock.install()
     for operation in operations:
-        try:
+        async with looped_case(page, f"操作: {operation}", clear_storage=True, leave_page=True):
             _path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
             case = _DETAIL_MUTATION_CASES.get(operation)
             done = case.message if case else {"confirm": "確認済みにしました", "priority": "highにしました"}[operation]
@@ -170,14 +163,6 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
             await _expect(page.locator("#detail-dialog")).to_be_visible(visible=answered)
             await _expect(page.locator("#detail-alert")).to_be_hidden()
             assert len(sent) == SEND_ATTEMPTS and len(set(sent)) == 1
-            await assert_screen_layout(page)
-        except BaseException as error:
-            error.add_note(f"操作: {operation}")
-            raise
-        finally:
-            await page.unroute_all(behavior="ignoreErrors")
-            await page.evaluate("localStorage.clear()")
-            await page.goto("about:blank")
 
 
 @routed_responses

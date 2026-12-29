@@ -30,6 +30,7 @@ EXHAUSTIVE_LOCK_DIRNAME = "unshared-pytest"
 pyfltr: allow-comment(判断の理由)
 """
 LAUNCH_ENV = "AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH"
+EXHAUSTIVE_PARALLEL_ENV = "AGENT_TOOLKIT_EXHAUSTIVE_PYTEST_PARALLEL"
 
 _DURATIONS = pathlib.Path(__file__).parents[1] / "_testing" / "test_durations.json"
 # プラグインを外すだけの`-p no:<plugin>`は対象に含める。
@@ -192,6 +193,10 @@ def ancestor_slot_directory() -> pathlib.Path | None:
 
 def take_launch_mark() -> bool:
     return os.environ.pop(LAUNCH_ENV, None) == "1"
+
+
+def take_exhaustive_parallel_mark() -> bool:
+    return os.environ.pop(EXHAUSTIVE_PARALLEL_ENV, None) == "1"
 
 
 def uses_short_slot(short: bool) -> bool:

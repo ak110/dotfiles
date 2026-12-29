@@ -663,6 +663,24 @@ async def assert_screen_layout(page: playwright.async_api.Page, *, extra_misused
 
 
 @contextlib.asynccontextmanager
+async def looped_case(
+    page: playwright.async_api.Page, label: str, *, clear_storage: bool = False, leave_page: bool = False
+) -> AsyncGenerator[None]:
+    try:
+        yield
+        await assert_screen_layout(page)
+    except BaseException as error:
+        error.add_note(f"失敗した条件: {label}")
+        raise
+    finally:
+        await page.unroute_all(behavior="ignoreErrors")
+        if clear_storage:
+            await page.evaluate("localStorage.clear()")
+        if leave_page:
+            await page.goto("about:blank")
+
+
+@contextlib.asynccontextmanager
 async def _serve(
     app: Any,
     browser: playwright.async_api.Browser,
