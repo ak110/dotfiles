@@ -1,6 +1,6 @@
 import {setBusy} from "./common.js";
 import {answerInputChanged} from "./wi_detail_inputs.js";
-import {byId, pendingDetailButton, wiState} from "./wi_state.js";
+import {byId, pendingDetailButton, preparingDetailMutation, wiState} from "./wi_state.js";
 import {renderWaitingNavigation} from "./wi_waiting.js";
 
 const DETAIL_ACTION_IDS = [
@@ -10,6 +10,8 @@ const DETAIL_ACTION_IDS = [
   'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button',
   'confirm-adopt-button', 'confirm-reject-button', 'settings-button'
 ];
+// 添付を読む間に書いた続きは、次の下書きに残すため受け付ける。 pyfltr: allow-comment(判断の理由)
+const OPEN_WHILE_PREPARING = 'textarea, .attachment-list button, [id$="-attachment-button"], [id$="-attachment-input"]';
 let busyButton;
 
 export const savedDestination = entry => entry?.target_repo_id || entry?.target_repo || '';
@@ -33,6 +35,7 @@ export function chooseSetting({target}) {
 
 export function syncDetailMutationAvailability() {
   const pending = pendingDetailButton();
+  const preparing = preparingDetailMutation();
   if (busyButton !== pending) {
     if (busyButton) setBusy(busyButton, false);
     if (pending) setBusy(pending, true);
@@ -41,7 +44,8 @@ export function syncDetailMutationAvailability() {
   for (const container of [byId('detail-shell'), byId('delete-form')]) {
     container.setAttribute('aria-busy', String(pending !== undefined));
     for (const control of container.querySelectorAll('input, select, textarea, button')) {
-      if (!control.classList.contains('dialog-close')) control.disabled = pending !== undefined && control !== pending;
+      if (control.classList.contains('dialog-close')) continue;
+      control.disabled = pending !== undefined && control !== pending && !(preparing && control.matches(OPEN_WHILE_PREPARING));
     }
   }
   for (const id of pending ? [] : DETAIL_ACTION_IDS) {

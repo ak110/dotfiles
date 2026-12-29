@@ -210,7 +210,7 @@ function showTab(name) {
   }
   showLogState();
   scroller.scrollTop = tabTops[name];
-  if (name === "intervene") void showGlatasks();
+  if (name === "intervene") showGlatasks();
   if (name === "log") {
     keepTail();
     loadOlderNearTop();

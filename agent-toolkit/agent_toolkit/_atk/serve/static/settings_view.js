@@ -1,4 +1,4 @@
-import {appIcon, keepEqualNodes, placeNodes, setBusy, setText, valueLabel} from "./common.js";
+import {appIcon, keepEqualNodes, markEdited, placeNodes, setBusy, setText, valueLabel} from "./common.js";
 import {draftInField, forgetDraft, moveDraft, restoreValues} from "./drafts.js";
 import {nameResult, resultElement, resultTextId, writeResult} from "./operation.js";
 import {createOverrideSections} from "./settings_overrides.js";
@@ -559,13 +559,20 @@ export function createSettingsView({content, navigation, actions}) {
     for (const [host, {inputs: [input], draftKey}] of drafts) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
       if (!row?.inputs.length || rowDirty(row)) continue;
+      offerRowDraft(row);
       row.inputs[0].value = input.value;
+      // ここで保存すると、まだ見せていない移動先の書きかけを置き換える。 pyfltr: allow-comment(判断の理由)
+      if (rowOffersDraft(row)) {
+        row.typedDraft = draftKey;
+        markEdited(row.inputs[0]);
+        continue;
+      }
       row.inputs[0].dispatchEvent(new Event("input", {bubbles: true}));
       forgetDraft(draftKey);
     }
     for (const [host, draftKey] of offered) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
-      if (!row?.inputs.length || rowDirty(row) || row.offered) continue;
+      if (!row?.inputs.length || rowDirty(row)) continue;
       moveDraft(draftKey, row.draftKey);
       offerRowDraft(row);
     }

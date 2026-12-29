@@ -110,14 +110,15 @@ function sweep() {
 sweep();
 
 export function moveDraft(from, to) {
+  let raw;
   try {
-    const raw = localStorage.getItem(PREFIX + from);
-    if (raw === null) return;
+    raw = localStorage.getItem(PREFIX + from);
+    if (raw === null || localStorage.getItem(PREFIX + to) !== null) return;
     localStorage.setItem(PREFIX + to, raw);
   } catch {
     return;
   }
-  forgetDraft(from);
+  forgetDraft(from, raw);
 }
 
 export function createDraftOffer(before, restore) {

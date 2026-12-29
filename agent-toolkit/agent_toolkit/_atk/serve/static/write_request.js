@@ -123,18 +123,19 @@ function startWrite(url, body, context) {
   return {...write, target, resent: false};
 }
 
-function forgetWrite({id, target}) {
+export function forgetWrite({id, target}) {
   if (pageWrites.get(target)?.id === id) pageWrites.delete(target);
   if (readUnanswered()[target]?.id === id) changeUnanswered(target);
 }
 
-// 送った書き込みの答えだけを尋ねる。サーバーに控えがなければ`null`を返し、書き込みは実行させない。 pyfltr: allow-comment(判断の理由)
+// 送った書き込みの答えだけを尋ねる。サーバーに控えがなければ`null`を返し、書き込みは実行させない。
+// 控えは、答えを使う側が消す。使われなかった答えの控えを消すと、同じ操作の押し直しが別の書き込みになる。
+// pyfltr: allow-comment(判断の理由)
 export async function askWrite(write) {
   const response = await fetchWithin(RESEND_TIMEOUT_MS, `${BASE_PATH}/api/write-answers/${write.id}`, {});
   const kept = response.headers.get("X-Atk-Write-Answer");
   if (kept === "none") return null;
   if (kept !== "kept") throw new Error(`HTTP ${response.status}`);
-  forgetWrite(write);
   return response;
 }
 
