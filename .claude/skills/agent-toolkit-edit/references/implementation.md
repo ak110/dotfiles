@@ -7,8 +7,7 @@
 配布するプラグインで新しいCLI、コマンド、ラッパースクリプトを公開するときは、エンドユーザーの環境で起動できるまでの導入手順をWIの`## 反映内容と反映先`に書く。
 対象は、インストールスクリプト、post-applyの処理、PATHの通し方、bash補完の登録、Windows用のペアファイルの作成である。
 対象の環境は`docs/development/architecture.md`「対象環境とスクリプトの配置」にある。
-プラグインの`bin/`の実際の配置先はバージョン付きのキャッシュディレクトリになる。
-dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパスの構造を意識せずに実行できるようにする。
+プラグインの`bin/`はバージョン付きのキャッシュディレクトリへ置かれるため、dotfilesでは`.bashrc`のPATHの追加で起動できるようにする。
 
 ## atkの実行結果出力
 
@@ -23,7 +22,6 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 - 画面とコマンドに判定や件数を出す時は、動作を決める関数の結果を表示し、同じ条件を表示の側で計算しない。
 
 - 表記揺れによる機械判定の誤動作を防ぐため、`atk`のサブコマンド出力は接頭辞文字列を直接書かず`agent-toolkit/agent_toolkit/_atk/outcome.py`の接頭辞と区分を使う（未登録は`atk_help_test.py`が検出する）。
-- 機械消費側のノイズを防ぐため、出力する行は実行結果・失敗と警告の詳細・次の操作に限定し、装飾文は出さない。
 - 末端のサブコマンドの登録か区分を変えたときは、子プロセスの標準出力が成功のメッセージより先に出る場合も含め、結果の行が区分に応じた出力先と順序に従うことをテストで確かめる。
 - 設計の目的と見送った代替案は`docs/development/design-cli.md`「結果行と出力に含める情報」にある。
 
@@ -58,18 +56,8 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 検証結果のファイル（`agent-toolkit:exec-review/SKILL.md`「検証結果の書き方」）と`実行レビュー`の判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
 設定は`agent-basics:design-standards/references/data-contracts.md`「エンドユーザー接点と公開インターフェース」に従う。
 WIのfrontmatterは履歴保持・オフライン参照・外部契約など保存の必要性と保持期間・移行要否を確かめ、二重管理の不整合を防ぐため元の情報源から再計算できるだけの項目は設けない。
-既存の読取契約が同値の保存を求める場合は不整合防止のため元の情報源と値が一致するかを確かめ、異なる値を通さない。
-
-消費箇所と理由がそろうことは次の試験で調べる。
+既存の読取契約が同値の保存を求める場合は、元の情報源と値が一致するかを確かめ、異なる値を通さない。
 レビューでは記載の有無で必要とみなさず、既存値を使う案と比べる。
-
-- 設定キー: `agent-toolkit/agent_toolkit/_atk/setting_key_inventory_invariant_test.py`
-- WIのfrontmatter: `agent-toolkit/agent_toolkit/_atk/wi/frontmatter_key_inventory_invariant_test.py`
-
-| 対象 | 設けない例 | 必要な例 |
-| --- | --- | --- |
-| 設定キー | 既存の`agents_concurrency`と異なる選択を生まない別名を足す。 | `agents_concurrency`はユーザーが端末の処理能力に合わせて同時起動数を変える。 |
-| WIのfrontmatter | `priority`から読める緊急かどうかを別の真偽値として保存する。 | `cooldown_until`は再起動後も着手を待つ期限を読むために保存する。 |
 
 ## 起動と依存の準備
 
@@ -92,21 +80,16 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
   SSH接続先で動く`atk_serve_*_remote_helper.py`だけはプロジェクト環境なしで単独起動するためPEP 723宣言を保つ。
 - 仮想環境の二重生成を防ぐため、`agent-toolkit/`の実行依存は`scripts/launch.py`冒頭のPEP 723メタデータへ一元化し、`agent-toolkit/`直下には`pyproject.toml`と`uv.lock`を作らない。
   変えたら`uv lock --script agent-toolkit/scripts/launch.py`で`launch.py.lock`を更新し、リポジトリ直下の`pyproject.toml`の`[project] dependencies`へ同じ表記で含める。
-  整合は`agent_toolkit_dependencies_invariant_test.py`が確かめる。
   配布先でのModuleNotFoundErrorを防ぐため、開発用依存は直下の`[dependency-groups] dev`だけに持たせてagent_toolkitの本番コードからはインポートしない（`scripts/check_script_imports.py`が検出する）。
 
 ## 常駐CLIと自動起動の判定入力
 
-常駐のCLI（`atk wi process-loop`など）の待機と期限、フックからの自動起動、外部の返却の受理を実装・変更するときは、局所の処理の成立と、呼び出し元の目的の成立を分けて判定する。
-既存の待機・起動・受理の処理で欠陥を検出して復旧できるかを次の観点で調べる。
-足りない場合だけ、監視や履歴の追加による効果と運用費を比べる。
+常駐のCLI（`atk wi process-loop`など）の待機と期限、フックからの自動起動、外部の返却の受理を実装・変更するときは、局所の処理でなく呼び出し元の目的が成り立つかを、次の入力列で確かめる。
 
-- 待機と期限: 処理を起こすイベント、期限を延ばして起動を許す業務上の事実（対象への投入など）、待機全体の上限を分ける。
-  対象外の入力と途切れない入力列を与えたときに、期限が対象の事実だけで動き、呼び出し元へ戻って開始条件、中断、周期の処理を判定し直せるかを比べる。
-- 自動起動の集約: イベントの受付と高コストの処理の開始、処理すべき記録と今回起動する条件を分ける。
-  単独、連続、同時のイベント列で、目的の集約単位と実際の起動回数を比べ、起動を抑える条件には保持する記録と後続の処理の機会を対応付ける。
-- 外部の返却の受理: エージェントや別プロセスの返却は、今回の対象に関わる欠落と不正だけを失敗にし、対象外の記載は記録して除く。
-  局所の検証の失敗で常駐全体を止めるかは、その入力が影響してよい範囲から決め、同じ会話や状態を使い回す継続の回も入力列に含めて比べる。
+- 待機と期限: 対象外の入力と途切れない入力列を与えても、期限が対象の事実（対象への投入など）だけで延び、待機全体の上限で呼び出し元へ戻って開始条件、中断、周期の処理を判定し直す。
+- 自動起動の集約: 単独、連続、同時のイベント列で、実際の起動回数が目的の集約単位と合い、起動を抑えた分の記録が後続の処理で扱われる。
+- 外部の返却の受理: 今回の対象に関わる欠落と不正だけを失敗にし、対象外の記載は記録して除く。
+  常駐全体を止めるかは、その入力が影響してよい範囲から決め、同じ会話や状態を使い回す継続の回も確かめる。
 
 ## MCPサーバー識別子とホスト別ツール名
 
@@ -120,7 +103,6 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
   ルートは導入先で決まるため、リポジトリ相対のパスはエンドユーザーの環境で解決に失敗する。
   各ファイルの役割を説明するだけの参照は、リポジトリ相対のパスでよい。
 - 別のプラグイン（agent-toolkitからagent-basicsなど）の資料は、配布時にバージョンごとの別のディレクトリへ置かれて相対パスでは届かないため、読込表でも本文でも`agent-basics:`か`agent-toolkit:`で始まる論理名で指す。
-  `agent_toolkit_reference_delivery_invariant_test.py`が、所有プラグインのルートの外を指す相対パスを拒否する。
 - Agent PluginsのMCP定義をCodex向けに変換するときは、`args`、`cwd`、`env`の`${CLAUDE_PLUGIN_ROOT}`を`${PLUGIN_ROOT}`へ置き換える。
 
 ## 権限設定の配置
@@ -131,7 +113,6 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 - auto modeの許可ルールの文面は、`agent-basics:agent-hook-design/references/hook-implementation.md`「カスタムルール記述の注意点」に従う。
 - 秘匿ファイルの読み取りを禁じる`permissions.deny`は`share/claude_settings_json_managed*.json`に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
   ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、すべてのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
-  globの一致の仕方は`agent-basics:agent-hook-design/references/hook-implementation.md`「PermissionRequest」にある。
 - プラグインの有効化は、永続設定への追記で済むなら`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
   起動時の不要なCLI呼び出しを防ぐため、事前CLI操作が必須のプラグインだけを`pytools/_internal/install_claude_plugins.py`のauto一覧に入れる。
 

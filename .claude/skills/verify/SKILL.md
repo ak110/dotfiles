@@ -70,10 +70,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    送り先への到達を確かめる時は、履歴を読む前に`<sandbox> run <S> notes-sync atk wi commit`で同期し、終了コード0を確かめる。
    WIは`git -C <S>/notes-remote.git`の`log`と`show <commit>:<年>/<月>/<WI名>`で送り先の本文を読む。
    保存で改行などが正規化されるため、送り先の本文は原稿でなく、`<S>/private-notes`の保存結果と比べる。
-   `--target-repo`へ作業ツリーのパスを渡したAWIでは、採否を決めるまでfrontmatterの`target_commit`が試行のリビジョンと一致する。
-   URLを渡したAWI、採否を決めたAWI、UWIには`target_commit`がない。
 
-実キューへの誤送信を防ぐためprivate-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にせず隔離内で完結させる。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
 ## 証拠
@@ -83,28 +80,13 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 
 - 公開CLI導線の欠陥見逃しを防ぐため、CLIの検証操作は公開サブコマンドだけで行い、内部関数やテスト補助で得た出力はCLIの動作の証拠として扱わない。
 - 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先のベアリポジトリの履歴で確かめる。
-  WIの投入では「操作」の手順6に従い、ローカル保存、照会時点の未到達、到達を完成条件とする試行の最終結果（送り先の本文、同期の失敗または待機上限）を分けて記録する。
 - `--dry-run`では送り先の履歴が変わらないことを確かめる。
 
 ## 後始末
 
-成功した後も失敗した反復の後も、裏の同期ワーカーの終了を確かめてから`<sandbox> cleanup <S>`を実行する。
-次のコマンドで`cleanup`と同じ条件で調べ、残存PIDの一覧が空になるまで最長60秒待つ。
-
-```sh
-uv run --frozen python -c 'import pathlib, sys, time
-from scripts.atk_sandbox import remaining_processes
-end = time.monotonic() + 60
-while processes := remaining_processes(pathlib.Path(sys.argv[1])):
-    if time.monotonic() >= end:
-        sys.exit(f"残存PID: {[p.pid for p in processes]}")
-    time.sleep(0.2)' <S>
-```
-
-待機上限に達したら残存PIDを記録する。
-環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
-実環境プロセスの誤停止を防ぐため、残ったプロセスは名前一致ではなく、起動時に控えたPIDと起動時刻の両方が一致するものだけを止めてから再実行する。
-残りがなければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
+成功した後も失敗した反復の後も、`<sandbox> cleanup <S>`を実行する。
+裏の同期ワーカーなど、環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、PIDを出して何も消さずに失敗するので、成功するまで最長60秒、間を空けて再実行する。
+待っても残ったプロセスはPIDを記録し、実環境のプロセスの誤停止を防ぐため、名前ではなく、起動時に控えたPIDと起動時刻の両方が一致するものだけを止めてから再実行する。
 
 隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）で担当を起動した検証は、試行領域を消す前に次の順で終わりを確かめる（Linux）。
 
@@ -121,7 +103,6 @@ while processes := remaining_processes(pathlib.Path(sys.argv[1])):
 ## 機能一覧
 
 主要な流れの一覧（`scripts/golden_paths.json`）に載る流れは、一覧の対応する試験も実行する。
-対応する項目は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、フックが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する手段で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
 `<名前>`は前の段の出力から取る値である。
@@ -133,14 +114,8 @@ CLI以外を確かめる場合は、次の表のうち該当する手段で、�
 | `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | process-loopと担当を同時に動かした時の障害 | 下記「障害を重ねた確認」で、守る条件が全部守られることを確かめる |
-| MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と、終わった後にプロセスが残らないことを確かめる |
+| MCP | リポジトリルートで`uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_mcp_serves_tools_without_a_management_service`を実行し、公開ランチャーの応答と、終わった後にプロセスが残らないことを確かめる |
 | 委譲先の起動の本文とフックの案内の参照 | 下記「委譲先の起動の本文とフックの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
-
-MCPの代表操作は、リポジトリルートで次を実行する。
-
-```bash
-uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_mcp_serves_tools_without_a_management_service
-```
 
 フック入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。
 
@@ -189,17 +164,14 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 
 処理候補の選定を確かめる時は、「操作」の手順1〜3の使い捨てのリポジトリ`<S>/target`を`--target-repo`へ渡して投入する（ブランチの指定は付けない）。
 `atk wi list --state=processable --selection-candidates --target-repo <S>/target --skip-pull --jsonl`に、投入したWIが`"ready":true`の1行で出る。
-この一覧はローカルの作業ツリーを使うため、URLを渡すと終了コード2になる。
 
 ### WIの添付
 
 添付を試すときだけ、上の投入例とは別に保存した隔離先のWIと、合成した`<S>/work/check.txt`を使う。
 
-1. `<sandbox> run <S> attach atk wi attach <WI名> <S>/work/check.txt`で添付する。
-2. `<sandbox> run <S> attached atk wi attachments <WI名>`の一覧に`check.txt`がある。
-3. `<sandbox> run <S> detach atk wi detach <WI名> check.txt`で取り除く。
-4. `<sandbox> run <S> detached atk wi attachments <WI名>`の一覧から`check.txt`が消える。
-   「操作」の手順6で同期し、`<sandbox> run <S> history git -C <S>/notes-remote.git log --stat`で追加と削除の両方が履歴に残ることを確かめる。
+1. `atk wi attach <WI名> <S>/work/check.txt`を実行し、`atk wi attachments <WI名>`の一覧に`check.txt`が出る（どれも`<sandbox> run <S> <ラベル>`に続ける）。
+2. `atk wi detach <WI名> check.txt`を実行し、同じ一覧から消える。
+3. 「操作」の手順6で同期し、`<sandbox> run <S> history git -C <S>/notes-remote.git log --stat`で追加と削除の両方が履歴に残ることを確かめる。
 
 ### レビュー指摘管理表の保存と取得
 
@@ -213,27 +185,23 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
    ```
 
    内容を比べるため、表のコピーを`<S>/work/table-original.tsv`に置く。
-2. `<sandbox> run <S> table-list atk review-records list`の出力に、`<表>`と更新時刻の行がある。
-3. `<sandbox> run <S> table-commit atk review-records commit <表>`を実行する。
-   `成功:`の行に保存先`ci/ci-0123456.exec-review.tsv`が出る。
-   作業先の表は回収される。
-4. `<sandbox> run <S> table-checkout atk review-records checkout ci/ci-0123456.exec-review.tsv`を実行する。
-   `成功:`の行に取得先の絶対パスが出る。
-   `<sandbox> run <S> table-diff diff -- <S>/work/table-original.tsv <取得先>`は出力なしで終了コード0になる。
-5. 「操作」の手順6で同期する。
+2. 続けて、それぞれ`<sandbox> run <S> <ラベル>`で実行する。
+
+   - `atk review-records list`に、`<表>`と更新時刻の行がある。
+   - `atk review-records commit <表>`の`成功:`の行に保存先`ci/ci-0123456.exec-review.tsv`が出て、作業先の表は回収される。
+   - `atk review-records checkout ci/ci-0123456.exec-review.tsv`の`成功:`の行に、取得先の絶対パスが出る。
+   - `diff -- <S>/work/table-original.tsv <取得先>`は、出力なしで終了コード0になる。
+
+3. 「操作」の手順6で同期する。
    `<sandbox> run <S> table-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/ci/ci-0123456.exec-review.tsv`を足している。
 
 ### 設定の取得と変更
 
-1. `<sandbox> run <S> config-before atk config get session_review_auto_start`を実行する。
-   `true`が出る。
-2. `<sandbox> run <S> config-set atk config set session_review_auto_start false`を実行する。
-   `成功:`の行が出る。
-3. `<sandbox> run <S> config-after atk config get session_review_auto_start`を実行する。
-   `false`が出る。
-4. 既定の隔離環境では、共有設定ファイル`<S>/private-notes/atk-config.json`に`"session_review_auto_start": "false"`が保存されている（値は文字列で保存される）。
-5. アカウントごとの設定（`codex_auto_reset`など）は端末の値として保存できない。
-   `<sandbox> run <S> config-account atk config set codex_auto_reset true`は終了2で、`--account current`か利用枠画面を案内する。
+それぞれ`<sandbox> run <S> <ラベル>`に続けて実行する。
+
+1. `atk config get session_review_auto_start`の`true`が、`atk config set session_review_auto_start false`（`成功:`の行が出る）の後に`false`へ変わる。
+2. 既定の隔離環境では、共有設定ファイル`<S>/private-notes/atk-config.json`に`"session_review_auto_start": "false"`が保存されている（値は文字列で保存される）。
+3. アカウントごとの設定は端末の値として保存できず、`atk config set codex_auto_reset true`は終了2で、`--account current`か利用枠画面を案内する。
 
 ### 誤りやすい点と対象外
 
@@ -254,9 +222,7 @@ process-loop、担当の起動・追送・交代・終了、WIの同期の順序
 1. 評価領域は、ログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと、検証するプラグインの複製をその中に置く。
    両側で、配布版のClaude Code・プラグイン・規範・フックと認証方法をそろえる。
 2. `atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work -- claude -p ...`で起動する。
-   起動口は、起動ごとに新しい専用ホームを作り、保存先が評価領域の外を指すか確かめられなければ、起動せず終了コード3で終わる。
-   この確認の結果は`<評価領域>/launch-evidence.jsonl`に残る。
-   Claude Codeの設定の`env`で保存先の変数を上書きする起動も拒否される。
+   保存先を評価領域の中と確かめられない起動は、終了コード3で拒否される（結果は`<評価領域>/launch-evidence.jsonl`に残る）。
 3. 資格情報は複製しない。
    ログインが要る場合は、人がLinuxの端末で`--login`を付け、入力を`--next-trial`で区切って比較までを1回で実行する。
    専用ホームは終了時に消えるため、次の待ちの確認には使えない。
