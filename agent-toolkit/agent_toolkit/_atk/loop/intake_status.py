@@ -178,7 +178,7 @@ def ready_conditions(now: float) -> list[str] | None:
         if state == "ready":
             condition = decision.get("reconsideration")
             event = condition.get("generation") if isinstance(condition, dict) else None
-            found.append(f"{identifier}@{event if review_at is None else review_at.isoformat()}")
+            found.append(f"{identifier}@{event if review_at is None else review_at.timestamp()}")
     return sorted(found)
 
 
