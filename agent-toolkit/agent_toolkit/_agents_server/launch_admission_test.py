@@ -152,9 +152,28 @@ def test_display_returns_the_known_review_time_without_saving(monkeypatch):
     assert any(line.startswith("  外れる候補: codex:gpt-test/medium") and "見直し" in line for line in lines)
 
 
+def test_process_loop_status_shows_only_the_stages_that_cannot_start(monkeypatch, tmp_path, capsys):
+    from agent_toolkit._atk.loop import cli, runner
+    from agent_toolkit._atk.loop_state import service
+
+    excluded = {"candidate": "codex:gpt-test/medium", "reason": "週の枠が尽きた", "retry_at": None}
+    rows = [
+        {"stage": "plan", "candidates": "claude:opus", "origin": "explicit", "next": "claude:opus", "excluded": [excluded]},
+        {"stage": "execute", "candidates": "codex:gpt-test/medium", "origin": "explicit", "next": None, "excluded": [excluded]},
+        {"stage": "review", "candidates": None, "origin": None, "error": "設定を読めない"},
+    ]
+    monkeypatch.setattr(config_usage_view, "stage_models_view", lambda: rows)
+    monkeypatch.setattr(runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(service, "status_line", lambda: None)
+    cli.print_status(local=True)
+    text = capsys.readouterr().out
+    assert "execute: codex:gpt-test/medium" in text and "週の枠が尽きた" in text
+    assert "review: 取得不可（設定を読めない）" in text and "plan" not in text
+
+
 @pytest.mark.parametrize("scenario", ["claude-reached", "codex-limit"])
 @pytest.mark.asyncio
-async def test_process_loop_status_shows_the_same_stage_rows_as_config_usage(monkeypatch, tmp_path, capsys, scenario):
+async def test_process_loop_status_leaves_the_startable_stages_to_config_usage(monkeypatch, tmp_path, capsys, scenario):
     from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
     from agent_toolkit._atk.loop import cli, runner
     from agent_toolkit._atk.loop_state import service
@@ -180,8 +199,8 @@ async def test_process_loop_status_shows_the_same_stage_rows_as_config_usage(mon
     started = await _start(tmp_path)
 
     assert f"  新しい作業の起動: {expected}" in usage_rows
-    for line in usage_rows:
-        assert f"  {line}" in text.splitlines()
+    assert not config_usage_view.blocked_stage_lines()
+    assert "工程" not in text and expected not in text
     (execute,) = [row for row in data["stages"] if row["stage"] == "execute"]
     assert execute["next"] == expected
     assert execute["excluded"] and all(item["candidate"] != expected for item in execute["excluded"])

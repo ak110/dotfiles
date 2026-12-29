@@ -385,7 +385,11 @@ def _queue(context: Context) -> CommandResult:
             if surplus := lanes.get("surplus"):
                 counts["余り枠のレーンの使用中" + suffix] = surplus["used"]
                 counts["余り枠のレーンの上限" + suffix] = surplus["limit"]
-            counts["未割当" + suffix] = (row.get("divisions") or {}).get(listing_candidates.UNASSIGNED)
+            divisions = row.get("divisions") or {}
+            counts["未割当" + suffix] = divisions.get(listing_candidates.UNASSIGNED)
+            for label in listing_candidates.BESIDES:
+                if waiting := divisions.get(label):
+                    counts[label + suffix] = waiting
         freshness = observed.get("freshness") or {}
         if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
             local_reference = {
@@ -515,13 +519,19 @@ def _notices(context: Context) -> CommandResult:
 def _operations(context: Context) -> CommandResult:
     args = ["ops", "check"]
     result = _atk(context, args)
-    report = _Report(outputs=[_output(result)])
+    report = _Report()
     if result.returncode:
         report.reasons.append("観測元の照会に失敗した")
     try:
         rows = json.loads(result.stdout)
     except ValueError:
         rows = []
+        report.outputs.append(result.stdout.strip())
+    if shown := [row for row in rows if row["status"] != "ok" or row["candidates"]]:
+        report.outputs.append(json.dumps(shown, ensure_ascii=False))
+    if quiet := len(rows) - len(shown):
+        report.outputs.append(f"正常で候補のない観測元: {quiet}件（省略）")
+    report.outputs.append(result.stderr.strip())
     if count := sum(len(row["candidates"]) for row in rows):
         report.reasons.append(f"候補が{count}件ある")
     return report.result()

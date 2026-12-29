@@ -23,6 +23,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop.snapshot_format import _timeline_lines as _timeline_lines
 from agent_toolkit._atk.loop.snapshot_format import format_text as format_text
+from agent_toolkit._atk.loop.snapshot_format import repository_lines as repository_lines
 from agent_toolkit._atk.loop.snapshot_format import summary_lines as summary_lines
 from agent_toolkit._atk.loop.snapshot_lanes import LaneRow as LaneRow
 from agent_toolkit._atk.loop.snapshot_lanes import _active_wis as _active_wis

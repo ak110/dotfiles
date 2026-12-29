@@ -420,6 +420,21 @@ def test_queue_keeps_capacity_and_waiting_together_per_branch(context: periodic_
     assert "repo@master 使用中0、上限1、未割当0、余り枠のレーンの使用中1、余り枠のレーンの上限2。" in text
 
 
+def test_queue_gathers_the_repositories_without_work_into_one_line(context: periodic_commands.Context, queue: _Queue) -> None:
+    from agent_toolkit._atk.loop import supervisor_lines
+
+    queue.status["repositories"] = [
+        _status_row("busy", 0, 1, 1),
+        _status_row("waiting", 0, 0, 1),
+        _status_row("quiet", 0, 0, 1),
+        _status_row("calm", 0, 0, 1),
+    ]
+    queue.status["repositories"][1]["divisions"][listing_candidates.WAITING] = 2
+    text = supervisor_lines.item_line({"id": "test", "periodic": "queue", "queue_counts": queue.run(context).queue_counts})
+    assert "busy 使用中1" in text and "waiting 使用中0、上限1、未割当0、先行の処理待ち2。" in text
+    assert "ほか2リポジトリは未割当0件・稼働なし" in text and "quiet" not in text and "calm" not in text
+
+
 @pytest.mark.parametrize("label", _QUEUE_CASES)
 def test_queue_hands_over_each_kind_of_target(context: periodic_commands.Context, queue: _Queue, label: str) -> None:
     _QUEUE_CASES[label](queue)
@@ -540,8 +555,23 @@ def test_queue_hands_over_a_failed_reconciliation(context: periodic_commands.Con
 
 @pytest.mark.parametrize(("candidates", "code", "handoff"), [([], 0, False), ([{"unit": "atk-serve"}], 0, True), ([], 1, True)])
 def test_operations(context: periodic_commands.Context, atk: _Atk, candidates: list[Any], code: int, handoff: bool) -> None:
-    atk.reply("ops check", [{"repo": REPO, "candidates": candidates}], code)
+    atk.reply("ops check", [{"repo": REPO, "status": "ok", "candidates": candidates}], code)
     assert periodic_commands.execute("operations", context).handoff is handoff
+
+
+def test_operations_shows_only_the_sources_to_look_at(context: periodic_commands.Context, atk: _Atk) -> None:
+    rows = [
+        {"name": "quiet", "status": "ok", "candidates": []},
+        {"name": "calm", "status": "ok", "candidates": []},
+        {"name": "found", "status": "ok", "candidates": [{"kind": "error"}]},
+        {"name": "broken", "status": "unavailable", "candidates": []},
+    ]
+    atk.reply("ops check", rows, 1, stderr="照会の診断")
+    text = periodic_commands.execute("operations", context).text
+    assert json.dumps(rows[2:], ensure_ascii=False) in text and "照会の診断" in text
+    assert "quiet" not in text and "calm" not in text and "正常で候補のない観測元: 2件" in text
+    atk.reply("ops check", "JSONではない出力", 1)
+    assert "JSONではない出力" in periodic_commands.execute("operations", context).text
 
 
 @pytest.mark.parametrize(
