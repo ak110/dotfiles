@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     runner_wait,
     shared_layout,
     turn_state,
+    unread_sends,
     unstarted_switch,
     wait_output,
     wait_summary,
@@ -53,6 +54,7 @@ class RunnerManager(AgentsServerManager):
         self._agent_id = agent["id"]
         self._connection = connection
         self.request_id: int | None = None
+        self.batched: tuple[str, ...] = ()
         self.on_started: Callable[[SessionState], None] | None = None
         self.absent: tuple[str, ...] = ()
         """起動した側が渡し、この実行に届いていない環境変数の名前。
@@ -79,7 +81,9 @@ class RunnerManager(AgentsServerManager):
         return f"{prompt}\n\n{_ABSENT_VALUES.format(names='、'.join(self.absent))}"
 
     def _marked(self, prompt: str) -> str:
-        return prompt if self.request_id is None else f"{prompt}\n{message_format.request_marker(self.request_id)}"
+        if self.request_id is None:
+            return prompt
+        return unread_sends.join(f"{prompt}\n{message_format.request_marker(self.request_id)}", self.batched)
 
     @override
     async def _start_until_initialized(self, engine: str, prompt: str, *args: Any, **kwargs: Any) -> SessionState:

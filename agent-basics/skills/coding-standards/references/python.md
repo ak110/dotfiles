@@ -6,8 +6,8 @@ Pythonのコード・テスト・CLIと静的解析抑制において、言語�
 
 ### インポート・型・docstring
 
-- docstringは冗長化を防ぐため原則省き、配布ライブラリの公開API説明（`agent-basics:coding-standards/SKILL.md`「コメントの記述粒度」）と`__doc__`・`inspect.getdoc()`等が実行時参照する最小箇所に限定する。
-- `import`は可能な限り`import xxx`の形でファイル最上部に置き、`as`別名は名前汚染を防ぐため定着した略称（`np`など）・名前衝突回避・互換API差し替えに限定する。
+- docstringは原則省き、配布ライブラリの公開API説明（`agent-basics:coding-standards/SKILL.md`「コメントの記述粒度」）と`__doc__`・`inspect.getdoc()`等が実行時参照する最小箇所に限定する。
+- `import`は可能な限り`import xxx`の形でファイル最上部に置き、`as`別名は定着した略称（`np`など）・名前衝突回避・互換API差し替えに限定する。
 - `@typing.final`が守る契約が必要なら維持し、実装差の吸収は抽象メソッド委譲と契約整理を比べる。
 
 ### 標準ライブラリとログ
@@ -19,7 +19,7 @@ Pythonのコード・テスト・CLIと静的解析抑制において、言語�
 ### 入力検証とセキュリティ
 
 - API境界と外部入力は既存の型・検証関数や`pydantic`等で契約条件を検証し、外部入力はコードと分けてデータとして扱う（SQLプレースホルダー、`tempfile`安全API、`secrets`等のCSPRNG、PEP 750 `t"..."`の安全レンダラー併用）。
-- 任意コード実行・注入・予測可能パスの脆弱性を防ぐため、次の構文はチェックの有無によらず使わず安全な代替APIを使う。
+- 次の構文はチェックの有無によらず使わず、安全な代替APIを使う。
   - 動的コード評価: `eval`（`S307`）、`exec`（`S102`）
   - 安全でない復元: `pickle`（`S301`）、`yaml.load`（`S506`、`safe_load`を使う）
   - 推測可能パスの一時ファイル: `tempfile.mktemp`（`S306`）
@@ -30,7 +30,7 @@ Pythonのコード・テスト・CLIと静的解析抑制において、言語�
 - 資源は取得直後に`with`・`async with`（関数やフィクスチャをまたぐ寿命は`ExitStack`や`yield`）で管理し、ネイティブ対応がない資源は`contextlib.closing`・`aclosing`や`try/finally`で解放を保証する。
   `sqlite3`接続はトランザクション用の内側に外側`closing`を重ね、解放結果の確認処理や例外・`KeyboardInterrupt`・`CancelledError`発生時の後段解放を保つ。
 - 借りた資源は呼び出し元の寿命を壊さないよう閉じず、既存のトランザクション・停止契約も保ち、既に取得と解放が対応している自作クラスへ余分なインターフェースを足さない。
-- `consider-using-with`と`SIM115`の行単位抑制は、資源リーク見逃しを防ぐため常駐プロセスの長寿命資源か`__exit__`仕様不適合の場面に限定し、理由をコメントに書く。
+- `consider-using-with`と`SIM115`の行単位抑制は、常駐プロセスの長寿命資源か`__exit__`仕様不適合の場面に限定し、理由をコメントに書く。
 
 ### 実行環境
 
@@ -57,12 +57,12 @@ Pythonのコード・テスト・CLIと静的解析抑制において、言語�
   フィクスチャ関数は`_`始まりで`name`公開とし、複数戻り値はdataclassか型エイリアスにする。
 - `pytest-asyncio`は`strict`モードで`@pytest.mark.asyncio`と`@pytest_asyncio.fixture`を使い、monkeypatch代用は`def`で書いて透過転送の`*args`・`**kwargs`に`typing.Any`を付ける。
 - Windows venvでは`Popen.pid`と子の`os.getpid()`が異なるため、子自身のPID比較では子から出力させ、ツリー停止確認では`Popen.pid`を使う。
-- 設定・環境変数を読むCLIテストでは隔離不足を防ぐためPOSIX（`HOME`・`XDG_*`）とWindows（`LOCALAPPDATA`・`APPDATA`・`USERPROFILE`・`PROGRAMDATA`）の両方を`tmp_path`へ向ける共通フィクスチャを置く。
+- 設定・環境変数を読むCLIテストではPOSIX（`HOME`・`XDG_*`）とWindows（`LOCALAPPDATA`・`APPDATA`・`USERPROFILE`・`PROGRAMDATA`）の両方を`tmp_path`へ向ける共通フィクスチャを置く。
   `propagate=False`のロガー検証では対象ロガーへ収集用`logging.Handler`を直接登録して後始末で外す。
 
 ## 静的解析の誤検出と抑制
 
-- 重複指摘を減らすため抑制コメントより`assert`（`Popen.stdout is not None`等）や`del`の構文解決を優先する（`subprocess.run(..., capture_output=True, text=True)`は`str`推論のため不要）。
+- 抑制コメントより`assert`（`Popen.stdout is not None`等）や`del`の構文解決を優先する（`subprocess.run(..., capture_output=True, text=True)`は`str`推論のため不要）。
 - `sys.path.insert()`直後は`# pylint: disable=wrong-import-position,import-error`を付ける。
   意図的な関数内インポートは`# noqa: PLC0415  # pylint: disable=import-outside-toplevel`、ty・mypy併用時は`# type: ignore[<code>]  # ty: ignore[<rule>]`を同一行に併記する。
-- OS固有モジュールのインポートは他OSでの解析失敗を防ぐため分岐の両側とOS専用ファイル内に理由付き`# pylint: disable=import-error`を書く。
+- OS固有モジュールのインポートは分岐の両側とOS専用ファイル内に理由付き`# pylint: disable=import-error`を書く。

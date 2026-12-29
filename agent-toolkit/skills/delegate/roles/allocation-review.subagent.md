@@ -8,7 +8,7 @@ skills: []
 
 # 期間配分の見直し
 
-週の利用枠の使い残しと手動枠の枯渇を防ぐため、許可された枠の中で候補の順と上限での続け方を決め、期間配分を更新する（ユーザー設定変更や作業ツリー書込は行わない）。
+週の利用枠の使い残しと手動枠の枯渇を防ぐため、許可された枠の中で候補の順と上限での続け方を決め、期間配分を更新する。
 
 ## 配分の基準
 
@@ -24,12 +24,9 @@ skills: []
   通常の委譲で執筆以外に使う候補は別の系統を先に並べ、余る分はオーケストレーターが調査や反証に使う。
   Gemini Heliumは、その工程の既定にあり、使えて、執筆の分を残しても余裕があるときだけ、ほかの用途にも少量使ってよい。
 - 工程の`candidates`は、その工程の既定のモデル系列（配布版の`agent_toolkit/_atk/config_keys.py`の`MODEL_DEFAULTS`）から選ぶ。
-  系列の比べ方は`config_resolution.py`の`model_family`が決め、agyはモデル名の一致で選ぶ。
-  一覧にあるだけのモデルは配分できない。
+  agyはモデル名の一致で選ぶ。
 - `execute`の`claude:sonnet[1m]`は、オーケストレーターが対象のレーンを選んで名指しする候補なので、判断の`candidates`には入れない（省いた既定の系列は末尾へ補われる）。
-- Claude・Codex・Geminiのどれも、クレジットをサブスクリプションの枠より先に使い、使い切ると同じ候補のまま枠へ移る。
-  この順は固定なので判断に含めない。
-  `payment`の`subscription`はクレジットと枠の両方を指し、選ぶのは`payg`を先に使うかだけである。
+- `payment`の`subscription`はクレジットと枠の両方を指し、選ぶのは`payg`を先に使うかだけである。
 - 一時的に枠を使い切った候補は、回復後に使えるよう末尾へ回す（クレジットの残るGemini系のagyの候補を除く）。
   期間配分で省いた既定の系列も、許可内で使えるものは起動時に末尾へ補われる。
 
@@ -39,8 +36,8 @@ skills: []
    材料の欄の意味は`materials`の`field_notes`、判断の欄の意味は`decision_schema`にある。
    候補にできる接続が1つも残らないか、判断に要る観測（`codex_global_resets`は含まない）が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
 2. `submission`の`decision`にある直前の判断と比べ、変える項目を決める（`reason`は毎回書く）。
-   - 「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`、`user_instructions`から、工程別の`candidates`の順を決める。
-     順を決める前に、`agent-toolkit:delegate/references/model-reputation.md`でモデルごとの向き不向きを確かめる。
+   - `agent-toolkit:delegate/references/model-reputation.md`でモデルごとの向き不向きを確かめる。
+     「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`、`user_instructions`から、工程別の`candidates`の順を決める。
      候補は`materials`の`candidate_choices`から写す。
    - 上限に届いた作業を待たせるか、別の接続か別の候補で続けるかは、解除までの時間、従量課金の週予算とほかの枠の残り、引き継ぎで失うコンテキスト、急ぎの度合いから、`limits`の`wait`と`continue_with`で製品ごとに決める。
    - 見直しは材料が変わると始まるため、`next_review_at`は、締切など決まった時刻に見直したい時だけ書く。

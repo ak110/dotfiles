@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import (
     state,
     state_resume,
     steward,
+    unread_sends,
     wait_output,
 )
 from agent_toolkit._common import (
@@ -46,6 +47,7 @@ from agent_toolkit._testing.runner_world_support import (
     CHILD_RESULTS,
     CHILDREN,
     EARLY,
+    HELD,
     LATE,
     NEXT_RUNNER,
     OVERLOADED,
@@ -440,6 +442,14 @@ MUTANTS = Mutants(
             detail="次のターンの前に終わったターンの結果が届かない",
         ),
         Mutant(
+            "drop-batched-sends",
+            "1つのターンへまとめた追送のうち、最初の1件だけを担当へ渡す。",
+            _ANSWERED,
+            (Swap(unread_sends, "join", lambda _real: lambda first, _later: first),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-held-together]",),
+            detail="受け付けた依頼を実行していない",
+        ),
+        Mutant(
             "forget-conversation",
             "交代で替わった会話の一覧を残さない。",
             _RESULT_ONCE,
@@ -568,7 +578,7 @@ MUTANTS = Mutants(
             "none",
             "send",
             *TAKEN_BACK,
-            "send-held",
+            *HELD,
             *UNREAD,
             *REPLACING,
             "interrupt",
@@ -583,7 +593,7 @@ MUTANTS = Mutants(
 def test_every_kill_and_arrival_keeps_requests_and_results(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    if operation == "send-held":
+    if operation in HELD:
         monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
 
     def explore(arrives: int, kill_at: int | None) -> int:

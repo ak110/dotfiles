@@ -9,7 +9,7 @@ description: >
 
 ## 目的
 
-PR・MR・Issue・Release・外部チャット等の第三者が読む文面について、事実誤認・説明不足・内部識別子や秘匿値の漏洩を起草者とは別の担当の`投稿前レビュー`で防ぐ（投稿自体の認可は`agent-toolkit:confirm-with-user`で別途確認する）。
+PR・MR・Issue・Release・外部チャット等の第三者が読む文面について、事実誤認・説明不足・内部識別子や秘匿値の漏洩を別の担当の`投稿前レビュー`で防ぐ（投稿自体の認可は`agent-toolkit:confirm-with-user`で別途確認する）。
 
 ## 主な手順
 

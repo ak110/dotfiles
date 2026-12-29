@@ -10,9 +10,11 @@ import sqlite3
 from collections.abc import Iterable
 from typing import Literal
 
-from agent_toolkit._agents_server import conversation_inputs
+from agent_toolkit._agents_server import conversation_inputs, subagent_contract
 from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._common import agents_db, message_format
+
+_LATER = "続けて届いた追送（受け付けた順。前の指示と食い違う時は後の指示に従う）:"
 
 type Outcome = Literal["read", "recorded", "missing"]
 
@@ -21,8 +23,14 @@ def attach(text: str, followups: Iterable[str]) -> str:
     return text + "".join(f"\n待っている間に届いた追送（未読）:\n{followup}" for followup in followups)
 
 
+def join(first: str, later: Iterable[str]) -> str:
+    return first + "".join(f"\n\n{_LATER}\n{prompt}" for prompt in later)
+
+
 def marked(request: sqlite3.Row) -> str:
-    return f"{json.loads(request['body'])['prompt']}\n{message_format.request_marker(request['id'])}"
+    body = json.loads(request["body"])
+    prompt = subagent_contract.mark_contract_update(body["prompt"]) if body.get("contract_changes") else body["prompt"]
+    return f"{prompt}\n{message_format.request_marker(request['id'])}"
 
 
 async def prompts(connection: sqlite3.Connection, session: SessionState, message_ids: Iterable[int]) -> tuple[str, ...] | None:
