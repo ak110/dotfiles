@@ -51,22 +51,23 @@ _LEADER_FLAGS = (
 def _runtime_directory() -> pathlib.Path | None:
     if os.name != "posix":
         return None
-    for candidate in (os.environ.get("XDG_RUNTIME_DIR"), f"/run/user/{os.getuid()}"):
-        if not candidate:
-            continue
-        path = pathlib.Path(candidate)
-        try:
-            info = path.stat()
-        except OSError:
-            continue
-        if (
-            path.is_absolute()
-            and len(os.fsencode(path)) <= 60
-            and stat.S_ISDIR(info.st_mode)
-            and info.st_uid == os.getuid()
-            and not info.st_mode & 0o077
-        ):
-            return path
+    configured = os.environ.get("XDG_RUNTIME_DIR")
+    candidate = configured if configured is not None else f"/run/user/{os.getuid()}"
+    if not candidate:
+        return None
+    path = pathlib.Path(candidate)
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    if (
+        path.is_absolute()
+        and len(os.fsencode(path)) <= 60
+        and stat.S_ISDIR(info.st_mode)
+        and info.st_uid == os.getuid()
+        and not info.st_mode & 0o077
+    ):
+        return path
     return None
 
 

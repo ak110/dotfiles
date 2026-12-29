@@ -21,10 +21,19 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
+from agent_toolkit._agents_server.shared_sweep import STALE_SHARED_STATE_SECONDS
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
+from agent_toolkit._common import (
+    agents_db,
+    background_priority,
+    display_time,
+    host_homes,
+    json_file,
+    private_notes,
+    session_record_paths,
+)
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import for_error, report
 from wi_stage_costs_index import load_records
@@ -531,6 +540,13 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
             "次の操作: 期間を保持期間の内に狭めるか、欠けた部分を除いて読む"
         )
     sessions = load_registry(args.state_dir)
+    sweep = json_file.read_object(args.state_dir / "sweeps" / "session-end.json") or {}
+    started = sweep.get("started")
+    registration_gap = (
+        isinstance(started, (int, float)) and args.since.timestamp() < started - STALE_SHARED_STATE_SECONDS
+    ) or (agents_db.exists(args.state_dir) and args.since < datetime.datetime.now(datetime.UTC) - agents_db.RETENTION)
+    if registration_gap:
+        warnings.append("担当の登録が回収対象の期間を含む。欠けた件数と金額は不明。週の比較には当時のmeta報告を使う")
     cache: dict[str, _Usage] = {}
     orchestrator_rows = [
         (conversation, entry)
@@ -574,6 +590,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         merge_shares(price_instances, processed),
         pruned,
         args.wi_dir is not None and args.wi_dir.is_dir(),
+        registration_gap=registration_gap,
     )
     if homes.table_since is not None:
         return {

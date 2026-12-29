@@ -225,6 +225,7 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
         ("docs/development/note.md", "push", "ci-lane/0123456789ab", "first", (False, False)),
         ("future/input.bin", "push", "ci-lane/0123456789ab", "first", (False, False)),
         ("agent-toolkit/agent_toolkit/_atk/wi.py", "push", "ci-lane/0123456789ab", "first", (False, False)),
+        ("agent-toolkit/agent_toolkit/_atk/auth_store.py", "push", "ci-lane/0123456789ab", "first", (False, True)),
         ("agent-toolkit/agent_toolkit/_atk/serve/app.py", "push", "ci-lane/0123456789ab", "first", (False, True)),
         ("agent-toolkit/agent_toolkit/_atk/serve/static/wi.js", "push", "ci-lane/0123456789ab", "first", (False, True)),
         ("agent-toolkit/agent_toolkit/_testing/serve_support.py", "push", "ci-lane/0123456789ab", "first", (False, True)),

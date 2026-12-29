@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import dataclasses
 import datetime
 import logging
@@ -61,13 +60,6 @@ class PendingResume:
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
-@dataclasses.dataclass
-class SharedReservation:
-    lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
-    users: int = 0
-    held: contextlib.AsyncExitStack[bool | None] | None = None
-
-
 class ManagerBase:
     def __init__(
         self, *, launcher: str | None = None, root_session_id: str | None = None, log_directory: pathlib.Path | None = None
@@ -78,7 +70,6 @@ class ManagerBase:
         self.sessions: dict[str, SessionState] = {}
         self.expired_sessions: dict[str, SessionResumeState] = {}
         self._pending_resumes: dict[str, PendingResume] = {}
-        self._lane_reservations: dict[str, SharedReservation] = {}
         self._close_task: asyncio.Task[None] | None = None
         self._condition = asyncio.Condition()
         self._backends: dict[str, backends.Backend] = {}

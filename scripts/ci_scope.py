@@ -70,7 +70,9 @@ def _affects_rust(path: str) -> bool:
 def _affects_browser(path: str) -> bool:
     wrapped = f"/{path}"
     name = path.rsplit("/", 1)[-1].lower()
-    return is_shared(path) or "/_atk/serve/" in wrapped or "/_testing/" in wrapped or "browser" in name
+    return (
+        is_shared(path) or "/_atk/serve/" in wrapped or "/_testing/" in wrapped or name == "auth_store.py" or "browser" in name
+    )
 
 
 def main() -> None:

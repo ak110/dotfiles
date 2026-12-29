@@ -126,3 +126,14 @@ def test_the_summary_of_another_place_is_combined_by_the_command(
     assert main([*common, "--table", "--host", "euryale", "--remote", other]) == 0
     assert "| circe | 受け取れない（集計期間が異なる） | 不明 |" in capsys.readouterr().out
     assert main([*common, "--remote", summary]) == 2
+
+
+def test_registration_loss_marks_both_local_and_combined_costs() -> None:
+    places = _places()
+    places[1]["registration_gap"] = True
+    table = cost_table(_API, {}, _SINCE, _UNTIL, places=places)
+    assert "circeの担当の登録に欠落の可能性" in table
+    assert "| 合計 |  | 150.00 | 不明 | 不明 | 不明 |" in table
+    local = cost_table({**_API, "registration_gap": True}, {}, _SINCE, _UNTIL)
+    assert "欠けた件数と金額は不明" in local
+    assert "| 合計 |  | 80.00 | 不明 | 不明 | 不明 |" in local

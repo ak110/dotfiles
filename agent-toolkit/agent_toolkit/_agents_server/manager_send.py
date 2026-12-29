@@ -299,7 +299,9 @@ class ManagerSend(manager_start.ManagerStart):
         if resuming is None:
             return await self._deliver_reply(session_id, prompt)
         try:
-            async with self._resumed_lane_worker(session_id, resuming.prompt, resuming.cwd, resuming.launch_kind):
+            async with self._lane_worker(
+                resuming.prompt, resuming.cwd, resuming.launch_kind, replaces=session_id, resumed=True
+            ):
                 return await self._deliver_reply(session_id, prompt)
         except lane_workers.LaneWorkerConflict as error:
             raise delivery_class.mark(error, delivery_class.RESENDABLE) from None

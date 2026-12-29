@@ -115,7 +115,7 @@ def test_reports_install_commands_when_hooks_cannot_be_installed(repo: pathlib.P
     assert not outcome.changed
     assert [notice.command for notice in outcome.notices] == [
         "prek install -c .pre-commit-config.yaml",
-        "make install-plugin-version-hook",
+        "uv run --frozen python -m pytools._internal.setup_commit_hook",
     ]
     assert not (repo / ".git/hooks/pre-commit").exists()
     assert not (repo / ".git/hooks/pre-push").exists()
@@ -188,3 +188,17 @@ def test_registered_public_repository_uses_dotfiles_checker(repo: pathlib.Path, 
         hook.symlink_to("pre-commit")
         assert setup_commit_hook.run(repo).notices
         assert hook.is_symlink() and not (hook.parent / "pre-commit").exists()
+
+
+@pytest.mark.windows
+def test_bootstrap_installs_only_pre_push_and_reports_a_conflict(repo: pathlib.Path) -> None:
+    command = [sys.executable, "-m", "pytools._internal.setup_commit_hook"]
+    hook = repo / ".git/hooks/pre-push"
+    for _ in range(2):
+        subprocess.run(command, cwd=repo, check=True)
+        assert hook.read_bytes() == setup_commit_hook.PRE_PUSH.encode()
+        assert not (hook.parent / "pre-commit").exists()
+    hook.write_bytes(b"custom")
+    conflict = subprocess.run(command, cwd=repo, capture_output=True, check=False)
+    assert conflict.returncode == 1 and b"pre-push" in conflict.stderr
+    assert hook.read_bytes() == b"custom"

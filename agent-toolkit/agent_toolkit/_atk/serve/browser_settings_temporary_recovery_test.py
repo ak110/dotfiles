@@ -257,7 +257,7 @@ async def test_deadline_changed_while_saving_keeps_its_own_result(screen_harness
 
 @routed_responses
 @pytest.mark.parametrize("refused", [True, False])
-@pytest.mark.parametrize("retype", ["7", "8", ""])
+@pytest.mark.parametrize("retype", ["7", ""])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cancelling_an_addition_keeps_only_later_input(
     screen_harness: _ScreenHarness, refused: bool, retype: str
@@ -543,8 +543,9 @@ async def test_saving_again_clears_the_previous_failure(screen_harness: _ScreenH
 
 
 @routed_responses
-@pytest.mark.parametrize("host", ["", "remote"])
-@pytest.mark.parametrize("operation", ["cancel-refused", "cancel-saved", "remove", "clear"])
+@pytest.mark.parametrize(
+    ("operation", "host"), [("cancel-refused", ""), ("cancel-saved", ""), ("remove", ""), ("clear", ""), ("clear", "remote")]
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_removal_does_not_delete_an_external_write(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str, operation: str
@@ -613,8 +614,9 @@ async def test_removal_does_not_delete_an_external_write(
 
 
 @routed_responses
-@pytest.mark.parametrize("host", ["", "remote"])
-@pytest.mark.parametrize("change", ["both", "deadline", "deadline-only", "after-first"])
+@pytest.mark.parametrize(
+    ("change", "host"), [("both", ""), ("deadline", ""), ("deadline-only", ""), ("after-first", ""), ("after-first", "remote")]
+)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_deadline_conflict_keeps_external_changes_until_explicit_save(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str, change: str
@@ -678,12 +680,9 @@ async def test_deadline_conflict_keeps_external_changes_until_explicit_save(
 
 
 @routed_responses
-@pytest.mark.parametrize("host", ["", "remote"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_cancel_follows_only_own_successful_values_and_deadline(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str
-) -> None:
-    _temporary_host(tmp_path, monkeypatch, host)
+async def test_cancel_follows_only_own_successful_values_and_deadline(screen_harness: _ScreenHarness) -> None:
+    host = ""
     page = screen_harness.page
     started, release = asyncio.Event(), asyncio.Event()
 

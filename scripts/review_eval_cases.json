@@ -759,7 +759,8 @@
     }
   ],
   "includes": [
-    "review_eval_draft_cases.json"
+    "review_eval_draft_cases.json",
+    "review_eval_draft_checks.json"
   ],
   "changes": [
     {
