@@ -46,7 +46,7 @@ def quality_table(wi_dir: pathlib.Path, processed: list[dict[str, Any]], last: d
         summaries, failure = {}, f"不備の記録を読めない: {error}"
     lines = [
         "",
-        "| 期間 | 採用 | 不具合の修正 | 要望 | 種別なし | 採用の後に不備を確認 | 未確定の判定 | 観測が欠けた日（1日も調べていない経路と、一部だけ調べた記録） |",
+        "| 期間 | 採用 | 不具合の修正 | 要望 | 種別なし | 採用の後に不備を確認 | 未確定の判定 | 観測が欠けた日 |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for label, days in (("この日", [last]), ("前の7日", week), ("前の4週の同じ曜日", weekdays)):

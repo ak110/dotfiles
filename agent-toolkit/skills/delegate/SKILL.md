@@ -203,8 +203,9 @@ WIでユーザーが実装モデルを指定した時は、`exec`の`対象WI`�
 `write_models`は、日本語のうまさは評判などを調べないと分からないため、基本はユーザーが選んだ値を使う。
 
 WIで工程別モデルの保存値・候補の順・一時指定を変える時は、目的によらず、変更が及ぶ役割ごとの今と変更後の1会話の額と、品質を比べた役割をWIに書く（`allocation-review`が自動で行う配分には要らない）。
-取り込む前に、24〜48時間後の実額を確かめるAWIを`agent-toolkit:process-wi/references/integration.md`「公開後の確認」に従って分ける。
-確かめる担当は`atk run-script wi-stage-costs -- period --since <24時間前> --until <今> --table`の役割とモデルの表と比べて元のWIに残し、見込みの2倍を超えた役割は原因を調べる。
+変える前に、同じ設定の進行中の試験を`agent-toolkit:process-loop/references/upkeep.md`「費用を減らす変更の採否」の最初の手順で探す。
+取り込む前に、公開の24〜48時間後を期日にして、実額を確かめるAWIを`agent-toolkit:process-wi/references/integration.md`「公開後の確認」に従って1つ分ける（費用のための変更では、期限の確認も同じAWIに書く）。
+確かめる担当は`atk run-script wi-stage-costs -- period --since <24時間前> --until <今> --table`の役割とモデルの表を見込みと比べて、分けたAWIに結果を書き、見込みの2倍を超えた役割は原因を調べる。
 保つか、範囲を狭めるか、戻すかは、`agent-toolkit:process-loop/references/upkeep.md`「費用を減らす変更の採否」の総費用と品質で決める。
 1つの設定が複数の役割に及ぶため、1つの役割での試行や、期限付きの一時指定を根拠に、比べていない役割まで変えない。
 
