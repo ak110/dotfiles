@@ -127,16 +127,18 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
 
     client = app.test_client()
     waiting = asyncio.create_task(client.get("/held"))
-    while not browser_evidence._SERVED_REQUESTS:
-        await asyncio.sleep(0)
-    assert (await client.get("/static/login.js")).status_code == 200
-    slow, fast = browser_evidence._SERVED_REQUESTS
-    assert (slow["path"], slow["active"], "body_sent" in slow) == ("/held", [], False)
-    assert (fast["path"], fast["active"]) == ("/static/login.js", ["/held"])
-    assert fast["started"] <= fast["head_sent"] <= fast["body_sent"]
-    while "in wait_for_release" not in (state := browser_evidence._server_state()):
-        await asyncio.sleep(0)
-    assert "held()" in state
-    release.set()
+    try:
+        while not browser_evidence._SERVED_REQUESTS:
+            await asyncio.sleep(0)
+        assert (await client.get("/static/login.js")).status_code == 200
+        slow, fast = browser_evidence._SERVED_REQUESTS
+        assert (slow["path"], slow["active"], "body_sent" in slow) == ("/held", [], False)
+        assert (fast["path"], fast["active"]) == ("/static/login.js", ["/held"])
+        assert fast["started"] <= fast["head_sent"] <= fast["body_sent"]
+        while "in wait_for_release" not in (state := browser_evidence._server_state()):
+            await asyncio.sleep(0)
+        assert "held()" in state
+    finally:
+        release.set()
     await waiting
     assert slow["body_sent"] >= fast["body_sent"]
