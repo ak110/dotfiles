@@ -474,6 +474,7 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
         ("cooldown_and_adopted", "sup", True),
         ("cooldown", "talk", False),
         ("processing_elsewhere", "sup", False),
+        ("returned_locally", "sup", True),
         ("handed", "sup", False),
     ],
 )
@@ -519,12 +520,14 @@ def test_an_idle_lane_with_only_waiting_wis_takes_the_next_ones(
     create(creator, "lane-01", waiting, finished)
     create("sup", "lane-02", busy, busier)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", creator)
-    if idle == "processing_elsewhere":
-        atk_output("wi", "return-to-inbox", waiting, finished, *target)
+    if idle != "returned_locally":
+        # 別ホストで差し戻すと、手元にはレーンの割当が残る。 pyfltr: allow-comment(判断の理由)
+        monkeypatch.setattr(assignments, "record_returns", lambda _names, _at: [])
+    atk_output("wi", "return-to-inbox", waiting, finished, *target)
+    if idle in {"processing_elsewhere", "returned_locally"}:
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "talk")
         atk_output("wi", "start-processing", waiting, *target)
     else:
-        atk_output("wi", "return-to-inbox", waiting, finished, *target)
         if idle == "cooldown_and_adopted":
             atk_output("wi", "adopt", finished, "--note", "済み", *target)
         mark = "merge_branch: handoff/x\n" if idle == "handed" else ""
@@ -537,9 +540,10 @@ def test_an_idle_lane_with_only_waiting_wis_takes_the_next_ones(
     table = run("candidates")
     argv = _next(table)
     place = "lane-01へ足す" if joins else "lane-02へ足す"
-    assert f"## 次の割り当て: github.com/example/fooの1件、{place}\n" in table
+    expected = [finished, added] if idle == "returned_locally" else [added]
+    assert f"## 次の割り当て: github.com/example/fooの{len(expected)}件、{place}\n" in table
     found = [row for row in json.loads(atk_output("status", "--json"))["attention"] if row["kind"] == "next_assignment"]
-    assert [(row["wis"], row["place"]) for row in found] == [([added], place)]
+    assert [(row["wis"], row["place"]) for row in found] == [(expected, place)]
     atk_output(*argv)
     lanes = {row["record"]["display_lane"]: row["record"]["wis"] for row in lane_records.list_resources()["records"]}
-    assert added in lanes["lane-01" if joins else "lane-02"]
+    assert set(expected) <= set(lanes["lane-01" if joins else "lane-02"])
