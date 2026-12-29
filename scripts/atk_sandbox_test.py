@@ -249,7 +249,18 @@ def test_run_waits_for_the_background_sync_and_names_other_processes(
     scratch, _ = _scratch(tmp_path)
     foreground = [sys.executable, "-c", "pass"]
     sync = _start(tmp_path, scratch, atk_sandbox._SYNC_MODULE, 0.3)
+    read_cmdline = psutil.Process.cmdline
+    exiting = [sync.pid]
+
+    def cmdline(process: psutil.Process) -> list[str]:
+        if process.pid in exiting:
+            exiting.remove(process.pid)
+            return []
+        return read_cmdline(process)
+
+    monkeypatch.setattr(psutil.Process, "cmdline", cmdline)
     atk_sandbox.run(scratch, "sync", foreground)
+    assert not exiting
     assert sync.wait(timeout=30) == 0
     assert "残っている" not in capsys.readouterr().err
 
