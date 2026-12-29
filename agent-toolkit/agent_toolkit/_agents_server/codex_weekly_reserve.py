@@ -130,6 +130,10 @@ async def refresh_for_start(model_type: str | None, *, direct: bool = False) -> 
 async def check_start(model_type: str | None, *, direct: bool = False) -> None:
     if not await refresh_for_start(model_type, direct=direct):
         return
+    await check_subscription()
+
+
+async def check_subscription() -> None:
     blocked = await run_file_operation(_subscription_block)
     if blocked is not None:
         raise blocked

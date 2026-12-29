@@ -22,6 +22,7 @@ from agent_toolkit._testing import codex_memory_app_server as harness
 from agent_toolkit._testing import isolation, limit_policies
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 from agent_toolkit._testing.codex_backend_support import _completed_turn
+from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -571,5 +572,41 @@ def test_credit_shortage_applies_subscription_start_block(monkeypatch, reserve, 
         assert launch_models.connection("codex", "execute", "gpt-test", None) == "subscription"
         blocked = codex_weekly_reserve.start_block("execute")
         assert blocked is not None and reason in blocked.reason
+    finally:
+        api_credits.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("shortage", "reserve", "used", "provider"),
+    [(True, 5, 95, None), (True, None, 100, None), (True, 5, 90, "openai"), (False, 5, 95, "paid-a")],
+)
+async def test_shortage_during_provider_selection(monkeypatch, tmp_path, shortage, reserve, used, provider):
+    candidates = [("codex", "gpt-test", "high"), ("claude", "fallback", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "paid-a")
+    monkeypatch.setenv("TEST_PROVIDER_KEY", "test")
+    _account_settings(codex_auto_reset="false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
+    _record(used)
+    client = ProviderClient()
+    client.snapshot_id = client.account_id = "reserve-test"
+    request = client.request
+
+    async def interrupt(method, *args, **kwargs):
+        if method == "account/read" and shortage:
+            api_credits.record_shortage("codex")
+        return await request(method, *args, **kwargs)
+
+    monkeypatch.setattr(client, "request", interrupt)
+    try:
+        async with _manager_with_fake("claude") as (root, _), backend_with_client(monkeypatch, client, root) as backend:
+            _install_backend(root, "codex", backend)
+            result = await root.start("execute", "作業", str(tmp_path))
+            assert result["engine"] == ("codex" if provider else "claude")
+            assert [p["modelProvider"] for method, p in client.requests if method == "thread/start"] == (
+                [provider] if provider else []
+            )
+            assert any(method == "turn/start" for method, _ in client.requests) == bool(provider)
     finally:
         api_credits.clear()
