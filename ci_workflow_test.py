@@ -349,7 +349,7 @@ def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
     root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
     strategy = workflow_mapping(root["strategy"])
     assert strategy["fail-fast"] == "false"
-    assert workflow_mapping(strategy["matrix"])["shard"] == ["1/2", "2/2"]
+    assert workflow_mapping(strategy["matrix"])["shard"] == ["1/1"]
 
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
@@ -363,7 +363,7 @@ def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, obje
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
-    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/3", "2/3", "3/3"]}}
+    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/4", "2/4", "3/4", "4/4"]}}
     steps = expanded_workflow_steps(job)
     e2e = next(step for step in steps if step.get("uses") == "./.github/actions/ci-browser-e2e")
     assert job["if"] == "inputs.browser != 'false'" and "if" not in e2e
