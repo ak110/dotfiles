@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import contextlib
 import ctypes
 import os
@@ -183,9 +184,23 @@ def test_load_or_create_token_replaces_invalid(tmp_path: pathlib.Path):
     assert _token.load_or_create_token(token_path) == result
 
 
-def test_load_or_create_token_creates_when_missing(tmp_path: pathlib.Path):
+def test_load_or_create_token_creates_when_missing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
     token_path = tmp_path / "sub" / "token.txt"
-    result = _token.load_or_create_token(token_path)
+    readers = threading.Barrier(2)
+    read = pathlib.Path.read_text
+
+    def read_together(path: pathlib.Path, **kwargs: Any) -> str:
+        try:
+            return read(path, **kwargs)
+        except FileNotFoundError:
+            if path == token_path and not path.parent.exists():
+                readers.wait()
+            raise
+
+    monkeypatch.setattr(pathlib.Path, "read_text", read_together)
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        result, other = pool.map(_token.load_or_create_token, [token_path, token_path])
+    assert result == other
     assert token_path.read_text(encoding="utf-8").strip() == result
 
     assert _token.load_or_create_token(token_path) == result
