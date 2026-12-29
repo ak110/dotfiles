@@ -5,6 +5,14 @@ import {renderSessionEvent} from "./session_event.js";
 
 const scroller = document.getElementById("process-loop-app");
 const transcript = document.getElementById("process-loop-transcript");
+const logState = document.getElementById("process-loop-log-state");
+let stale = false;
+
+export function showLogState(previous = stale) {
+  stale = Boolean(previous);
+  logState.hidden = transcript.hidden || !stale;
+}
+
 const FOLLOW_TAIL_PX = 48;
 const LOAD_AHEAD_PX = 400;
 let before = null;
@@ -75,6 +83,7 @@ function showNotice(text) {
 }
 
 function showSwitching(host) {
+  showLogState(false);
   shownHost = null;
   followingTail = true;
   tabTops.log = 0;
@@ -105,6 +114,7 @@ function acceptable(page) {
 }
 
 function showLatest(page) {
+  showLogState(Boolean(page.stale));
   rendered = 0;
   transcript.replaceChildren(renderEvents(page.events));
   if (!page.events.length) {
@@ -185,9 +195,16 @@ const tailRead = createCurrentRead({
   read: (_target, {signal}) => fetchPage(null, {limit: REFRESH_SIZE, after: newest, signal, fresh: true}),
   show: page => {
     if (leavesShownHost(page)) return;
+    showLogState(Boolean(page.stale));
     const fresh = page.events;
-    if (!fresh.length) return;
-    if (newest && !page.joined && !followingTail) return;
+    if (!fresh.length || (newest && !page.joined && !followingTail)) {
+      const kept = keptFor("transcript", shownHost);
+      if (kept && Boolean(kept.stale) !== stale) {
+        kept.stale = stale;
+        keepOpeningTranscript(shownHost);
+      }
+      return;
+    }
     if (!newest || !page.joined) {
       loadLatest();
       return;

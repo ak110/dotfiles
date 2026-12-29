@@ -19,9 +19,9 @@ export function failDirectives() {
   directivesUnavailable();
 }
 
-function directivesUnavailable() {
+function directivesUnavailable(previous = lastDirectivesKey) {
   directivesState.hidden = false;
-  directivesState.textContent = lastDirectivesKey ? "最新の指示を取得できません。前回取得した内容です。" : "指示を取得できません。";
+  directivesState.textContent = previous ? "最新の指示を取得できません。前回取得した内容です。" : "指示を取得できません。";
 }
 
 export function showDirectivesCount() {
@@ -77,8 +77,11 @@ function renderDirectives(policies, laneReasonState, laneReason) {
 }
 
 function applyDirectives(data) {
-  directivesState.hidden = true;
-  directivesState.textContent = "";
+  if (data.stale) directivesUnavailable(true);
+  else {
+    directivesState.hidden = true;
+    directivesState.textContent = "";
+  }
   const key = JSON.stringify([data.policies, data.lane_reason_state, data.lane_reason]);
   if (key === lastDirectivesKey) return;
   lastDirectivesKey = key;
@@ -89,7 +92,7 @@ const directivesRead = createCurrentRead({
   kept: true, keptLoading: keptLoading("指示を取得中"),
   read: (host, {signal, opening, kept}) => readPlace("directives", host, {signal, fresh: !opening, kept}),
   show: applyDirectives,
-  refuse: directivesUnavailable,
+  refuse: () => directivesUnavailable(),
 });
 
 export function refreshDirectives(host) {

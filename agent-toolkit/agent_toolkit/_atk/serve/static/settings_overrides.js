@@ -79,9 +79,10 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
       record.picker.focus();
       return;
     }
-    row.removing = true;
+    const removal = {};
+    row.removing = removal;
     await actions.run(host, {action: "temporary-remove", key}, row.removal, row.remove, {
-      verb: "解除", settled: () => !Object.hasOwn(valuesOf(host), key),
+      verb: "解除", removal, settled: () => !Object.hasOwn(valuesOf(host), key),
       done() {
         // 追加の保存が断られた後に解除した行は、未保存の入力として残っている。応答を待つ間に押した保存がある行は、その結果を示すために残す。
         // pyfltr: allow-comment(判断の理由)
@@ -106,9 +107,10 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     if (!await confirmAction({title: "全解除の確認", text: `${hostLabel(host)}の一時指定${size}件をすべて解除しますか？指定した値は残りません。`,
       action: "全解除する", danger: true})) return;
     const rows = [...record.hostRows.values()].filter(row => !row.added);
-    for (const row of rows) row.removing = true;
+    const removal = {};
+    for (const row of rows) row.removing = removal;
     await actions.run(host, {action: "temporary-clear"}, record.clearing, clear, {
-      verb: "解除", settled: () => !Object.keys(valuesOf(host)).length,
+      verb: "解除", removal, settled: () => !Object.keys(valuesOf(host)).length,
       done: () => `${record.name}をすべて解除しました。`,
     });
     for (const row of rows) row.removing = false;
@@ -224,7 +226,7 @@ export function createOverrideSections({temporaries, data, ready, newRecord, rec
     const {host, key} = row;
     const {errors = {}, until, [`${RESERVE_KEY}_until`]: reserveUntil} = data(host).temporary;
     const saved = valuesOf(host)[key];
-    row.expected = saved;
+    row.expected = saved ?? null;
     if (row.inputs.length) {
       reconcileInputs(row, {raw: saved ?? null, fields: [saved ?? ""], label: saved ?? "なし"});
       const item = data(host).settings[key];

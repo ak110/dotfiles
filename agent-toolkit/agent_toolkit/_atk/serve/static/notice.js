@@ -34,7 +34,20 @@ function currentFocus() {
 }
 
 document.addEventListener("focusin", ({target}) => {
-  if (!target.closest(".ui-toast")) lastFocused = target;
+  if (target.closest(".ui-toast")) return;
+  lastFocused = target;
+  // クリックで押し始めたボタンを、指を離す前に動かすと押せない。 pyfltr: allow-comment(判断の理由)
+  if (!target.matches("button:focus-visible")) return;
+  const place = target.closest("[data-notice-area]");
+  if (!place || place === target) return;
+  const area = place.querySelector(":scope > .ui-toast:not([hidden], [data-vacated])");
+  if (!area) return;
+  // 下端が見えていても、通知の裏ならブラウザーはフォーカス先をスクロールしない。 pyfltr: allow-comment(判断の理由)
+  const rect = target.getBoundingClientRect();
+  const cover = area.getBoundingClientRect();
+  if (rect.right <= cover.left || rect.bottom <= cover.top || rect.top >= cover.bottom) return;
+  const gap = parseFloat(getComputedStyle(area).marginBlockEnd);
+  place.scrollTop += Math.max(0, Math.min(rect.bottom - cover.top + gap, rect.top - place.getBoundingClientRect().top));
 });
 
 // 閉じると、×へ来る前か、通知が出た時に操作していた場所へフォーカスを戻す。 pyfltr: allow-comment(判断の理由)

@@ -302,6 +302,7 @@ def _account_row(key: str, local: dict[str, str], shared: dict[str, str]) -> _Ac
     return {"account_row": {"key": row, "saved": budget is not None}} if row else {}
 
 
+TEMPORARY_CONFLICT_ACTION = "最新の内容を確かめ、もう一度保存する"
 RELOAD_ACTION = "画面を再読み込みし、もう一度保存する"
 
 
@@ -466,9 +467,11 @@ def update_settings(payload: dict[str, Any]) -> None:
         expected = operation_text(payload, "expected", optional=True)
 
         def check_current(current: str | None) -> None:
-            if expected is not None and current != expected:
-                changed = "解除されました" if current is None else f"変更されました。最新の値: {current}"
-                raise SettingConflict(f"{key}の一時指定が、ほかで{changed}", next_action="最新の内容を確かめ、もう一度保存する")
+            # 新規追加はnullで未指定を照合し、照合を求めない呼び出しはexpectedを省く。 pyfltr: allow-comment(判断の理由)
+            if "expected" in payload and current != expected:
+                changed = "解除されました" if current is None else "変更されました"
+                latest = "" if current is None else f"最新の値: {current}。"
+                raise SettingConflict(f"{latest}{key}の一時指定が、ほかで{changed}", next_action=TEMPORARY_CONFLICT_ACTION)
 
         config_usage.update_temporary(
             key,

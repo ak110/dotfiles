@@ -785,3 +785,17 @@ def _wait_for_file(tmp_path: pathlib.Path) -> None:
         if thread.name == "atk-serve-remote-list":
             thread.join()
     assert list(tmp_path.rglob("remote-session-lists/*.json"))
+
+
+@pytest.mark.asyncio
+async def test_failed_remote_list_keeps_previous_entries_until_success(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = _RemoteLists(tmp_path, monkeypatch)
+    context = await remote.restarted()
+    remote.answers.put_nowait(OSError("offline"))
+    entries, warnings = await sessions.list_sessions(context)
+    assert [entry.session_id for entry in entries] == ["first"]
+    assert [warning["host"] for warning in warnings] == ["away"]
+    remote.answers.put_nowait('{"entries":[]}')
+    assert await remote.listed(context) == []

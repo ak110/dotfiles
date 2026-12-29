@@ -640,12 +640,15 @@ async def test_narrow_session_events_show_dates_when_opened(screen_harness: _Scr
     await playwright.async_api.expect(events.locator(".event-date")).to_have_count(2)
     await events.evaluate_all("rows => rows.forEach(row => { row.open = false; })")
     await playwright.async_api.expect(events.locator(".event-date").first).to_be_hidden()
+    clocks = await events.locator("summary time").all_inner_texts()
+    assert len(set(clocks)) == 1 and re.fullmatch(r"\d{2}:\d{2}", clocks[0])
     await events.evaluate_all("rows => rows.forEach(row => { row.open = true; })")
     dates = events.locator(":scope > .event-date")
     await playwright.async_api.expect(dates.first).to_be_visible()
     shown = await dates.all_inner_texts()
     assert len(set(shown)) == 2, shown
-    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text) for text in shown), shown
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) for text in shown), shown
+    assert all(text.count(clocks[0]) == 1 for text in await events.all_inner_texts())
     await page.set_viewport_size({"width": 1280, "height": 900})
     await playwright.async_api.expect(dates.first).to_be_hidden()
 

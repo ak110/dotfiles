@@ -190,6 +190,8 @@ async def test_failure_covered_by_another_notice_is_read_in_the_corner(browser_h
     await _open_setting(row)
     await row.locator("input").first.fill("54003")
     save, near = row.get_by_role("button", name="保存", exact=True), row.locator("[data-row-result]").first
+    # フォーカスを移すと通知の上に出るため、その後で末尾へ送って通知に重ねる。 pyfltr: allow-comment(判断の理由)
+    await save.focus()
     await save.evaluate("save => save.scrollIntoView({block: 'end'})")
     await save.press("Enter")
     await _expect(near).to_contain_text("合成の拒否。")

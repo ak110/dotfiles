@@ -58,13 +58,13 @@ def test_cost_warmer_preserves_unreclaimed_owner_before_restarting(tmp_path, mon
     assert warmer._worker_failure is failure
 
 
-@pytest.mark.parametrize(("returncode", "warned"), [(-signal.SIGTERM, False), (1, True)])
-def test_cost_warmer_warns_only_when_worker_was_not_asked_to_stop(tmp_path, monkeypatch, caplog, returncode, warned):
+@pytest.mark.parametrize(("returncode", "output", "warned"), [(-signal.SIGTERM, "", False), (1, "", True), (1, "bad\n", True)])
+def test_cost_warmer_warns_only_when_worker_was_not_asked_to_stop(tmp_path, monkeypatch, caplog, returncode, output, warned):
     subject = sessions._session_costs
 
     @contextlib.contextmanager
     def start():
-        yield types.SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(), returncode=returncode)
+        yield types.SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(output), returncode=returncode)
 
     monkeypatch.setattr(subject, "_start_worker", start)
     warmer = subject.FamilyCostWarmer(
@@ -323,8 +323,9 @@ def test_cost_warmer_precomputes_listed_family_in_worker_process(
     assert sessions.read_local_cost(restarted, "claude", str(record)) == expected
 
 
+@pytest.mark.parametrize("output", ["", "{"])
 def test_cost_warmer_stops_after_worker_exit_and_restarts_on_next_request(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, output: str
 ) -> None:
     record = _claude_record(tmp_path)
     old_ns = time.time_ns() - 10_000_000_000
@@ -337,7 +338,7 @@ def test_cost_warmer_stops_after_worker_exit_and_restarts_on_next_request(
         started.append("worker")
         if len(started) == 1:
             return sessions._session_costs._process_tree.process_scope(
-                [sys.executable, "-c", "import sys; sys.stdin.readline(); sys.exit(3)"],
+                [sys.executable, "-c", f"import sys; sys.stdin.readline(); sys.stdout.write({output!r}); sys.exit(3)"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 text=True,
@@ -408,3 +409,58 @@ def test_codex_tail_uses_last_omitted_model_without_counting_omitted_tokens(tmp_
     assert cost["incomplete"]
     assert cost["unknown_responses"] == (0 if prior else 1)
     assert cost["known_usd"] == pytest.approx(0.010 if prior else 0.008)
+
+
+def test_worker_skips_unreadable_record_and_computes_the_next(tmp_path: pathlib.Path) -> None:
+    record = _claude_record(tmp_path)
+    old = time.time_ns() - 10_000_000_000
+    os.utime(record, ns=(old, old))
+    context = _context(tmp_path, state_dir=tmp_path / "state")
+    warmer = _start_warmer(context)
+    try:
+        warmer.request([("claude", str(record.parent)), ("claude", str(record))])
+        _wait_until(lambda: context.state.family_costs.get(record) is not None)
+    finally:
+        warmer.stop()
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_cost_warmer_skips_inaccessible_cache_member(tmp_path, monkeypatch, cached):
+    subject = sessions._session_costs
+    cache = subject.FamilyCostCache(None)
+    prices = cache.public_prices().identity
+    blocked = tmp_path / "blocked.jsonl"
+    if cached:
+        cache.put(blocked, [blocked], {}, time.time_ns(), prices=prices)
+    stamp = subject._stamp
+    failures = []
+
+    def checked_stamp(path):
+        if pathlib.Path(path) == blocked:
+            failures.append(path)
+            raise PermissionError(path)
+        return stamp(path)
+
+    computed = []
+
+    def compute(engine, path):
+        computed.append(path)
+        return dict(
+            cost={}, reusable=True, members=[path], started_ns=time.time_ns(), prices=prices, conversations=[], launched=None
+        )
+
+    monkeypatch.setattr(subject, "_stamp", checked_stamp)
+    warmer = subject.FamilyCostWarmer(cache, claude_home=tmp_path, codex_home=tmp_path, state_dir=None, slim_directory=None)
+    monkeypatch.setattr(warmer, "_compute", compute)
+    try:
+        batch = [("claude", str(blocked))]
+        for name in ("next", "later"):
+            record = tmp_path / name
+            warmer.request([*batch, ("claude", str(record))])
+            _wait_until(lambda record=record: cache.get(record) is not None)
+            assert cache.get(record) == {}
+            batch = []
+    finally:
+        warmer.stop()
+    assert len(failures) == 1
+    assert (str(blocked) in computed) is not cached

@@ -638,3 +638,50 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         await page.clock.run_for(5_000)
         await expect(places).to_be_hidden()
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_history_warns_when_only_history_reads_fail(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    directory, texts = _host_records(tmp_path, "remote", 7, 3)
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    report = {"session": "remote", "at": 123, "text": "点検を完了しました"}
+    (directory / "report-history.json").write_text(json.dumps([report]), encoding="utf-8")
+    reason = {"lane_reason": {"text": "公開を先に進める", "at": 1, "lanes": []}}
+    (directory / "judgment.json").write_text(json.dumps(reason), encoding="utf-8")
+    failing = False
+
+    async def places(*_args: object) -> tuple[RunningPlace, ...]:
+        return _places("remote")
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"], "orchestrator_status": "動作中", "actions": {"スーパーバイザーの停止": False}}}
+        if failing and op in {process_loop_remote.REPORTS, process_loop_remote.DIRECTIVES, process_loop_remote.TRANSCRIPT}:
+            raise OSError("取得失敗")
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    expect = playwright.async_api.expect
+    async with _serve(app, browser) as (_context, page, port):
+        await _open_log(page, port)
+        await expect(page.locator("#process-loop-report")).to_contain_text("点検を完了しました")
+        await expect(page.locator("#process-loop-lane-reason-list")).to_contain_text("公開を先に進める")
+        await expect(page.locator("#process-loop-transcript")).to_contain_text(texts[-1])
+        for failing in (True, False):
+            for kind in ("loop-reports", "loop-directives", "loop-log"):
+                store.request(kind, "remote")
+            await page.clock.fast_forward(11_000)
+            for tab, label in (("log", "ログ"), ("directives", "指示"), ("overview", "報告")):
+                await page.locator(f"#process-loop-{tab}-button").press("Enter")
+                notice = page.get_by_text(f"最新の{label}を取得できません。前回取得した内容です。")
+                if failing:
+                    await expect(notice).to_be_visible()
+                else:
+                    await expect(notice).to_be_hidden()
+            await expect(page.locator("#process-loop-status-at")).to_be_hidden()

@@ -86,6 +86,8 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unconfirmed_remote_save(f"（{reason}）" if reason else "")
     if result.returncode != 0:
         if (failure := config_access.remote_failure(result.stderr)) is not None:
+            if action in ("temporary", "temporary-value") and failure[1] == config_screen.TEMPORARY_CONFLICT_ACTION:
+                raise config_screen.SettingConflict(failure[0], next_action=failure[1])
             if failure[1].startswith(GENERIC_ACTION):
                 raise ValueError(failure[0])
             refused = WebInputError(failure[0], next_action=failure[1])
@@ -294,13 +296,12 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         if not host and payload.get("key") == "remote_hosts":
             await observations.replace_hosts(await read_thread.run(config_access.remote_hosts))
         key, value = payload.get("key"), payload.get("value")
-        if (
-            payload.get("action") == "set"
-            and isinstance(key, str)
-            and isinstance(value, str)
-            and (public := env_values.public(key, value)) != value
-        ):
-            return json_no_store({"saved": True, "public_value": public})
+        if payload.get("action") in ("set", "temporary", "temporary-value") and isinstance(key, str) and isinstance(value, str):
+            public = env_values.public(key, value)
+            if key in config_settings.PAYG_BUDGET_KEYS or key in config_settings.PAYG_ACCOUNT_KEYS:
+                public = config_settings.normalize_setting(key, value)
+            if public != value:
+                return json_no_store({"saved": True, "public_value": public})
         if key in usage_settings.STAGE_MODEL_KEYS:
             prefix = f"{outcome.WARNING_PREFIX}{key} の "
             notes = [line for text in warnings for line in text.splitlines() if line.startswith(prefix)]

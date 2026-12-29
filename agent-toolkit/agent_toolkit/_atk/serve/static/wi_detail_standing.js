@@ -8,16 +8,19 @@ import {isUnanswered} from "./write_request.js";
 
 // 入力の種類ごとの、今の状態でも送れるか。`rewrites`は全文を置き換える入力で、描き直すとほかの変更を消す保存ができる。
 // pyfltr: allow-comment(判断の理由)
-export function inputOf(mode, entry) {
+export function inputOf(mode, entry, latest = entry) {
   if (mode === 'edit') return {mode, rewrites: true, label: '編集', sendable: ({state}) => EDITABLE_STATES.has(state)};
-  if (mode === 'user-comment') return {mode, label: 'ユーザーコメントを保存', sendable: latest => latest.user_comment_editable === true};
+  if (mode === 'user-comment') return {
+    mode, rewrites: entry.user_comment !== latest.user_comment, label: 'ユーザーコメントを保存',
+    sendable: current => current.user_comment_editable === true
+  };
   if (mode !== 'view') return {mode, label: mode === 'decide-adopt' ? '採用' : '却下', sendable: ({state}) => MUTABLE_STATES.has(state)};
   return {mode, rewrites: entry.thread !== true, label: '回答', sendable: answerableEntry};
 }
 
-export function openedInput() {
+export function openedInput(latest = wiState.detailLatest.latest) {
   const mode = currentDetailMode();
-  return mode !== 'view' || answerInputChanged() ? inputOf(mode, wiState.currentEntry) : null;
+  return mode !== 'view' || answerInputChanged() ? inputOf(mode, wiState.currentEntry, latest) : null;
 }
 
 export const settingText = (key, value) => {

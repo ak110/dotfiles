@@ -140,7 +140,7 @@ async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSe
         return kept.late
     if kept.read is None:
         kept.changed, kept.overdue, kept.late = False, False, None
-        kept.read = asyncio.create_task(_remote_sessions(context, host))
+        kept.read = asyncio.create_task(_remote_sessions(context, host, previous=kept.shown))
         kept.read.add_done_callback(lambda done: _finish_remote_list(context.state, kept, done))
     read = kept.read
     if kept.shown is None:

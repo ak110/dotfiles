@@ -1,8 +1,10 @@
+import asyncio
 import copy
 import json
 import os
 import pathlib
 import re
+import subprocess
 import threading
 import time
 
@@ -795,3 +797,135 @@ async def test_private_terms_edit(screen_harness: _ScreenHarness) -> None:
                 await expect_saved(row)
                 assert config_settings.saved_private_terms() == tuple(json.loads(value))
                 await page.reload()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_queued_save_detects_external_change_to_another_setting(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_host(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST" and (route.request.post_data_json or {}).get("key") == "serve_host":
+            started.set()
+            await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/settings", hold_host)
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    host = page.locator('[data-setting="serve_host"]')
+    port = page.locator('[data-setting="serve_port"]')
+    await _open_setting(host)
+    await host.get_by_label("browser-test", exact=True).fill("first-host")
+    await host.get_by_role("button", name="保存", exact=True).click()
+    try:
+        await started.wait()
+        await _open_setting(port)
+        field = port.get_by_label("browser-test", exact=True)
+        await field.fill("54002")
+        await port.get_by_role("button", name="保存", exact=True).press("Enter")
+        await playwright.async_api.expect(port.locator(".settings-item-result")).to_have_text("保存中")
+        config_screen.update_settings({"action": "set", "key": "serve_port", "value": "54001"})
+    finally:
+        release.set()
+    await playwright.async_api.expect(port.get_by_role("alert")).to_contain_text("最新の保存値: 54001")
+    await playwright.async_api.expect(field).to_have_value("54002")
+    assert config_settings.load_config()["serve_port"] == "54001"
+    save = port.get_by_role("button", name="保存", exact=True)
+    for width, height in ((1280, 800), (320, 640)):
+        async with _at_viewport(page, width, height):
+            await port.scroll_into_view_if_needed()
+            await field.press("Tab")
+            await page.keyboard.press("Tab")
+            await playwright.async_api.expect(save).to_be_focused()
+            await playwright.async_api.expect(page.locator("#operation-notice")).to_be_visible()
+            assert await measure(
+                save,
+                """button => {
+                  const box = button.getBoundingClientRect();
+                  return box.bottom < document.getElementById("operation-notice").getBoundingClientRect().top &&
+                    button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+                }""",
+            )
+    await save.click()
+    await expect_saved(port)
+    assert config_settings.load_config()["serve_port"] == "54002"
+
+
+@routed_responses
+@pytest.mark.parametrize("external", [True, False])
+@pytest.mark.parametrize("host", ["", "remote"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_queued_temporary_save_checks_absence_or_previous_normalized_value(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, external: bool, host: str
+) -> None:
+    def run(_host: str, operation: str, payload: dict) -> subprocess.CompletedProcess[bytes]:
+        assert operation == "atk config update"
+        try:
+            config_screen.update_settings(payload)
+        except config_screen.SettingConflict as error:
+            return subprocess.CompletedProcess(operation, 2, b"", f"失敗: {error.message}".encode())
+        return subprocess.CompletedProcess(operation, 0)
+
+    if host:
+        config_settings.save_config({"remote_hosts": json.dumps([host])})
+        monkeypatch.setattr(
+            config_access, "remote_snapshot", lambda *_a, **_kw: (config_screen.settings_snapshot(tmp_path), run)
+        )
+    page = screen_harness.page
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_first(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST" and not started.is_set():
+            started.set()
+            await release.wait()
+        await route.continue_()
+
+    statuses = []
+    page.on(
+        "response", lambda r: statuses.append(r.status) if "/api/settings" in r.url and r.request.method == "POST" else None
+    )
+    await page.route("**/api/settings**", hold_first)
+    await page.goto(screen_harness.base_url + "/settings?group=temporary")
+    item = page.locator(f'[data-temporary-host="{host}"]')
+    await _open_setting(item)
+    key = "codex_payg_weekly_budget_usd"
+    first = "claude_payg_weekly_budget_usd" if external else key
+    await add_temporary(item, first)
+    await item.get_by_label(first, exact=True).fill("5.0")
+    if external:
+        await add_temporary(item, key)
+        await item.get_by_label(key, exact=True).fill("6")
+    if external and not host:
+        await page.set_viewport_size({"width": 320, "height": 180})
+    submit = item.get_by_role("button", name="一時指定を保存")
+    try:
+        await submit.press("Enter")
+        await started.wait()
+        if external:
+            config_usage.update_temporary(key, "7", None)
+        else:
+            await item.get_by_label(key, exact=True).fill("6")
+            await submit.press("Enter")
+    finally:
+        release.set()
+    if external:
+        await playwright.async_api.expect(item.get_by_role("alert")).to_contain_text("最新の値: 7")
+        await playwright.async_api.expect(item.get_by_label(key, exact=True)).to_be_focused()
+        field = item.get_by_label(key, exact=True)
+        await playwright.async_api.expect(field).to_be_in_viewport(ratio=1)
+        assert await measure(
+            field,
+            """input => {
+              const box = input.getBoundingClientRect();
+              return [box.top + 1, box.bottom - 1].every(y => document.elementFromPoint(box.x + box.width / 2, y) === input);
+            }""",
+        )
+        await playwright.async_api.expect(item.get_by_label(key, exact=True)).to_have_value("6")
+        assert config_usage.temporary_settings()[key] == "7"
+    else:
+        await expect_saved(item)
+        assert config_usage.temporary_settings()[key] == "6"
+    assert statuses == [200, 409 if external else 200]
+    await _screenshot(page, f"temporary-{host}-external-{external}")

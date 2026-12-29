@@ -71,8 +71,8 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
   const time = document.createElement("time");
   time.className = "event-time";
   const full = event.timestamp ? formatTime(event.timestamp) : "";
+  const clock = full.match(/\b\d{2}:\d{2}/)?.[0];
   if (full) {
-    const clock = full.match(/\b\d{2}:\d{2}/)?.[0];
     const label = document.createElement("span");
     label.textContent = full;
     time.append(label);
@@ -134,10 +134,10 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
     summary.append(anchor);
   }
   block.append(summary);
-  if (full) {
+  if (clock) {
     const date = document.createElement("p");
     date.className = "event-date";
-    date.textContent = full;
+    date.textContent = full.split(" ")[0];
     block.append(date);
   }
 

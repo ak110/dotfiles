@@ -213,9 +213,11 @@ async def test_open_page_notifies_each_new_agent_post_once(
     monkeypatch.setattr(harness.operations, "notification_entries", lambda: tuple(answer))
     await page.add_init_script(
         """window.notices = [];
+        window.tags = [];
         window.Notification = class { static permission = 'granted'; };
         ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
           window.notices.push([title, options.body, options.data.url]);
+          window.tags.push(options.tag);
         };"""
     )
 
@@ -257,3 +259,11 @@ async def test_open_page_notifies_each_new_agent_post_once(
         ["UWIに新しい投稿", "uncertain.md", "./?filename=uncertain.md"],
         ["UWIに新しい投稿", "dec.md", "./?filename=dec.md"],
     ]
+    await scan(thread("base.md", ["q1", "q2", "q3"], "q3"), shown=5)
+    tags = await page.evaluate("window.tags")
+    assert all(tags) and len(set(tags)) == 5
+    answer[0] = []
+    await page.reload()
+    await _wait_wi_initial_load(page)
+    await scan(thread("base.md", ["q1", "q2"], "q2"), shown=1)
+    assert await page.evaluate("window.tags") == [tags[1]]
