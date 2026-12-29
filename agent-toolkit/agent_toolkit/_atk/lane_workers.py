@@ -1,20 +1,25 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import hashlib
 import json
+import os
 import pathlib
 import re
+import sqlite3
 import subprocess
 import uuid
-from collections.abc import Collection, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping
 from typing import Any
 
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
+    delivery_class,
+    diagnostic_redaction,
     file_lock,
     registry_index,
     session_registry,
@@ -112,7 +117,10 @@ def _locked(path: pathlib.Path) -> Generator[None]:
 
 
 def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
-    lanes = _lanes()
+    return next((identifier for identifier, _ in _workers(lane, excluded, _lanes())), None)
+
+
+def _workers(lane: Lane, excluded: Collection[str], lanes: list[Lane]) -> Generator[tuple[str, Launch]]:
     for identifier, entry in sorted(registry_index.all_entries().items()):
         if identifier in excluded or not entry.cwd or not (entry.pending or entry.claimed):
             continue
@@ -120,14 +128,83 @@ def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
         info = resolution.resume_info
         if resolution.phase not in session_registry.ACTIVE_PHASES or info is None:
             continue
-        found = lane_of(Launch(info.launch_info.prompt, info.cwd, info.launch_kind, entry.launcher), lanes)
+        launch = Launch(info.launch_info.prompt, info.cwd, info.launch_kind, entry.launcher)
+        found = lane_of(launch, lanes)
         if found is not None and found.record_path == lane.record_path:
-            return identifier
-    return None
+            yield identifier, launch
+
+
+def notify_started(result: dict[str, Any], session_id: str | None, send: Callable[..., dict[str, Any]]) -> dict[str, str]:
+    path = pathlib.Path(result["record_path"])
+    follow = (
+        "`atk agents list`で担当の状態と所有登録を確かめ、稼働中なら`atk agents send-message`で"
+        "started_wisを伝え、担当がいなければ起動する"
+    )
+    unknown = {"status": "判定不能", "reason": "担当がいるか判定できない", "next_action": follow}
+    try:
+        current = _read(path)
+        if (
+            current.get("worktree") != result["worktree"]
+            or current.get("lane_started_at") != result.get("lane_started_at")
+            or not set(result["started_wis"]) <= lane_records.held_wis(current)
+        ):
+            return unknown
+        lane = Lane(path, current)
+        workers = list(_workers(lane, (), [lane]))
+        if not workers and _activity(lane) is False:
+            return {"status": "届かなかった", "reason": "担当なし", "next_action": follow}
+        if len(workers) != 1:
+            return unknown
+        identifier, launch = workers[0]
+        named = _OWNER_RECORD.search(launch.prompt)
+        if not named or named["path"] != str(path) or not _inside(launch.cwd, result["worktree"]):
+            return unknown
+        target = agents_db.seat(identifier)
+        caller = os.getenv(agents_db.AGENT_ENV) or lane_records.current_session_id()
+        if not target:
+            return unknown
+        if any(name and agents_db.seat(name) == target for name in (caller, session_id)):
+            return {"status": "届かなかった", "reason": "実行者本人", "next_action": "started_wisを自分で進める"}
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
+        return {**unknown, "reason": f"担当の照合に失敗: {diagnostic_redaction.exception_excerpt(error)}"}
+
+    return _deliver(target, result["started_wis"], send, follow)
+
+
+def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]], follow: str) -> dict[str, str]:
+    delivery_id = f"lane-{uuid.uuid4().hex}"
+    check = f"`atk agents show {target} --delivery-id {delivery_id}`で受領を確かめ、未配送と分かるまで送り直さない"
+    unconfirmed = {"status": "判定不能", "session_id": target, "next_action": check}
+    prompt = f"このレーンで今回着手したWI: {'、'.join(started)}。所有登録を確かめ、atk wi start-processingで引き継ぐ。"
+    try:
+        reply = send(session_id=target, prompt=prompt, delivery_id=delivery_id, timeout=20)
+    except (asyncio.CancelledError, OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+        if delivery_class.classify(error) == delivery_class.UNDETERMINED:
+            return {
+                **unconfirmed,
+                "reason": f"到達未確認: {diagnostic_redaction.exception_excerpt(error) or type(error).__name__}",
+            }
+        return {
+            "status": "届かなかった",
+            "session_id": target,
+            "reason": diagnostic_redaction.exception_excerpt(error),
+            "next_action": follow,
+        }
+    delivery = reply.get("delivery")
+    if delivery in {"steered", "reply_started"}:
+        return {"status": "届いた", "session_id": target, "next_action": "追加の事実は再送せず、必要な事情だけを別に伝える"}
+    if delivery in {"reply_failed", "reply_handoff_required"}:
+        return {"status": "届かなかった", "session_id": target, "next_action": reply.get("next_action") or follow}
+    return {**unconfirmed, "reason": "保存済み・到達未確認" if delivery == "reply_queued" else "到達未確認"}
 
 
 def is_working(lane: Lane) -> bool | None:
     """判定できない時は`None`を返す。使う側は、担当がいないとは扱わない。 pyfltr: allow-comment(判断の理由)"""
+    activity = _activity(lane)
+    return True if activity or _running_worker(lane, ()) is not None else activity
+
+
+def _activity(lane: Lane) -> bool | None:
     record = dict(lane.record)
     if any(process.exists() for process in recorded_processes(_read(_reservation(lane)))):
         return True
@@ -140,8 +217,6 @@ def is_working(lane: Lane) -> bool | None:
             return True
     except OSError, ValueError, subprocess.SubprocessError:
         unknown = True
-    if _running_worker(lane, ()) is not None:
-        return True
     return None if unknown else False
 
 
