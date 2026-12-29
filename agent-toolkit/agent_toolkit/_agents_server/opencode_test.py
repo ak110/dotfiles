@@ -424,7 +424,6 @@ def _replay(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *turns: tup
         pytest.param([*_CUT, *_SUMMARY, _CONTINUE, *_ANSWER], _FINAL, id="partial-text"),
         pytest.param([*_WORK, _OVERFLOW, *_SUMMARY, _CONTINUE, *_ANSWER], f"作業中\n{_FINAL}", id="after-tool"),
         pytest.param([_OVERFLOW, *_SUMMARY, *_ANSWER], _FINAL, id="request-replayed-without-notice"),
-        pytest.param([_API_ERROR, *_ANSWER], _FINAL, id="other-error"),
     ],
 )
 async def test_turn_that_continues_after_an_error_returns_only_the_answer(
@@ -474,6 +473,9 @@ async def test_missing_answer_after_compaction_is_reported_as_lost(
     ("events", "code", "reason"),
     [
         pytest.param([*_ANSWER, _API_ERROR], 1, "bad request example", id="text-error"),
+        pytest.param([_API_ERROR, *_ANSWER], 1, "bad request example", id="other-error"),
+        pytest.param([_OVERFLOW, _API_ERROR, *_ANSWER], 1, "bad request example", id="error-during-compaction"),
+        pytest.param([_API_ERROR, _OVERFLOW, *_SUMMARY, *_ANSWER], 1, "bad request example", id="error-before-compaction"),
         pytest.param([*_ANSWER, _API_ERROR], 0, "bad request example", id="text-error-exit-0"),
         pytest.param(_CUT, 1, "ContextOverflowError", id="error-text"),
         pytest.param([*_WORK, _OVERFLOW, _TOOL], 1, "ContextOverflowError", id="error-tool"),
@@ -519,6 +521,7 @@ async def test_error_of_an_ended_turn_does_not_reach_the_followup(
     ("events", "reason"),
     [
         pytest.param([*_WORK, _START, _API_ERROR, _text("途中")], "bad request example", id="unrecovered"),
+        pytest.param([_API_ERROR, _START, _text("途中")], "bad request example", id="fatal"),
         pytest.param([*_CUT, _START, _text("途中")], None, id="continuing"),
         pytest.param([*_CUT, *_SUMMARY, _CONTINUE, _START, _text("途中")], None, id="recovered"),
     ],

@@ -288,7 +288,7 @@ async def test_codex_takes_over_the_hold_placed_while_a_followup_is_refused(
 
 @pytest.mark.usefixtures("codex_stable_plugin_roots")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ends", ["interrupted", "completed"])
+@pytest.mark.parametrize("ends", ["interrupted", "completed", "failed"])
 async def test_codex_is_stopped_by_its_own_interrupt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ends: str
 ) -> None:
@@ -312,9 +312,9 @@ async def test_codex_is_stopped_by_its_own_interrupt(
         finished = _completed_turn(session)
         finished["params"]["turn"]["status"] = ends
         await manager.handle_notification(finished)
-        assert session.awaiting_auto_resume == (ends == "interrupted")
-        assert session.result_available == (ends == "completed")
+        assert session.awaiting_auto_resume and not session.result_available
+        assert session.pending_result and session.pending_result["error"]["type"] == "repeated_output"
         state.begin_reply(session)
         shown = session_views.public_session(status_rows._serialize_session(session), compact=True)
-        assert shown.get("repeated_output") == ("resumed" if ends == "interrupted" else None)
+        assert shown["repeated_output"] == "resumed"
         await manager.close()

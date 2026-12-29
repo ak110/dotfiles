@@ -13,6 +13,40 @@ from agent_toolkit._agents_server.antigravity_test import _install_fake_agy
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ending", ["sys.exit(1)", 'emit(id=message["id"], error={"code": -1, "message": "cancelled"})'], ids=["eof", "error"]
+)
+async def test_acp_failure_after_cancel_is_an_interruption(tmp_path, monkeypatch, ending):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    marker = 'emit(id=message["id"], result={"stopReason": "cancelled"})'
+    source = fake.read_text(encoding="utf-8")
+    assert source.count(marker) == 1
+    fake.write_text(source.replace(marker, ending), encoding="utf-8")
+    async with server_manager.AgentsServerManager() as manager:
+        session = await manager._backend("agy").start("中断する作業", str(tmp_path))
+        async with manager._condition:
+            await manager._condition.wait_for(lambda: session.model_output_observed)
+        result = await manager.kill(session.session_id, timeout=20)
+        assert result["status"] == "interrupted" and session.agent_message == "途中の出力"
+        assert not session.interrupt_requested and session.error is None
+
+
+@pytest.mark.asyncio
+async def test_failed_user_rules_release_the_api_key_process(tmp_path, monkeypatch):
+    _install_fake_agy(tmp_path, monkeypatch)
+    monkeypatch.setattr(antigravity.gemini, "acquire", lambda *_args: antigravity.gemini.Connection("credits", "dummy"))
+
+    def fail() -> str:
+        raise OSError("規範を読めない")
+
+    monkeypatch.setattr(antigravity, "_user_rules", fail)
+    async with antigravity.AntigravityManager() as backend:
+        with pytest.raises(OSError, match="規範を読めない"):
+            await backend.start("開始", str(tmp_path))
+        assert not backend._api_key_processes
+
+
+@pytest.mark.asyncio
 async def test_reply_to_an_interrupted_turn_preserves_the_previous_turn(tmp_path, monkeypatch):
     _install_fake_agy(tmp_path, monkeypatch)
     async with antigravity.AntigravityManager() as backend:

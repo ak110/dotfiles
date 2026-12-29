@@ -355,6 +355,7 @@ class CodexRepliesMixin:
                 and not session.turn_completed
             )
 
+        retrying = False
         try:
             while current():
                 async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
@@ -367,7 +368,11 @@ class CodexRepliesMixin:
                                     "thread/read", {"threadId": session.session_id, "includeTurns": True}
                                 )
                         except AppServerError, OSError, RuntimeError, EOFError:
+                            if retrying:
+                                raise
+                            retrying = True
                             break
+                        retrying = False
                         turn = codex_reply_evidence.completed_turn(evidence, session.session_id, turn_id)
                         if turn is not None and current():
                             await self._handle_notification(
@@ -379,8 +384,19 @@ class CodexRepliesMixin:
                     await self._discard_client(reader)
                 if current():
                     await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
-        except Exception as error:  # noqa: BLE001  # 回収を確認できなければ次の接続を作らない
-            _LOG.warning("Codex 追送の終了照会を保留する: exception_type=%s", type(error).__name__)
+        except Exception as error:  # noqa: BLE001  # 受理済みの追送の照会失敗をターンの結果にする
+            _LOG.warning("Codex 追送の終了照会に失敗: exception_type=%s", type(error).__name__)
+            if current():
+                session.status = "failed"
+                session.error = {"message": f"Codex 追送の終了照会に失敗: {type(error).__name__}"}
+                session.api_error = None
+                session.interrupt_requested = False
+                session.record_turn_completed()
+                session.touch()
+                await self._notify_waiters()
+        finally:
+            if session.turn_id == turn_id:
+                session.codex_reply_completion_scheduled = False
 
     async def _wait_after_steer_rejection(
         self: CodexManager,
