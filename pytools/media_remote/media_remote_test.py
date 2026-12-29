@@ -1,10 +1,12 @@
 import asyncio
 import contextlib
 import ctypes
+import os
 import pathlib
 import queue
 import subprocess
 import threading
+import types
 from collections.abc import Callable
 from typing import Any
 
@@ -269,7 +271,7 @@ class _WindowBackend:
 def _window_serve(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Any:
     backend = _WindowBackend()
     original = _window_move.WindowMover
-    monkeypatch.setattr(_cli.sys, "platform", "win32")
+    monkeypatch.setattr(_cli, "sys", types.SimpleNamespace(platform="win32"))
 
     def create_monitor(**kwargs: Any) -> Any:
         del kwargs
@@ -281,7 +283,10 @@ def _window_serve(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> An
         backend.stopped.clear()
 
         async def server(app: Any, config: Any, **kwargs: Any) -> None:
-            del config, kwargs
+            del kwargs
+            config.bind = ["127.0.0.1:0"]
+            config.create_sockets()
+            assert _cli.default_pid_path().read_text(encoding="utf-8") == str(os.getpid())
             assert backend.uia_active
             await scenario(backend, app)
 
@@ -296,6 +301,24 @@ def _window_serve(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> An
             assert backend.middle() == (False, False)
 
     return run
+
+
+def test_failed_bind_keeps_running_pid(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_cli, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(_window_move, "WindowMover", contextlib.nullcontext)
+    pid = _cli.default_pid_path()
+    pid.parent.mkdir(parents=True, exist_ok=True)
+    pid.write_text("4242", encoding="utf-8")
+
+    async def failed_bind(app: Any, config: Any) -> None:
+        del app, config
+        assert pid.read_text(encoding="utf-8") == "4242"
+        raise OSError("bind failed")
+
+    monkeypatch.setattr(_cli.hypercorn.asyncio, "serve", failed_bind)
+    with pytest.raises(OSError, match="bind failed"):
+        _cli.main(["serve", "--token-file", str(tmp_path / "token")])
+    assert pid.read_text(encoding="utf-8") == "4242"
 
 
 def test_serve_moves_taskbar_selection_once(window_serve: Any) -> None:

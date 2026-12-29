@@ -9,6 +9,7 @@ import socket
 import sys
 from urllib.parse import quote
 
+lazy import filelock
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
 lazy import qrcode
@@ -96,11 +97,25 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 async def _serve(app: object, host: str, port: int) -> None:
-    config = hypercorn.config.Config()
+    pid_path = default_pid_path()
+
+    class ServerConfig(hypercorn.config.Config):
+        def create_sockets(self) -> hypercorn.config.Sockets:
+            sockets = super().create_sockets()
+            for sock in sockets.insecure_sockets:
+                cleanup.callback(sock.close)
+            pid_path.parent.mkdir(parents=True, exist_ok=True)
+            cleanup.enter_context(filelock.FileLock(pid_path.with_suffix(".lock"), timeout=0))
+            pid_path.write_text(str(os.getpid()), encoding="utf-8")
+            cleanup.callback(pid_path.unlink, missing_ok=True)
+            return sockets
+
+    config = ServerConfig()
     config.bind = [f"{host}:{port}"]
     config.accesslog = None
-    async with _window_move.WindowMover():
-        await hypercorn.asyncio.serve(app, config)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    with contextlib.ExitStack() as cleanup:
+        async with _window_move.WindowMover():
+            await hypercorn.asyncio.serve(app, config)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 
 def _serve_command(args: argparse.Namespace) -> int:
@@ -115,21 +130,10 @@ def _serve_command(args: argparse.Namespace) -> int:
         return 1
     token_path = args.token_file if args.token_file is not None else _token.default_token_path()
     token = _token.load_or_create_token(token_path)
-    pid_path = default_pid_path()
-    _write_pid(pid_path)
-    try:
-        app = _app.create_app(token)
-        logger.info("Serving media remote at http://%s:%s/", args.host, args.port)
-        asyncio.run(_serve(app, args.host, args.port))
-    finally:
-        with contextlib.suppress(OSError):
-            pid_path.unlink()
+    app = _app.create_app(token)
+    logger.info("Serving media remote at http://%s:%s/", args.host, args.port)
+    asyncio.run(_serve(app, args.host, args.port))
     return 0
-
-
-def _write_pid(pid_path: pathlib.Path) -> None:
-    pid_path.parent.mkdir(parents=True, exist_ok=True)
-    pid_path.write_text(str(os.getpid()), encoding="utf-8")
 
 
 def _ps(script: str) -> tuple[str, int]:
