@@ -7,7 +7,8 @@
 この間はagent-toolkitのスキルを使えず、APIキーなどを伏せる働きも止まる。
 
 - モデルは`--model <名前>`で替える
-- 先頭に`--full`を付けると、通常は止めているclaude.aiの自動連携・Chrome連携・Playwrightプラグイン（`playwright@claude-plugins-official`）をClaude Codeの設定どおり使える
+- 先頭の`--full`で、通常は止めているclaude.aiの自動連携とChrome連携を有効にする。
+  `poteto-mode`以外ではPlaywrightプラグイン（`playwright@claude-plugins-official`）の無効化も解除する
 - `opus`・`sonnet`・`fable`では、作業が終わると端末に完了報告と再開コマンドを残して自動終了する。
   対象は、`/atk-mode`（作業名なしの依頼や質問も含む）・`/add-awi-by-user`・`/implement`・`/process-user-comments`・`/intervene`で始めた会話と、普通の依頼からAWIの登録・実装・AWIのユーザーコメントの反映へ進んだ会話である。
   `/atk-mode process-wi`と`/atk-mode process-loop`は対象外で、終わっても閉じない。
@@ -16,8 +17,8 @@
 
 [起動ごとに接続を選ぶ](connections.md#起動ごとに接続を選ぶ)を参照。
 
-実行中の処理を止めるキーは`Ctrl+X`に続けて`Ctrl+C`である。
-`Esc`の割り当ては、押し間違いで止まるのを防ぐため外してある。
+`Ctrl+X`、`Ctrl+C`の順で処理を止める。
+`Esc`の割り当ては、誤操作を防ぐため外してある。
 作業が全部終わると、報告の末尾に`以上で、このセッションの作業は全て終わった。`と出る。
 
 ## 設定を変える
