@@ -93,6 +93,12 @@ def has_user_post(text: str) -> bool:
     return _legacy_answered(text)
 
 
+def has_final_post(text: str) -> bool:
+    body = _thread_body(text)
+    thread = uwi_thread.parse_or_none(body) if body is not None else None
+    return thread is not None and any(post.kind in (uwi_thread.KIND_CLOSING, uwi_thread.KIND_REPORT) for post in thread.posts)
+
+
 def pending_delivery_key(filename: str, text: str) -> str | None:
     body = _thread_body(text)
     if body is not None:

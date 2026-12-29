@@ -103,7 +103,11 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         )
     if "uwi_answered" in item:
         if item.get("held"):
-            guidance = "着手した担当がこの投稿にも返事を書くため、返事も担当の起動もしない（担当が止まれば、候補の表に出る）。"
+            guidance = (
+                "着手した担当がこの投稿にも返事を書くため、返事も別の担当の起動もしない。"
+                "担当が`atk agents list`で動作中なら、古い前提で進めないよう、投稿の全文を`atk agents send-message`で送る"
+                "（止まっていれば、候補の表に出る）。"
+            )
         elif item.get("choice_only"):
             guidance = ""
         else:

@@ -102,12 +102,7 @@ class Inbox(Audits):
         for target_repo, filenames in sorted(answered.items()):
             for filename in filenames:
                 key = next((key for key in keys if key.partition("#")[0] == filename), filename)
-                item = {"id": f"uwi-{key}", "uwi_answered": filename, "target_repo": target_repo}
-                if self.box is not None and uwi_answers.only_choices_pending(self.box, filename):
-                    item["choice_only"] = True
-                if self.box is not None and uwi_answers.held_by_delegate(self.box, filename):
-                    item["held"] = True
-                st.pending.append(item)
+                self._add_uwi(self.box, target_repo, filename, key)
         if entries or claimed or answered:
             self._save()
         if finished or keys:
@@ -130,7 +125,8 @@ class Inbox(Audits):
         if self.box is None:
             return [], {}, []
         state = read_state(self.state.supervisor_id)
-        awaiting = uwi_watch.awaiting(state)
+        box = self.box
+        awaiting = [name for name in uwi_watch.awaiting(state) if not uwi_answers.handled_elsewhere(box, name)]
         return uwi_answers.find_settled(self.box, awaiting, state) if awaiting else ([], {}, [])
 
     def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None:
@@ -173,7 +169,8 @@ class Inbox(Audits):
         changed = False
         seen = st.awis_seen
         if head != seen and not leaving:
-            for found in user_awis.find(box, seen, head) if seen is not None and self._known(box, seen) else ():
+            changes = user_awis.find(box, seen, head) if seen is not None and self._known(box, seen) else None
+            for found in changes.awis if changes is not None else ():
                 item: PendingItem = {
                     "id": f"awi-{pathlib.PurePath(found.name).stem}",
                     "awi": found.name,
@@ -185,6 +182,8 @@ class Inbox(Audits):
                 st.pending.append(item)
             st.awis_seen = head
             changed = True
+            if changes is not None:
+                self._offer_posts(box, changes)
         policies = {path: list(policy) for path, policy in provisional.user_instructions(box).items()}
         if policies == st.user_policies:
             return changed
@@ -198,6 +197,30 @@ class Inbox(Audits):
             st.pending.append({"id": f"policies-{head[:8]}", "policies": names})
         st.user_policies = policies
         return True
+
+    def _offer_posts(self, box: pathlib.Path, changes: user_awis.Changes) -> None:
+        st = self.state
+        recorded = read_state(st.supervisor_id)
+        posts = [post for post in changes.posts if not uwi_answers.delivered(recorded, post.key)]
+        for post in posts:
+            self._add_uwi(box, post.repo, post.name, post.key)
+        if posts:
+            # 届けた印を先に付けると、保存の前に落ちた時に知らせを失う。 pyfltr: allow-comment(判断の理由)
+            self._save()
+        closed = [name for name in changes.closed if uwi_answers.tracked(recorded, name)]
+        if posts or closed:
+            uwi_answers.forget(st.supervisor_id, closed, {}, [post.key for post in posts])
+
+    def _add_uwi(self, box: pathlib.Path | None, repo: str, filename: str, key: str) -> None:
+        ident = f"uwi-{key}"
+        if any(item["id"] == ident for item in self.state.pending):
+            return
+        item: PendingItem = {"id": ident, "uwi_answered": filename, "target_repo": repo}
+        if box is not None and uwi_answers.only_choices_pending(box, filename):
+            item["choice_only"] = True
+        if box is not None and uwi_answers.held_by_delegate(box, filename):
+            item["held"] = True
+        self.state.pending.append(item)
 
     @staticmethod
     def _known(box: pathlib.Path, commit: str) -> bool:

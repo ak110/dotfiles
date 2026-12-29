@@ -9,10 +9,11 @@ import subprocess
 from typing import NamedTuple
 
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.wi import constants, frontmatter, provisional, user_comment
+from agent_toolkit._atk.wi import constants, frontmatter, lease_owner, provisional, user_comment, uwi_scan
 from agent_toolkit._git import command as git
 
 INTERVENE = "intervene"
+_CLOSED = (constants.WI_STATE_ADOPTED, constants.WI_STATE_REJECTED)
 
 
 class Found(NamedTuple):
@@ -29,21 +30,68 @@ class _Entry(NamedTuple):
     comment: str
 
 
+class Post(NamedTuple):
+    name: str
+    repo: str
+    key: str
+
+
+class Changes(NamedTuple):
+    awis: list[Found]
+    posts: list[Post]
+    closed: list[str]
+
+
 def head(notes: pathlib.Path) -> str:
     return git.output(["rev-parse", "--verify", "HEAD"], notes)
 
 
-def find(notes: pathlib.Path, before: str, after: str) -> list[Found]:
+def find(notes: pathlib.Path, before: str, after: str) -> Changes:
     changed = git.output(["diff", "--no-renames", "--name-only", before, after, "--", "20*/*/*.md"], notes).splitlines()
     texts = _contents(notes, [f"{revision}:{path}" for path in changed for revision in (before, after)])
-    found = []
-    for path, old, new in zip(changed, map(_entry, texts[::2]), map(_entry, texts[1::2]), strict=True):
+    found = Changes([], [], [])
+    for path, old_text, new_text in zip(changed, texts[::2], texts[1::2], strict=True):
+        name = pathlib.PurePosixPath(path).name
+        _find_post(name, old_text, new_text, found)
+        old, new = _entry(old_text), _entry(new_text)
         if new is None or not _responsible(new.repo):
             continue
         commented = bool(new.comment) and (old is None or old.comment != new.comment)
         if (commented and _open(new)) or (_unread(new) and (old is None or not old.written)):
-            found.append(Found(pathlib.PurePosixPath(path).name, new.repo, commented))
+            found.awis.append(Found(name, new.repo, commented))
     return found
+
+
+def _find_post(name: str, old: str | None, new: str | None, found: Changes) -> None:
+    """一度も閉じていない`inbox`のUWIは、投入した場所の監視（`uwi_watch`）が知らせる。
+    ここでも知らせると、投入した場所と公開担当の場所が同じ回答を2重に受け取る。 pyfltr: allow-comment(判断の理由)
+    """
+    parsed = frontmatter.parse_frontmatter(new) if new is not None else None
+    if new is None or parsed is None or parsed[0].get("type") != constants.WI_TYPE_UWI:
+        return
+    meta = parsed[0]
+    state, repo = meta.get("state"), meta.get("target_repo")
+    if state in _CLOSED:
+        found.closed.append(name)
+        return
+    if not isinstance(repo, str) or not uwi_scan.is_thread_text(new):
+        return
+    key = uwi_scan.pending_delivery_key(name, new)
+    if key is None or (old is not None and key == uwi_scan.pending_delivery_key(name, old)):
+        return
+    if state == constants.WI_STATE_PROCESSING:
+        mine = lease_owner.holder_of(meta) is not None and not lease_owner.held_elsewhere(meta)
+    elif state == constants.WI_STATE_INBOX:
+        mine = (_was_closed(old) or uwi_scan.has_final_post(new)) and _responsible(repo)
+    else:
+        mine = False
+    if mine:
+        found.posts.append(Post(name, repo, key))
+
+
+def _was_closed(text: str | None) -> bool:
+    parsed = frontmatter.parse_frontmatter(text) if text is not None else None
+    return parsed is not None and parsed[0].get("state") in _CLOSED
 
 
 def waiting(notes: pathlib.Path, name: str, *, commented: bool) -> bool:

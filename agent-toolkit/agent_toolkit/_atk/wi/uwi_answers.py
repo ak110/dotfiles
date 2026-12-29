@@ -27,6 +27,12 @@ def delivered(state: Mapping[str, object], key: str) -> bool:
     return isinstance(recorded, list) and key in recorded
 
 
+def tracked(state: Mapping[str, object], filename: str) -> bool:
+    recorded = state.get(DELIVERED_KEY)
+    keys = recorded if isinstance(recorded, list) else []
+    return any(isinstance(key, str) and key.partition("#")[0] == filename for key in keys)
+
+
 class Settled(NamedTuple):
     finished: bool
     target_repo: str | None
@@ -63,14 +69,21 @@ def only_choices_pending(root: pathlib.Path, filename: str) -> bool:
         return False
 
 
-def held_by_delegate(root: pathlib.Path, filename: str) -> bool:
+def _processing(root: pathlib.Path, filename: str) -> dict:
     try:
         parsed = parse_frontmatter(entry_path(root, filename).read_text(encoding="utf-8"))
     except ActionableError, OSError, UnicodeDecodeError:
-        return False
-    if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING:
-        return False
-    holder = lease_owner.holder_of(parsed[0])
+        return {}
+    return parsed[0] if parsed is not None and parsed[0].get("state") == WI_STATE_PROCESSING else {}
+
+
+def handled_elsewhere(root: pathlib.Path, filename: str) -> bool:
+    """処理中のUWIへの投稿は、所有者のいる場所だけが知らせる。 pyfltr: allow-comment(判断の理由)"""
+    return lease_owner.held_elsewhere(_processing(root, filename))
+
+
+def held_by_delegate(root: pathlib.Path, filename: str) -> bool:
+    holder = lease_owner.holder_of(_processing(root, filename))
     return isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE
 
 
