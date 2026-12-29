@@ -8,7 +8,7 @@ import quart
 from agent_toolkit._atk import secret_values, wi_save
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import state
+from agent_toolkit._atk.serve import state, wi_operations, wi_routes
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._testing import git_repository as git
@@ -276,7 +276,9 @@ async def test_oversized_body_is_refused_without_an_internal_error(
 
 
 @pytest.mark.asyncio
-async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(tmp_path: pathlib.Path) -> None:
+async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     notes, app, _content = _repository(tmp_path)
     entry = notes / "2026" / "12" / _NAME
     header = "---\nstate: inbox\ntype: uwi\ntarget_repo: github.com/example/repo\nquestion_type: report\n---\n"
@@ -322,6 +324,19 @@ async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(tmp_pa
     assert bodies() == ["1件目 attachment:a.txt"]
     assert names() == ["a.txt", "old.txt"]
     assert git.git_output(notes, "status", "--porcelain") == ""
+
+    read = wi_routes._detail_with_attachments
+
+    def another_reply(ops: wi_operations.Operations, state_name: str, filename: str) -> wi_routes._DetailWithAttachments:
+        monkeypatch.setattr(wi_routes, "_detail_with_attachments", read)
+        ops.answer_uwi(filename, "別の回答", entry.read_text(encoding="utf-8"), state_name, edit_latest=False)
+        return read(ops, state_name, filename)
+
+    monkeypatch.setattr(wi_routes, "_detail_with_attachments", another_reply)
+    response = await answer("修正 attachment:d.txt", edit_latest=True, attachments=[_item("d.txt", b"d")])
+    saved = await response.get_json()
+    assert bodies() == ["修正 attachment:d.txt", "別の回答"]
+    assert saved["saved_post_id"] == saved["entry"]["posts"][-2]["id"]
 
 
 @pytest.mark.asyncio

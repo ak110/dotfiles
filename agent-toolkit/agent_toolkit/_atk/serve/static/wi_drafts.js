@@ -79,24 +79,24 @@ export function bindFieldDraft({control, before = control, attachments = null, k
         if (value === (content ?? answer) && !hasFiles(later)) return this.sent();
         later.post = editingPost();
         later.base = content ?? base();
-        later.text = content !== undefined || later.post ? value : unsentAnswer(answer, value, inputEnd);
+        later.text = content !== undefined || later.post || later.removed.length ? value : unsentAnswer(answer, value, inputEnd);
         return this.sent(later);
       };
     },
     sent(later) {
       const target = key();
+      const filename = wiState.currentEntry?.filename;
       const sent = offer.waiting ? null : draftSent(target);
       const finish = async result => {
         if (later) {
           for (const name of later.removed) {
             if (result?.added_hashes?.[name]) later.hashes[name] = result.added_hashes[name];
           }
-          const entry = result?.entry;
-          const next = later.post && entry?.posts?.at(-1)?.id;
+          const next = (later.post || later.removed.length) && result?.saved_post_id;
           if (!sent?.revise(later, {create: true})) return;
           if (!later.files.length) void writeDraftFiles(target, []).catch(() => {});
-          if (next && next !== later.post && entry.answer_editable) {
-            const destination = `answer-edit:${entry.filename}:${next}`;
+          if (next && next !== later.post) {
+            const destination = `answer-edit:${filename}:${next}`;
             const files = later.files.length ? await readDraftFiles(target) : [];
             if (readDraft(destination) || !sent.revise(later)) return;
             if (!writeDraft(destination, {...later, post: next, base: next})) return;

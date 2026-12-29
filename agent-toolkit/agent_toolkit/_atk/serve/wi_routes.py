@@ -118,16 +118,9 @@ def _attachment_changes(data: _wi_operations.JsonObject) -> attachments.Changes 
         not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value) for value in removed.values()
     ):
         raise _wi_operations.WebApiInputError("添付の中身を照合できません。画面を再読み込みして添付を選び直してください")
-    return attachments.Changes(added=added, removed=removed) if added or removed else None
-
-
-def _attachment_result(changes: attachments.Changes | None) -> dict[str, object]:
-    if changes is None:
-        return {}
-    return {
-        **({"masked_attachments": changes.masked} if changes.masked else {}),
-        **({"added_hashes": changes.added_hashes} if changes.added_hashes else {}),
-    }
+    changes = attachments.Changes(added=added, removed=removed) if added or removed else None
+    quart.g.attachment_changes = changes
+    return changes
 
 
 _UPLOAD_PATH = re.compile(r".*/api/entries(?:/[^/]+){0,2}")
@@ -480,7 +473,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         expected_content = _specified_string(data, "expected_content")
         changes = _attachment_changes(data)
         changed = await workers.run(ops.edit, state_name, filename, data["content"], expected_content, changes)
-        return quart.jsonify(changed=changed, **_attachment_result(changes))
+        return quart.jsonify(changed=changed, **_shell_routes.attachment_result())
 
     @app.put("/api/entries/<filename>")
     async def stable_edit_entry(filename: str) -> quart.Response:
@@ -597,7 +590,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             confirm_plan=confirm_plan,
             attachment_changes=attachment_changes,
         )
-        return quart.jsonify(filenames=filenames, **_attachment_result(attachment_changes)), 201
+        return quart.jsonify(filenames=filenames, **_shell_routes.attachment_result()), 201
 
     @app.post("/api/entries/batch")
     async def add_batch() -> tuple[quart.Response, int]:
@@ -651,7 +644,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         saved = await runtime.read_workers.run(
             _detail_with_attachments, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"]
         )
-        return quart.jsonify(changed=changed, state=saved["state"], entry=saved, **_attachment_result(changes))
+        return quart.jsonify(changed=changed, state=saved["state"], entry=saved, **_shell_routes.attachment_result())
 
     @app.post("/api/entries/confirm-reply")
     async def confirm_reply() -> quart.Response:

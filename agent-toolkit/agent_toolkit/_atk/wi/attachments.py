@@ -259,6 +259,7 @@ class Changes:
     reports: bool = True
     paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
     masked: list[str] = dataclasses.field(default_factory=list, init=False)
+    saved_post_id: str | None = dataclasses.field(default=None, init=False)
     added_hashes: dict[str, str] = dataclasses.field(default_factory=dict, init=False)
 
     @contextlib.contextmanager

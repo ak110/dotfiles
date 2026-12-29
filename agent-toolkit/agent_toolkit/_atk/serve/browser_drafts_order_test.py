@@ -342,18 +342,35 @@ async def _verify_draft_during_attachment_read(
         await _expect(_offer(detail)).to_have_count(0)
 
 
-@pytest.mark.parametrize("reply", [False, True])
-@pytest.mark.parametrize("drop", ["a", "b"])
+@pytest.mark.parametrize(
+    ("mode", "drop"), [("edit", "a"), ("edit", "b"), ("reply", "a"), ("reply", "b"), ("new", "b"), ("unsynced", "b")]
+)
 @pytest.mark.cpu_limit(3.0, reason="添付の読み込みを止め、実ブラウザーで保存後に再読み込みして再度保存する。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_attachment_changes_after_save(browser_harness: _BrowserHarness, reply: bool, drop: str) -> None:
+async def test_attachment_changes_after_save(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, mode: str, drop: str
+) -> None:
+    reply = mode in {"reply", "new"}
+    if mode == "unsynced":
+        operations = browser_harness.operations
+        edit_entry = operations.edit
+
+        def local_save(*args: typing.Any, **kwargs: typing.Any) -> None:
+            monkeypatch.setattr(operations, "edit", edit_entry)
+            edit_entry(*args, **kwargs)
+            raise wi_operations.SyncIncompleteError("保存しましたが、同期を終えていません")
+
+        monkeypatch.setattr(operations, "edit", local_save)
+
     page = browser_harness.page
     path = _entry_path(browser_harness.root, "target.md")
     folder = browser_harness.root / "attachments/target"
     folder.mkdir(parents=True)
     (folder / "a.txt").write_bytes(b"a")
     body = "元の文 attachment:a.txt"
-    if reply:
+    if mode == "new":
+        _thread(path)
+    elif reply:
         _thread(path, uwi_thread.user_post(body))
     else:
         path.write_text(_AWI + body, encoding="utf-8")
@@ -371,7 +388,10 @@ async def test_attachment_changes_after_save(browser_harness: _BrowserHarness, r
         )
         await _expect(control).to_have_attribute("data-draft-kept", "")
 
-    await edit.click()
+    if mode == "new":
+        await control.fill(body)
+    else:
+        await edit.click()
     await attach("b")
     await page.evaluate("""() => {
       const read = FileReader.prototype.readAsDataURL;
@@ -389,7 +409,9 @@ async def test_attachment_changes_after_save(browser_harness: _BrowserHarness, r
     await page.evaluate("window.resumeRead()")
 
     async def check(names: str) -> None:
-        if reply:
+        if mode == "unsynced" and names == "ab":
+            await _expect(detail.locator("#detail-alert")).to_contain_text("同期を終えていません")
+        elif reply:
             await _expect(detail.locator(".uwi-post-user")).to_contain_text(names[-1] + ".txt")
         else:
             await _expect(detail).to_be_hidden()
