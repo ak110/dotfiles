@@ -6,7 +6,6 @@ pyfltr: allow-comment(判断の理由)
 
 from __future__ import annotations
 
-import collections
 import datetime
 import pathlib
 import re
@@ -16,7 +15,7 @@ from typing import Any
 from agent_toolkit._atk import config_settings
 from agent_toolkit._git import command as git_command
 from wi_stage_costs_daily import start_of
-from wi_stage_costs_quality import defects_by_day
+from wi_stage_costs_quality import TRACKED_DAYS, defect_rates, ordinary_adoptions, read_defects
 
 LARGE_LINES = 600
 """2026年11月末からの4週で、これを超える変更の不備の率は29%、ほかは10〜12%だった。 pyfltr: allow-comment(判断の理由)"""
@@ -64,37 +63,37 @@ def changed_lines(repositories: list[pathlib.Path], since: datetime.datetime) ->
 
 
 def size_rows(
-    wi_dir: pathlib.Path, processed: list[dict[str, Any]], periods: list[tuple[str, list[datetime.date]]]
+    wi_dir: pathlib.Path,
+    processed: list[dict[str, Any]],
+    periods: list[tuple[str, list[datetime.date]]],
+    now: datetime.datetime | None = None,
 ) -> list[str]:
+    now = now or datetime.datetime.now(datetime.UTC)
+    first = min(day for _, days in periods for day in days)
     try:
-        sizes = changed_lines(_repositories(), start_of(periods[0][1][0]) - _LEAD)
-        large: dict[datetime.date, set[str]] = {day: set() for _, days in periods for day in days}
-        small: dict[datetime.date, set[str]] = {day: set() for day in large}
-        unknown: collections.Counter[datetime.date] = collections.Counter()
-        for wi in processed:
-            if not wi["counted"] or (day := wi["at"].astimezone().date()) not in large:
-                continue
-            if wi["name"] not in sizes:
-                unknown[day] += 1
-            else:
-                (large if sizes[wi["name"]] > LARGE_LINES else small)[day].add(wi["name"])
-        found = [defects_by_day(wi_dir, names) for names in (large, small)]
+        sizes = changed_lines(_repositories(), start_of(first) - _LEAD)
+        defects = read_defects(wi_dir, first)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return ["", f"変更の大きさを読めない: {error}"]
+        return ["", f"変更の大きさか不備の記録を読めない: {error}"]
+    span = TRACKED_DAYS[0]
     lines = [
         "",
-        f"| 期間 | 大きさが分かる採用 | {LARGE_LINES}行超 | {LARGE_LINES}行超の不備 | {LARGE_LINES}行以下の不備 | 大きさ不明の採用 |",
+        f"| 期間 | 平日の通常の採用（大きさが分かる分） | {LARGE_LINES}行超 "
+        f"| {LARGE_LINES}行超で{span}日以内に不備 | {LARGE_LINES}行以下で{span}日以内に不備 | 大きさ不明の採用 |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for label, days in periods:
-        counts = [sum(len(names[day]) for day in days) for names in (large, small)]
-        defects = [sum(summary[day]["incomplete_in_adopted"] or 0 for day in days) for summary in found]
-        known = sum(counts)
+        adopted = ordinary_adoptions(wi_dir, processed, days)
+        known = {name: at for name, at in adopted.items() if name in sizes}
+        large = {name: at for name, at in known.items() if sizes[name] > LARGE_LINES}
+        small = {name: at for name, at in known.items() if name not in large}
+        share = f"（{len(large) / len(known):.1%}）" if known else ""
+        rates = [defect_rates(group, defects, days, now) for group in (large, small)]
         cells = [
-            f"{known}",
-            _share(counts[0], known),
-            *(_share(value, count, "以上") for value, count in zip(defects, counts, strict=True)),
-            f"{sum(unknown[day] for day in days)}",
+            f"{len(known)}",
+            f"{len(large)}{share}",
+            *("不明" if rate is None else rate[0][0] for rate in rates),
+            f"{len(adopted) - len(known)}",
         ]
         lines.append(f"| {label} | {' | '.join(cells)} |")
     lines += [
@@ -102,7 +101,3 @@ def size_rows(
         "大きさは、統合先のブランチにある`WI:`の行付きのコミットの、文書と生成物を除く増減の行数である。",
     ]
     return lines
-
-
-def _share(value: int, total: int, suffix: str = "") -> str:
-    return f"{value}（{value / total:.1%}{suffix}）" if total else f"{value}"
