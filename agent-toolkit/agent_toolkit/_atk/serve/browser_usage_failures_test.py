@@ -8,7 +8,7 @@ from agent_toolkit._atk.serve import usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._common.claude_connection import Connection
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import fixed_responses, isolation
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -119,7 +119,7 @@ async def test_sign_out_of_older_and_newer_hosts_is_shown_with_the_product(
         return {"settings": {}, "usage_display": display}, None
 
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: tuple(failures))
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: tuple(failures))
+    fixed_responses.hosts(monkeypatch, tuple(failures))
     monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
     page = screen_harness.page
     await screen_harness.prepare_values()
@@ -157,8 +157,8 @@ async def test_card_of_another_host_alone_is_named_after_that_host(
     }
     display = {"windows": [window], "metadata": {}, "accounts": {}, "refresh_failures": []}
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("euryale",))
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ("euryale",))
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": display}, None))
+    fixed_responses.hosts(monkeypatch, ("euryale",))
+    fixed_responses.snapshot(monkeypatch, {"settings": {}, "usage_display": display})
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")

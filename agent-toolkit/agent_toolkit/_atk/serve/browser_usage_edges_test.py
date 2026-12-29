@@ -6,9 +6,8 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import antigravity_usage, config_settings, usage_failures, usage_refresh
-from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import fixed_responses, isolation
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -34,7 +33,6 @@ async def test_claude_report_and_sdk_windows_render_once(
 ) -> None:
     now = int(time.time()) // 60 * 60
     day = 86400
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "max"})
     with monkeypatch.context() as earlier:
         earlier.setattr(usage_refresh.time, "time", lambda: now - 60)
@@ -98,7 +96,7 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
         )
     ]
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
+    fixed_responses.display(monkeypatch, refresh_failures=[])
     page = screen_harness.page
     await screen_harness.prepare_values()
     for width in [1440, 390]:
@@ -196,7 +194,7 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
         )
     ]
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
+    fixed_responses.display(monkeypatch, refresh_failures=[])
     page = screen_harness.page
     await screen_harness.prepare_values()
     for width in [1280, 390]:
@@ -296,7 +294,6 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
         usage_refresh.record_codex({}, account="fixture", contract="pro")
         return usage_refresh.RefreshResult([])
 
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
@@ -346,7 +343,6 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
         },
         contract="max",
     )
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
@@ -393,7 +389,6 @@ async def test_failed_refresh_displays_newer_independent_observation(
 
     usage_settings.record_metadata("codex", {"account": "fixture"})
     observe(20, now - 7200)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
@@ -428,8 +423,7 @@ async def test_main_navigation_opens_local_usage_without_duplicate_settings_link
         "paths": {},
         "usage": [{"engine": "codex", "window_id": "fixture-remote-window", "used_percent": 57}],
     }
-    monkeypatch.setattr(config_access, "remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
+    fixed_responses.snapshot(monkeypatch, snapshot)
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
@@ -477,7 +471,6 @@ async def test_claude_team_and_max_reports_display_all_observed_windows(
     ]
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": contract})
     usage_refresh.record_claude_report({"rate_limits": {"limits": limits}}, contract=contract)
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
@@ -495,7 +488,7 @@ async def test_claude_team_and_max_reports_display_all_observed_windows(
 async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    fixed_responses.display(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
     release = asyncio.Event()

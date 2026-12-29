@@ -7,7 +7,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_repository_readers, config_screen, config_settings, usage_refresh
+from agent_toolkit._atk import config_repository_readers, config_screen, config_settings
 from agent_toolkit._atk.serve.browser_settings_test import (
     _observe_settings_reads,
     _open_setting,
@@ -33,11 +33,6 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 pytestmark = [pytest.mark.browser]
 
 _WIDTH_AND_LEFT = "node => { const box = node.getBoundingClientRect(); return [box.width, box.left]; }"
-
-
-@pytest.fixture(autouse=True)
-def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
 
 
 @pytest.mark.cpu_limit(

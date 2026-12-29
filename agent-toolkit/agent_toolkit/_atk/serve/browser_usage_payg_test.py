@@ -7,10 +7,11 @@ from collections.abc import Callable
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, usage_failures, usage_refresh
+from agent_toolkit._atk import config_screen, usage_failures
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.ssh import config_access
-from agent_toolkit._common import payg_budget, payg_spending, usage_settings
+from agent_toolkit._common import payg_budget, payg_spending
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -34,7 +35,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     config_screen.update_settings({"action": "set", "key": claude, "value": "20"})
     config_screen.update_settings({"action": "set", "key": codex, "value": "unlimited"})
     measured_spend(monkeypatch, {"claude": 7.5, "codex": 3.25, "gemini": 1.75})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"} if has_rate else None
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
 
@@ -103,8 +104,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     config_screen.update_settings({"action": "set", "key": key, "value": "20"})
     config_screen.update_settings({"action": "temporary", "key": key, "value": "unlimited"})
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
+    fixed_responses.display(monkeypatch)
+    fixed_responses.hosts(monkeypatch, (host,))
     remote_value = "40"
 
     def snapshot(target, **_):
@@ -436,7 +437,7 @@ async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
 
     page = screen_harness.page

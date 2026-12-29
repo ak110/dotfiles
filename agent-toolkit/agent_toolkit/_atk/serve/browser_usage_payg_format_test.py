@@ -7,8 +7,8 @@ from pathlib import Path
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -81,7 +81,7 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
             )
         ],
     )
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     end = (start + datetime.timedelta(days=7)).isoformat()
     week = start.isoformat()
     local = {
@@ -346,7 +346,7 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
         )
     )
     usage_observation.observe(windows)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    fixed_responses.current_display(monkeypatch, include_settings=False)
     end = (datetime.datetime.fromtimestamp(now, datetime.UTC) + datetime.timedelta(days=3.5)).isoformat()
     active_budget = {
         "budget_usd": 20,

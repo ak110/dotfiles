@@ -5,7 +5,7 @@ import pathlib
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, secret_values, usage_refresh
+from agent_toolkit._atk import config, secret_values
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -19,7 +19,6 @@ pytestmark = [pytest.mark.browser]
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(1.5, reason="2つの欄の拒否・保存・一覧への反映を、実サーバーとブラウザーで続けて確かめる。")
 async def test_registered_names_and_values_are_listed_and_hidden(screen_harness: _ScreenHarness, tmp_path, monkeypatch):
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: usage_refresh.RefreshResult([]))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "shared"))
     monkeypatch.setenv("MYCORP_API_KEY", "fx-corp-31")
     monkeypatch.setenv("MYCORP_ENV", "production")

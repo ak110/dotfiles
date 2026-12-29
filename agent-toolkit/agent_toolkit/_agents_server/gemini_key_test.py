@@ -16,9 +16,8 @@ from agent_toolkit._agents_server import antigravity, gemini, launch_admission
 from agent_toolkit._atk import config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve_config import ServeConfig
-from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, storage_locations, usage_observation
-from agent_toolkit._testing import legacy_registry, limit_policies
+from agent_toolkit._testing import fixed_responses, legacy_registry, limit_policies
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -32,7 +31,7 @@ async def test_key_changes_are_local_and_never_shown(tmp_path: Path, capsys, mon
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
-    monkeypatch.setattr(config_access, "remote_hosts", lambda: ())
+    fixed_responses.hosts(monkeypatch, ())
     first, second = "dummy-for-cli", "dummy-for-settings"
     assert _KEY not in config_settings.SHARED_SETTING_KEYS
     assert "google_benefit" not in usage_control.projection()
