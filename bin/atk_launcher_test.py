@@ -7,7 +7,7 @@ import sys
 from collections.abc import Iterator
 
 import pytest
-from agent_toolkit._testing import subprocess_diagnostics
+from agent_toolkit._testing import git_repository, subprocess_diagnostics
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -57,7 +57,7 @@ def _entry(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.fixture(name="repositories")
-def _repositories(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, pathlib.Path]]:
+def _repositories(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, entry: str) -> Iterator[dict[str, pathlib.Path]]:
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
@@ -68,7 +68,7 @@ def _repositories(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> It
     for name in ("atk", "atk.cmd"):
         shutil.copy2(_ROOT / "bin" / name, main / "bin" / name)
     if _LAUNCHER:
-        shutil.copyfile(_LAUNCHER, main / "bin" / "atk.exe")
+        shutil.copy2(_LAUNCHER, main / "bin" / entry)
     _write_child(main, "installed", 0)
     _git(main, "add", ".")
     _git(main, "commit", "--quiet", "-m", "入口のテスト配置")
@@ -135,11 +135,32 @@ def test_main_and_unrelated_cwd_use_installed_entry(repositories: dict[str, path
     assert result.stderr.strip() == "stderr:installed"
 
 
+def test_git_hook_in_unrelated_worktree_uses_installed_entry(
+    repositories: dict[str, pathlib.Path], entry: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = repositories["other"]
+    linked = tmp_path / "other linked"
+    _git(other, "commit", "--allow-empty", "-m", "initial")
+    _git(other, "worktree", "add", "--detach", str(linked))
+    launcher = repositories["main"] / "bin" / entry
+    with monkeypatch.context() as hook:
+        hook.setenv("GIT_DIR", git_repository.git_output(linked, "rev-parse", "--absolute-git-dir"))
+        result = _run(launcher, linked, ["info"])
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["entry"] == "installed"
+
+        hook.setenv("GIT_WORK_TREE", str(linked))
+        hook.setenv("GIT_COMMON_DIR", str(other / ".git"))
+        result = _run(launcher, repositories["worktree"], ["info"])
+        assert result.returncode == 23, result.stderr
+        assert json.loads(result.stdout)["entry"] == "changed"
+
+
 def test_missing_worktree_entry_fails_without_using_installed_success(
     repositories: dict[str, pathlib.Path], entry: str
 ) -> None:
     worktree = repositories["worktree"]
-    (worktree / "agent-toolkit" / "scripts" / ("launch.py" if entry == "atk.exe" else entry)).unlink()
+    (worktree / "agent-toolkit" / "scripts" / ("launch.py" if _LAUNCHER else entry)).unlink()
     result = _run(repositories["main"] / "bin" / entry, worktree, ["agents", "list"])
     assert result.returncode == 127
     assert not result.stdout

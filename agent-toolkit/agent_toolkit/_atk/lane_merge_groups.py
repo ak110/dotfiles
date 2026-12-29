@@ -6,11 +6,14 @@ from collections.abc import Mapping
 from agent_toolkit._atk.wi import entries, frontmatter
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import remote
 
 
 def branch_key(text: str) -> tuple[str, str]:
     data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
-    return str(data.get("target_repo", "")), str(data.get("merge_branch", "")).strip()
+    repo = str(data.get("target_repo", ""))
+    branch = str(data.get("merge_branch", "")).strip()
+    return (remote.resolve_repo_identifier(repo) or repo) if branch else repo, branch
 
 
 def missing(notes: pathlib.Path, texts: Mapping[str, str]) -> dict[tuple[str, str], set[str]]:

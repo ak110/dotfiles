@@ -43,6 +43,8 @@ def _exit_code_after_reply(text: str) -> int | None:
         match entry:
             case {"type": "result"}:
                 code = int(bool(entry.get("is_error")))
+            case {"type": "assistant", "isApiErrorMessage": True}:
+                code = 1
             case {"type": "assistant", "message": {"stop_reason": "end_turn" | "stop_sequence"}}:
                 code = 0
             case {"type": "attachment", "attachment": {"type": "max_turns_reached"}}:

@@ -11,7 +11,7 @@ import re
 import sqlite3
 from typing import Any
 
-from agent_toolkit._common import display_time, model_pricing, usage_consumption, usage_observation
+from agent_toolkit._common import display_time, effort, model_pricing, usage_consumption, usage_observation
 from wi_stage_costs_index import load_records
 from wi_stage_costs_methods import method_costs, method_shares, method_table
 from wi_stage_costs_records import (
@@ -549,12 +549,12 @@ def _quota_bucket_for_window(window: dict[str, Any]) -> str | None:
 def _quota_bucket_for_model(model: str) -> str | None:
     lowered = model.lower()
     if any(token in lowered for token in ("claude", "opus", "sonnet", "haiku", "fable")):
-        if lowered.endswith(("-low", "-medium", "-high")):
+        if lowered.rpartition("-")[2] in effort.ORDER:
             return "agy:3p"
         return "claude"
     if any(token in lowered for token in ("gpt", "codex", "astra", "sol", "luna", "terra", "o1", "o3", "o4")):
         return "codex"
-    if "gemini" in lowered or "neon" in lowered or "hydrogen" in lowered:
+    if any(token in lowered for token in ("gemini", "neon", "hydrogen", "helium")):
         return "agy:gemini"
     return None
 
@@ -645,7 +645,7 @@ def quota_efficiency(
     warnings: list[str],
 ) -> dict[str, Any]:
     """モデル別の週枠1%あたり採用件数、3時間あたり採用件数を集計する。 pyfltr: allow-comment(判断の理由)"""
-    adopted = api_cost.get("adopted")
+    adopted = _all_adopted(api_cost)
     period_3h = (until - since).total_seconds() / 10800.0
     adopted_per_3h = round(adopted / period_3h, 3) if isinstance(adopted, int) and period_3h > 0 else None
     weekly_used = weekly_quota_percent_used(state_dir, since, until, warnings)

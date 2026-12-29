@@ -81,7 +81,7 @@ def _claude_tokens(usage: dict[str, Any]) -> dict[str, int]:
 
 
 def _token_total(tokens: dict[str, int]) -> int:
-    return sum(value for value in tokens.values())
+    return tokens["total_tokens"] if "total_tokens" in tokens else sum(tokens.values())
 
 
 def _add_tokens(target: dict[str, int], source: dict[str, int]) -> None:
@@ -791,7 +791,7 @@ def _stats_events(collected: list[_CollectedRecord], compaction_record_dir: Path
 
     for thread, thread_runtime, thread_summary in sorted(
         thread_summaries,
-        key=lambda item: (-item[2].get("tokens", {}).get("total_tokens", 0), item[0].record_id),
+        key=lambda item: (-_token_total(item[2].get("tokens", {})), item[0].record_id),
     ):
         thread_event: dict[str, Any] = {
             "kind": "stats-agent-thread",

@@ -8,7 +8,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import codex_global_resets, config, lane_records, worktree_usage
 from agent_toolkit._atk.loop import periodic, runner, selection, surplus
-from agent_toolkit._atk.loop.selection_test import Run, _change, _judge, _line, _name, _next, _wis
+from agent_toolkit._atk.loop.selection_test import Run, _assignment_repo, _change, _judge, _line, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
 from agent_toolkit._atk.loop.surplus_test import _observe
@@ -19,25 +19,17 @@ from agent_toolkit._plan import selection as plan_selection
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _write_awi_file
 
-_REAL_LANE_WIS = assignments.lane_wis
-
 
 def test_the_shown_command_assigns_the_oldest_repository_and_then_the_next(
     tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
-    monkeypatch.setenv("CLAUDECODE", "1")
-    first = tmp_path / "repo"
+    first = _assignment_repo(tmp_path, notes, monkeypatch)
     second = git_repository.init_repository(
         tmp_path / "bar",
         origin="https://github.com/example/bar.git",
         files={"README.md": "bar"},
     )
     git_repository.commit_all(second, "first")
-    (first / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(first, "first")
     settings = {str(path): {"edit": "allow", "path": str(path), "process_loop": True} for path in (first, second)}
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps(settings))
     old, other, new = map(_name, range(1, 4))
@@ -86,14 +78,8 @@ def test_the_shown_command_succeeds_while_a_lane_is_integrating_or_being_edited(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
-    monkeypatch.setenv("CLAUDECODE", "1")
+    repo = _assignment_repo(tmp_path, notes, monkeypatch)
     monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", 2)
-    repo = tmp_path / "repo"
-    (repo / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(repo, "first")
 
     def assign() -> list[str]:
         argv = _next(run("candidates"))
@@ -133,14 +119,8 @@ def test_a_lane_under_submission_is_offered_only_after_it_ends(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
-    monkeypatch.setenv("CLAUDECODE", "1")
+    _assignment_repo(tmp_path, notes, monkeypatch)
     monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", limit)
-    repo = tmp_path / "repo"
-    (repo / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(repo, "first")
 
     def create(argv: list[str]) -> None:
         with pytest.raises(SystemExit) as result:
@@ -194,14 +174,8 @@ def test_status_reports_the_same_next_assignment_as_the_table(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
-    monkeypatch.setenv("CLAUDECODE", "1")
+    _assignment_repo(tmp_path, notes, monkeypatch)
     monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", limit)
-    repo = tmp_path / "repo"
-    (repo / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(repo, "first")
     git_repository.init_repository(notes, initial_branch="main")
 
     def atk_output(*argv: str) -> str:
@@ -386,13 +360,7 @@ def test_ordinary_wis_never_join_a_lane_for_surplus_quota(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
-    monkeypatch.setenv("CLAUDECODE", "1")
-    repo = tmp_path / "repo"
-    (repo / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(repo, "first")
+    repo = _assignment_repo(tmp_path, notes, monkeypatch)
     monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", 1)
     improvement, ordinary = _name(1), _name(2)
     _write_awi_file(notes, improvement)
@@ -429,13 +397,7 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
-    monkeypatch.setenv("CLAUDECODE", "1")
-    repo = tmp_path / "repo"
-    (repo / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(repo, "first")
+    repo = _assignment_repo(tmp_path, notes, monkeypatch)
     running, improvement = _name(1), _name(2)
     _write_awi_file(notes, running)
     branch = git_repository.run_git(repo, "branch", "--show-current").stdout.strip()
@@ -474,6 +436,7 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
         ("cooldown_and_adopted", "sup", True),
         ("cooldown", "talk", False),
         ("processing_elsewhere", "sup", False),
+        ("returned_locally", "sup", True),
         ("handed", "sup", False),
     ],
 )
@@ -488,14 +451,9 @@ def test_an_idle_lane_with_only_waiting_wis_takes_the_next_ones(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(assignments, "lane_wis", _REAL_LANE_WIS)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("CLAUDECODE", "1")
+    repo = _assignment_repo(tmp_path, notes, monkeypatch)
     monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(()))
     monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", limit)
-    repo = tmp_path / "repo"
-    (repo / "README.md").write_text("foo", encoding="utf-8")
-    git_repository.commit_all(repo, "first")
     git_repository.init_repository(notes, initial_branch="main")
     branch = git_repository.run_git(repo, "branch", "--show-current").stdout.strip()
 
@@ -519,12 +477,14 @@ def test_an_idle_lane_with_only_waiting_wis_takes_the_next_ones(
     create(creator, "lane-01", waiting, finished)
     create("sup", "lane-02", busy, busier)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", creator)
-    if idle == "processing_elsewhere":
-        atk_output("wi", "return-to-inbox", waiting, finished, *target)
+    if idle != "returned_locally":
+        # 別ホストで差し戻すと、手元にはレーンの割当が残る。 pyfltr: allow-comment(判断の理由)
+        monkeypatch.setattr(assignments, "record_returns", lambda _names, _at: [])
+    atk_output("wi", "return-to-inbox", waiting, finished, *target)
+    if idle in {"processing_elsewhere", "returned_locally"}:
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "talk")
         atk_output("wi", "start-processing", waiting, *target)
     else:
-        atk_output("wi", "return-to-inbox", waiting, finished, *target)
         if idle == "cooldown_and_adopted":
             atk_output("wi", "adopt", finished, "--note", "済み", *target)
         mark = "merge_branch: handoff/x\n" if idle == "handed" else ""
@@ -537,9 +497,10 @@ def test_an_idle_lane_with_only_waiting_wis_takes_the_next_ones(
     table = run("candidates")
     argv = _next(table)
     place = "lane-01へ足す" if joins else "lane-02へ足す"
-    assert f"## 次の割り当て: github.com/example/fooの1件、{place}\n" in table
+    expected = [finished, added] if idle == "returned_locally" else [added]
+    assert f"## 次の割り当て: github.com/example/fooの{len(expected)}件、{place}\n" in table
     found = [row for row in json.loads(atk_output("status", "--json"))["attention"] if row["kind"] == "next_assignment"]
-    assert [(row["wis"], row["place"]) for row in found] == [([added], place)]
+    assert [(row["wis"], row["place"]) for row in found] == [(expected, place)]
     atk_output(*argv)
     lanes = {row["record"]["display_lane"]: row["record"]["wis"] for row in lane_records.list_resources()["records"]}
-    assert added in lanes["lane-01" if joins else "lane-02"]
+    assert set(expected) <= set(lanes["lane-01" if joins else "lane-02"])

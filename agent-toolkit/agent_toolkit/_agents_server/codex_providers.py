@@ -53,8 +53,11 @@ def independent_api_auth(provider: dict[str, Any]) -> bool:
     return codex_connection.independent_api_auth(provider, runtime_environment.environment())
 
 
-def _entry_kind(entry: tuple[connection_limit.ConnectionKind, str]) -> connection_limit.ConnectionKind:
-    return entry[0]
+def ordered_entries(role: str) -> tuple[tuple[connection_limit.ConnectionKind, str], ...]:
+    entries = codex_connection.provider_entries(role)
+    if role == "delegate":
+        return api_credits.order(entries, lambda item: item[0], engine="codex")
+    return entries
 
 
 class NoAvailableProvider(ValueError):
@@ -134,9 +137,7 @@ async def select(
     account_type = "chatgpt" if quota_workspace is not None else account.get("type") if isinstance(account, dict) else None
     limit = connection_limit.current()
     if limit is None:
-        entries = codex_connection.provider_entries(role)
-        if role == "delegate":
-            entries = api_credits.order(entries, _entry_kind, engine="codex")
+        entries = ordered_entries(role)
     else:
         limit.require_match("codex", limit.kind)
         if limit.kind == "subscription" and auth_error is not None and quota_workspace is None:

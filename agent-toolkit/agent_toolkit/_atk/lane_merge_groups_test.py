@@ -16,6 +16,10 @@ def test_create_requires_complete_group(flow: _Flow) -> None:
     wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
     for wi in wis:
         _set_branch(flow, wi, "feat/group")
+    (path,) = flow.notes.rglob(wis[2])
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("github.com/test/repo", "https://GitHub.com/Test/Repo.git"), encoding="utf-8"
+    )
     flow.ok("wi", "commit")
     code, _, err = flow.atk(
         "lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", "lane-01", "--wi", wis[0], "--wi", wis[1]

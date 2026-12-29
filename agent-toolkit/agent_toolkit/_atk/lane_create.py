@@ -152,21 +152,6 @@ def _held_by_other_allocation(common: str, worktree: pathlib.Path, lane: str) ->
     return False
 
 
-def _require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis: list[str]) -> None:
-    """同じ統合先の他の割当が未処置のまま持つWIを、別の割当へ重ねて割り当てない。 pyfltr: allow-comment(判断の理由)"""
-    shared: dict[str, list[str]] = {}
-    for name, lane in sorted(_lane_records.held_elsewhere(common, base_branch, path, wis).items()):
-        shared.setdefault(lane, []).append(name)
-    if shared:
-        held = "; ".join(f"{lane}: {', '.join(names)}" for lane, names in sorted(shared.items()))
-        raise ValueError(
-            Check.OWNER.explain(
-                f"WIが他の割当に割り当て済み（{held}）。成果を引き継ぐなら元の割当識別子でatk lane createを実行し、"
-                "元の割当を使わないなら`atk lane delete --lane <割当識別子>`で回収してから再実行する"
-            )
-        )
-
-
 _SURPLUS_FIRST_NUMBER = 51
 
 
@@ -350,7 +335,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 _reopen(existing, reopened)
                 _forget_removed(existing)
                 current = _lane_records.allocation(existing)
-                _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
+                _lane_records.require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
                 original = json.loads(path.read_text(encoding="utf-8"))
                 saved = copy.deepcopy(original)
                 saved["wis"] = existing["wis"]
@@ -492,7 +477,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 **({} if subscription_only is None else {"subscription_only": subscription_only}),
             }
             allocated = _lane_records.allocation(record)["lane_wis"]
-            _require_unshared_wis(common, args.base_branch, path, allocated)
+            _lane_records.require_unshared_wis(common, args.base_branch, path, allocated)
             _lane_records.save(path, record)
         try:
             claims = _claim(callers, record, requested=set(allocated))

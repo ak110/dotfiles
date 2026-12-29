@@ -186,11 +186,67 @@ def test_unknown_end_keeps_the_estimate_until_reported(
     spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fixed_estimates(monkeypatch, spending, {"sixty": 60.0})
-    _open(spending, "sixty", "crashed")
+    spending.bind(_open(spending, "sixty", "crashed"), "running")
     clock.now = _SUNDAY + datetime.timedelta(days=13)
     with pytest.raises(payg_spending.Refused):
         _open(spending, "sixty", "next-week", now=clock.now)
     assert spending.reserved_usd("claude") == 60.0
+
+
+def test_unbound_claude_launch_expires_after_the_initialization_week(spending, clock, monkeypatch):
+    _fixed_estimates(monkeypatch, spending, {"sixty": 60.0})
+    _open(spending, "sixty", "crashed")
+    clock.now = _SUNDAY + datetime.timedelta(days=7)
+    assert spending.with_reservations(_status(now=clock.now)).reserved_usd == 0
+    clock.now += datetime.timedelta(days=7, seconds=-1)
+    _open(spending, "sixty", "starting", now=clock.now)
+    clock.now += datetime.timedelta(seconds=2)
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "sixty", "too-soon", now=clock.now)
+    clock.now += datetime.timedelta(days=7)
+    _open(spending, "sixty", "next", now=clock.now)
+    assert spending.reserved_usd("claude") == 60
+
+
+def test_unbound_run_skill_stays_reserved_until_it_reports_completion(spending, clock, monkeypatch):
+    monkeypatch.setattr(spending, "estimate_usd", lambda *_: 10.0)
+    spending.open(_status(), launch="cli", turn="abc123", model="opus", role="orchestrate")
+    clock.now += datetime.timedelta(days=14)
+    spending.refresh("claude")
+    assert spending.reserved_usd("claude") == 10
+
+
+@pytest.mark.parametrize("report", ["bind", "end"])
+@pytest.mark.parametrize("during_refresh", [True, False])
+def test_late_launch_report_supersedes_expiry(spending, clock, monkeypatch, report, during_refresh):
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
+    pending = _open(spending, "ten", "starting")
+    clock.now += datetime.timedelta(days=7)
+
+    def arrived():
+        if report == "bind":
+            spending.bind(pending, "running")
+        else:
+            spending.end(pending, "finished")
+
+    def charges(*_args, **_kwargs):
+        arrived()
+        return {}
+
+    if during_refresh:
+        with monkeypatch.context() as patch:
+            patch.setattr(payg_ledgers, "session_charges", charges)
+            spending.refresh("claude")
+    else:
+        spending.refresh("claude")
+        assert spending.reserved_usd("claude") == 10
+        arrived()
+    spending.refresh("claude")
+    assert spending.reserved_usd("claude") == 20
+    clock.now += datetime.timedelta(days=7)
+    spending.refresh("claude")
+    assert spending.reserved_usd("claude") == (20 if report == "bind" else 10)
 
 
 def test_unknown_estimate_is_refused_not_zero(spending: payg_spending.Spending) -> None:
