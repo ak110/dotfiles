@@ -36,9 +36,9 @@ def test_a_command_without_anything_to_judge_never_wakes_the_orchestrator(
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "completed"
     due = NOW + job.interval
+    periodic.record(tmp_path / "supervisor", orchestrator, ["efficiency"], at=due)
     supervisor.step(due - 1, "gen-1")
     ops.commands.clear()
-    periodic.record(tmp_path / "supervisor", orchestrator, ["efficiency"], at=due)
     periodic.record_command(tmp_path / "supervisor", job.key, NOW)
     supervisor.step(due, "gen-1")
     assert _started_keys(ops, job.key) == [NOW], "期日に1回だけ動かし、前回の実施の時刻を渡す"

@@ -245,6 +245,7 @@ class _Queue:
         self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}, "high": {}}
         self.queue["neglect_candidates"] = {}
         self.queue["undecided"] = []
+        self.queue["answered_uwi"] = []
         self.reports = 0
         self.ready: set[str] = set()
         self.atk = atk
@@ -337,6 +338,64 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "読めない": lambda queue: setattr(queue, "readable", False),
     "CopilotとDependabot": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
 }
+
+
+def _overrun(elapsed: int, wi: str = "slow.md") -> dict[str, Any]:
+    return {"kind": "time_overrun", "target": REPO, "wi": wi, "elapsed_seconds": elapsed, "median_seconds": elapsed // 9}
+
+
+def _surplus(share: int) -> dict[str, Any]:
+    return {"kind": "surplus_idle", "engine": "claude", "description": f"週の枠が{share}.5%余る"}
+
+
+def test_queue_names_the_same_subject_while_only_the_measured_values_move(
+    context: periodic_commands.Context, queue: _Queue
+) -> None:
+    queue.status["unconfirmed"] = [{"source": "lanes", "reason": "3件を読めない"}]
+    queue.neglect("idle.md")
+    subjects = []
+    for step in (1, 2):
+        queue.status["attention"] = [_overrun(9000 * step), _surplus(10 * step)]
+        queue.status["unconfirmed"][0]["reason"] = f"{step}件を読めない"
+        subjects.append(queue.run(context, reconcile=1).subject)
+    assert subjects[0] is not None and subjects[0] == subjects[1]
+
+
+_NEW_TARGETS: dict[str, Callable[[_Queue], None]] = {
+    "別のWIの超過": lambda queue: queue.status["attention"].append(_overrun(9000, "other.md")),
+    "未確認": lambda queue: queue.status["unconfirmed"].append({"source": "lanes"}),
+    "同じ件数の別の回答済みUWI": lambda queue: queue.queue.update(answered_uwi=["new-answer.md"]),
+    "放置": lambda queue: queue.neglect("idle.md"),
+    "high": lambda queue: (queue.entries.append(_entry("high.md")), queue.queue["high"].update({"high.md": "未割当"}))[0],
+    "行き先": lambda queue: queue.queue["undecided"].append("any.md"),
+    "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
+    "監査の報告": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
+}
+
+
+@pytest.mark.parametrize("label", _NEW_TARGETS)
+def test_queue_names_another_subject_when_a_target_is_added(
+    context: periodic_commands.Context, queue: _Queue, label: str
+) -> None:
+    queue.status["attention"] = [_overrun(9000)]
+    queue.queue["unassigned"]["回答済みUWI"].update(count=1)
+    queue.queue["answered_uwi"] = ["old-answer.md"]
+    before = queue.run(context).subject
+    _NEW_TARGETS[label](queue)
+    after = queue.run(context)
+    assert before is not None and after.handoff and after.subject not in (None, before)
+
+
+def test_queue_always_hands_over_what_it_cannot_compare(context: periodic_commands.Context, queue: _Queue, atk: _Atk) -> None:
+    queue.due("due.md")
+    expired = queue.run(context)
+    assert expired.handoff and expired.subject is None
+    queue.readable = False
+    assert queue.run(context).subject is None
+    queue.readable = True
+    atk.reply("status --pull --json", "", 1)
+    failed = periodic_commands.execute("queue", context)
+    assert failed.handoff and failed.subject is None
 
 
 def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
