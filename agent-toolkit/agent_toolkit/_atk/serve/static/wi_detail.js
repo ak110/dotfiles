@@ -15,7 +15,7 @@ import {loadEntries, renderListLoading} from "./wi_list.js";
 import {emptyListTarget, entrySelectionFromUrl, refreshCooldownDisplays, writeListUrl} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
 import {closeWiReferences, configureWiReferences} from "./wi_reference.js";
-import {byId, deleteEntrySnapshot, entryKey, pendingDetailButton, preparingDetailMutation, wiState} from "./wi_state.js";
+import {byId, deleteEntrySnapshot, entryKey, leaveDetailMutation, pendingDetailButton, preparingDetailMutation, wiState} from "./wi_state.js";
 import {noticeHeight, notifySuccess} from "./notice.js";
 import {settleUnansweredMutation} from "./wi_mutations.js";
 import {isUnanswered} from "./write_request.js";
@@ -246,6 +246,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false}
 function showOpenedEntry(entry) {
   const {filename, state, origin} = detailRead.target;
   resolveFailure(`open:${filename}`);
+  leaveDetailMutation();
   displayEntry(entry);
   openDetailDialog(origin);
   focusLatestPost();
@@ -298,6 +299,7 @@ export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   const deleteDialog = byId('delete-dialog');
   const hadOpenDialog = detailDialog.open || deleteDialog.open;
   if (!hadOpenDialog && !wiState.currentEntry) return;
+  leaveDetailMutation();
   closeWiReferences();
   const returnTarget = detailReturnTarget();
   detailRead.leave();

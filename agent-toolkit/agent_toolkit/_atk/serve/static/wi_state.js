@@ -86,6 +86,7 @@ export const entryKey = entry => entry ? entry.filename : '';
 const pendingDetailMutation = () => wiState.detailMutations.get(entryKey(wiState.currentEntry));
 export const pendingDetailButton = () => pendingDetailMutation()?.button;
 export const preparingDetailMutation = () => pendingDetailMutation()?.preparing === true;
+export const leaveDetailMutation = () => pendingDetailMutation()?.leave?.();
 export const isPlainPrimaryClick = event =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 export const deleteEntrySnapshot = entry => entry ? JSON.stringify([

@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 import typing
 
@@ -25,10 +26,12 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_screen_requests_consumed,
     looped_case,
 )
-from agent_toolkit._testing.serve_browser_transport import routed_responses
+from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
+    _allow_asking,
     _entry_path,
+    _hold_asking,
     _open_detail_more_if_needed,
     _restore_draft,
     _wait_create_candidates,
@@ -525,6 +528,33 @@ async def test_draft_kept_after_another_item_failed_to_keep_its_file(browser_har
     await _expect(control).to_have_attribute("data-draft-kept", "")
 
 
+async def _press_while_reading(
+    harness: _BrowserHarness, *, reply: bool
+) -> tuple[playwright.async_api.Locator, playwright.async_api.Locator]:
+    page = harness.page
+    detail = page.locator("#detail-dialog")
+    await _wait_connected(page)
+    if not reply:
+        await detail.locator("#edit-button").click()
+    control = detail.locator("#answer-input" if reply else "#edit-content")
+    await control.press_sequentially("送る文")
+    await detail.locator(f"#{'answer' if reply else 'edit'}-attachment-input").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
+    )
+    await _expect(control).to_have_attribute("data-draft-kept", "")
+    await page.evaluate("""() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+        window.failRead = () => this.onerror();
+      };
+    }""")
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+    await page.wait_for_function("!!window.resumeRead")
+    return detail, control
+
+
 @pytest.mark.parametrize("reply", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_other_operations_wait_while_the_attachment_is_read(browser_harness: _BrowserHarness, reply: bool) -> None:
@@ -536,28 +566,9 @@ async def test_other_operations_wait_while_the_attachment_is_read(browser_harnes
     else:
         path.write_text(_AWI, encoding="utf-8")
         await _open_target(browser_harness)
-    detail = page.locator("#detail-dialog")
-    await _wait_connected(page)
-    if not reply:
-        await detail.locator("#edit-button").click()
-    control = detail.locator("#answer-input" if reply else "#edit-content")
     prefix = "answer" if reply else "edit"
-    await control.press_sequentially("送る文")
-    await detail.locator(f"#{prefix}-attachment-input").set_input_files(
-        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
-    )
-    await _expect(control).to_have_attribute("data-draft-kept", "")
-    await page.evaluate("""() => {
-      const read = FileReader.prototype.readAsDataURL;
-      FileReader.prototype.readAsDataURL = function(file) {
-        FileReader.prototype.readAsDataURL = read;
-        window.resumeRead = () => read.call(this, file);
-      };
-    }""")
+    detail, control = await _press_while_reading(browser_harness, reply=reply)
     other = detail.locator("#waiting-previous-button" if reply else "#cancel-detail-edit-button")
-    await _expect(other).to_be_enabled()
-    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
-    await page.wait_for_function("!!window.resumeRead")
     await _expect(other).to_be_disabled()
     assert await detail.locator("button:visible:enabled:not(.dialog-close):not([aria-busy])").evaluate_all(
         "buttons => buttons.map(button => button.id || button.getAttribute('aria-label')).sort()"
@@ -570,3 +581,99 @@ async def test_other_operations_wait_while_the_attachment_is_read(browser_harnes
     else:
         await _expect(detail).to_be_hidden()
     assert "送る文" in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("reply", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_closing_while_the_attachment_is_read_does_not_drop_the_save(
+    browser_harness: _BrowserHarness, reply: bool, fails: bool
+) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+    _entry_path(browser_harness.root, "other.md").write_text(_AWI, encoding="utf-8")
+    await _open_target(browser_harness)
+    detail, control = await _press_while_reading(browser_harness, reply=reply)
+    await control.press("Control+End")
+    await control.press_sequentially("、続き")
+    if reply:
+        await page.keyboard.press("Escape")
+    else:
+        await detail.locator(".dialog-close").first.click()
+    await _expect(detail).to_be_hidden()
+    await _open(page, "other.md")
+    await detail.locator("#edit-button").click()
+    other = detail.locator("#edit-content")
+    await other.press_sequentially("別のWIの入力")
+    typed = await other.input_value()
+    await page.evaluate("fails => fails ? window.failRead() : window.resumeRead()", fails)
+    if fails:
+        shown = page.locator("#detail-alert, #operation-notice").filter(has_text="target.md")
+        await _expect(shown).to_contain_text("note.txtを読み取れません。")
+        await _expect(shown).to_contain_text("書きかけは残っています。")
+    else:
+        result = page.locator(".ui-toast-result").filter(has_text="target.md")
+        await _expect(result).to_contain_text("回答しました。" if reply else "保存しました。")
+    await _expect(other).to_have_value(typed)
+    saved = path.read_text(encoding="utf-8")
+    assert ("送る文" in saved) is not fails
+    assert "、続き" not in saved
+    kept = await page.evaluate(f"{_DRAFTS}.map(draft => draft.text).filter(text => text.includes('、続き'))")
+    assert len(kept) == 1
+    assert ("送る文" in kept[0]) is (fails or not reply)
+
+
+@routed_responses
+@pytest.mark.parametrize("reply", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_pressing_again_while_the_lost_answer_is_asked_does_not_write_twice(
+    browser_harness: _BrowserHarness, reply: bool
+) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, "target.md")
+    if reply:
+        _thread(path)
+    else:
+        path.write_text(_AWI, encoding="utf-8")
+    await page.clock.install()
+    detail = await _open_target(browser_harness)
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        asked.set()
+        await answer.wait()
+        await route.fulfill(response=response)
+
+    await page.route("**/api/write-answers/*", hold)
+    sent = await lose_answers(page, "**/api/entries/answer" if reply else "**/api/entries/target.md", SEND_ATTEMPTS)
+    await _hold_asking(page)
+    _detail, _control = await _press_while_reading(browser_harness, reply=reply)
+    await page.evaluate("window.resumeRead()")
+    await wait_out_resends(page, detail.locator("#detail-alert"), "確かめられません")
+    await _allow_asking(page)
+    browser_harness.current_state.publish()
+    await asyncio.wait_for(asked.wait(), 20)
+    await page.evaluate("""() => {
+      window.resumeRead = undefined;
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function(file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.resumeRead = () => read.call(this, file);
+      };
+    }""")
+    await detail.locator("#save-answer-button" if reply else "#save-entry-button").click()
+    await page.wait_for_function("!!window.resumeRead")
+    async with page.expect_response("**/api/write-answers/*"):
+        answer.set()
+    await page.evaluate("window.resumeRead()")
+    if reply:
+        await _expect(detail.locator("#answer-input")).to_have_value("")
+    else:
+        await _expect(detail).to_be_hidden()
+    assert len(set(sent)) == 1
+    assert path.read_text(encoding="utf-8").count("送る文") == 1

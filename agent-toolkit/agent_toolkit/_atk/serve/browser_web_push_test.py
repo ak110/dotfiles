@@ -572,3 +572,45 @@ async def test_setup_is_retried_after_repeated_temporary_failures(
         await playwright.async_api.expect(page.get_by_role("button", name="閉じていても通知する")).to_be_visible()
         await playwright.async_api.expect(notice).to_be_hidden()
         assert await page.evaluate("window.workerListeners") == 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_recheck_starts_over_when_the_joined_setup_fails_and_keeps_the_focus(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    app = _browser_app(tmp_path, plans)
+    joined = asyncio.Event()
+    failing = True
+
+    @app.before_request
+    async def fail() -> tuple[str, int] | None:
+        if not failing or quart.request.path != "/api/web-push":
+            return None
+        await joined.wait()
+        return "", 503
+
+    async with _serve(app, notification_browser) as (context, page, port):
+        base = f"http://127.0.0.1:{port}"
+        await page.add_init_script(_FAKE_PUSH_MANAGER)
+        # 許可の答えを、画面の操作の後に決められるようにする。 pyfltr: allow-comment(判断の理由)
+        await page.add_init_script("""
+          let permission = 'default';
+          Object.defineProperty(Notification, 'permission', {get: () => permission});
+          Notification.requestPermission = async () => { permission = 'granted'; window.asked = true; return permission; };
+        """)
+        await _observe_screen_requests(page)
+        await page.goto(base + "/")
+        await _wait_wi_initial_load(page)
+        await page.locator("#notification-button").click()
+        await page.wait_for_function("window.asked")
+        await page.locator("#search-input").focus()
+        async with page.expect_response(lambda response: response.url.endswith("/api/web-push") and response.status == 503):
+            joined.set()
+        failing = False
+        await playwright.async_api.expect(page.get_by_role("button", name="閉じていても通知する")).to_be_visible()
+        await playwright.async_api.expect(page.locator("#search-input")).to_be_focused()
+        await context.clear_permissions()

@@ -1,5 +1,6 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, readFailure, setBusy} from "./common.js";
 import {holdConnections} from "./connection_recovery.js";
+import {focusStayedOn} from "./focus_keeper.js";
 import {notifySuccess} from "./notice.js";
 import {api, reportFailure, resolveFailure, setGlobalError} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
@@ -213,7 +214,7 @@ async function changeSubscription(remove) {
     buttons.forEach(button => { setBusy(button, false); });
     busy = false;
     const counterpart = buttons[remove ? 0 : 1];
-    if (pressedFocused && pressed.hidden && !counterpart.hidden) counterpart.focus();
+    if (pressedFocused && pressed.hidden && !counterpart.hidden && focusStayedOn(pressed)) counterpart.focus();
   }
 }
 
@@ -239,8 +240,14 @@ export async function showPageNotifications(notices) {
 // 新しいUWIを受け取った時の確認は、サーバーの送信より先に終わるため、最初の1件が断られたことはここで分かる。
 // pyfltr: allow-comment(判断の理由)
 export async function recheckPush() {
+  const joined = pushInitialization;
   if (setupRetried) initializePush();
   await pushInitialization;
+  // 先に始まっていた準備は、通信が戻る前に送った要求の失敗で終わることがある。 pyfltr: allow-comment(判断の理由)
+  if (joined && !pushInitialization) {
+    initializePush();
+    await pushInitialization;
+  }
   // 購読のないタブも調べる。別のタブが購読し直す途中で調べていると、購読がないと覚えたままになる。 pyfltr: allow-comment(判断の理由)
   if (!publicKey) return;
   let undelivered;

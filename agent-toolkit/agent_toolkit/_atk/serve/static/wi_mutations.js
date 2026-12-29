@@ -31,7 +31,7 @@ import {
   emptyListTarget, entryStateText, stateLabel
 } from "./wi_list_render.js";
 import {clearSuccess, notifySuccess} from "./notice.js";
-import {askWrite, isUnanswered} from "./write_request.js";
+import {askWrite, forgetWrite, isUnanswered} from "./write_request.js";
 
 // `doubtful`は、前に送った操作の結果が分からないまま送るか。 pyfltr: allow-comment(判断の理由)
 const sentFromDetail = () => ({
@@ -53,6 +53,8 @@ async function readLatest({filename}) {
 
 const repliedPost = entry => entry.posts?.findLast(post => post.author === 'agent')?.id;
 
+const DRAFT_KEPT = '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと';
+
 const outcomeUnknown = error => Boolean(error.write || error.outcomeUnknown || error.payload?.code === 'git_interrupted');
 
 // 操作ごとに違うのは、`submitDetailMutation`へ渡す値だけである。`typed`は書いた内容を持つ欄、`available`は最新の内容でも同じ操作を
@@ -73,8 +75,7 @@ function reportDetailFailure(mutation, error) {
   const stop = /[。.]$/.test(reason) ? '' : '。';
   const uncertain = outcomeUnknown(error);
   const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
-    '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
-      (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
+    DRAFT_KEPT + (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
   const unknown = error.status === undefined && error.wiReason !== undefined;
   const page = unknown ? unansweredText(`${action}た`, PRESS_AGAIN) + draft :
     detailFailureMessage(error, code === 'sync_incomplete' || uncertain ? `${key}: ` : `${refused} `, stop + draft);
@@ -152,22 +153,33 @@ export async function settleUnansweredMutation() {
   const answer = await askWrite(waiting.write).catch(() => undefined);
   waiting.asking = false;
   if (!usable()) return;
-  if (answer) await waiting.settle(answer);
+  if (answer) {
+    forgetWrite(waiting.write);
+    await waiting.settle(answer);
+  }
   if (answer !== null) return;
   wiState.unansweredMutation = null;
   const shown = isCurrentMutationDetail(waiting.sent) && detailResult();
   if (shown) shown.result.checked = true;
 }
 
-// 添付を読む間に別の操作が始まると、読み終えた保存を送れない。 pyfltr: allow-comment(判断の理由)
-async function readAttachments({filename}, {button, operation, attachments, options}) {
+// 添付を読む間に別の操作が始まると、読み終えた保存を送れない。
+// 読む間に詳細を閉じても送れるように、欄が空になる前の値を`capture`で控える。 pyfltr: allow-comment(判断の理由)
+async function readAttachments({filename}, {button, operation, action, inputMode, attachments, options, capture}) {
+  let left;
   attachments.showError('');
-  wiState.detailMutations.set(filename, {button, operation, preparing: true});
+  wiState.detailMutations.set(filename, {button, operation, preparing: true, leave: () => { left ??= capture(); }});
   syncDetailMutationAvailability();
   try {
-    return await attachments.payload(options);
+    const files = await attachments.payload(options);
+    return {files, ...left ?? capture()};
   } catch (error) {
-    attachments.showError(error.message);
+    if (left) {
+      const message = `${action}ませんでした。 ${error.message}${DRAFT_KEPT}続けられます。`;
+      deliverFailureMessage(message, {
+        filenames: [filename], key: failureKey(filename, operation), inputMode, target: filename, pageMessage: message
+      });
+    } else attachments.showError(error.message);
     return null;
   } finally {
     wiState.detailMutations.delete(filename);
@@ -191,7 +203,7 @@ async function submitDetailMutation(mutation) {
       syncDetailMutationAvailability();
     }
   };
-  if (!pendingDetailButton()) await attempt();
+  if (!wiState.detailMutations.has(sent.filename)) await attempt();
 }
 
 function showResending(sent) {
@@ -211,7 +223,7 @@ async function runDetailMutation(mutation, {answer, input}) {
   const {filename, visit} = sent;
   if (!answer) {
     wiState.detailMutations.set(filename, {button, operation: pendingKey});
-    retireDetailResult();
+    if (isCurrentMutationDetail(sent)) retireDetailResult();
   }
   resolveFailure(failureKey(filename, pendingKey));
   clearSuccess(filename);
@@ -305,15 +317,14 @@ export async function saveEntry() {
   const path = `/api/entries/${encodeURIComponent(wiState.currentEntry.filename)}`;
   const payload = {content, expected_content: wiState.currentEntry.content};
   const prepared = editDraft.prepareSave(payload);
-  const files = await readAttachments(sent, {button, operation: 'save', attachments: editAttachments});
-  if (!files) return;
+  const target = {operation: 'save', action: `${key}を保存でき`, button, inputMode: 'edit'};
+  const read = await readAttachments(sent, {...target, attachments: editAttachments, capture: () => ({draft: prepared()})});
+  if (!read) return;
+  const {files, draft} = read;
   Object.assign(payload, files);
-  if (!isCurrentMutationDetail(sent) || byId('edit-panel').hidden) return;
-  const draft = prepared();
-  clearDialogMessages('detail');
+  if (isCurrentMutationDetail(sent)) clearDialogMessages('detail');
   await submitDetailMutation({
-    operation: 'save', sent, action: `${key}を保存でき`,
-    button, typed: byId('edit-content'), inputMode: 'edit',
+    ...target, sent, typed: byId('edit-content'),
     focus: field => focusBelowAlert(field, byId('detail-alert')),
     request: timing => draft.send(() => api(path, {method: 'PUT', body: JSON.stringify(payload), timing})),
     message: `${key}を保存しました。`, warning: maskedNotice,
@@ -346,16 +357,20 @@ export async function saveAnswer() {
   const sent = sentFromDetail();
   const payload = {filename: base.filename, answer};
   const prepared = answerDraft.prepareSave(payload);
+  const target = {operation: 'answer', action: `${key}へ${word}でき`, button};
+  let draft;
   if (thread) {
-    const files = await readAttachments(sent, {button, operation: 'answer', attachments: answerAttachments, options: {clear: clearing}});
-    if (!files) return;
+    const read = await readAttachments(sent, {
+      ...target, attachments: answerAttachments, options: {clear: clearing},
+      capture: () => ({draft: prepared(), latest: wiState.currentEntry, lost: wiState.editingPostId !== editing})
+    });
+    if (!read || read.lost) return;
+    const {files, latest} = read;
+    ({draft} = read);
     Object.assign(payload, {edit_latest: editing !== ''}, files);
-    if (!isCurrentMutationDetail(sent) || wiState.editingPostId !== editing) return;
-    const latest = wiState.currentEntry;
     base = sent.entry = editing && (!latest.answer_editable || latest.posts.at(-1)?.id !== editing) ? wiState.editingEntry : latest;
-  }
-  clearDialogMessages('detail');
-  const draft = prepared();
+  } else draft = prepared();
+  if (isCurrentMutationDetail(sent)) clearDialogMessages('detail');
   const send = timing => draft.send(async () => {
     const request = entry => api('/api/entries/answer', {
       method: 'POST', body: JSON.stringify({...payload, state: entry.state, expected_content: entry.content}), timing,
@@ -379,8 +394,7 @@ export async function saveAnswer() {
     return shownInOpenDetail(sent, {message, warning: notice}, () => displaySentAnswer(entry, message, notice));
   };
   await submitDetailMutation({
-    operation: 'answer', sent, action: `${key}へ${word}でき`,
-    button, typed: byId('answer-input'),
+    ...target, sent, typed: byId('answer-input'),
     request: send,
     message: result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :
