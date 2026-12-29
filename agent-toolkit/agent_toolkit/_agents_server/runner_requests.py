@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
     service_state,
     state,
     status_rows,
+    subagent_contract,
     unread_sends,
 )
 from agent_toolkit._agents_server.runner_manager import RunnerManager
@@ -367,25 +368,29 @@ class RequestHandler:
         self.finish(session, unread=left)
         self.reruns = left or not self.closing and not self.yields
 
-    async def _send(self, message_id: int, body: Mapping[str, Any]) -> None:
+    async def _send(self, requests: list[sqlite3.Row]) -> None:
         if self._ends_with_unread():
             return
         self._restore()
         assert self.conv_id is not None
         if (refused := self._missing_credentials()) is not None:
             self.yields = True
-            agents_db.answer(self.connection, message_id, {"error": self._refusal(refused)})
+            self._answer_sends(requests, {"error": self._refusal(refused)})
             return
         self._settle()
         session = self.session
         turn = None if session is None else session.turn_seq
-        if not agents_db.take(self.connection, message_id, self.run_id):
+        requests = [request for request in requests if agents_db.take(self.connection, request["id"], self.run_id)]
+        if not requests:
             return
+        first, *later = requests
+        body = json.loads(first["body"])
         self.reopening = session is None or session.result_available
         if self.reopening:
             agents_db.update(self.connection, self.agent_id, state="active")
         token = opening_guard.STOPPED.set(self.stopped)
-        self.manager.request_id = message_id
+        self.manager.request_id = first["id"]
+        self.manager.batched = tuple(map(unread_sends.marked, later))
         try:
             response = await self.manager.send_message(
                 self.conv_id,
@@ -396,23 +401,25 @@ class RequestHandler:
         except TimeoutError:
             if self.session is None:
                 raise
-            self.unread.add(message_id)
+            self.unread.update(request["id"] for request in requests)
             return
         except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
             stopped = isinstance(error.__cause__, opening_guard.OpeningStopped)
-            refusal = {
-                message_id: runner_answers.undelivered(self.agent_id, runner_answers.STOPPED)
+            refusal = (
+                runner_answers.undelivered(self.agent_id, runner_answers.STOPPED)
                 if stopped
                 else {"error": runner_answers.error_payload(error)}
-            }
+            )
             if self.session is None:
-                agents_db.update(self.connection, self.agent_id, state="done", answers=refusal)
+                answers = {request["id"]: refusal for request in requests}
+                agents_db.update(self.connection, self.agent_id, state="done", answers=answers)
             else:
-                agents_db.answer(self.connection, message_id, refusal[message_id])
+                self._answer_sends(requests, refusal)
             return
         finally:
             opening_guard.STOPPED.reset(token)
             self.manager.request_id = None
+            self.manager.batched = ()
             self.stopped.clear()
         if response.get("delivery") == "reply_handoff_required":
             response["handoff_from"] = self.agent_id
@@ -426,7 +433,8 @@ class RequestHandler:
             # pyfltr: allow-comment(判断の理由)
             self.returned_turn = self.session.turn_seq
         if self.session is None:
-            agents_db.update(self.connection, self.agent_id, state="done", answers={message_id: response})
+            answers = {request["id"]: response for request in requests}
+            agents_db.update(self.connection, self.agent_id, state="done", answers=answers)
             return
         if (
             previous
@@ -436,12 +444,38 @@ class RequestHandler:
         ):
             payload = {**terminal_result_payload(self.session), **previous, "turn_seq": turn, "label": self.session.label}
             agents_db.add_result(self.connection, self.agent_id, turn, payload)
+        answers = {first["id"]: response, **await self._record_later(self.session, later, response)}
         self.save(force=True)
-        if response.get("delivery") == "steered":
-            self.unread.add(message_id)
-            agents_db.acknowledge(self.connection, message_id, response)
-        else:
-            agents_db.answer(self.connection, message_id, response)
+        for message_id, answer in answers.items():
+            if answer.get("delivery") == "steered":
+                self.unread.add(message_id)
+                agents_db.acknowledge(self.connection, message_id, answer)
+            else:
+                agents_db.answer(self.connection, message_id, answer)
+
+    def _answer_sends(self, requests: list[sqlite3.Row], response: Mapping[str, Any]) -> None:
+        for request in requests:
+            agents_db.answer(self.connection, request["id"], response)
+
+    async def _record_later(
+        self, session: SessionState, requests: list[sqlite3.Row], first: Mapping[str, Any]
+    ) -> dict[int, dict[str, Any]]:
+        """1回の入力へまとめた2件目からの追送も、1件ずつ送った時と同じく会話の追送と起動依頼へ残す。
+        pyfltr: allow-comment(判断の理由)
+        """
+        answers = {}
+        for request in requests:
+            body = json.loads(request["body"])
+            answer: Any = {key: value for key, value in first.items() if key != "warnings"}
+            answers[request["id"]] = answer
+            if answer["delivery"] == "reply_handoff_required":
+                continue
+            if answer["delivery"] != "reply_failed":
+                session.followup_prompts += (body["prompt"],)
+            if changes := body.get("contract_changes"):
+                launch_prompt = session.prompt if session.launch_kind != "shell" else ""
+                await subagent_contract.record_followup(answer, changes, launch_prompt)
+        return answers
 
     def _settle(self) -> None:
         if self.session is not None and self.session.result_available:
