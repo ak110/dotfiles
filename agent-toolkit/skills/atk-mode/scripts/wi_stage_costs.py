@@ -52,7 +52,6 @@ from wi_stage_costs_index import load_records
 from wi_stage_costs_lane import _bucket, lane_costs, review_reruns
 from wi_stage_costs_methods import merge_shares
 from wi_stage_costs_period import (
-    PLACE_KIND,
     cost_table,
     period_price,
     place_summary,
@@ -474,19 +473,26 @@ def _places(
     """
     by_account = weekly_quota_percent_by_account(args.state_dir, args.since, args.until, warnings)
     local = place_summary(api_cost, by_account, args.host, args.since, args.until)
+    return _combine_places(args, local, ("since", "until"))
+
+
+def _combine_places(
+    args: argparse.Namespace, local: dict[str, Any], period_keys: tuple[str, ...]
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    hint = f"--remoteには別の場所で{args.command} --summaryが出したJSONを指定する"
     places = [local]
     excluded = {host: reason for host, reason in args.exclude}
     for raw in args.remote:
         try:
             value = json.loads(raw)
         except ValueError as error:
-            raise ValueError(f"--remoteには別の場所でperiod --summaryが出したJSONを指定する: {error}") from None
-        if not isinstance(value, dict) or value.get("kind") != PLACE_KIND or not isinstance(value.get("host"), str):
-            raise ValueError("--remoteには別の場所でperiod --summaryが出したJSONを指定する")
+            raise ValueError(f"{hint}: {error}") from None
+        if not isinstance(value, dict) or value.get("kind") != local["kind"] or not isinstance(value.get("host"), str):
+            raise ValueError(hint)
         host = value["host"]
         if host in excluded or any(place["host"] == host for place in places):
             raise ValueError(f"場所が重複している: {host}")
-        if (value.get("since"), value.get("until")) != (local["since"], local["until"]):
+        if any(value.get(key) != local[key] for key in period_keys):
             excluded[host] = "集計期間が異なる"
             continue
         places.append(value)
@@ -528,22 +534,11 @@ def _weeks(args: argparse.Namespace) -> str:
     days, last = _daily(args)
     weeks = weeks_until(last, args.count)
     period = [weeks[0][1][0].isoformat(), last.isoformat()]
-    totals = totals_by_day(days, weeks)
+    local = {"kind": WEEKS_KIND, "host": args.host, "period": period, "daily": totals_by_day(days, weeks)}
     if args.summary:
-        return json.dumps({"kind": WEEKS_KIND, "host": args.host, "period": period, "daily": totals}, ensure_ascii=False)
-    places = {args.host: totals}
-    excluded = {host: reason for host, reason in args.exclude}
-    for raw in args.remote:
-        value = json.loads(raw)
-        if not isinstance(value, dict) or value.get("kind") != WEEKS_KIND:
-            raise ValueError("--remoteには別の場所でweeks --summaryが出したJSONを指定する")
-        host = value["host"]
-        if host in places or host in excluded:
-            raise ValueError(f"場所が重複している: {host}")
-        if value["period"] == period:
-            places[host] = value["daily"]
-        else:
-            excluded[host] = "集計期間が異なる"
+        return json.dumps(local, ensure_ascii=False)
+    summaries, excluded = _combine_places(args, local, ("period",))
+    places = {place["host"]: place["daily"] for place in summaries}
     processed = processed_wis(args.wi_dir, start_of(weeks[0][1][0]), start_of(last + datetime.timedelta(days=1)))
     return "\n".join(weekly_tables(places, processed, args.wi_dir, weeks, excluded))
 

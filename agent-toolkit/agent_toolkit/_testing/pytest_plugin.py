@@ -333,13 +333,24 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     if screen_test_selection.counts_lane_tests(config):
         config.stash[_COUNT_LANE_TESTS] = True
         config.option.numprocesses = 0
-    if getattr(config.option, "maxprocesses", "absent") is None:
-        config.option.maxprocesses = worker_budget.host_worker_limit(browser=config.option.markexpr == "browser")
     nested = timeout_delivery.in_phase()
     code = yield
     if not nested:
         timeout_delivery.leave_waiting_threads(cast(int, code))
     return code
+
+
+def _start_after_slot(config: pytest.Config, take_slot: Callable[[], object]) -> None:
+    take_slot()
+    # xdistは枠を待つ前に-nをtxへ展開し、試験の開始時にtxから子を起動する。
+    # 待つ間に変わった負荷を反映するため、展開済みの一覧をここで制限する。 pyfltr: allow-comment(外部制約)
+    option = config.option
+    if not getattr(option, "numprocesses", None) or not getattr(option, "tx", None) or option.maxprocesses is not None:
+        return
+    limit = worker_budget.host_worker_limit(browser=option.markexpr == "browser")
+    if limit is not None:
+        option.maxprocesses = limit
+        option.tx = option.tx[:limit]
 
 
 def _fix_time_zone() -> None:
@@ -405,7 +416,7 @@ def pytest_configure(config: pytest.Config) -> None:
         if config.stash.get(_COUNT_LANE_TESTS, False):
             config.stash[screen_test_selection.SLOT_AFTER_COUNT] = take_slot
         else:
-            take_slot()
+            _start_after_slot(config, take_slot)
     previous_children = set(process_tree.collect_descendants(os.getpid()))
     resource_environment = {
         name: os.environ.get(name)

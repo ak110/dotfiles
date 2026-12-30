@@ -111,3 +111,43 @@ def test_link_to_the_hash_named_file_keeps_the_content(tmp_path: pathlib.Path, m
 
     assert link.is_symlink()
     assert target.read_bytes() == link.read_bytes() == b"a"
+
+
+@pytest.mark.parametrize("hard_link", [False, True])
+def test_replace_duplicate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hard_link: bool) -> None:
+    source = tmp_path / "input.txt"
+    target = tmp_path / _md5_name(b"same", ".txt")
+    source.write_bytes(b"same")
+    if hard_link:
+        target.hardlink_to(source)
+    else:
+        target.write_bytes(b"same")
+
+        def deny(_self: pathlib.Path, _target: pathlib.Path) -> typing.Never:
+            raise PermissionError
+
+        monkeypatch.setattr(pathlib.Path, "replace", deny)
+        monkeypatch.setattr(pathlib.Path, "rename", deny)
+
+    assert _run_main(monkeypatch, str(tmp_path)) == (0 if hard_link else 1)
+    assert target.read_bytes() == b"same"
+    assert source.read_bytes() == b"same"
+
+
+def test_other_link_removed_after_comparison(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "copy.txt"
+    target = tmp_path / _md5_name(b"same", ".txt")
+    source.write_bytes(b"same")
+    target.hardlink_to(source)
+    samefile = pathlib.Path.samefile
+
+    def remove_after_check(path: pathlib.Path, other: pathlib.Path) -> bool:
+        equal = samefile(path, other)
+        if equal and {path, other} == {source, target}:
+            target.unlink()
+        return equal
+
+    monkeypatch.setattr(pathlib.Path, "samefile", remove_after_check)
+    assert _run_main(monkeypatch, str(tmp_path), "copy.txt") == 0
+    assert source.read_bytes() == b"same"
+    assert not target.exists()

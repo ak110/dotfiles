@@ -6,6 +6,10 @@ from agent_toolkit._atk.loop import intake_status
 from agent_toolkit._common import state_paths
 
 
+def _rows(output):
+    return [json.loads(line) for line in output.splitlines()]
+
+
 def test_capture_retry_and_explicit_decision(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
     body = tmp_path / "input.json"
@@ -22,7 +26,7 @@ def test_capture_retry_and_explicit_decision(tmp_path, monkeypatch, capsys):
     assert second != first
     query = ["list", "--target-repo", report["target_repo"]]
     assert improvement_intake.main(query) == 0
-    assert all("decision" not in row for row in json.loads(capsys.readouterr().out))
+    assert all("decision" not in row for row in _rows(capsys.readouterr().out))
     update = [
         "decide",
         "--id",
@@ -40,7 +44,7 @@ def test_capture_retry_and_explicit_decision(tmp_path, monkeypatch, capsys):
     assert improvement_intake.main(update) == 0
     capsys.readouterr()
     assert improvement_intake.main(query) == 0
-    rows = json.loads(capsys.readouterr().out)
+    rows = _rows(capsys.readouterr().out)
     assert {row["id"] for row in rows} == {first, second}
     assert {row["decision"]["wi"] for row in rows} == {"20261122-000000-001.md"}
 
@@ -52,7 +56,7 @@ def test_capture_accepts_the_fields_that_automatic_intake_writes(tmp_path, monke
     assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
     identifier = json.loads(capsys.readouterr().out)["id"]
     assert improvement_intake.main(["list", "--undecided"]) == 0
-    assert [row["id"] for row in json.loads(capsys.readouterr().out)] == [identifier]
+    assert [row["id"] for row in _rows(capsys.readouterr().out)] == [identifier]
     assert improvement_intake.main(["decide", "--id", identifier, "--status", "discarded", "--reason", "済み"]) == 0
 
 
@@ -132,7 +136,7 @@ def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, 
 
     def listed(*options):
         assert improvement_intake.main(["list", *options]) == 0
-        return {row["id"] for row in json.loads(capsys.readouterr().out)}
+        return {row["id"] for row in _rows(capsys.readouterr().out)}
 
     for notation in ("github.com/example/repo", str(worktree), "https://github.com/example/repo.git"):
         assert listed("--target-repo", notation) == {by_url["id"], by_path["id"]}
@@ -142,6 +146,10 @@ def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, 
         decide = ["decide", "--id", identifier, "--status", status, "--reason", "根拠", *(["--wi", wi] if wi else [])]
         assert improvement_intake.main(decide) == 0
     capsys.readouterr()
+    assert listed("--contains", "URLで受付") == {by_url["id"]}
+    assert listed("--contains", "001.md") == {by_url["id"]}
+    assert listed("--contains", ".*") == set()
+    assert listed("--contains", "受付", "--undecided", "--target-repo", str(worktree)) == {by_path["id"]}
     assert listed("--undecided") == {by_path["id"], short["id"], other["id"]}
     assert listed("--undecided", "--target-repo", str(worktree)) == {by_path["id"]}
 
@@ -159,7 +167,7 @@ def test_report_without_repository_is_listed_only_without_a_repository_filter(tm
 
     for options, expected in ((["--target-repo", "github.com/example/repo"], []), ([], [identifier])):
         assert improvement_intake.main(["list", *options]) == 0
-        assert [row["id"] for row in json.loads(capsys.readouterr().out)] == expected
+        assert [row["id"] for row in _rows(capsys.readouterr().out)] == expected
 
 
 def test_list_shows_capture_and_decision_times(tmp_path, monkeypatch, capsys):
@@ -186,7 +194,7 @@ def test_list_shows_capture_and_decision_times(tmp_path, monkeypatch, capsys):
     }
     path.write_text(json.dumps(records), encoding="utf-8")
     assert improvement_intake.main(["list"]) == 0
-    rows = {row["id"]: row for row in json.loads(capsys.readouterr().out)}
+    rows = {row["id"]: row for row in _rows(capsys.readouterr().out)}
     assert rows[identifier]["captured_at"] == "2026-12-10T10:00:00+09:00"
     assert rows[identifier]["decision"]["decided_at"] == "2026-12-10T12:00:00+09:00"
     assert rows["legacy"]["captured_at"] is None and rows["legacy"]["decision"]["decided_at"] is None
@@ -200,7 +208,8 @@ def test_waiting_conditions_and_recorded_event_are_read_without_changing_the_dec
 
     def command(*args):
         assert improvement_intake.main(list(args)) == 0
-        return json.loads(capsys.readouterr().out)
+        output = capsys.readouterr().out
+        return _rows(output) if args[0] == "list" else json.loads(output)
 
     def decide(key, *options):
         return command("decide", "--id", key, "--status", "waiting", "--reason", "根拠", *options)
@@ -361,10 +370,10 @@ def test_unsorted_improvements_are_listed_and_decided_together(tmp_path, monkeyp
     )
     assert intake_status.unsorted_count() == 2
     assert improvement_intake.main(["list", "--undecided"]) == 0
-    rows = json.loads(capsys.readouterr().out)
+    rows = _rows(capsys.readouterr().out)
     assert [row["report"]["observation"] for row in rows] == ["- 気付いた改善点: 検査が遅い", "気付いた改善点: 表が古い"]
     assert improvement_intake.main(["list", "--target-repo", "github.com/example/repo"]) == 0
-    assert json.loads(capsys.readouterr().out) == []
+    assert not capsys.readouterr().out
     ids = [argument for row in rows for argument in ("--id", row["id"])]
     assert improvement_intake.main(["decide", *ids, "--status", "discarded", "--reason", "既に直っている"]) == 0
     assert intake_status.unsorted_count() == 0
@@ -377,5 +386,5 @@ def test_unsorted_improvements_are_listed_and_decided_together(tmp_path, monkeyp
     capsys.readouterr()
     assert improvement_intake.main(["list", "--undecided"]) == 0
     output = capsys.readouterr()
-    assert json.loads(output.out) == []
+    assert not output.out
     assert "2件" in output.err and "--open" in output.err

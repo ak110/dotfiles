@@ -22,7 +22,6 @@ from agent_toolkit._common import (
     payg_spending,
     runtime_environment,
     stop_reasons,
-    usage_allocation,
     usage_forecast,
     usage_observation,
     usage_permissions,
@@ -31,6 +30,8 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_settings import temporary_settings
+lazy from agent_toolkit._common import usage_allocation
+lazy from agent_toolkit._common.usage_allocation import INITIAL_LIMIT_POLICIES as INITIAL_LIMIT_POLICIES
 
 if TYPE_CHECKING:
     from agent_toolkit._common.connection_limit import ConnectionKind
@@ -708,12 +709,6 @@ def codex_auto_reset_enabled_for(identity: str) -> bool:
     if account is None:
         return False
     return resolve_mutable_setting("codex_auto_reset", account=account) == "true"
-
-
-INITIAL_LIMIT_POLICIES = {
-    "claude": usage_allocation.LimitPolicy(engine="claude", wait="always", reserve_percent=None),
-    "codex": usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=None),
-}
 
 
 def limit_policy_in(snapshot: usage_allocation.Snapshot | None, engine: str) -> tuple[usage_allocation.LimitPolicy, str]:

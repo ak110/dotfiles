@@ -285,7 +285,7 @@ def _short_start_availability_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def _owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in (*isolation.inherited_session_names(), child_environment.CHECK_THREADS[0]):
+    for name in (*isolation.inherited_session_names(), *child_environment.THREAD_LIMITS):
         monkeypatch.delenv(name, raising=False)
 
 

@@ -4,6 +4,7 @@ import pathlib
 import shlex
 import time
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -126,7 +127,18 @@ def test_undecided_wis_are_listed_before_the_next_assignment(
             f"  kind: process_loop\n  session: {session}\n  acquired: '2026-12-20T00:00:00+00:00'\n"
         )
         _change(notes, name, "state: inbox\n", f"state: processing\n{owner}")
-    head, _, rest = run("candidates").partition("## 次の割り当て")
+    reads: list[pathlib.Path] = []
+    read_text = pathlib.Path.read_text
+
+    def read(path: pathlib.Path, *args: Any, **kwargs: Any) -> str:
+        if path.name == waiting:
+            reads.append(path)
+        return read_text(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pathlib.Path, "read_text", read)
+        head, _, rest = run("candidates").partition("## 次の割り当て")
+    assert len(reads) == 1
     assert "## 行き先を決めていないAWI 2件" in head
     assert waiting in head and interrupted in head, "途中で担当が止まった分も、後任に示す"
     assert claimed not in head + rest and far not in head + rest, "別の担当が決めている間は、もう一度決めさせない"

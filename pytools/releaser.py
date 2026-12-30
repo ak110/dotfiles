@@ -547,7 +547,8 @@ def _check_ci_success(ci: commit_ci.CommitCi) -> None:
         )
         raise _ReleaserError(
             f"CIの成功を確認できません: {details}。"
-            "gh run listでrun IDを、gh run view <id> --json jobsで失敗ジョブのIDを取得し、"
+            "gh run listでrun IDを取得し、gh run view <id> --webで実行状況を確認してください。"
+            "ジョブが実行された場合はgh run view <id> --json jobsでジョブのIDを取得し、"
             "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs --allow-escape-sequencesの全ログで原因を確認・修正してから"
             "releaserを再実行してください。"
         )
@@ -712,14 +713,10 @@ def _watch_run(
 ) -> None:
     logger.info("リリースのrun %s の完了を待機する。", run_id)
     for attempt in range(attempts):
-        result = subprocess.run(
+        subprocess.run(
             ["gh", "run", "watch", str(run_id), f"--repo={repo}", "--compact", "--interval=15", "--exit-status"],
             check=False,
         )
-        if result.returncode == 0:
-            logger.info("リリースのrun %s が成功しました。", run_id)
-            return
-
         state = _view_run(
             repo,
             run_id,
@@ -734,12 +731,13 @@ def _watch_run(
                     f"リリースのrun {run_id} の完了結果を取得できませんでした。"
                     f"gh run view {run_id}で完了結果を確認してください。"
                 )
-            if commit_ci.conclusion_state(conclusion) in {commit_ci.State.SUCCESS, commit_ci.State.SKIPPED}:
+            if commit_ci.conclusion_state(conclusion) is commit_ci.State.SUCCESS:
                 logger.info("リリースのrun %s が成功しました。", run_id)
                 return
             raise _ReleaserError(
                 f"リリースのrun {run_id} が失敗しました（conclusion={conclusion}）。"
-                f"gh run view {run_id} --json jobsで失敗ジョブのIDを取得し、"
+                f"gh run view {run_id} --repo={repo} --webで実行状況やスキップの原因を確認してください。"
+                f"ジョブが実行された場合はgh run view {run_id} --repo={repo} --json jobsでジョブのIDを取得し、"
                 "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs "
                 "--allow-escape-sequencesの全ログで原因を確認・修正してください。"
             )

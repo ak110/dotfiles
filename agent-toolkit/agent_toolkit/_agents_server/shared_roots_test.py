@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 
 import pytest
@@ -267,3 +268,37 @@ def test_resolve_status_owner_identity_rejects_two_current_writers(tmp_path: pat
         shared_roots.resolve_status_owner_identity(
             {"AGENT_TOOLKIT_OWNER_SESSION": "root", "CODEX_THREAD_ID": "thread"}, tmp_path
         )
+
+
+def test_host_lookup_reuses_settled_index_and_detects_legacy_changes(tmp_path, monkeypatch):
+    environment = {"AGENT_TOOLKIT_OWNER_SESSION": "root", "CODEX_THREAD_ID": "thread"}
+    for i in range(10):
+        shared_roots.write_host_alias("root", f"other-{i}", f"host-{i}", tmp_path)
+    shared_roots.write_host_alias("root", "writer", "thread", tmp_path)
+    directory = shared_layout.hosts_directory("root", tmp_path)
+    os.utime(directory, (1, 1))
+    expected = shared_roots.StatusFileIdentity("root", "writer.json", "writer")
+    assert shared_roots.resolve_status_owner_identity(environment, tmp_path) == expected
+    read = pathlib.Path.read_text
+    opened = []
+
+    def track(path, *args, **kwargs):
+        if path.parent == directory:
+            opened.append(path.name)
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", track)
+    assert shared_roots.resolve_status_owner_identity(environment, tmp_path) == expected
+    assert not any(name.startswith("other-") for name in opened)
+    legacy = directory / "legacy.json"
+    legacy.write_text('{"version": 1, "host_session_id": "thread"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="legacy,writer"):
+        shared_roots.resolve_status_owner_identity(environment, tmp_path)
+    shared_roots.write_host_alias("root", "writer", "another", tmp_path)
+    assert shared_roots.resolve_status_owner_identity(environment, tmp_path) == shared_roots.StatusFileIdentity(
+        "root", "legacy.json", "legacy"
+    )
+    legacy.unlink()
+    assert shared_roots.resolve_status_owner_identity(environment, tmp_path) == shared_roots.StatusFileIdentity(
+        "root", "thread.json", "thread"
+    )
