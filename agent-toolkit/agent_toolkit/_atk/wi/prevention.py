@@ -7,7 +7,7 @@ from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
 
 LINE_GUIDE = (
     "`再発防止: <今回と原因が違うのに、同じ害が起きる例1つ> → <それを止めるか気付かせる変更>`の行"
-    "（書き方は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」）"
+    "（書き方は`agent-basics:bugfix/SKILL.md`「`再発防止:`の行」）"
 )
 _PREVENTION_LINE = re.compile(r"^[ \t*+`-]*再発防止[*`]*[:：][ \t*`]*(?:\n[ \t]+[-*+` \t]*)?[^\s*`]", re.MULTILINE)
 

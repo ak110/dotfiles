@@ -185,3 +185,55 @@ def test_elapsed_time_shows_every_long_request_without_waits_for_the_user(tmp_pa
     assert rows[slow]["題名"] == "遅い依頼"
     assert rows[blocked]["待っている先行"] == [upstream]
     assert "測定の終わり" in rows[blocked]["延期"]
+
+
+def test_correction_replies_count_a_correction_after_the_final_reply(tmp_path: pathlib.Path) -> None:
+    start = _BOUNDS[1]
+    minute = datetime.timedelta(minutes=1)
+
+    def thread(*rows: tuple[str, str]) -> str:
+        posts = []
+        for number, (kind, body) in enumerate(rows):
+            at = start + number * minute
+            if kind == "user":
+                posts.append(uwi_thread.user_post(body, now=at))
+            elif kind == "question":
+                choices = (uwi_thread.Choice("この方針で進めて"),)
+                posts.append(
+                    uwi_thread.Post(str(number), "agent", kind, at.isoformat(), body, question="問い", choices=choices)
+                )
+            else:
+                posts.append(uwi_thread.Post(str(number), "agent", kind, at.isoformat(), body))
+        return uwi_thread.Thread("報告", tuple(posts)).render()
+
+    corrected = ("reply", "## 発話の理解\n\n- 提案・是正: 直す。")
+    final = ("reply", "原因を直しました。")
+    accepted = [("question", "方針の案"), ("user", "この方針で進めて"), ("reply", "進めます。")]
+    unclear = [("user", "続き"), ("reply", "## 発話の理解\n\n- 分類のない項目。"), final]
+    first = [("report", "報告"), ("user", "違う"), ("user", "これも"), corrected, final]
+    again = [("user", "まだ違う"), ("reply", "## 発話の理解\n\n分類: 質問・是正\n\n- 直す。"), final]
+    _wi(tmp_path, start, 1, "type: uwi\nstate: adopted\n", thread(*first, *again, *accepted))
+    _wi(tmp_path, start, 2, "type: uwi\nstate: adopted\n", thread(*first, *unclear))
+    _wi(tmp_path, start, 3, "type: uwi\nstate: inbox\n", thread(("report", "報告"), ("user", "違う"), corrected))
+    late = uwi_thread.Thread(
+        "報告",
+        (
+            uwi_thread.Post("r", "agent", "report", (_BOUNDS[2] - 4 * minute).isoformat(), "報告"),
+            uwi_thread.user_post("違う", now=_BOUNDS[2] - 3 * minute),
+            uwi_thread.Post("a", "agent", "reply", (_BOUNDS[2] - 2 * minute).isoformat(), corrected[1]),
+            uwi_thread.Post("b", "agent", "reply", (_BOUNDS[2] - minute).isoformat(), final[1]),
+            uwi_thread.user_post("また違う", now=_BOUNDS[2]),
+            uwi_thread.Post("c", "agent", "reply", (_BOUNDS[2] + minute).isoformat(), corrected[1]),
+        ),
+    )
+    _wi(tmp_path, start, 4, "type: uwi\nstate: adopted\n", late.render())
+
+    previous, week = metrics.work_items(tmp_path, _BOUNDS)
+
+    assert week[metrics._CORRECTED] == {
+        "返事をした件数": 4,
+        "返事の次の投稿もまた是正": 1,
+        "割合（%）": 25.0,
+        "分類できない投稿": 1,
+    }
+    assert previous[metrics._CORRECTED]["割合（%）"] == "該当なし"
