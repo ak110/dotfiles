@@ -187,10 +187,15 @@ def test_transferred_result_published_during_the_wait_scan(tmp_path: pathlib.Pat
     assert entry["row"]["session_id"] == "worker"
 
 
+@pytest.mark.parametrize("inherited", [True, False])
 @pytest.mark.parametrize("finish_before_poll", [True, False])
 def test_runner_notice_and_result_wake_an_idle_supervisor(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, finish_before_poll: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, inherited: bool, finish_before_poll: bool
 ) -> None:
+    if inherited:
+        monkeypatch.setenv(agents_db.AGENT_ENV, "a2-caller")
+    else:
+        monkeypatch.delenv(agents_db.AGENT_ENV, raising=False)
     supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
     root = supervisor.supervisor_id
     loop = _loop(supervisor, tmp_path)
