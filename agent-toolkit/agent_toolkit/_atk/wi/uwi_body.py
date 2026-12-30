@@ -168,7 +168,7 @@ _WORK_REPORT_TITLE = re.compile(r"報告[:：]")
 
 
 def is_work_report(body: str, *, question_type: object, metadata: Mapping[str, object]) -> bool:
-    if question_type != "post-approval":
+    if question_type not in ("post-approval", "report"):
         return False
     if metadata.get("run_skill_report") == "true":
         return True

@@ -39,7 +39,8 @@ def launch_for_uwi(filename: str, *, shown: set[str] | None = None) -> str:
         guidance += (
             "各UWIの着手後に最新の投稿と添付を読み、聞き直しへの回答待ちなら起動せず戻してください。"
             "「発話の理解」だけを投稿して止まった担当の仕事は引き継ぎます。"
-            "`source: glatasks`で要求の全文が添付済みなら、起動せずレーンへ渡してください。"
+            "`source: glatasks`の質問型で要求の全文が添付済みなら、起動せずレーンへ渡してください。"
+            "報告への訂正は通常の返事として扱い、関連する作業へ反映してください。"
         )
     claim = f"`atk wi start-processing {filename}`に成功した時だけ、`atk wi show {filename}`を読み、まだ担当が必要なら"
     return guidance + _launch(f"UWI {filename}", filename, claim=claim)
