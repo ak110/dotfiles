@@ -42,7 +42,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 取り込み済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回の書き込み（未コミットの変更）と1回のコミット。
   - 仕上がりの記録の保存（`lane_submit._save`）。
   - 公開する主体による、候補にする統合先の先端の読み取りと、その候補が公開できるかの確認（それぞれ1手順）。
-  - 割り当てるWIの状態と所有の読み取り（`lane_claims._plan`）、着手か返却（`transition_entries`）、別の場所の会話による着手（それぞれ1手順）。
+  - 割り当てるWIの状態と所有の読み取り（`lane_claims._snapshot`）、着手か返却（`transition_entries`）、別の場所の会話による着手（それぞれ1手順）。
 - 前提:
   - 実際のファイルロックは試験側が管理する排他の内側で取るため、主体はファイルロックで待たない。
     作成と取り込みがほかの操作を待つ時間の上限（60秒）には届かず、届いた時は、保持中に断られる順序と同じく何も変えずに終わる。
@@ -53,6 +53,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
     着手と返却を手順に含むシナリオ（`start-vs-elsewhere`・`discard-vs-create`）では、所有をWIのファイルから読む。
     private-notesの同期と上限の算出は範囲の外とする（同期の順序は`.claude/skills/git-sync-interleavings/SKILL.md`）。
     着手と返却は、状態と所有を確かめて書く結果だけを1手順で表す。
+    着手は読み取りから送信まで1つの排他の中で行うが、別の場所の更新が間に入る順序を列挙するため2手順に分け、読んだ後にWIが変わっていれば送信の拒否として断る。
   - 1つの会話は操作を1つずつ行う。
     同じ会話が`--discard`と同じWIの作成を同時に行うと、WIが割り当てに入ったまま`inbox`へ戻る順序がある。
     この順序は範囲の外で、レーンの担当の着手で`processing`へ戻る。
