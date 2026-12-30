@@ -245,14 +245,16 @@ def test_external_package_that_breaks_under_deferral_is_rejected(
     (root / "agent-toolkit/agent_toolkit/__init__.py").write_text("", encoding="utf-8")
     (root / "agent-toolkit/agent_toolkit/user.py").write_text(source, encoding="utf-8")
 
-    assert check_entry_imports.main() == int(expected is not None)
-    if expected:
-        assert expected in capsys.readouterr().err
-    else:
+    imports = check_entry_imports._package_imports(check_entry_imports._DEFERRED_PACKAGE)
+    problems = check_entry_imports._check_deferred_use(imports.external)
+    assert (len(problems) == 1 and expected in problems[0]) if expected else not problems
+    if expected is None:
+        assert check_entry_imports.main() == 0
         user = root / "agent-toolkit/agent_toolkit/user.py"
         user.write_text("def load():\n    import new_dependency\n", encoding="utf-8")
         assert check_entry_imports.main() == 1
-        assert "new_dependency" in capsys.readouterr().err
+        errors = capsys.readouterr().err
+        assert errors.count("error: ") == 1 and "new_dependency" in errors
 
 
 def test_missing_script_of_an_entry_with_dependencies_fails_and_the_rest_is_checked(
