@@ -235,7 +235,7 @@ def reject_recreating_saved_table(target: pathlib.Path) -> None:
         if saved:
             raise ActionableError(
                 f"この表は保存済みで、作業先にない: {target}",
-                next_action=f"`atk review-records checkout {saved[-1]}`で取り直してから、同じコマンドを再実行する",
+                next_action=f"`atk review-records checkout {saved[-1]}`で取り直し、取得した表の絶対パスを指定してください",
             )
 
 

@@ -132,7 +132,8 @@ def test_unmarked_batch_report_passes_save_guard(notes, monkeypatch, tmp_path, w
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_report_without_source_is_accepted_as_run_skill(notes, monkeypatch, capsys, tmp_path, dry_run):
+@pytest.mark.parametrize("option", [[], ["--source=user"], ["--source=agent"]])
+def test_report_without_specific_source_is_accepted_as_run_skill(notes, monkeypatch, capsys, tmp_path, dry_run, option):
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", _RUN_ID)
     monkeypatch.setenv("CLAUDECODE", "1")
     body = tmp_path / "report.md"
@@ -148,6 +149,7 @@ def test_report_without_source_is_accepted_as_run_skill(notes, monkeypatch, caps
         str(body),
         "--review-unavailable-reason",
         "run-skill報告の単体試験のためレビュー起動を省略",
+        *option,
     ]
 
     with pytest.raises(SystemExit) as result:

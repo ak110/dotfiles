@@ -14,7 +14,13 @@ from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orch
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_support import _serve, expect_saved
-from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
+from agent_toolkit._testing.serve_browser_transport import (
+    SEND_ATTEMPTS,
+    lose_answers,
+    routed_responses,
+    wait_for_resend,
+    wait_out_resends,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -129,6 +135,7 @@ async def test_process_loop_action_runs_once_when_its_answer_is_lost(
         await page.locator("#process-loop-intervene-button").click()
         sent = await lose_answers(page, "**/api/process-loop/glatasks", 1)
         await page.locator("#process-loop-glatasks-button").click()
+        await wait_for_resend(sent)
         await _expect(page.locator("#operation-notice")).to_contain_text("オーケストレーターへ渡した。")
     assert cli.calls == 1
     assert len(sent) == 2 and len(set(sent)) == 1
@@ -155,6 +162,7 @@ async def test_setting_is_saved_once_when_its_answer_is_lost(
     await row.locator("input").first.fill("54003")
     sent = await lose_answers(page, "**/api/settings*", 1)
     await row.get_by_role("button", name="保存", exact=True).click()
+    await wait_for_resend(sent)
     await expect_saved(row)
     assert len(saves) == 1
     assert len(sent) == 2 and len(set(sent)) == 1

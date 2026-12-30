@@ -29,6 +29,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 
 | 操作 | スキル |
 | --- | --- |
+| `ui-ux-review`の起動前と、担当自身が検証を始める前 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」と`docs/development/concepts-user-entrypoints.md`「ユーザー像」「画面の表示」を読む |
 | 環境・worktreeの準備、依存更新、整形、検証の選定・実行・取り込み・`公開前チェック`、コミット方針、画面・実ブラウザー検証、ホスト本体のバイナリ検索 | `develop-dotfiles` |
 | dotfilesを含む `process-wi` の所要目標と完成条件の適用 | `develop-dotfiles` |
 | `atk` のCLIを変更し、実際の操作で確かめる | `verify` |

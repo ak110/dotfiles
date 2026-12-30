@@ -261,19 +261,22 @@ def test_a_started_or_detailed_wi_is_not_new_from_the_user(notes: pathlib.Path, 
     written = _name(2)
     _write_awi_file(notes, written, body="# なぜ止まっている？\n\n本文")
     _change(notes, written, *change)
-    assert "ユーザーが直接書いた" not in run("candidates")
+    assert "ユーザーへの応答を確認する新しいWI" not in run("candidates")
 
 
-def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Path, run: Run) -> None:
+@pytest.mark.parametrize("source", [None, "human", "user"])
+def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Path, run: Run, source: str | None) -> None:
     written, delegated = _name(2), _name(3)
     _write_awi_file(notes, written, body="# なぜ止まっている？\n\n本文")
+    if source:
+        _change(notes, written, "type: awi\n", f"type: awi\nsource: {source}\n")
     _write_awi_file(notes, delegated)
     _change(notes, delegated, "type: awi\n", "type: awi\nsource: intervene\n")
     heading = f"対象: {written}\n"
     first = run("candidates")
     assert heading in first and first.count(f"--role {user_utterance.ROLE} --param 発話='WI <ファイル名>'") == 1
     assert "atk wi start-processing" not in first.partition(heading)[2].splitlines()[0]
-    assert "ユーザーが直接書いた" not in run("candidates")
+    assert "ユーザーへの応答を確認する新しいWI" not in run("candidates")
     _change(notes, written, "本文", "まだ直っていない")
     assert heading in run("candidates")
 

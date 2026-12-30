@@ -101,7 +101,7 @@
             </div>
             <div class="filter-field ui-field">
               <label for="source-filter">source</label>
-              <select id="source-filter" title="human: sourceが無い項目（画面から作った項目など）、agent: sourceがある項目（エージェントが起票した項目）、implement・add-awi-by-user: その投入元の項目">
+              <select id="source-filter" aria-describedby="source-hint">
                 <option value="all">all</option>
                 <option value="human">human</option>
                 <option value="agent">agent</option>
@@ -111,7 +111,7 @@
             </div>
             <div class="filter-field ui-field">
               <label for="merge-pending-filter">merge_branch</label>
-              <select id="merge-pending-filter" title="implementで実装を終え、取り込みを待つマージ用AWI（merge_branchあり）だけに限定する">
+              <select id="merge-pending-filter" aria-describedby="merge-pending-hint">
                 <option value="all">all</option>
                 <option value="yes">yes</option>
                 <option value="no">no</option>
@@ -119,7 +119,7 @@
             </div>
             <div class="filter-field ui-field">
               <label for="cooldown-filter">cooldown</label>
-              <select id="cooldown-filter" title="再処理の抑制期限（cooldown）が未来の未着手AWIだけ、またはそれ以外だけに限定する">
+              <select id="cooldown-filter" aria-describedby="cooldown-hint">
                 <option value="all">all</option>
                 <option value="yes">yes</option>
                 <option value="no">no</option>
@@ -139,6 +139,9 @@
               <select id="target-branch-filter" hidden><option value="">all</option></select>
             </div>
             <button id="clear-filters-button" class="button-secondary wi-clear-filters" type="button" hidden>条件をクリア</button>
+            <span id="source-hint" class="field-hint" role="tooltip" hidden>human は人が直接起票。agent は人からの依頼も含め、エージェントが起票。</span>
+            <span id="merge-pending-hint" class="field-hint" role="tooltip" hidden>yes は取り込み待ちのマージ用AWI。</span>
+            <span id="cooldown-hint" class="field-hint" role="tooltip" hidden>yes は再処理待ちの未着手AWI。</span>
           </div>
         </div>
       </div>

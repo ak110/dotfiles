@@ -40,8 +40,9 @@ class TestNoninteractiveEdit:
             ("human", "human", True, True),
             (None, "human", True, False),
             ("agent", "human", True, False),
-            ("human", "agent", True, True),
-            ("agent", "human", False, True),
+            ("human", "agent", True, False),
+            ("implement", "user", True, False),
+            ("agent", "human", False, False),
         ],
     )
     def test_public_edit_human_source_contract(
@@ -70,7 +71,7 @@ class TestNoninteractiveEdit:
         if agent_environment:
             monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        saved_source = replacement if accepted else "agent"
+        saved_source = stored_source
         body = _EDITED_AWI_BODY if entry_type == "awi" and saved_source != "human" else "編集後"
         message = f"---\nsource: {replacement}\n---\n\n{body}"
         with pytest.raises(SystemExit) as edited:
@@ -78,9 +79,9 @@ class TestNoninteractiveEdit:
         assert edited.value.code == 0
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
-        assert parsed[0]["source"] == saved_source
+        assert parsed[0].get("source") == saved_source
         assert "編集後" in parsed[1]
-        assert ("として保存する" in capsys.readouterr().err) is not accepted
+        assert ("編集前のsourceを保って保存する" in capsys.readouterr().err) is not accepted
 
     def test_awi_body_updates_without_editor_and_preserves_metadata(
         self,
@@ -144,9 +145,9 @@ class TestNoninteractiveEdit:
 
         assert exc_info.value.code == 0
         saved = path.read_text(encoding="utf-8")
-        assert f"source: {source or 'agent'}" in saved
+        assert (f"source: {source}" in saved) if source else ("source:" not in saved)
         assert "編集後" in saved
-        assert "として保存する" in capsys.readouterr().err
+        assert "編集前のsourceを保って保存する" in capsys.readouterr().err
 
     @pytest.mark.parametrize(
         ("fields", "with_target", "exit_code", "diagnostic"),
@@ -198,7 +199,7 @@ class TestNoninteractiveEdit:
         assert path.read_text(encoding="utf-8") == original
         assert not [call for call in git_calls if "commit" in call["cmd"]]
 
-    def test_agent_environment_accepts_source_added_or_changed_by_edit(
+    def test_agent_environment_preserves_source_by_edit(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
@@ -215,5 +216,5 @@ class TestNoninteractiveEdit:
                 atk.main(_edit_body_args(tmp_path, filename, message), home=tmp_path)
             assert exc_info.value.code == 0
 
-        assert "source: new" in missing.read_text(encoding="utf-8")
-        assert "source: changed" in existing.read_text(encoding="utf-8")
+        assert "source:" not in missing.read_text(encoding="utf-8")
+        assert "source: old" in existing.read_text(encoding="utf-8")

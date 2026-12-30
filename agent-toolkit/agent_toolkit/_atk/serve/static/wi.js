@@ -192,7 +192,61 @@ function handleClearFilters(event) {
   }
 }
 
+function showFilterHint(select, hint) {
+  const field = select.closest('.filter-field');
+  const scroller = field.closest('.wi-screen-scroll');
+  field.parentElement.append(hint);
+  hint.hidden = false;
+  // 低い画面では、同じ段の最後の欄の直後に説明を置く。 pyfltr: allow-comment(判断の理由)
+  if (hint.getBoundingClientRect().bottom - field.getBoundingClientRect().top > scroller.clientHeight) {
+    const fields = [...field.parentElement.querySelectorAll('.filter-field')];
+    const last = fields.findLast(item => item.offsetHeight && item.offsetTop === field.offsetTop);
+    (last ?? field).after(hint);
+  }
+  hint.scrollIntoView({block: 'nearest', behavior: 'instant'});
+}
+
+function bindFilterHints() {
+  const filters = byId('wi-filter-options');
+  // 一覧を押したまま行が動くのを防ぐ。タッチの擬似マウス操作ではpointerupの後にblurが発生する。
+  // pyfltr: allow-comment(判断の理由)
+  let deferred;
+  const release = () => {
+    if (!deferred) return;
+    deferred.hidden = true;
+    delete deferred.dataset.deferred;
+    deferred = null;
+  };
+  document.addEventListener('mouseup', release, true);
+  window.addEventListener('blur', release);
+  for (const select of filters.querySelectorAll('select[aria-describedby]')) {
+    const hint = byId(select.getAttribute('aria-describedby'));
+    select.addEventListener('focus', () => {
+      release();
+      showFilterHint(select, hint);
+    });
+    select.addEventListener('blur', () => {
+      if (document.querySelector(':active')) {
+        hint.dataset.deferred = '';
+        deferred = hint;
+      } else {
+        hint.hidden = true;
+      }
+    });
+    select.addEventListener('keydown', event => {
+      if (event.key === 'Escape') hint.hidden = true;
+    });
+    // タッチでも選択肢を開かずに説明を読めるよう、ラベルと選択欄で操作を分ける。 pyfltr: allow-comment(判断の理由)
+    select.labels[0].addEventListener('click', event => {
+      event.preventDefault();
+      if (document.activeElement === select) showFilterHint(select, hint);
+      else select.focus();
+    });
+  }
+}
+
 function bindEvents() {
+  bindFilterHints();
   byId('entry-list').addEventListener('focusout', ({target}) => target.classList.remove('clipped-reference'));
   byId('entry-list').addEventListener('focusin', ({target, relatedTarget}) => {
     const cell = target.closest('.summary-cell');

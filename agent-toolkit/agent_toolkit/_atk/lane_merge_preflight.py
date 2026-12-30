@@ -56,7 +56,6 @@ def problem(name: str, text: str, worktree: pathlib.Path, base_branch: str, *, l
     if prevention.missing(data, body):
         return Problem(
             f"{name}: 不具合の記録の行がないか、中身が空: 再発防止",
-            "`再発防止: <再び起きる条件 → 防ぐ方法>`の行を書いた原稿を作り、"
-            f"`atk wi edit {name} --append --body-file <原稿>`で足す",
+            f"{prevention.LINE_GUIDE}を書いた原稿を作り、`atk wi edit {name} --append --body-file <原稿>`で足す",
         )
     return None

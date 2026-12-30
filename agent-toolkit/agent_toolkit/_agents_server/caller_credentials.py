@@ -19,6 +19,7 @@ from agent_toolkit._common import (
     mcp_environment,
     runtime_environment,
     state_paths,
+    wi_origin,
 )
 
 SETTINGS = "--settings"
@@ -47,6 +48,8 @@ def _authentication_names() -> frozenset[str]:
 def split(caller: runtime_environment.CallerContext) -> tuple[dict[str, Any], dict[str, str]]:
     environment = without_agent(caller.environment)
     mcp_environment.strip_conversation_context(environment)
+    if work := wi_origin.current(caller.environment):
+        environment[delegated_session.WI_SOURCE_ENV] = work
     managed = claude_settings.managed()
     keys = _authentication_names()
     withheld = {

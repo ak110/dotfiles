@@ -7,8 +7,10 @@ import pathlib
 import re
 from collections.abc import Mapping
 
-from agent_toolkit._common import wi_layout
+from agent_toolkit._common import runtime_environment, wi_layout
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
+
+WI_SOURCE_ENV = "AGENT_TOOLKIT_WI_SOURCE"
 
 RERUN_CALLER = "AGENT_TOOLKIT_ORCHESTRATOR_RERUN_CALLER"
 
@@ -123,6 +125,8 @@ _EXEC_TASK = re.compile(r"^役割[:：][^\r\n]*[（(]exec[）)][ \t]*\r?$", re.M
 
 def launch_environment(prompt: str) -> dict[str, str]:
     environment = handoff_environment(prompt)
+    if work := runtime_environment.environment().get(WI_SOURCE_ENV):
+        environment[WI_SOURCE_ENV] = work
     if _EXEC_TASK.search(prompt) and _CI_FIX_ROLE.search(prompt):
         environment[SLOT_PRIORITY_ENV] = "1"
     environment.update(provisional_exclusion_environment(prompt))

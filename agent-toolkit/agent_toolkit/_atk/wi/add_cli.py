@@ -33,6 +33,7 @@ from agent_toolkit._atk.wi.add_reports import (
 from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_ERROR,
     _EMPTY_AWI_NEXT_ACTION,
+    agent_source,
     parse_entry_message,
 )
 from agent_toolkit._atk.wi.constants import (
@@ -56,10 +57,18 @@ from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.mutations.transition_preflight import reject_agent_hold
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import session_review
+from agent_toolkit._common import delegated_session, session_review
 from agent_toolkit._common.rejection import Check
 
 _DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回実行の対象に加えずキューに残します（next-run）。"
+
+
+def _agent_author() -> bool:
+    return (
+        is_agent_environment()
+        or delegated_session.is_delegated(os.environ)
+        or bool(os.environ.get(delegated_session.WI_SOURCE_ENV))
+    )
 
 
 def _resolve_process_wi_timing(
@@ -70,9 +79,8 @@ def _resolve_process_wi_timing(
     timing = getattr(args, "process_wi_timing", None)
     if args.type != WI_TYPE_AWI:
         return None
-    in_process_wi = args.source == "process-wi"
-    if not in_process_wi and data.get("source") == "process-wi":
-        in_process_wi = True
+    source = agent_source(data, args.source) if _agent_author() else data.get("source", args.source)
+    in_process_wi = source == "process-wi"
     if in_process_wi and timing is None and getattr(args, "hold", False):
         _outcome.report_warning(
             "process-wiの単回実行中のAWIを保留として保存するため、この実行の対象には加えない。"
@@ -488,7 +496,7 @@ def _cmd_add(
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 target_branch=target_branch,
                 draft_basis=draft_basis,
-                agent_cli=is_agent_environment(),
+                agent_cli=_agent_author(),
                 home=home,
                 recheck=recheck,
                 wait_releases=wait_releases,
@@ -603,7 +611,7 @@ def _cmd_add(
             draft_namespace=namespace,
             detailed=detailed,
             confirm_plan=confirm_plan,
-            agent_cli=is_agent_environment(),
+            agent_cli=_agent_author(),
             prepare_storage=prepare_storage,
             home=home,
             recheck=recheck,
