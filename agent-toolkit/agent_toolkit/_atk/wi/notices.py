@@ -18,13 +18,18 @@ from agent_toolkit._atk.wi.constants import (
     QUESTION_TYPE_REPORT,
     REPORT_TITLE_PREFIX,
     WI_TYPE_UWI,
+    batch_ids,
+)
+from agent_toolkit._atk.wi.constants import (
+    NOTICE_DIRECTORY as DIRECTORY,
+)
+from agent_toolkit._atk.wi.constants import (
+    NOTICE_SOURCE as SOURCE,
 )
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import for_error
 
-DIRECTORY = pathlib.PurePosixPath("process-loop/notices")
 DELIVERY_HOUR = 5
-SOURCE = "daily-notice"
 # 画面では見出し2から6が同じ大きさに見えるので、まとまりは見出し1の大きさで、項目の始まりは線で示す。
 # pyfltr: allow-comment(判断の理由)
 _ITEM_LEVEL = 2
@@ -87,11 +92,6 @@ def hold(
                 written += attachment_changes.relative_paths(private_notes)
             written.append(path.relative_to(private_notes).as_posix())
         mutation.commit(f"chore: hold {len(items)} notices", written)
-
-
-def batch_ids(fields: dict[str, object]) -> list[str]:
-    values = fields.get("batch_run_ids")
-    return [v for v in values if isinstance(v, str)] if isinstance(values, list) else []
 
 
 def _read(path: pathlib.Path) -> _Notice:

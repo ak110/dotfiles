@@ -21,7 +21,7 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import NOTICE_DIRECTORY, NOTICE_SOURCE, WI_TYPE_UWI, batch_ids
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import markdown_headings as _markdown_headings
@@ -30,7 +30,6 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
-lazy from agent_toolkit._atk.wi import notices
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,7 +57,7 @@ def check_run_report_sync(
         matched = 0
         unsaved: list[str] = []
         read_errors: list[OSError] = []
-        directory = private_notes / notices.DIRECTORY
+        directory = private_notes / NOTICE_DIRECTORY
         held = directory.glob("*.md") if run_id and not weekly_slot else ()
         for path in itertools.chain(held, iter_entry_paths(private_notes, on_error=read_errors.append)):
             try:
@@ -75,8 +74,8 @@ def check_run_report_sync(
                 grouped = (
                     run_id is not None
                     and weekly_slot is None
-                    and (path.parent == directory or (data.get("type") == WI_TYPE_UWI and data.get("source") == notices.SOURCE))
-                    and run_id in notices.batch_ids(data)
+                    and (path.parent == directory or (data.get("type") == WI_TYPE_UWI and data.get("source") == NOTICE_SOURCE))
+                    and run_id in batch_ids(data)
                 )
                 if not grouped and not (
                     data.get("type") == WI_TYPE_UWI

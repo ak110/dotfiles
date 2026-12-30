@@ -2,6 +2,7 @@
 両者は依存関係を持つため、状態集合をどちらかへ置くと循環インポートになる。 pyfltr: allow-comment(判断の理由)
 """
 
+import pathlib
 import typing
 
 from agent_toolkit._common.next_action import recover_from_failure
@@ -221,8 +222,15 @@ NOTICE_CHANGE = "change"
 NOTICE_ACTION = "action"
 NOTICE_FINDINGS = "findings"
 NOTICE_NOW = "now"
+NOTICE_DIRECTORY = pathlib.PurePosixPath("process-loop/notices")
+NOTICE_SOURCE = "daily-notice"
 NOTICE_KINDS = (NOTICE_CHANGE, NOTICE_ACTION, NOTICE_FINDINGS, NOTICE_NOW)
 
 NEW_QUESTION_TYPES = (QUESTION_TYPE_CHOICE, QUESTION_TYPE_YES_NO, QUESTION_TYPE_POST_APPROVAL, QUESTION_TYPE_REPORT)
 
 STORED_QUESTION_TYPES = (*NEW_QUESTION_TYPES, QUESTION_TYPE_FREE_FORM)
+
+
+def batch_ids(fields: dict[str, object]) -> list[str]:
+    values = fields.get("batch_run_ids")
+    return [v for v in values if isinstance(v, str)] if isinstance(values, list) else []
