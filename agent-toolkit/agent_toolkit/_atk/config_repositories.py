@@ -6,15 +6,14 @@ import json
 import pathlib
 import re
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, TypedDict
-
-import pydantic
+from typing import Any, Literal, TypedDict, cast
 
 from agent_toolkit._common import runtime_environment, storage_locations
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 from agent_toolkit._git import remote
+lazy from agent_toolkit._atk import config_repository_schema
 
 
 class _Branches(TypedDict, total=False):
@@ -37,20 +36,6 @@ class RepositoryEntry(_Branches, total=False):
 type Repositories = dict[str, RepositoryEntry]
 
 
-class RepositoryAttributes(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="forbid", strict=True)
-    edit: Literal["allow", "awi", "deny"]
-    short_name: str = ""
-    path: str = ""
-    process_loop: bool = False
-    github_issues: bool = False
-    github_issue_trusted_authors: list[str] | None = None
-    platforms: Annotated[list[Literal["linux", "windows"]], pydantic.Field(min_length=1)] = ["linux", "windows"]
-    branches: list[str] = []
-    default_branch: str = ""
-    merge_from: dict[str, str] = {}
-
-
 @dataclasses.dataclass(frozen=True)
 class BranchSettings:
     branches: tuple[str, ...]
@@ -71,24 +56,26 @@ def branch_slug(branch: str) -> str:
     return slug
 
 
-def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
-    if not attributes.branches:
-        if attributes.default_branch or attributes.merge_from:
+def _validate_branches(key: str, attributes: _Branches) -> _Branches:
+    names = attributes.get("branches", [])
+    default = attributes.get("default_branch", "")
+    merges = attributes.get("merge_from", {})
+    if not names:
+        if default or merges:
             raise ValueError(Check.MISTAKE.explain(f"{key}のdefault_branchとmerge_fromはbranchesを登録した場合だけ指定できる"))
         return {}
-    names = attributes.branches
     if len(set(names)) != len(names):
         raise ValueError(Check.MISTAKE.explain(f"{key}のbranchesに重複がある"))
     invalid = [name for name in names if not name or name.startswith("-") or any(c.isspace() or c in ",=" for c in name)]
     if invalid:
         raise ValueError(Check.MISTAKE.explain(f"{key}のbranchesに使えない名前がある: {', '.join(map(repr, invalid))}"))
-    if not attributes.default_branch:
+    if not default:
         raise ValueError(
             Check.MISTAKE.explain(
                 f"{key}はbranchesを登録する場合にdefault_branchが必要。ブランチを省略したWIの宛先にするブランチを指定する"
             )
         )
-    unknown = sorted({attributes.default_branch, *attributes.merge_from, *attributes.merge_from.values()} - set(names))
+    unknown = sorted({default, *merges, *merges.values()} - set(names))
     if unknown:
         raise ValueError(
             Check.MISTAKE.explain(
@@ -96,11 +83,11 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
                 f"（登録したブランチ: {', '.join(names)}）"
             )
         )
-    if any(target == source for target, source in attributes.merge_from.items()):
+    if any(target == source for target, source in merges.items()):
         raise ValueError(Check.MISTAKE.explain(f"{key}のmerge_fromに同じブランチどうしの対応がある"))
-    result: _Branches = {"branches": list(names), "default_branch": attributes.default_branch}
-    if attributes.merge_from:
-        result["merge_from"] = dict(attributes.merge_from)
+    result: _Branches = {"branches": list(names), "default_branch": default}
+    if merges:
+        result["merge_from"] = dict(merges)
     return result
 
 
@@ -199,6 +186,7 @@ SHARED_ATTRIBUTES = (
 )
 
 HOST_ATTRIBUTES = ("path", "process_loop")
+_ATTRIBUTES = frozenset((*SHARED_ATTRIBUTES, *HOST_ATTRIBUTES, "short_name"))
 SHARED_UNITS = (
     ("edit",),
     ("platforms",),
@@ -284,7 +272,7 @@ def parse_shared(value: str) -> Repositories:
             raise ValueError(Check.MISTAKE.explain(f"共有する登録は正規化したリモートURLで指定する: {key}"))
         if not isinstance(raw, dict) or "path" in raw:
             raise ValueError(Check.MISTAKE.explain(f"共有する登録{key}にはpathを含めない"))
-        known = {name: value for name, value in raw.items() if name in RepositoryAttributes.model_fields}
+        known = {name: value for name, value in raw.items() if name in _ATTRIBUTES}
         item = _parse_item(key, known, None, check_paths=False, require_path=False, stored_shared=True)
         if item and "process_loop" not in raw:
             item.pop("process_loop")
@@ -299,7 +287,7 @@ def preserve_unknown_attributes(previous: str, updated: str) -> str:
         if not after[repo]:
             after[repo] = before[repo]
             continue
-        for name in before[repo].keys() - RepositoryAttributes.model_fields.keys():
+        for name in before[repo].keys() - _ATTRIBUTES:
             after[repo].setdefault(name, before[repo][name])
     return json.dumps(after, ensure_ascii=False, sort_keys=True)
 
@@ -406,22 +394,30 @@ def parse(value: str, *, check_paths: bool = True) -> Repositories:
     return repositories
 
 
-def _attribute_errors(error: pydantic.ValidationError) -> str:
-    found: dict[str, str] = {}
-    for item in error.errors():
-        name = str(item["loc"][0]) if item["loc"] else "登録"
-        match item["type"]:
-            case "literal_error":
-                expected = "、".join(re.findall(r"'([^']*)'", item["ctx"]["expected"]))
-                reason = f"{name}に使える値は{expected}（渡した値: {item['input']}）"
-            case "missing" | "too_short":
-                reason = f"{name}の値が必要"
-            case "extra_forbidden":
-                reason = f"{name}は使えない属性"
-            case _:
-                reason = f"{name}: {item['msg']}"
-        found.setdefault(name, reason)
-    return "。".join(found.values())
+def _string_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _valid_attributes(raw: Any) -> bool:
+    """通常の読込でpydanticの初期化を避ける。判定できない値の検証と診断はconfig_repository_schemaへ渡す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not isinstance(raw, dict) or not raw.keys() <= _ATTRIBUTES or raw.get("edit") not in ("allow", "awi", "deny"):
+        return False
+    platforms = raw.get("platforms", ["linux", "windows"])
+    authors = raw.get("github_issue_trusted_authors")
+    merges = raw.get("merge_from", {})
+    return (
+        all(isinstance(raw.get(name, ""), str) for name in ("short_name", "path", "default_branch"))
+        and all(isinstance(raw.get(name, False), bool) for name in ("github_issues", "process_loop"))
+        and (authors is None or _string_list(authors))
+        and isinstance(platforms, list)
+        and len(platforms) > 0
+        and all(item in ("linux", "windows") for item in platforms)
+        and _string_list(raw.get("branches", []))
+        and isinstance(merges, dict)
+        and all(isinstance(value, str) for value in merges.values())
+    )
 
 
 def _parse_item(
@@ -435,29 +431,27 @@ def _parse_item(
     stored_shared: bool = False,
 ) -> RepositoryEntry:
     repo_id = repo_id or key
-    try:
-        attributes = RepositoryAttributes.model_validate(raw)
-    except pydantic.ValidationError as error:
-        if stored_shared and all(e["type"] == "literal_error" and isinstance(e["input"], str) for e in error.errors()):
-            # 登録を消すと端末に残る古い許可が有効になる。空の行は編集禁止とし、保存時に元の行を戻す。 pyfltr: allow-comment(判断の理由)
+    if not _valid_attributes(raw):
+        raw = config_repository_schema.validate(key, raw, stored_shared=stored_shared)
+        if not raw:
             return {}
-        raise ValueError(Check.MISTAKE.explain(f"{key}のリポジトリ属性が不正: {_attribute_errors(error)}")) from error
-    enabled = attributes.process_loop
-    platforms = attributes.platforms
+    attributes = cast(RepositoryEntry, raw)
+    enabled = attributes.get("process_loop", False)
+    platforms = attributes.get("platforms", ["linux", "windows"])
     if len(set(platforms)) != len(platforms):
         raise ValueError(Check.MISTAKE.explain(f"{key}のplatformsに重複がある"))
-    path = attributes.path if "path" in attributes.model_fields_set else local
+    path = attributes.get("path", local)
     item: RepositoryEntry = {
-        "edit": attributes.edit,
+        "edit": attributes["edit"],
         "process_loop": enabled,
         "platforms": platforms,
         **_validate_branches(key, attributes),
     }
-    if short_name := attributes.short_name.strip():
+    if short_name := attributes.get("short_name", "").strip():
         item["short_name"] = short_name
-    if attributes.github_issues:
+    if attributes.get("github_issues"):
         item["github_issues"] = True
-    authors = attributes.github_issue_trusted_authors
+    authors = attributes.get("github_issue_trusted_authors")
     if authors is not None:
         if any(re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", author) is None for author in authors):
             raise ValueError(Check.MISTAKE.explain(f"{key}のgithub_issue_trusted_authorsにはGitHubのアカウント名を指定する"))

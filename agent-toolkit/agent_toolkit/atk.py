@@ -16,7 +16,7 @@ import subprocess
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
+from agent_toolkit._atk.environment import is_agent_environment, is_antigravity_shell  # noqa: E402
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import commands as _agents
@@ -139,8 +139,8 @@ def _is_wi_draft_preview(args: argparse.Namespace) -> bool:
 
 
 def _auto_saves_output(args: argparse.Namespace) -> bool:
-    if not is_agent_environment() or _is_wi_draft_preview(args):
-        return False
+    if _is_wi_draft_preview(args):
+        return is_antigravity_shell()
     if args.command == "serve":
         return False
     if (
@@ -329,7 +329,8 @@ def _main(
         import argcomplete  # noqa: PLC0415
 
         argcomplete.autocomplete(parser)
-    if not _output_capture_active and is_agent_environment() and any(flag in raw_argv for flag in ("--help", "-h")):
+    capture = not _output_capture_active and (is_agent_environment() or is_antigravity_shell())
+    if capture and any(flag in raw_argv for flag in ("--help", "-h")):
         with _output_file.auto_save(lambda: _managed_temp.create_output_temp("atk-output")):
             main(argv, home=home, now=now, _output_capture_active=True)
         return
@@ -343,7 +344,7 @@ def _main(
         reconfigure = getattr(sys.stdout, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(newline="")
-    if not _output_capture_active and _auto_saves_output(args):
+    if capture and _auto_saves_output(args):
         output_as_file = _output_as_file_call(args)
         after_save = output_as_file.after_save if output_as_file is not None else None
         if args.command == "run-script" and args.script_name == "session-review-evidence":

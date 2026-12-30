@@ -35,18 +35,18 @@ class LaneSessions(NamedTuple):
     reviews: dict[str, list[tuple[str, dict[str, Any]]]]
 
 
-def _launch_records(state_root: pathlib.Path) -> Iterator[tuple[str, Any]]:
-    runner = runner_records_port.launch_records(state_root)
-    yield from runner.items()
+def _launch_records(state_root: pathlib.Path, lanes: set[str] | None = None) -> Iterator[tuple[str, Any]]:
+    legacy = {}
     for path in session_launchers.registry_directory(state_root).glob("*.json"):
-        if path.stem in runner:
-            continue
         try:
             text = path.read_text(encoding="utf-8")
-            if _LANE_ROLE in text or _REVIEW_ROLE in text:
-                yield path.stem, json.loads(text)
+            if _REVIEW_ROLE in text or (_LANE_ROLE in text and (lanes is None or any(lane in text for lane in lanes))):
+                legacy[path.stem] = json.loads(text)
         except OSError, UnicodeError, ValueError:
             continue
+    runner = runner_records_port.launch_records(state_root, lanes=lanes, legacy=set(legacy))
+    yield from runner.items()
+    yield from ((name, payload) for name, payload in legacy.items() if name not in runner)
 
 
 def collect_sessions(state_root: pathlib.Path, lanes: set[str], supervisor: str | None) -> LaneSessions:
@@ -55,7 +55,7 @@ def collect_sessions(state_root: pathlib.Path, lanes: set[str], supervisor: str 
     supervisor_lanes: set[str] = set()
     owners: dict[str, str] = {}
     reviews: list[tuple[str, str, dict[str, Any]]] = []
-    for session, payload in _launch_records(state_root):
+    for session, payload in _launch_records(state_root, lanes):
         info = released_source(payload) if isinstance(payload, dict) else None
         if not isinstance(info, dict) or not isinstance(info.get("prompt"), str):
             continue

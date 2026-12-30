@@ -50,6 +50,7 @@ lazy from agent_toolkit._hooks.notice_render import (
 )
 lazy from agent_toolkit._hooks.notice_text import (
     APPROVED_SETTING_CHANGE,
+    FREQUENT_RUN_WATCH,
     PRIVATE_TERM_FIX,
     USER_OUTPUT_CONFLICTING_BODY,
     USER_OUTPUT_MAIN_ONLY,
@@ -211,7 +212,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         if tool_name == "Bash":
             shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex)
         else:
-            shell = _decide_gh_posts(str(command or ""), str(payload.get("cwd") or ""), powershell=True)
+            shell = _decide_gh_commands(str(command or ""), str(payload.get("cwd") or ""), powershell=True)
         if shell.block is not None:
             return shell
         if isinstance(command, str) and (message := check_shared_stash_creation(command, str(payload.get("cwd") or ""))):
@@ -334,16 +335,21 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     drive_letter_path_warning = _warn_windows_drive_letter_path(command, is_codex=is_codex)
     if drive_letter_path_warning is not None:
         warnings.append(drive_letter_path_warning)
-    posts = _decide_gh_posts(command, cwd)
+    posts = _decide_gh_commands(command, cwd)
     if posts.block:
         return posts
     warnings.extend(posts.notices)
     return Decision(notices=tuple(warnings))
 
 
-def _decide_gh_posts(command: str, cwd: str, *, powershell: bool = False) -> Decision:
+def _decide_gh_commands(command: str, cwd: str, *, powershell: bool = False) -> Decision:
     if "gh" not in (command.lower() if powershell else command):
         return Decision()
+    if "watch" in command and gh_content.frequent_run_watch(command, cwd, powershell=powershell):
+        return Decision(
+            block=_block_notice(FREQUENT_RUN_WATCH, details=gh_content.post_not_executed(command, powershell=powershell)),
+            shell_context_in_block=True,
+        )
     refusal, notice = gh_content.check_posts(command, cwd, powershell=powershell)
     if refusal:
         details = gh_content.post_not_executed(command, powershell=powershell)

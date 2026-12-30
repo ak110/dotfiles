@@ -17,7 +17,7 @@
 ## 取り込み前のWindowsの試験
 
 CIにWindowsの試験がある個人プロジェクト（dotfiles以外では、pyfltr・pytilpack・smpr・gv・lc）では、Windowsで結果が変わりうる変更（パスの扱い、プロセスとパイプ、画面の表示など）を次のとおり扱う。
-その場で`master`へ取り込む時は、取り込む担当が、その前に確認用の一時ブランチをプッシュしてCIの合格を確かめる。
+その場で`master`へ取り込む時は、取り込む担当が、その前に確認用の一時ブランチをプッシュして`atk run-script wait-ci`でCIの合格を確かめる（`agent-toolkit:publish-changes/SKILL.md`「CIの待機」）。
 gvでは`ci/gv-<WI番号>`などを使い、`verify/`で始まる名前は公開済みの配布版を試す時だけに使う。
 このプッシュはレーン担当も行ってよく、確かめ終えたら、確認のために作ったブランチだけを消す。
 `atk lane submit`がブランチで渡す形になる時は、コマンドがCIの合格を確かめるので要らない。
