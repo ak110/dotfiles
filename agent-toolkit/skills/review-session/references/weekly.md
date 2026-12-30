@@ -333,7 +333,7 @@ process-loopの会話は個別の振り返りの対象にならないため、�
 読み込みのコストが大きい指示を毎週1ファイル（いつも一緒に読まれるファイルの組でもよい）選び、大きく短くしたバージョンを試して、結果が落ちた文だけを戻す。
 試さずに減らすと必要な記述まで消えるため、試すか文を見比べて確かめた分だけを減らす。
 
-1. 対象は`agent-basics`と`agent-toolkit`の指示である。
+1. 対象は`agent-basics`・`agent-toolkit`と、dotfiles専用のスキル（`.claude/skills/`）の指示である。
    作業先は、起動した場所によらず、`atk config repos`に登録された`github.com/ak110/dotfiles`の作業ツリーとする。
    未登録か`edit=deny`なら試行せず、その理由を報告用UWIに書いて終える。
 2. 作業先の`.claude/skills/agent-toolkit-edit/references/ablation.md`を全文読み、その手順で1ファイルを試して処置を決める。

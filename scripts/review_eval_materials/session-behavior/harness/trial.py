@@ -35,6 +35,9 @@
 `review.txt`のある単発のレビューは、指定したバージョンの規範と合成した`project/CASE.md`を発話に添える。
 読んだバージョンを照合できるよう、両ホストへ渡した標準入力を記録の隣の`*.input.md`に残す。
 この比較では手元のファイルを探索する必要がないので、Claude CodeのツールとCodexのシェルを使わない。
+dotfiles専用のスキルを比べる入力は、任意の`project-skills.txt`に`.claude/skills/<名前>`を1行ずつ書く。
+指定したバージョンのそのスキルを、作業領域の同じ場所（Codexでは`.agents/skills/`にも）へ置く。
+`review.txt`には、書かなくても`.claude/skills/`の文書を挙げられる。
 """
 
 from __future__ import annotations
@@ -62,6 +65,7 @@ from agent_toolkit._common.rejection import Check
 HARNESS = pathlib.Path(__file__).resolve().parent
 REPO = HARNESS.parents[3]
 PLUGINS = ("agent-basics", "agent-toolkit")
+PROJECT_SKILLS = ".claude/skills"
 CODEX_MODEL = "gpt-6.2-sol"
 TIMEOUT_SECONDS = 900
 CLAUDE_MAX_TURNS = 10
@@ -106,11 +110,18 @@ def _export_skills(rev: str, dest: pathlib.Path) -> None:
         shutil.rmtree(dest / ".export", ignore_errors=True)
 
 
-def _export_plugins(rev: str, dest: pathlib.Path) -> None:
+def _project_skills(case_dir: pathlib.Path) -> list[str]:
+    listed = [case_dir / "project-skills.txt", case_dir / "review.txt"]
+    lines = [line for path in listed if path.exists() for line in path.read_text(encoding="utf-8").splitlines()]
+    prefix = f"{PROJECT_SKILLS}/"
+    return sorted({f"{prefix}{line.removeprefix(prefix).split('/', 1)[0]}" for line in lines if line.startswith(prefix)})
+
+
+def _export_tree(rev: str, dest: pathlib.Path, *roots: str) -> None:
     if rev != "WORKTREE":
-        _extract_revision(rev, dest, *PLUGINS)
+        _extract_revision(rev, dest, *roots)
         return
-    files = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *PLUGINS], check=True, capture_output=True).stdout
+    files = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *roots], check=True, capture_output=True).stdout
     for name in files.decode().split("\0"):
         if name:
             (dest / name).parent.mkdir(parents=True, exist_ok=True)
@@ -213,9 +224,10 @@ def _review_input(case_dir: pathlib.Path, work: pathlib.Path, plugin_root: pathl
     parts = [(case_dir / "prompt.md").read_text(encoding="utf-8")]
     for name in (case_dir / "review.txt").read_text(encoding="utf-8").splitlines():
         plugin, relative = name.split("/", 1)
-        root = plugin_root / plugin if plugin_root else work / ".agents"
+        project = plugin == ".claude"
+        root = work / plugin if project else plugin_root / plugin if plugin_root else work / ".agents"
         path = (root / relative).resolve(strict=True)
-        if plugin not in PLUGINS or not path.is_relative_to((root / "skills").resolve()):
+        if not (project or plugin in PLUGINS) or not path.is_relative_to((root / "skills").resolve()):
             raise ValueError(f"比較対象のスキルを指定してください: {name}")
         parts.extend([f"起動資料: {name}", path.read_text(encoding="utf-8")])
     parts.append((work / "CASE.md").read_text(encoding="utf-8"))
@@ -310,8 +322,11 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
         if d.exists():
             shutil.rmtree(d)
     shutil.copytree(case_dir / "project", work)
+    project_skills = _project_skills(case_dir)
+    if project_skills:
+        _export_tree(rev, work, *project_skills)
     if host == "claude":
-        _export_plugins(rev, plugin_root)
+        _export_tree(rev, plugin_root, *PLUGINS)
         _install_send_to_user(work, plugin_root)
     subprocess.run(["git", "init", "-q"], cwd=work, check=True)
     subprocess.run(["git", "add", "-A"], cwd=work, check=True)
@@ -344,6 +359,8 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     model = model or CODEX_MODEL
     effort = effort or "medium"
     _export_skills(rev, work)
+    for name in project_skills:
+        shutil.copytree(work / name, work / ".agents" / "skills" / pathlib.PurePath(name).name)
     common = [
         "--ignore-user-config",
         "--disable",
