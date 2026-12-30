@@ -30,6 +30,7 @@ _COMMON = "agent-toolkit"
 _ORCHESTRATOR = "process-loop"
 _USER_BASIS = "ユーザーの発話"
 DIRECT_SOURCES = (None, "")
+REPLY_SOURCES = (*DIRECT_SOURCES, "human", "user")
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
 _MATCH_ATTEMPTS = 3
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -67,6 +68,10 @@ def _policy(text: str) -> Policy | None:
             or any(name == QUOTATION_HEADING for name, _lines in markdown_headings.h2_section_bodies(body))
         )
     )
+
+
+def awaits_reply_check(meta: Mapping[str, object]) -> bool:
+    return meta.get("source") in REPLY_SOURCES and not constants.is_detailed(meta)
 
 
 def awaits_detail(meta: Mapping[str, object]) -> bool:
