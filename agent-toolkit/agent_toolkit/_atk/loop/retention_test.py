@@ -90,14 +90,16 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
 
     assert [path for path in expired if path.exists()] == []
     assert all(path.exists() for path in kept)
-    assert not (directory / "work" / "sub").exists() and (directory / "work").is_dir()
+    assert not list((directory / "work" / "sub").glob("*")) and (directory / "work").is_dir()
     assert sorted(path.name for path in (loop / "lanes").iterdir()) == ["lane-02", "lane-20261201-000000-001"]
 
     marker.rename(publication / "completed.md")
     ops.lanes = None
     os.utime(loop / "lanes" / "lane-02" / "selection.yaml", (old, old))
     supervisor.step(later + 2 * retention.SWEEP_INTERVAL_SECONDS, "gen-1")
-    assert not publication.exists()
+    assert not list(publication.rglob("*.md"))
+    retention.sweep(loop, max(later, loop.stat().st_mtime) + 9 * DAY, (), None, pytest.fail)
+    assert not publication.exists() and not (directory / "work" / "sub").exists()
     assert (loop / "lanes" / "lane-02").exists(), "レーンの登録を読めない時はlanes/に触れない"
 
 
@@ -187,3 +189,17 @@ def test_unreadable_merge_queue_row_keeps_records_and_does_not_delay_messages(
     (supervisor.directory / "merge-queue.json").write_text(text, encoding="utf-8")
     supervisor.step(now, "gen-1")
     assert record.exists() and any("届ける伝言" in body for _, body in ops.sent)
+
+
+def test_publication_can_write_after_sweep_of_empty_directories(tmp_path: pathlib.Path) -> None:
+    publications = tmp_path / "publications"
+    for directory in (publications, publications / "active"):
+        for name, age in (("new", 0), ("boundary", 7 * DAY), ("expired", 7 * DAY + 1)):
+            path = directory / name
+            path.mkdir(parents=True)
+            _old(path, NOW - age)
+    retention.sweep(tmp_path, NOW, (), None, pytest.fail)
+    for directory in (publications, publications / "active"):
+        assert not (directory / "expired").exists()
+        (directory / "new" / "pending.md").write_text("公開中", encoding="utf-8")
+        (directory / "boundary" / "completed.md").write_text("完了", encoding="utf-8")

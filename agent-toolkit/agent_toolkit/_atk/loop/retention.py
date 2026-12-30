@@ -53,7 +53,7 @@ def sweep(
             else:
                 continue
             removed += _expire_files(directory, cutoff, kept, report)
-            _remove_if_empty(directory)
+            _remove_if_empty(directory, cutoff)
     if registered_lanes is not None:
         for directory in _children(loop / "lanes"):
             if directory.name in registered_lanes or _latest_mtime(directory) >= cutoff:
@@ -102,11 +102,14 @@ def _expire_files(directory: pathlib.Path, cutoff: float, kept: set[str], report
             removed.append(path)
     for path in sorted(directory.rglob("*"), key=lambda item: len(item.parts), reverse=True):
         if path.is_dir() and not path.is_symlink():
-            _remove_if_empty(path)
+            _remove_if_empty(path, cutoff)
     return removed
 
 
-def _remove_if_empty(directory: pathlib.Path) -> None:
+def _remove_if_empty(directory: pathlib.Path, cutoff: float) -> None:
+    modified = _mtime(directory)
+    if modified is None or modified >= cutoff:
+        return
     with contextlib.suppress(OSError):
         directory.rmdir()
 
