@@ -30,9 +30,9 @@ flowchart TD
 | 「process-loopの進み具合を知りたい」 | 調べて答える |
 
 「起票だけ」「照会だけ」「公開しない」と書けば、その範囲で止まる。
-`/agent-toolkit:atk-mode implement --uwi <要求>`を使うと、方針の確認の後の質問と完了報告が1つのUWIに届き、`atk serve`で答えると続きが進む。
-この間、会話は開いたままにする。
-Codexでは`/agent-toolkit:`を`$`に替え、`$atk-mode implement --uwi <要求>`のように入力する。
+`/agent-toolkit:atk-mode implement --uwi <要求>`では方針確認後の質問と完了報告が1つのUWIに届き、`atk serve`で答えると続きが進む。
+会話は開いたままにする。
+Codexでは`/agent-toolkit:`を`$`に替える。
 
 | 入力 | すること |
 | --- | --- |
