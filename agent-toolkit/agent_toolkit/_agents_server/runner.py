@@ -134,7 +134,7 @@ class Runner(RequestHandler):
                     self.reopening = self.session is None or self.session.result_available
                     batch = self._batch(requests[requests.index(request) :])
                     together = [row["id"] for row in batch]
-                    work = self._send(batch)
+                    work = self._send(batch, continues=self._continues_turn())
                 case "interrupt" | "close" if starting:
                     # まだ会話を開いていない起動だけを取り消し、始まった起動は成立してから中断する。
                     # pyfltr: allow-comment(判断の理由)
@@ -166,6 +166,10 @@ class Runner(RequestHandler):
         engine = json.loads(self.agent["row"])["engine"] if session is None else session.engine
         backend = backends.backend_class(engine)
         return backend is not None and backend.ACCEPTS_INPUT_WHILE_RUNNING
+
+    def _continues_turn(self) -> bool:
+        session = self.session
+        return session is not None and session.status == "completed" and not self._accepts_while_running()
 
     def _unavailable(self) -> str | None:
         """利用枠の上限などで終わった会話へ溜まった追送を続けて渡すと、同じ失敗を繰り返し、交代が遅れる。
@@ -353,7 +357,10 @@ class Runner(RequestHandler):
             return True
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:
-            if session is not None:
+            if self._continues_turn():
+                if self.answers:
+                    agents_db.update(self.connection, self.agent_id, state="active", answers=self._take_answers())
+            elif session is not None:
                 self.finish(session)
             return False
         if session is not None:

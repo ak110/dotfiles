@@ -267,9 +267,10 @@ async def test_credentials_reach_the_runner_without_being_stored(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["agy", "opencode"])
-async def test_queued_send_keeps_the_result_of_the_turn_before_it(
+async def test_queued_send_returns_only_the_final_result(
     caller: pathlib.Path,
     place: Place,
+    hold: Hold,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -278,10 +279,17 @@ async def test_queued_send_keeps_the_result_of_the_turn_before_it(
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller, f"{engine}:test/low"))["session_id"]
         assert (await agent_operations.send_message(agent_id, "追加"))["delivery"] == "queued"
+        hold.close()
         place.release.set()
-        await ended(agent_id)
+        await until(hold.entered.is_set)
+        assert (await agent_calls.show(agent_id))["status"] == "running"
+        with agents_db.connect() as connection:
+            assert not agents_db.pending_reports(connection, [agent_id])
+            hold.opened.set()
+            await until(lambda: agents_db.pending_reports(connection, [agent_id]))
         code, out = await asyncio.to_thread(_wait, capsys)
-        assert code == 0 and out.count("依頼1件") == 1 and out.count("依頼2件") == 1, out
+        assert code == 0 and "依頼1件" not in out and out.count("依頼2件") == 1, out
+        assert await runner_client.stop(agent_id) == {}
 
 
 @pytest.mark.asyncio

@@ -369,7 +369,7 @@ class RequestHandler:
         self.finish(session, unread=left)
         self.reruns = left or not self.closing and not self.yields
 
-    async def _send(self, requests: list[sqlite3.Row]) -> None:
+    async def _send(self, requests: list[sqlite3.Row], *, continues: bool) -> None:
         if self._ends_with_unread():
             return
         self._restore()
@@ -378,7 +378,8 @@ class RequestHandler:
             self.yields = True
             self._answer_sends(requests, {"error": self._refusal(refused)})
             return
-        self._settle()
+        if not continues:
+            self._settle()
         session = self.session
         turn = None if session is None else session.turn_seq
         requests = [request for request in requests if agents_db.take(self.connection, request["id"], self.run_id)]
@@ -443,6 +444,7 @@ class RequestHandler:
             return
         if (
             previous
+            and not continues
             and turn is not None
             and turn != self.returned_turn
             and not result_projection.is_finalized_wait_statement(previous)

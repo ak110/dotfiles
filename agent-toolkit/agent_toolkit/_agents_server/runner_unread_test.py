@@ -300,6 +300,7 @@ async def test_sends_held_during_a_turn_reach_the_next_turn_together_in_order(
     assert all(message_format.request_marker(row["id"]) in delivered for row in _sends(agent_id))
     assert [json.loads(row["response"])["delivery"] for row in _sends(agent_id)] == ["reply_started", "steered", "steered"]
     assert changed == [("reply_started", {"古い": "新しい"})]
+    assert [(report["status"], report["turn_seq"]) for report in _reports(agent_id, "result")] == [("completed", 2)]
     with agents_db.connect() as connection:
         assert agents_replacement.carried(connection, agent_id)["received"] == [row["id"] for row in _sends(agent_id)]
     assert _reports(agent_id, "notice") == []
