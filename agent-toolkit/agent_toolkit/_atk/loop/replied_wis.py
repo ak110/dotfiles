@@ -6,7 +6,8 @@ import pathlib
 import subprocess
 from collections.abc import Iterable
 
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_UWI
+from agent_toolkit._atk.wi.entries import EntryRecord
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._git import command as git
 
@@ -33,6 +34,16 @@ def find(notes: pathlib.Path, wis: Iterable[pathlib.Path]) -> frozenset[str]:
         return frozenset(found)
     except OSError, ValueError, subprocess.SubprocessError:
         return frozenset()
+
+
+def replying(entries: Iterable[EntryRecord]) -> dict[str, tuple[str, ...]]:
+    found: dict[str, set[str]] = {}
+    for path, _repo, text, state, kind in entries:
+        if kind == WI_TYPE_UWI and state == WI_STATE_PROCESSING:
+            for line in text.splitlines():
+                if line.startswith(ORIGIN):
+                    found.setdefault(line.removeprefix(ORIGIN).strip(), set()).add(path.name)
+    return {name: tuple(sorted(reports)) for name, reports in found.items()}
 
 
 def _same_body(notes: pathlib.Path, report: str, wi: pathlib.Path) -> bool:
