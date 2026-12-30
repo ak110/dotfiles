@@ -1,3 +1,4 @@
+import http.client
 import io
 import itertools
 import json
@@ -539,6 +540,7 @@ def test_develop_reuses_the_candidate_joined_with_a_release(
         ("running", False),
         ("other-base", False),
         ("unavailable", False),
+        ("cut-off", False),
     ],
 )
 def test_queue_uses_the_full_ci_of_a_lane_with_the_same_content(
@@ -579,6 +581,8 @@ def test_queue_uses_the_full_ci_of_a_lane_with_the_same_content(
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if case == "unavailable":
             raise OSError("照会できない")
+        if case == "cut-off":
+            raise http.client.IncompleteRead(b"{")
         if key == "jobs":
             return list(jobs.values())
         return [{**run, "head_sha": lane} for lane in lanes if lane in path]
@@ -598,8 +602,11 @@ def test_queue_uses_the_full_ci_of_a_lane_with_the_same_content(
     monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
     monkeypatch.setattr(ci_owner.ci_scope, "compare_base", lambda _event, _sha: develop)
     ci_owner.main()
+    owned = output.read_text(encoding="utf-8").splitlines()
     if reuses:
-        assert output.read_text(encoding="utf-8").splitlines() == ["owns=false", "lint_base="]
+        assert owned == ["owns=false", "lint_base="]
+    if case in ("unavailable", "cut-off"):
+        assert owned[0] == "owns=true"
 
 
 def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:

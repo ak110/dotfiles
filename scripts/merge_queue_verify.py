@@ -177,7 +177,7 @@ def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
 def _passed_as_lane(candidate: str, base: str) -> bool:
     try:
         run = ci_owner.reusable_lane_run(ci_candidate._repository(), candidate, base)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+    except ci_owner.LOOKUP_ERRORS as error:
         detail = ci_candidate._error_detail(error)
         print(f"merge-queue: レーンのCIの合格を照会できないため、候補のCIで確かめる: {detail}", flush=True)
         return False

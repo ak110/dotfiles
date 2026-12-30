@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import re
@@ -16,6 +17,15 @@ _ALL_CHECKS_STEP_PREFIX = "全部の検査を実行する。飛ばすjob:"
 _PLUGIN_VERSION_CHECK = "plugin-version"
 _COMPARE_BASE_STEP = re.compile(r"共通CI比較元: ([0-9a-f]{40}) \(attempt (\d+)\)")
 _COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
+LOOKUP_ERRORS = (
+    OSError,
+    ValueError,
+    KeyError,
+    TypeError,
+    subprocess.SubprocessError,
+    # 応答の途中で通信が切れると、`OSError`ではない`IncompleteRead`になる。 pyfltr: allow-comment(外部制約)
+    http.client.HTTPException,
+)
 
 
 _VERSION_FILE = re.compile(
@@ -265,7 +275,7 @@ def main() -> None:
                 elif valid and base == os.environ["BEFORE_SHA"] and ci_scope.documents_only(base, sha):
                     owns = False
                     reason = "プッシュ前からの変更が候補のCIを必要としない文書に限られるため、共通CIを省く。"
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        except LOOKUP_ERRORS as error:
             print(f"他のCIの成功を確認できないため、このrunで共通検証を実行する: {type(error).__name__}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"owns={str(owns).lower()}\nlint_base={lint_base}\n")
