@@ -90,6 +90,7 @@ class World:
     boundary: int = 0
     dead: bool = False
     arrived: bool = False
+    ended_before_arrival: bool = False
     posted: int | None = None
     unread: list[str] = dataclasses.field(default_factory=list)
     received: int = 0
@@ -229,6 +230,8 @@ class World:
         self.alive()
         if runner._CONTINUE in prompt:
             self.finished.clear()
+            if not self.executed[TOKENS[1]]:
+                self.ended_before_arrival = False
         asked = prompt.partition(RECEIVED)[0].partition(INHERITED)[0]
         self.executed.update(token for text in (asked, *self.unanswered) for token in TOKENS if token in text)
         self.unanswered.clear()
@@ -518,6 +521,8 @@ class Engine(FakeBackend):
 
     @override
     async def close(self) -> None:
+        if not self.world.dead and not self.world.arrived:
+            self.world.ended_before_arrival = True
         await super().close()
         if self.world.operation == "send-unclosed":
             raise TimeoutError("停止が期限を過ぎた")

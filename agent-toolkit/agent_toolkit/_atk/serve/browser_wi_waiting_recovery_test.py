@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _hold_route,
     _observe_screen_requests,
     _open_filters,
     _pause_clock,
@@ -162,22 +163,10 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
     first = _question(harness.root, "20200101-000000-001.md")
     second = _question(harness.root, "20200101-000000-002.md")
     page = harness.page
-    initial_started, initial_release = asyncio.Event(), asyncio.Event()
-    answer_started, answer_release = asyncio.Event(), asyncio.Event()
-
-    async def hold_initial(route: playwright.async_api.Route) -> None:
-        initial_started.set()
-        await initial_release.wait()
-        await route.continue_()
-
-    async def hold_answer(route: playwright.async_api.Route) -> None:
-        answer_started.set()
-        await answer_release.wait()
-        await route.continue_()
-
-    await page.route("**/api/uwi-notices", hold_initial)
-    await page.route("**/api/entries/answer", hold_answer)
-    try:
+    async with (
+        _hold_route(page, "**/api/uwi-notices") as (initial_started, initial_release),
+        _hold_route(page, "**/api/entries/answer") as (answer_started, answer_release),
+    ):
         await page.goto(harness.base_url + "/")
         await initial_started.wait()
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
@@ -195,9 +184,6 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(second.name)
         assert harness.operations.answer_calls == 1
         assert first.read_text(encoding="utf-8").endswith("はい\n")
-    finally:
-        initial_release.set()
-        answer_release.set()
 
 
 @counted_reads

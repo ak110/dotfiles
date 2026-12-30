@@ -113,9 +113,7 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
 
     def scan() -> tuple[list[entry_index.IndexedEntry], list[dict[str, str]]]:
         nonlocal entries
-        index = entry_index.EntryIndex(
-            private_notes, cache_path=entry_index.default_cache_path(), verify_content=not args.local
-        )
+        index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path(), use_saved_text=True)
         rows, warnings = index.scan(constants.WI_STATES)
         if not warnings and private_notes.is_dir():
             entries = rows
@@ -156,7 +154,7 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
         if result and result != "success":
             details.append(f"実行結果: {result}")
         print(f"サービス: {service.UNIT}（{'、'.join(details)}）")
-    print(f"ログ: {service.UNIT}" if since else f"直近ログ: {service.UNIT}（最大80行）")
+    print(f"ログ: {service.UNIT}" if since is not None else f"直近ログ: {service.UNIT}（最大80行）")
     if journal.stdout.strip() not in ("", "-- No entries --"):
         print(journal.stdout, end="" if journal.stdout.endswith("\n") else "\n")
     elif journal.returncode == 0:
@@ -173,7 +171,11 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
         why = journal.stderr.strip() or "ジャーナルを取得できなかった"
         outcome.report_failure(
             f"直近ログを取得できない（終了{journal.returncode}）: {why}",
-            next_action="サービスを設定したホストで、ジャーナルの読み取り権限を確かめる",
+            next_action=(
+                "--sinceの日時の書式を確かめる（例: 2026-12-19T09:00:00+09:00、today）"
+                if since is not None and "Failed to parse timestamp" in why
+                else "サービスを設定したホストで、ジャーナルの読み取り権限を確かめる"
+            ),
         )
     return 0 if status_ok and journal.returncode == 0 else 1
 
@@ -631,10 +633,10 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
     from agent_toolkit._atk.wi import constants, entries, entry_index, listing  # noqa: PLC0415
 
     notes = wi_sync.ensure_environment(home)
-    listing.refresh(notes, skip_pull=False, force_pull=args.pull)
+    index = listing.refresh(notes, skip_pull=False, force_pull=args.pull)
     targets = config.resolve_configured_repositories()
     if targets:
-        scan = entry_index.EntryIndex.scan_cli(notes)
+        scan = index.scan_with_paths() if index is not None else entry_index.EntryIndex.scan_cli(notes)
         records = entries.iter_entries(notes, constants.WI_STATES, None, indexed=scan, archive_states=())
         snapshots = listing_candidates.configured_repo_snapshot(notes, targets, entries=tuple(records))
         rows = [] if scan.warnings else scan.rows

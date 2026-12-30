@@ -1,4 +1,3 @@
-import asyncio
 from pathlib import Path
 
 import playwright.async_api
@@ -15,6 +14,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _BrowserHarness,
+    _hold_route,
     _UnansweredReads,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -150,22 +150,13 @@ async def test_other_screens_keep_their_search_after_reload(screen_harness: _Scr
 async def test_leaving_before_the_first_list_does_not_start_the_search(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     reads = _UnansweredReads(page)
-    started, release = asyncio.Event(), asyncio.Event()
     searches: list[str] = []
 
-    async def hold(route: playwright.async_api.Route) -> None:
-        started.set()
-        await release.wait()
-        await route.continue_()
-
     page.on("request", lambda request: searches.append(request.url) if "/api/sessions/search" in request.url else None)
-    await page.route("**/api/sessions/list", hold)
-    try:
+    async with _hold_route(page, "**/api/sessions/list") as (started, _):
         await page.goto(screen_harness.base_url + "/sessions?q=どの項目にもない語")
         await started.wait()
         await page.locator("nav.app-nav:visible").get_by_role("link", name="設定").click()
-    finally:
-        release.set()
     await reads.wait_followed()
     await _expect(page.locator("#sessions-search-status")).to_have_text("検索を中断しました。")
     assert searches == []
