@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_transport import (
     lose_answers,
     routed_responses,
     server_started_long_ago,
+    wait_for_resend,
     wait_out_resends,
 )
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -312,6 +313,8 @@ async def test_waiting_lost_response_preserves_external_conflict(
         await _wait_for_asked_answer(harness, alert, "今の内容を確かめ、反映されていなければ")
         assert len(sent) == SEND_ATTEMPTS
         await submit.click()
+    else:
+        await wait_for_resend(sent)
     await expect(alert).to_contain_text("他プロセスが対象を変更しました")
     await expect(page.locator("#answer-input")).to_have_value("はい")
     await expect(page.locator("#detail-filename")).to_have_text(path.name)

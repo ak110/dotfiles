@@ -11,7 +11,13 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _hold_route  # noqa: F401
-from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
+from agent_toolkit._testing.serve_browser_transport import (
+    SEND_ATTEMPTS,
+    lose_answers,
+    routed_responses,
+    wait_for_resend,
+    wait_out_resends,
+)
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _hold_asking,
@@ -312,8 +318,10 @@ async def test_hidden_secret_is_shown_after_answering(browser_harness: _BrowserH
         {"name": "server.log", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
     )
 
-    await lose_answers(page, "**/api/entries/answer", int(lost))
+    sent = await lose_answers(page, "**/api/entries/answer", int(lost))
     await detail.locator("#answer-input").press("Control+Enter")
+    if lost:
+        await wait_for_resend(sent)
     await _expect(detail.locator(".ui-toast")).to_contain_text("秘匿値を伏せて保存した添付: server.log")
     await _expect(detail.locator(".ui-toast")).to_be_in_viewport()
     assert len(_bodies(path)) == 1
