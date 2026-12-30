@@ -86,10 +86,10 @@ def _handoff_text(note: str, text: str) -> tuple[str, str]:
 def _reason_lines(reason: judgment.LaneReason, private_notes: pathlib.Path | None) -> str:
     parts = judgment.arrangements(reason)
     lines = [f"- {clock(reason['at'])}記録: {judgment.join_parts(parts)}"] if parts else []
-    if surveys := len(judgment.parts_of(reason)) - len(parts):
+    if surveys := [name for name in judgment.parts_of(reason) if name not in parts]:
         lines.append(
-            f"- 終わった調査の記録（範囲・基点・読み残し・記録先）が{surveys}件ある。次の調査を頼む時に、"
-            f"`atk wi process-loop judgment lane-reason --show {judgment.SURVEY_PART}`で読む。"
+            f"- 終わった調査の記録（範囲・基点・読み残し・記録先）が{len(surveys)}件ある: {'、'.join(surveys)}。"
+            "次の調査を頼む時に、頼む対象の分だけを`atk wi process-loop judgment lane-reason --show <名前>`で読む。"
         )
     if stale := judgment.stale_parts(reason, time.time()):
         ages = "、".join(f"{name}（{int(age // 3600)}時間前）" for name, age in stale)

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
+import itertools
 import json
 import pathlib
 import re
 import sqlite3
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._atk.loop import agent_names
@@ -21,6 +23,8 @@ from agent_toolkit._common.rejection import Check
 _WRITTEN_AGENT = re.compile(rf"(?<![0-9A-Za-z-]){agents_db.ID_PREFIX}[0-9a-f]{{8}}[0-9a-f-]*")
 _PROGRESS = re.compile(r"(?:実行|処理|稼働|動作|作業|進行|起票|起草|反証|調査|点検|依頼|提出|取り込み|扱い)中|起動済み")
 _WRITTEN_WI = re.compile(r"(?<![0-9-])[0-9]{8}-[0-9]{6}-[0-9]{3,}(?![0-9])")
+_SHORT_WI = re.compile(r"(?<![0-9-])[0-9]{6}-[0-9]{3,}(?![0-9-])")
+_SHORT_WI_DAYS = 14
 _STALE_SECONDS = 24 * 3600.0
 SURVEY_PART = "調査"
 _LANE = re.compile(r"(?:improvement-)?lane-[0-9]{2}(?=-)")
@@ -124,7 +128,7 @@ def arrangements(reason: LaneReason) -> dict[str, str]:
 
 def ended_parts(reason: LaneReason, private_notes: pathlib.Path) -> list[tuple[str, list[str]]]:
     parts = arrangements(reason)
-    ended = ended_references("\n".join(parts.values()), private_notes)
+    ended = ended_references("\n".join(parts.values()), private_notes, agents=("done", "closed"))
     found = [(name, [item for item in ended if item.removesuffix(".md") in body]) for name, body in parts.items()]
     return [(name, items) for name, items in found if items]
 
@@ -137,24 +141,35 @@ def stale_parts(reason: LaneReason, now: float) -> list[tuple[str, float]]:
     ]
 
 
-def ended_references(text: str, private_notes: pathlib.Path) -> list[str]:
-    names = [f"{stem}.md" for stem in dict.fromkeys(_WRITTEN_WI.findall(text))]
+def ended_references(
+    text: str, private_notes: pathlib.Path, *, agents: Collection[agents_db_reads.State] = ("closed",)
+) -> list[str]:
+    """WIは日付を省いて書かれることが多いため、最近の日付を補って探す。 pyfltr: allow-comment(判断の理由)"""
+    today = datetime.date.fromtimestamp(time.time())
+    days = [today - datetime.timedelta(days=back) for back in range(_SHORT_WI_DAYS)]
+    written = {f"{stem}.md": [f"{stem}.md"] for stem in _WRITTEN_WI.findall(text)}
+    written |= {short: [f"{day:%Y%m%d}-{short}.md" for day in days] for short in _SHORT_WI.findall(text)}
     try:
-        archived = wi_archive.records(private_notes, names) if names else {}
+        archived = wi_archive.records(private_notes, itertools.chain(*written.values())) if written else {}
     except ActionableError:
         archived = {}
-    found = [name for name in names if name in archived or _finished(private_notes, name)]
+    found = [
+        label
+        for label, names in written.items()
+        if next((ended for name in names if (ended := name in archived or _finished(private_notes, name)) is not None), False)
+    ]
     with contextlib.suppress(OSError, sqlite3.Error):
-        found += agents_db_reads.closed_agents(dict.fromkeys(_WRITTEN_AGENT.findall(text)))
+        found += agents_db_reads.agents_all_in(agents, dict.fromkeys(_WRITTEN_AGENT.findall(text)))
     return found
 
 
-def _finished(private_notes: pathlib.Path, name: str) -> bool:
+def _finished(private_notes: pathlib.Path, name: str) -> bool | None:
     from agent_toolkit._atk.wi import layout  # noqa: PLC0415
 
-    path = layout.unique_dated_entry_path(private_notes, name)
+    if (path := layout.unique_dated_entry_path(private_notes, name)) is None:
+        return None
     try:
-        return path is not None and layout.entry_state_of(path) in (WI_STATE_ADOPTED, WI_STATE_REJECTED)
+        return layout.entry_state_of(path) in (WI_STATE_ADOPTED, WI_STATE_REJECTED)
     except ActionableError, OSError, UnicodeDecodeError:
         return False
 

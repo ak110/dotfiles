@@ -347,6 +347,17 @@ def test_old_parts_and_ended_references_are_shown_without_losing_the_record(
     write("公開", "20261230-000000-001.mdの取り込みを待つ")
     assert "終わったWIか担当を指す部分: 公開（20261230-000000-001.md）。" in supervisor._boot_prompt()  # noqa: SLF001
 
+    month = notes / "2027" / "01"
+    month.mkdir(parents=True)
+    for name, state in (("20270110-101010-003.md", "adopted"), ("20270112-101010-004.md", "processing")):
+        (month / name).write_text(f"---\ntype: awi\nstate: {state}\n---\n\n本文\n", encoding="utf-8")
+    write("公開", "101010-004・999999-999を待つ")
+    write("起票", f"101010-003を足した。{running}に頼んだ")
+    assert "担当を指す部分: 起票（101010-003）。" in supervisor._boot_prompt()  # noqa: SLF001
+    agent_rows.finish(running)
+    prompt = supervisor._boot_prompt()  # noqa: SLF001
+    assert f"割り当て（{running}）、起票（101010-003・{running}）。" in prompt and "公開（" not in prompt
+
 
 def test_finished_surveys_are_read_on_demand_and_not_carried_in_the_launch_request(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, started
@@ -360,7 +371,7 @@ def test_finished_surveys_are_read_on_demand_and_not_carried_in_the_launch_reque
     judgment_module.update_lane_reason(directory, first, "lane-01を先にする", part="割り当て")
     prompt = supervisor._boot_prompt()  # noqa: SLF001
     for text in (surveys_only, prompt):
-        assert "範囲と基点の記録" not in text and "記録先）が30件ある" in text and "--show 調査" in text
+        assert "範囲と基点の記録" not in text and "記録先）が30件ある: 調査:主題0、" in text and "--show <名前>" in text
     assert "【割り当て】\nlane-01を先にする" in prompt and len(prompt) < 1500
 
 

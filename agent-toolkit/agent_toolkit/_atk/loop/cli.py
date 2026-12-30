@@ -598,7 +598,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
     if args.clear:
         outcome.report_success(done)
     elif (part or "").startswith(judgment.SURVEY_PART):
-        outcome.report_success(f"{done}。後任は`--show {judgment.SURVEY_PART}`で読む")
+        outcome.report_success(f"{done}。後任は`--show`で読む")
     else:
         outcome.report_success(f"{done}。後任の起動の依頼に載る")
     if running := judgment.running_agents(text, _own_session()):
