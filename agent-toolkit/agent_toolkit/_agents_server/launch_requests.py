@@ -327,7 +327,7 @@ def validate_start_label(label: str | None) -> None:
         raise StartInputError(
             Check.MISTAKE.explain(
                 "labelは1〜32文字の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
-                "ASCIIの大文字は小文字へ、空白とアンダースコアはハイフンへ、受理の前に変えます。ほかの記号と不可視文字は使えません。"
+                "ASCIIの大文字は小文字へ、空白とアンダースコアはハイフンへ、受理の前に変えます。ハイフンの連続、先頭と末尾のハイフン、ほかの記号、不可視文字は使えません。"
             ),
             next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`atk agents start`を再実行する",
             kind="type_mismatch",
