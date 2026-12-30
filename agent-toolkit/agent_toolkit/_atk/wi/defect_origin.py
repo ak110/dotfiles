@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import NamedTuple
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, prevention
 from agent_toolkit._common import markdown_headings
 from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
 
@@ -24,6 +24,7 @@ FOUND_CHOICES = (USER, IN_USE, INSPECTION)
 GUIDE = "agent-toolkit:draft-wi/SKILL.md「通常AWIの本文」"
 
 _LINE = re.compile(rf"^[ \t*+`-]*({INTRODUCED_BY}|{FOUND_BY})[*`]*[:：](.*)$", re.MULTILINE)
+_CAUSE = re.compile(rf"^ {{0,3}}#{{1,6}}[ \t]+{REQUEST_H2_CAUSE}(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
 _NAME = re.compile(r"(?<!\d)(\d{8}-\d{6}-\d{3})(?!\d)")
 
 
@@ -71,16 +72,64 @@ def gap(data: Mapping[str, object], body: str) -> str | None:
     return f"不具合のAWIに記入がない: {'・'.join(lacking)}" if lacking else None
 
 
-def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = False) -> None:
+def _draft_gap(data: Mapping[str, object], body: str) -> str | None:
+    if _CAUSE.search(body):
+        if data.get("kind") == "feature":
+            data = {**data, "kind": "bug"}
+    elif not prevention.has_prevention(body):
+        return None
+    if not expected(data, body):
+        return None
+
+    # 原因分析の下では問題ごとに見出しと一組の行を書く。由来だけを補う追記は直前の分析に含める。
+    # pyfltr: allow-comment(判断の理由)
+    sections = re.split(r"(?=^ {0,3}#{1,6}[ \t]+)", body, flags=re.MULTILINE)
+    problems: list[str] = []
+    cause_level = 0
+    introduction = False
+    for section in sections:
+        heading = re.match(r"^ {0,3}(#{1,6})[ \t]+", section)
+        level = len(heading[1]) if heading else 0
+        if level <= cause_level:
+            cause_level = 0
+        cause = _CAUSE.match(section)
+        if cause:
+            cause_level = level
+        analysis = prevention.has_prevention(section) or (
+            cause_level and re.search(r"^[ \t*+`-]*(?:期待|原因)[*`]*[:：]", section, re.MULTILINE)
+        )
+        if cause or analysis:
+            if introduction and cause_level and not cause:
+                problems.pop()
+            problems.append(section)
+            introduction = bool(cause and not analysis and not _LINE.search(section))
+        elif problems:
+            problems[-1] += section
+    origins = [read(problem) for problem in problems]
+    lacking = []
+    if any(not origin.written for origin in origins):
+        lacking.append(INTRODUCED_BY)
+    if any(not origin.found for origin in origins):
+        lacking.append(FOUND_BY)
+    return f"不具合のAWIに記入がない: {'・'.join(lacking)}" if lacking else None
+
+
+def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = False, draft: str | None = None) -> None:
     """原因を確かめる前の原稿には求めない。 pyfltr: allow-comment(判断の理由)"""
-    if not settling and REQUEST_H2_CAUSE not in dict(markdown_headings.h2_section_bodies(body)):
-        return
+    if not settling:
+        if draft is not None:
+            draft = markdown_headings.without_literal_blocks(draft)
+        if draft and (_CAUSE.search(draft) or prevention.has_prevention(draft)):
+            body = draft
+        else:
+            body = markdown_headings.without_literal_blocks(body)
     if settling and expected(data, body) and read(body).unknown:
         outcome.report_warning(
             f"{name}: `{INTRODUCED_BY}`が`{UNKNOWN}`のまま",
             next_action=f"実装で原因が分かっていれば、AWI名か`{NOT_DEFECT}`に直す。調べても分からなければ、このままでよい（{GUIDE}）",
         )
-    if (lacking := gap(data, body)) is not None:
+    lacking = gap(data, body) if settling else _draft_gap(data, body)
+    if lacking is not None:
         outcome.report_warning(
             f"{name}: {lacking}",
             next_action=(

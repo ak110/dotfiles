@@ -63,6 +63,7 @@ from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._common import (
     connection_limit,
+    plugin_root_leases,
     runtime_environment,
     startup_documents,
     startup_features,
@@ -219,6 +220,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
     ) -> str:
         if role_document is None:
             return ""
+        root = task_documents.role_document_plugin_root(role_document)
+        if root and root != SERVER_PLUGIN_ROOT and root.parent.name.startswith(plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX):
+            # 起動を依頼したプロセスより担当が長く動くため、担当側でも使用を登録する。 pyfltr: allow-comment(判断の理由)
+            plugin_root.resolve_stable_plugin_root(root, independent=True)
         return plugin_root.SERVER_RUNTIME_CODE.check_role(
             "起動時資料の検査",
             role_document,
