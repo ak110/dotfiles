@@ -1,4 +1,4 @@
-import base64
+import contextlib
 import dataclasses
 import datetime
 import hashlib
@@ -12,28 +12,22 @@ import time
 import typing
 import zlib
 
-from agent_toolkit._atk.wi import archive, frontmatter
+from agent_toolkit._atk.wi import archive, entry_store, frontmatter
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi.layout import entry_state_from_metadata, iter_entry_paths
-from agent_toolkit._common import file_times, wi_archive
+from agent_toolkit._common import file_times, wi_archive, wi_layout
 from agent_toolkit._common import state_paths as _state_paths
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
 _RESCAN_SECONDS = 30.0
 
-_CACHE_VERSION = 4
-
-
-def _checksum(entries: dict[str, typing.Any]) -> str:
-    return hashlib.sha256(json.dumps(entries, separators=(",", ":")).encode()).hexdigest()
-
+CACHE_NAME = "wi-entry-index-v5.sqlite3"
 
 _SAVE_INTERVAL_SEC = 60.0
 
 
 def default_cache_path() -> pathlib.Path:
-    return _state_paths.state_dir() / "serve" / "wi-entry-index.json"
+    return _state_paths.state_dir() / "serve" / CACHE_NAME
 
 
 class _ParsedFile:
@@ -61,7 +55,7 @@ class _ParsedFile:
         kind: str | None,
         frontmatter_broken: bool,
         text: str | None = None,
-        compressed: str | None = None,
+        compressed: bytes | None = None,
     ) -> None:
         self._path = path
         self._stamp = stamp
@@ -99,7 +93,8 @@ class _ParsedFile:
 
     def _read(self) -> str:
         if self._compressed is not None:
-            return zlib.decompress(base64.b64decode(self._compressed)).decode()
+            with contextlib.suppress(zlib.error, UnicodeDecodeError):
+                return zlib.decompress(self._compressed).decode()
         try:
             text = pathlib.Path(self._path).read_text(encoding="utf-8")
             current = os.stat(self._path)
@@ -155,6 +150,13 @@ class _CacheEntry:
     ctime_ns: int
 
 
+def _entry_order(path: pathlib.Path) -> tuple[int, str]:
+    parent = path.parent.name
+    if parent in wi_constants.WI_STATES:
+        return wi_constants.WI_STATES.index(parent) + 1, path.name
+    return 0, os.path.normcase(os.fspath(path))
+
+
 def _warning(path: pathlib.Path, state: str, reason: str, next_action: str) -> dict[str, str]:
     return {
         "state": state,
@@ -183,6 +185,16 @@ class CliScan:
     paths: list[pathlib.Path]
 
 
+def _file_info(path: pathlib.Path, real_directories: dict[str, str]) -> tuple[os.stat_result, str]:
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        return path.stat(), str(path.resolve())
+    directory, name = os.path.split(os.fspath(path))
+    if directory not in real_directories:
+        real_directories[directory] = os.path.realpath(directory)
+    return info, os.path.join(real_directories[directory], name)
+
+
 def _change_ns(path: pathlib.Path, info: os.stat_result) -> int | None:
     if sys.platform != "win32":
         return info.st_ctime_ns
@@ -208,16 +220,17 @@ class EntryIndex:
         private_notes: pathlib.Path,
         *,
         cache_path: pathlib.Path | None = None,
-        verify_content: bool = False,
+        use_saved_text: bool = False,
         save: bool = True,
     ) -> None:
         self._cli_paths: list[pathlib.Path] | None = None
         self._save = save
-        self._verify_content = verify_content
+        self._use_saved_text = use_saved_text
         self._private_notes = private_notes
-        self._cache_path = cache_path
-        self._saved: dict[str, list[typing.Any]] = self._load_saved(cache_path) if cache_path is not None else {}
-        self._saved_dirty = False
+        self._store = entry_store.EntryStore(cache_path) if cache_path is not None else None
+        self._saved, self._saved_texts = self._store.load(with_texts=use_saved_text) if self._store is not None else ({}, {})
+        self._unsaved: dict[str, tuple[entry_store.SavedEntry, bytes | None]] = {}
+        self._removed: set[str] = set()
         self._saved_at: float | None = None
 
         self._cache: dict[str, _CacheEntry] = {}
@@ -230,17 +243,43 @@ class EntryIndex:
 
     @classmethod
     def scan_cli(cls, notes: pathlib.Path) -> CliScan:
-        index = cls(notes, cache_path=default_cache_path())
+        return cls(notes, cache_path=default_cache_path(), use_saved_text=True).scan_with_paths()
+
+    def scan_with_paths(self) -> CliScan:
         paths: list[pathlib.Path] = []
-        index._cli_paths = paths
-        rows, warnings = index.scan(wi_constants.WI_STATES)
+        self._cli_paths = paths
+        rows, warnings = self.scan(wi_constants.WI_STATES)
         return CliScan(rows, warnings, paths)
+
+    def unchanged_metadata(self, path: pathlib.Path, real_directories: dict[str, str]) -> dict[str, typing.Any] | None:
+        try:
+            info, real_path = _file_info(path, real_directories)
+        except OSError:
+            return None
+        saved = self._saved.get(real_path)
+        if saved is None or not saved.has_text or saved.change_ns is None:
+            return None
+        if (info.st_mtime_ns, info.st_size, info.st_ctime_ns, _change_ns(path, info)) != (
+            saved.mtime_ns,
+            saved.size,
+            saved.ctime_ns,
+            saved.change_ns,
+        ):
+            return None
+        return saved.metadata
 
     def enable_change_tracking(self) -> None:
         self._tracking = True
 
-    def mark_changed(self) -> None:
-        self._changed = True
+    def mark_changed(self, paths: tuple[pathlib.Path, ...] = ()) -> None:
+        with self._lock:
+            if paths:
+                # Windowsの大小文字だけの改名では両方が等しい。後から届いた移動先の表記を残す。 pyfltr: allow-comment(外部制約)
+                for path in paths:
+                    self._pending.discard(path)
+                    self._pending.add(path)
+            else:
+                self._changed = True
 
     def scan(
         self, states: typing.Iterable[str], *, stop: threading.Event | None = None
@@ -255,9 +294,14 @@ class EntryIndex:
                 and time.monotonic() - reusable[0] < _RESCAN_SECONDS
             ):
                 if self._pending:
-                    reusable = self._refresh_pending_locked(reusable)
+                    try:
+                        reusable = self._refresh_pending_locked(reusable)
+                    except ActionableError:
+                        # 移動先の通知だけが先に届くと、既に消えた移動元と重複する。 pyfltr: allow-comment(判断の理由)
+                        reusable = None
                     self._last_full = reusable
-                return [entry for entry in reusable[1] if entry.state in selected], list(reusable[2])
+                if reusable is not None:
+                    return [entry for entry in reusable[1] if entry.state in selected], list(reusable[2])
 
             self._changed = False
             started = time.monotonic()
@@ -278,7 +322,7 @@ class EntryIndex:
                     del records[entry.path.name]
                     continue
                 raise ActionableError(
-                    f"WIの現物と退避台帳に同じ名前があります: {entry.path.name}",
+                    f"WIの現物と、Gitの履歴へ移したWIの台帳に同じ名前があります: {entry.path.name}",
                     next_action="private-notesを同期して現物と台帳の内容を確認してください",
                 )
         return {name: record for name, record in records.items() if record.metadata["state"] in states}
@@ -310,9 +354,9 @@ class EntryIndex:
         self, reusable: tuple[float, list[IndexedEntry], list[dict[str, str]]]
     ) -> tuple[float, list[IndexedEntry], list[dict[str, str]]]:
         pending = self._pending
-        names = {path.name for path in pending}
+        changed = {os.path.normcase(path) for path in pending}
         refreshed: dict[pathlib.Path, IndexedEntry] = {}
-        warnings = [warning for warning in reusable[2] if warning["filename"] not in names]
+        warnings = [warning for warning in reusable[2] if os.path.normcase(warning["path"]) not in changed]
         scan_started_ns = time.time_ns()
         real_directories: dict[str, str] = {}
         still_pending: set[pathlib.Path] = set()
@@ -329,7 +373,24 @@ class EntryIndex:
             refreshed.get(entry.path, entry) for entry in reusable[1] if entry.path not in pending or entry.path in refreshed
         ]
         listed = {entry.path for entry in entries}
-        entries.extend(entry for path, entry in sorted(refreshed.items()) if path not in listed)
+        added = set(refreshed).difference(listed)
+        if added or any(
+            entry.path in refreshed and entry.path.name != refreshed[entry.path].path.name for entry in reusable[1]
+        ):
+            entries.extend(refreshed[path] for path in added)
+            entries.sort(key=lambda entry: _entry_order(entry.path))
+        fixed = {path for path in pending if path.parent.name not in wi_constants.WI_STATES}
+        if fixed:
+            names = {path.name for path in fixed}
+            seen: set[str] = set()
+            for entry in entries:
+                if entry.path.name in names and entry.path.parent.name not in wi_constants.WI_STATES:
+                    wi_layout.check_fixed_path(entry.path, seen)
+            for warning in warnings:
+                path = pathlib.Path(warning["path"])
+                if path.name in names and path.parent.name not in wi_constants.WI_STATES:
+                    wi_layout.check_fixed_path(path, seen)
+        warnings.sort(key=lambda warning: _entry_order(pathlib.Path(warning["path"])))
         self._pending = still_pending
         return reusable[0], entries, warnings
 
@@ -367,62 +428,23 @@ class EntryIndex:
                 result.append(entry)
         self._cache = next_cache
         self._pending = pending
-        if self._cache_path is not None:
-            kept = {key: value for key, value in self._saved.items() if key in next_cache}
-            self._saved_dirty |= len(kept) != len(self._saved)
-            self._saved = kept
+        if self._store is not None:
+            for key in self._saved.keys() - next_cache.keys():
+                del self._saved[key]
+                self._unsaved.pop(key, None)
+                self._removed.add(key)
             self._save_if_due()
         return result, warnings
 
-    @staticmethod
-    def _load_saved(path: pathlib.Path) -> dict[str, list[typing.Any]]:
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except OSError, ValueError:
-            return {}
-        if not isinstance(payload, dict) or payload.get("version") != _CACHE_VERSION:
-            return {}
-        entries = payload.get("entries")
-        if not isinstance(entries, dict) or payload.get("checksum") != _checksum(entries):
-            return {}
-        return {
-            key: value
-            for key, value in entries.items()
-            if isinstance(value, list)
-            and len(value) == 10
-            and (value[9] is None or isinstance(value[9], int))
-            and (value[8] is None or isinstance(value[8], str))
-            and isinstance(value[0], int)
-            and isinstance(value[1], int)
-            and isinstance(value[2], dict)
-            and isinstance(value[3], int)
-            and (value[4] is None or isinstance(value[4], str))
-            and isinstance(value[5], bool)
-            and isinstance(value[6], str)
-            and isinstance(value[7], int)
-        }
-
     def _save_if_due(self) -> None:
-        if self._cache_path is None or not self._save or not self._saved_dirty:
+        if self._store is None or not self._save or not (self._unsaved or self._removed):
             return
         if self._saved_at is not None and time.monotonic() - self._saved_at < _SAVE_INTERVAL_SEC:
             return
-        self._saved_dirty = False
         self._saved_at = time.monotonic()
-        try:
-            self._cache_path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(
-                self._cache_path,
-                json.dumps(
-                    {"version": _CACHE_VERSION, "entries": self._saved, "checksum": _checksum(self._saved)},
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ),
-            )
-        except OSError:
-            self._saved_dirty = True
+        if self._store.save(self._unsaved, self._removed):
+            self._unsaved = {}
+            self._removed = set()
 
     def _index_path(
         self,
@@ -435,15 +457,7 @@ class EntryIndex:
     ) -> tuple[str, _CacheEntry, IndexedEntry | None] | None:
         state = "unknown"
         try:
-            file_stat = os.lstat(path)
-            if stat.S_ISLNK(file_stat.st_mode):
-                file_stat = path.stat()
-                real_path = str(path.resolve())
-            else:
-                directory, name = os.path.split(os.fspath(path))
-                if directory not in real_directories:
-                    real_directories[directory] = os.path.realpath(directory)
-                real_path = os.path.join(real_directories[directory], name)
+            file_stat, real_path = _file_info(path, real_directories)
         except FileNotFoundError:
             return None
         except OSError:
@@ -453,18 +467,22 @@ class EntryIndex:
         stamp = file_stat.st_mtime_ns, file_stat.st_size, file_stat.st_ctime_ns
         reusable = cached is not None and cached.trusted and (cached.mtime_ns, cached.size, cached.ctime_ns) == stamp
         saved = self._saved.get(real_path)
-        if saved is not None and ((saved[5] and self._cli_paths is None) or (saved[0], saved[1], saved[7]) != stamp):
+        if saved is not None and (
+            (saved.frontmatter_broken and self._cli_paths is None) or (saved.mtime_ns, saved.size, saved.ctime_ns) != stamp
+        ):
             saved = None
         text = None
         digest = None
-        change_ns = _change_ns(path, file_stat) if self._cli_paths is not None else None
-        if (
-            self._cli_paths is not None
-            and saved is not None
-            and (saved[8] is None or change_ns is None or saved[9] != change_ns)
-        ):
-            saved = None
-        if self._verify_content or not reusable and saved is None:
+        needs_change = self._use_saved_text or (not reusable and saved is None)
+        change_ns = _change_ns(path, file_stat) if self._store is not None and needs_change else None
+        verify = self._use_saved_text and (
+            saved is None or change_ns is None or saved.change_ns != change_ns or not saved.has_text
+        )
+        if verify:
+            reusable = False
+            if self._cli_paths is not None:
+                saved = None
+        if not reusable and (saved is None or verify):
             try:
                 text = path.read_text(encoding="utf-8")
             except FileNotFoundError:
@@ -483,27 +501,26 @@ class EntryIndex:
                 warnings.append(_warning(path, state, "ファイルを読み取れません", _unreadable_next_action(path)))
                 return None
             digest = hashlib.sha256(text.encode()).hexdigest()
-        reused = reusable and (digest is None or cached is not None and cached.digest == digest)
-        if not reused and saved is not None and (digest is None or saved[6] == digest):
+        if not reusable and saved is not None and (digest is None or saved.digest == digest):
             cached = _CacheEntry(
                 mtime_ns=file_stat.st_mtime_ns,
                 size=file_stat.st_size,
                 parsed=_ParsedFile(
                     os.fspath(path),
                     (file_stat.st_mtime_ns, file_stat.st_size),
-                    metadata=saved[2],
-                    body_offset=saved[3],
-                    kind=saved[4],
-                    frontmatter_broken=saved[5],
+                    metadata=saved.metadata,
+                    body_offset=saved.body_offset,
+                    kind=saved.kind,
+                    frontmatter_broken=saved.frontmatter_broken,
                     text=text,
-                    compressed=saved[8] if self._cli_paths is not None else None,
+                    compressed=self._saved_texts.get(real_path),
                 ),
                 trusted=True,
                 updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
-                digest=saved[6],
+                digest=saved.digest,
                 ctime_ns=file_stat.st_ctime_ns,
             )
-        elif not reused:
+        elif not reusable:
             assert text is not None and digest is not None
             parsed_frontmatter = frontmatter.parse_frontmatter(text)
             metadata = parsed_frontmatter[0] if parsed_frontmatter is not None else {}
@@ -528,6 +545,8 @@ class EntryIndex:
                 ctime_ns=file_stat.st_ctime_ns,
             )
 
+        if text is not None:
+            assert cached is not None and digest is not None
             try:
                 current_stat = path.stat()
             except FileNotFoundError:
@@ -541,23 +560,25 @@ class EntryIndex:
                 warnings.append(_warning(path, state, "読み取り中にWIが更新されました", "一覧を再読み込みする"))
                 pending.add(path)
                 return None
-            if cached.trusted and self._cache_path is not None and _json_round_trips(metadata):
-                compressed = None
-                if change_ns is not None and file_times.settled(change_ns, read_started_ns=scan_started_ns):
-                    compressed = base64.b64encode(zlib.compress(text.encode(), 1)).decode("ascii")
-                self._saved[real_path] = [
-                    file_stat.st_mtime_ns,
-                    file_stat.st_size,
-                    metadata,
-                    parsed.body_offset,
-                    kind,
-                    parsed.frontmatter_broken,
-                    digest,
-                    file_stat.st_ctime_ns,
-                    compressed,
-                    change_ns,
-                ]
-                self._saved_dirty = True
+            parsed = cached.parsed
+            metadata = parsed.metadata
+            if cached.trusted and self._save and self._store is not None and _json_round_trips(metadata):
+                has_text = change_ns is not None and file_times.settled(change_ns, read_started_ns=scan_started_ns)
+                entry = entry_store.SavedEntry(
+                    mtime_ns=file_stat.st_mtime_ns,
+                    size=file_stat.st_size,
+                    metadata=metadata,
+                    body_offset=parsed.body_offset,
+                    kind=parsed.kind,
+                    frontmatter_broken=parsed.frontmatter_broken,
+                    digest=digest,
+                    ctime_ns=file_stat.st_ctime_ns,
+                    change_ns=change_ns,
+                    has_text=has_text,
+                )
+                self._saved[real_path] = entry
+                self._unsaved[real_path] = entry, zlib.compress(text.encode(), 1) if has_text else None
+                self._removed.discard(real_path)
         assert cached is not None
         if not cached.trusted:
             pending.add(path)

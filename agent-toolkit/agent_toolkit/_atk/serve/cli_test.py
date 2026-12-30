@@ -143,8 +143,19 @@ async def test_manifest_declares_svg_icon(tmp_path: pathlib.Path) -> None:
     }
 
 
-@pytest.mark.parametrize("follow", [False, True])
-def test_serve_logs_reads_atk_serve_journal(monkeypatch: pytest.MonkeyPatch, follow: bool) -> None:
+@pytest.mark.parametrize(
+    ("follow", "since", "filters"),
+    [
+        (False, None, ["-n", "100"]),
+        (True, None, ["-n", "100", "-f"]),
+        (True, "today", ["--since", "today", "-f"]),
+        (False, "2026-12-19T00:00:00.123456Z", ["--since", "@1797638400.123456"]),
+        (True, "2026-12-18T18:59:59.9999991-05:00", ["--since", "@1797638400.000000", "-f"]),
+    ],
+)
+def test_serve_logs_reads_atk_serve_journal(
+    monkeypatch: pytest.MonkeyPatch, follow: bool, since: str | None, filters: list[str]
+) -> None:
     commands: list[list[str]] = []
 
     def run(command: list[str], **_kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
@@ -154,11 +165,12 @@ def test_serve_logs_reads_atk_serve_journal(monkeypatch: pytest.MonkeyPatch, fol
     monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(serve, "_journal_available", lambda: True)
 
-    assert serve.show_logs(follow=follow) == 7
+    assert serve.show_logs(follow=follow, since=since) == 7
     assert len(commands) == 1
     command = commands[0]
     assert command[:2] == ["journalctl", "--user"]
     assert "_SYSTEMD_USER_UNIT=atk-serve.service" in command
+    assert command[-len(filters) :] == filters
     assert ("-f" in command) is follow
 
 

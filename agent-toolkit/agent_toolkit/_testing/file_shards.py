@@ -34,7 +34,7 @@ def file_seconds(record: pathlib.Path, platform: str) -> dict[str, float]:
     """試験ファイルごとの所要の記録を読む。同じファイルでもWindowsでは所要の比が違うため、OS別に持つ。
     pyfltr: allow-comment(判断の理由)
     """
-    seconds = json.loads(record.read_text(encoding="utf-8")).get(platform, {}) if record.exists() else {}
+    seconds = json.loads(record.read_text(encoding="utf-8")).get(f"{platform}_files", {}) if record.exists() else {}
     if any(
         isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0
         for value in seconds.values()

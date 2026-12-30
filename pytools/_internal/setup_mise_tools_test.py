@@ -586,6 +586,9 @@ version = "7.0.2"
 backend = "npm:typescript"
 specifiers = ["latest"]
 
+[tools."npm:typescript".options]
+trust_policy_excludes = '["example@1"]'
+
 [[tools."npm:typescript"]]
 version = "6.0.3"
 backend = "npm:typescript"
@@ -617,6 +620,8 @@ specifiers = ["6"]
     held = lock.read_text(encoding="utf-8")
     tools = tomllib.loads(held)["tools"]
     assert [entry["version"] for name in ("node", "npm:typescript") for entry in tools[name]] == ["26.13.0", "7.0.1", "6.0.1"]
+    assert tools["npm:typescript"][0]["options"] == {"trust_policy_excludes": '["example@1"]'}
+    assert "options" not in tools["npm:typescript"][1]
     assert "sha256:11" not in held
     assert held.split("[[")[1] == shipped.split("[[")[1]
 

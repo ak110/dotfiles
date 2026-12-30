@@ -25,7 +25,7 @@
 なくなったファイルの行は消し、文が変わった行は見込みと過去の結果を確かめ直す。
 
 洗い出しでは、直近7日間の次の集計の`api_cost.known_usd_by_document`を使う。
-`agent-basics`と`agent-toolkit`のファイルを額の大きい順に読んで、候補を選ぶ。
+`agent-basics`・`agent-toolkit`・`.claude/skills/`のファイルを額の大きい順に読んで、候補を選ぶ。
 
 ```sh
 atk run-script wi-stage-costs -- period --since <開始> --until <終了>
@@ -61,6 +61,7 @@ atk run-script wi-stage-costs -- period --since <開始> --until <終了>
    使える課題が`scripts/review_eval_materials/session-behavior/harness/cases.tar.gz`にあれば、それを使う。
    課題が読ませる資料は、書庫の1つ上のディレクトリの`inputs.md`「指示の削減の試行」、必須の項目は`rubric.md`「指示の削減の試行」にある（ほかの課題は、両資料を課題名で検索する）。
    新しい課題は、同じ書庫を`<出力先>`へ展開してできる`<出力先>/cases/`に、`<課題>/prompt.md`（依頼文）と`<課題>/project/`（作業領域の初期状態）を置く。
+   `.claude/skills/`の文書を試す課題には、`<課題>/project-skills.txt`も置き、`.claude/skills/<名前>`を1行ずつ書く（書かないと、作業領域にそのスキルが入らない）。
    `trial.py`は`<出力先>/cases/`がない時だけ書庫を展開するため、先に展開しないと既存の課題を使えない。
    次の回も使えるよう、判断に使えた課題は、採用する変更で書庫へ足し、読ませる資料を`inputs.md`、必須の項目を`rubric.md`の同じ節へ書く。
    採点の基準と、1つでも満たさなければ不合格になる必須の項目を、試行の前に書く。

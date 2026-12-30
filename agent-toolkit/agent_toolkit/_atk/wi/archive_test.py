@@ -83,7 +83,7 @@ def test_readiness_from_index_and_files(tmp_path: Path, legacy: bool) -> None:
     assert readiness.calculate_readiness(notes, None, snapshot=readiness.snapshot_from_index(indexed)) == before
     assert readiness.calculate_readiness(notes, None) == before
     ledger.write_text("{", encoding="utf-8")
-    with pytest.raises(ActionableError, match="退避台帳"):
+    with pytest.raises(ActionableError, match="履歴へ移したWIの台帳"):
         readiness.calculate_readiness(notes, None)
     ledger.unlink()
     assert consumers()[0] is False
@@ -104,7 +104,7 @@ def test_history_lookup_and_range(tmp_path: Path) -> None:
     ledger.write_bytes(ledger.read_bytes().replace(commit.encode(), b"0" * 40))
     assert entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None) == expected
     ledger.write_bytes(ledger.read_bytes().replace(blob.encode(), b"0" * 40))
-    with pytest.raises(ActionableError, match="退避済み"):
+    with pytest.raises(ActionableError, match="履歴へ移したWIを読み取れません"):
         entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None)
 
 
@@ -219,7 +219,7 @@ def test_screen_lists_wi_archived_after_the_last_scan(tmp_path: Path) -> None:
         rows, warnings = operations.entries_with_warnings({"status": "adopted"})
         assert [row["filename"] for row in rows] == [_ID] and not warnings
         assert operations.target_repos("adopted") == [_REPO]
-        changed()
+        changed(())
 
 
 @pytest.mark.parametrize("state", ["adopted", "rejected"])
@@ -243,5 +243,5 @@ def test_staleness_history(tmp_path: Path, state: str, capsys: pytest.CaptureFix
     blob = git_repository.git_output(notes, "rev-parse", f"HEAD^:2026/04/{_ID}")
     ledger.write_bytes(ledger.read_bytes().replace(blob.encode(), b"0" * 40))
     listing._print_named_staleness(args, notes, [active.name])
-    with pytest.raises(ActionableError, match="退避済み"):
+    with pytest.raises(ActionableError, match="履歴へ移したWIを読み取れません"):
         listing._print_named_staleness(args, notes, names)

@@ -206,9 +206,62 @@ def test_defect_origin_is_asked_when_saving_starting_and_adopting(
     assert asked("start-processing", path.name)
     draft = tmp_path / "append.md"
     draft.write_text("## 追記\n\n補足\n", encoding="utf-8")
+    assert asked("edit", path.name, "--append", "--body-file", str(draft), "--dry-run")
     assert asked("edit", path.name, "--append", "--body-file", str(draft))
     assert asked("adopt", path.name, "--note", "直した")
     assert asked("return-to-inbox", path.name, "--state", "adopted") is False
     draft.write_text(f"## 追記: 原因\n\n{lines}", encoding="utf-8")
+    assert not asked("edit", path.name, "--append", "--body-file", str(draft), "--dry-run")
     assert not asked("edit", path.name, "--append", "--body-file", str(draft))
     assert not asked("start-processing", path.name)
+
+
+@pytest.mark.parametrize(("kind", "heading"), [("bug", "### 原因分析"), ("feature", "### 原因分析"), ("bug", "")])
+@pytest.mark.parametrize(
+    ("lines", "missing"),
+    [
+        ("", "持ち込んだAWI・見つかり方"),
+        ("- 持ち込んだAWI: 採用した変更の不備ではない", "見つかり方"),
+        ("- 見つかり方: 点検", "持ち込んだAWI"),
+        ("- 持ち込んだAWI: 採用した変更の不備ではない\n- 見つかり方: 点検", ""),
+    ],
+)
+def test_save_checks_each_problem(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+    heading: str,
+    lines: str,
+    missing: str,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    analysis = (
+        f"- 期待: 記入漏れを警告する。\n\n{heading}\n\n下の2件を調べた。\n\n#### 一覧\n\n- 期待: 件数が合う\n- 再発防止: 件数を検査する\n"
+        "- 持ち込んだAWI: 不明\n- 見つかり方: 点検\n\n#### 詳細\n\n- 期待: 内容が合う\n- 再発防止: 内容を検査する\n"
+        f"{lines}\n\n### 補足\n\n- 期待: 保存できる。\n"
+    )
+    body = f"{_AGENT_AWI_BODY}\n\n## 追記: 表示\n\n{analysis}"
+
+    def check() -> None:
+        error = capsys.readouterr().err
+        prefix = "不具合のAWIに記入がない: "
+        if missing:
+            assert prefix + missing in error
+        else:
+            assert prefix not in error
+
+    for dry_run in (True, False):
+        args = _cmd_add_args(tmp_path, f"---\nkind: {kind}\n---\n\n{body}", source="test", dry_run=dry_run)
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        check()
+    [path] = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    draft = tmp_path / "edit.md"
+    for action, content in [([], body + "\n補足\n"), (["--append"], "## 追記: 修正\n\n" + analysis)]:
+        draft.write_text(content, encoding="utf-8")
+        for options in (["--dry-run"], []):
+            with pytest.raises(SystemExit) as edited:
+                atk.main(["wi", "edit", path.name, "--body-file", str(draft), *action, *options], home=tmp_path)
+            assert edited.value.code == 0, capsys.readouterr().err
+            check()

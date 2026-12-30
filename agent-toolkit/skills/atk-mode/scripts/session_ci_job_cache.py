@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import atomic_file, state_paths
+from agent_toolkit._common import atomic_file, ci_cache, state_paths
 
 # 保存の形式か保存する内容を決める処理を変える時に上げ、前のバージョンの保存を使わずに取り直す。
 # session_ci_failure_evidenceの`_artifact_prefix`か`_case_nodes`を変える時も上げる。 pyfltr: allow-comment(連動先)
@@ -79,7 +79,7 @@ class JobCache:
     def read(self, url: str, commit: str) -> dict[str, Any] | None:
         try:
             path = self._path(url, commit)
-            with path.open("rb") as stream:
+            with ci_cache.in_use(), path.open("rb") as stream:
                 data = stream.read(_MAX_BYTES + 1)
             if len(data) <= _MAX_BYTES:
                 row = json.loads(data)
@@ -104,6 +104,7 @@ class JobCache:
             data = json.dumps({"version": _VERSION, "key": path.stem, "result": result}).encode()
             if len(data) > _MAX_BYTES:
                 return
-            atomic_file.atomic_write(path, data)
+            with ci_cache.in_use():
+                atomic_file.atomic_write(path, data)
         except OSError, ValueError:
             return

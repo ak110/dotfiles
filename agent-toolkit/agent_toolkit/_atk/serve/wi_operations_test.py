@@ -124,7 +124,7 @@ def test_web_and_cli_agree_on_readiness_from_one_index(
     assert before["wait-uwi.md"]["waiting_for_answer"] is True
     write_awi(tmp_path, "prerequisite.md", state="adopted")
     write_uwi(tmp_path, "question.md", state="adopted", answer="回答済み")
-    mark_changed()
+    mark_changed(())
     after = web_rows()
     compare(after)
     assert set(after) == {"completed-dependency.md", "plain.md", "wait-awi.md", "wait-uwi.md"}
@@ -425,7 +425,9 @@ def test_undecided_awi_is_added_from_the_web_and_moved_to_a_chosen_repository(tm
         operations.add(["尋ねる"], entry_type="uwi", target_repo=wi_constants.UNDECIDED_REPO, question_type="yes-no")
     before = operations.detail("inbox", name)["content"]
     changed = before.replace("type: awi\n", "type: awi\ntarget_commit: 0123\n")
-    assert operations.edit("inbox", name, changed, before)
+    assert operations.edit("inbox", name, changed.replace("type: awi", "type: awi\nsource: user"), before)
+    changed = operations.detail("inbox", name)["content"]
+    assert "source:" not in changed and "target_commit" in changed
     assert operations.change_settings("inbox", name, {"target_repo": "github.com/example/other"}, changed)
     after = operations.detail("inbox", name)
     assert after["target_repo"] == "github.com/example/other"

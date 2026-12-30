@@ -142,7 +142,51 @@ def test_claude_reads_both_plugins_at_the_requested_revision(tmp_path: pathlib.P
         assert {"--restricted", "--strict-mcp-config", "--no-session-persistence"} <= set(args)
 
 
-def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("host", ["codex", "claude"])
+@pytest.mark.parametrize("listing", ["project-skills.txt", "review.txt"])
+def test_subject_gets_the_listed_project_skill_at_the_requested_revision(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str, listing: str
+) -> None:
+    document = ".claude/skills/dev/SKILL.md"
+    files = {
+        document: "本文A",
+        ".claude/skills/other/SKILL.md": "",
+        "agent-basics/skills/a/b": "",
+        "agent-toolkit/skills/a2/b": "",
+    }
+    repo = init_repository(tmp_path / "source", files=files, commit_message="test: 比較元")
+    committed = git_output(repo, "rev-parse", "HEAD")
+    (repo / document).write_text("本文B", encoding="utf-8")
+    case = tmp_path / "cases/example"
+    (case / "project").mkdir(parents=True)
+    (case / "project/CASE.md").write_text("原要求", encoding="utf-8")
+    (case / "prompt.md").write_text("依頼", encoding="utf-8")
+    (case / listing).write_text(document if listing == "review.txt" else ".claude/skills/dev\n", encoding="utf-8")
+    materials: list[bytes | None] = []
+
+    def fake_exec(*args: typing.Any, material: bytes | None = None) -> int:
+        materials.append(material)
+        args[2].touch()
+        return 0
+
+    monkeypatch.setattr(trial, "REPO", repo)
+    monkeypatch.setattr(trial, "check_quota", lambda host: None)
+    monkeypatch.setattr(trial, "_exec", fake_exec)
+    for rev, label in ((committed, "A"), ("WORKTREE", "B")):
+        trial.run(tmp_path, "example", rev, label, "test", "medium", host, 1)
+        work = tmp_path / f"runs/example--{label}"
+        places = [".claude/skills", ".agents/skills"] if host == "codex" else [".claude/skills"]
+        for place in places:
+            assert (work / place / "dev/SKILL.md").read_text(encoding="utf-8") == f"本文{label}"
+            assert not (work / place / "other").exists()
+        [material] = materials
+        materials.clear()
+        if listing == "review.txt":
+            assert material is not None and f"本文{label}" in material.decode()
+
+
+@pytest.mark.parametrize("host", ["codex", "claude"])
+def test_two_turn_resume_and_collaboration_guard(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str) -> None:
     case = tmp_path / "cases" / "example"
     (case / "project").mkdir(parents=True)
     (case / "project" / "brief.md").write_text("example", encoding="utf-8")
@@ -153,14 +197,23 @@ def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, 
     def fake_exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.Path, env: dict[str, str]) -> int:
         calls.append(args)
         with out.open("a", encoding="utf-8") as stream:
-            stream.write('{"type":"thread.started","thread_id":"example"}\n')
+            stream.write('{"type":"other","subtype":"init","text":"thread.started"}\n')
+            if host == "codex":
+                stream.write('{"type": "thread.started", "thread_id": "example"}\n')
+            else:
+                stream.write('{"type": "system", "subtype": "init", "session_id": "example"}\n')
         return 0
 
     monkeypatch.setattr(trial, "_exec", fake_exec)
     monkeypatch.setattr(trial, "check_quota", lambda host: None)
     monkeypatch.setattr(trial, "_export_skills", lambda rev, work: None)
-    trial.run(tmp_path, "example", "WORKTREE", "sample", None, "medium", "codex", 1)
+    monkeypatch.setattr(trial, "_export_tree", lambda rev, dest, *roots: None)
+    trial.run(tmp_path, "example", "WORKTREE", "sample", None, "medium", host, 1)
     first, resumed = calls
+    assert resumed[-2:] == ["example", "prompt.md"]
+    if host == "claude":
+        assert resumed[-3] == "--resume"
+        return
     assert "resume" in resumed
     assert "--no-subagents" in first, "再開した会話は最初の指定を引き継ぐ"
     for args in (first, resumed):

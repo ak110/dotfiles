@@ -106,7 +106,7 @@ def test_normal_main_reports_failure_and_runs_successor(
     if failure_mode == "outcome":
         assert "対象設定の権限を直して" in captured.err
     if log_available:
-        assert str(log_path) in captured.err
+        assert (str(log_path) in captured.err) == (failure_mode == "exception")
         log_text = log_path.read_text(encoding="utf-8")
         assert reason in log_text
         assert "次の操作:" in log_text
@@ -305,3 +305,22 @@ def test_prune_only_if_minimal_uses_effective_mode(  # noqa: PLR0913 -- 保存mo
         arguments.append("--prune")
     post_apply.main(arguments, runner=lambda: pytest.fail("通常の更新工程へ到達した"))
     assert calls == ([explicit or saved] if expected else [])
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_outside_uv_prune_receives_publication_and_explicit_override(monkeypatch: pytest.MonkeyPatch, force: bool) -> None:
+    head = "a" * 40
+    monkeypatch.delenv("UPDATE_DOTFILES_PUBLISHED_HEAD", raising=False)
+    monkeypatch.delenv("UPDATE_DOTFILES_FORCE_PRUNE", raising=False)
+    calls = []
+
+    def record(**_kwargs: object) -> post_apply_outcome.PostApplyOutcome:
+        calls.append((os.environ.get("UPDATE_DOTFILES_PUBLISHED_HEAD"), os.environ.get("UPDATE_DOTFILES_FORCE_PRUNE")))
+        return post_apply_outcome.PostApplyOutcome()
+
+    monkeypatch.setattr(post_apply.prune_installation, "run", record)
+    args = ["--prune-only-if-minimal", "--published-head", head]
+    if force:
+        args.append("--prune")
+    post_apply.main(args, runner=lambda: pytest.fail("通常の更新工程へ到達した"))
+    assert calls == [(head, "1" if force else None)]

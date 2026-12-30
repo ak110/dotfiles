@@ -12,7 +12,7 @@ import sys
 from collections.abc import Iterator
 from typing import Any, Literal, TypedDict
 
-from agent_toolkit._common import json_lines, process_tree
+from agent_toolkit._common import ci_cache, json_lines, process_tree
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.state_paths import state_dir
 from check_function_hooks_types import MATCH_LABEL, _bundled_types, worktree_definitions
@@ -268,6 +268,7 @@ def _record(tree: str, command: str, environment: str, run_id: str) -> dict[str,
     return {"tree": tree, "command": command, "environment": environment, "run_id": run_id}
 
 
+@ci_cache.in_use()
 def verify(repo: pathlib.Path, head: str) -> None:
     repo = repo.resolve()
     tree = _tree(repo, head)

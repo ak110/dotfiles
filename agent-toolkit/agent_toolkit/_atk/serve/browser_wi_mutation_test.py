@@ -10,13 +10,8 @@ import pytest
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._testing.screen_order import counted_reads
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _BrowserHarness,
     _open_filters,
     _wait_connected,
@@ -28,6 +23,7 @@ from agent_toolkit._testing.serve_browser_transport import (
     lose_answers,
     routed_responses,
     server_started_long_ago,
+    wait_for_resend,
     wait_out_resends,
 )
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -126,14 +122,10 @@ async def test_low_height_saved_notice_and_controls_are_reachable(
     for width, height in [(320, 480), (320, 800), (1280, 900)]:
         await page.set_viewport_size({"width": width, "height": height})
         if height == 480:
-            await _assert_detail_notice_and_controls_reachable(
-                page, browser_harness.root / f"{operation}-320x480-notice-end.png"
-            )
+            await _assert_detail_notice_and_controls_reachable(page)
         else:
             assert await measure(page.locator("#detail-dialog"), "e => getComputedStyle(e).display") == "grid"
             assert await measure(page.locator("#detail-alert"), "e => getComputedStyle(e).position") == "sticky"
-        await page.locator("#detail-dialog").evaluate("e => { e.scrollTop = 0; }")
-        await page.screenshot(path=str(browser_harness.root / f"{operation}-{width}x{height}.png"))
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -629,7 +621,9 @@ async def _verify_detail_save_response_lost(
     alert = detail.locator("#detail-alert")
     result = page.locator("#detail-announcement" if operation == "answer" else "#operation-notice-message")
     done = "回答しました" if operation == "answer" else "保存しました"
-    if not resent:
+    if resent:
+        await wait_for_resend(sent)
+    else:
         await playwright.async_api.expect(detail.locator("#detail-status")).to_have_attribute("data-tone", "warning")
     if recovery == "watch-after":
         await _wait_for_asked_answer(harness, result, done)

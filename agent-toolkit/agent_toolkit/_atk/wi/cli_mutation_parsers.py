@@ -128,7 +128,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=(
             "UWIの形式。質問は--question-fileで渡す（省略時はchoice）。"
-            "post-approvalは完了報告（承認の2択が付く）、reportは回答を求めない通知で、どちらも--body-fileで渡す。"
+            "post-approvalは無承認操作の事後承認（2択）、reportは回答不要の完了報告・通知で、どちらも--body-fileで渡す。"
         ),
     )
     add.add_argument(
@@ -201,8 +201,8 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=(
             "投入元の作業かスキルの名前（例: add-awi-by-user）。"
-            "エージェントは必ず付け、当てはまるものがなければagentとする。"
-            "人が投入する時とrun-skillの報告では省く。"
+            "ユーザーの依頼でも起票した作業名を付ける。エージェントの未指定・human・user・agentは起動元、分からなければagentになる。"
+            "人の直接起票（humanも未設定に統一）とrun-skillの報告では省く。"
         ),
     )
     add.add_argument("--kind", choices=_wi_constants.WI_KINDS, help="AWIの分類。原稿のfrontmatterのkindと同じ。")

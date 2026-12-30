@@ -15,13 +15,7 @@ from agent_toolkit._atk.serve import auth
 from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_app,
-    _browser_fixture,
-    _hold_route,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_app, _hold_route, _serve
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -391,15 +385,13 @@ async def test_login_button_accepts_presses_only_after_scripts_load(
         await _register(card, "端末")
         await _require_login(page)
         await page.emulate_media(reduced_motion=motion)
-        started, release = asyncio.Event(), asyncio.Event()
-        await page.route("**/static/passkey.js", functools.partial(_hold_route, started=started, release=release))
-        await page.goto(f"http://localhost:{port}/", wait_until="commit")
-        await started.wait()
-        button = page.locator("#login-button")
-        await playwright.async_api.expect(button).to_have_css("opacity", "0.55")
-        waiting = await measured_box(button)
-        assert await button.evaluate("node => (node.focus(), document.activeElement !== node)")
-        release.set()
+        async with _hold_route(page, "**/static/passkey.js") as (started, _):
+            await page.goto(f"http://localhost:{port}/", wait_until="commit")
+            await started.wait()
+            button = page.locator("#login-button")
+            await playwright.async_api.expect(button).to_have_css("opacity", "0.55")
+            waiting = await measured_box(button)
+            assert await button.evaluate("node => (node.focus(), document.activeElement !== node)")
         await playwright.async_api.expect(button).to_be_focused()
         await playwright.async_api.expect(button).to_have_css("opacity", "1")
         assert await measured_box(button) == waiting

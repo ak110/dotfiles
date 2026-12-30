@@ -13,15 +13,11 @@ from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _BrowserHarness,
+    _hold_route,
     _pause_clock,
     _serve,
     _wait_connected,
@@ -170,55 +166,49 @@ async def test_failure_missed_on_another_screen_stays_near_its_button(screen_har
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failure_covered_by_another_notice_is_read_in_the_corner(browser_harness: _BrowserHarness, success: str) -> None:
     page = browser_harness.page
-    created = asyncio.Event()
-
-    async def create(route: playwright.async_api.Route) -> None:
-        await created.wait()
-        await route.continue_()
-
     await page.set_viewport_size({"width": 320, "height": 640})
     await page.goto(browser_harness.base_url + "/")
     await _wait_connected(page)
     await page.locator("#create-button").click()
     await page.locator("#create-content").fill("---\ntarget_repo: github.com/example/repo\n---\n\n合成の本文")
-    await page.route("**/api/entries", create)
-    async with page.expect_request("**/api/entries"):
-        await page.locator("#create-submit-button").click()
-    notice = page.locator("#operation-notice")
-    link = notice.get_by_role("link")
-    if success == "before":
-        created.set()
-        await _expect(link).to_have_count(1)
-    else:
-        await page.locator("#create-close-button").click()
-    held = _Held("POST", {"status": 400, "json": {"error": "合成の拒否。"}})
-    await page.route("**/api/settings", held)
-    await _show(page, "/settings")
-    await page.get_by_label("分類", exact=True).select_option(label="atk serve")
-    row = page.locator('[data-setting="serve_port"]')
-    await _open_setting(row)
-    await row.locator("input").first.fill("54003")
-    save, near = row.get_by_role("button", name="保存", exact=True), row.locator("[data-row-result]").first
-    await save.press("Enter")
-    try:
-        await held.started.wait()
-        # 拒否時に保存ボタンから入力へ戻ると通知を避けてスクロールする。応答前に入力へ戻し、拒否が通知の裏に出る位置へ送る。 pyfltr: allow-comment(判断の理由)
-        await row.locator("input").first.focus()
-        await save.evaluate("save => save.scrollIntoView({block: 'end'})")
-    finally:
-        held.release.set()
-    await _expect(near).to_contain_text("合成の拒否。")
-    failure = notice.locator(".ui-toast-item").filter(has_text="serve_port: 合成の拒否。")
-    if success == "after":
-        await near.evaluate("near => near.scrollIntoView({block: 'end'})")
-        await _expect(near).to_be_in_viewport(ratio=1)
-        await _expect(notice).to_be_hidden()
-        shown = await measured_box(near)
-        # 成功は、他の画面の先読みと一覧の読み直しの後に出る。 pyfltr: allow-comment(判断の理由)
-        async with page.expect_response(lambda response: "/api/entries?" in response.url):
+    async with _hold_route(page, "**/api/entries") as (_, created):
+        async with page.expect_request("**/api/entries"):
+            await page.locator("#create-submit-button").click()
+        notice = page.locator("#operation-notice")
+        link = notice.get_by_role("link")
+        if success == "before":
             created.set()
-        await _expect(link).to_have_count(1)
-        assert await measured_box(near) == shown
+            await _expect(link).to_have_count(1)
+        else:
+            await page.locator("#create-close-button").click()
+        held = _Held("POST", {"status": 400, "json": {"error": "合成の拒否。"}})
+        await page.route("**/api/settings", held)
+        await _show(page, "/settings")
+        await page.get_by_label("分類", exact=True).select_option(label="atk serve")
+        row = page.locator('[data-setting="serve_port"]')
+        await _open_setting(row)
+        await row.locator("input").first.fill("54003")
+        save, near = row.get_by_role("button", name="保存", exact=True), row.locator("[data-row-result]").first
+        await save.press("Enter")
+        try:
+            await held.started.wait()
+            # 拒否時に保存ボタンから入力へ戻ると通知を避けてスクロールする。応答前に入力へ戻し、拒否が通知の裏に出る位置へ送る。 pyfltr: allow-comment(判断の理由)
+            await row.locator("input").first.focus()
+            await save.evaluate("save => save.scrollIntoView({block: 'end'})")
+        finally:
+            held.release.set()
+        await _expect(near).to_contain_text("合成の拒否。")
+        failure = notice.locator(".ui-toast-item").filter(has_text="serve_port: 合成の拒否。")
+        if success == "after":
+            await near.evaluate("near => near.scrollIntoView({block: 'end'})")
+            await _expect(near).to_be_in_viewport(ratio=1)
+            await _expect(notice).to_be_hidden()
+            shown = await measured_box(near)
+            # 成功は、他の画面の先読みと一覧の読み直しの後に出る。 pyfltr: allow-comment(判断の理由)
+            async with page.expect_response(lambda response: "/api/entries?" in response.url):
+                created.set()
+            await _expect(link).to_have_count(1)
+            assert await measured_box(near) == shown
     await _expect(failure).to_be_in_viewport(ratio=1)
     covered = await measured_box(near)
     if success == "before":

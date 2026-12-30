@@ -35,7 +35,9 @@ skills:
 `発話`は、次のどれかの形で届く。
 
 - `UWI <ファイル名>`: `atk wi show <ファイル名> --pull`で、スレッドの全文と添付を読む。
-  `source: glatasks`なら、次の「手順」でなく「GLATasksの方針を確かめるUWI」に従う。
+  `source: glatasks`の質問型なら、次の「手順」でなく「GLATasksの方針を確かめるUWI」に従う。
+  同じ出所の報告型への訂正は通常の手順で返事をする。
+  `agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」で反映先を確かめる。
 - `伝言 msg-<名前>`: private-notesの`process-loop/messages/<名前>.json`の`text`が発話の原文、`note`は送り手の注記である。
 - `WI <ファイル名>`: ユーザーが直接書いた本文と`## ユーザーコメント`を対象とする。
   調査と起票の範囲は作業の完了を待たずに答える問い・是正・提案に限定し、そのWIには着手せず実装はレーン担当に任せるが、返事が必要な時は元の発話の全項目を引用・「発話の理解」・最後の返事で扱う（別担当へ任せた項目の処置や進み具合も区別して示す）。
@@ -96,10 +98,7 @@ skills:
    是正への返事は`agent-basics:bugfix/SKILL.md`「記録」に従い、判断や操作に関わる未解決の問題も示す。
    内部の仕組みの名前・WIのファイル名・設定のキーは、ユーザーが使うものだけを、何を指すかを添えて書き、判断に要らない数値は省く。
 7. 最後の返事（および聞き直し）は、投稿の前に`uwi-question-review`に確かめさせる。
-   手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」に従い、`reader-fit-review`は重ねて呼ばない。
-   `rewrite`なら直して同じ担当へ再判定を頼む。
-   `ask_user`（「出してよい」）を得てから、`--review-session <session_id>`（聞き直しはfrontmatterの`question_review`または`--review-session`）を添えて投稿する。
-   担当を起動できない時は`--review-unavailable-reason <理由>`を添えて投稿する。
+   起動から判定後の処置、起動できない時の投稿まで`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」に従い、`reader-fit-review`は重ねて呼ばない。
 8. 投稿の直前に`atk wi show <UWI> --pull`でスレッドを読み直し、増えた投稿にも答える。
    新しい投稿に調査が要る時や、投稿以外でも「画面だけで伝わる説明」に従い調べ直す時は、手順4へ戻る。
    調べ直した時か本文を変えた時は、手順7の再判定を受けてから投稿する。
@@ -145,6 +144,6 @@ UWIでのユーザーの投稿には、`## 発話の理解`の見出しと項目
 
 ```text
 状態: completed
-結果: <返事を書いたUWI、直す作業を残したWI、回答を待っていて進められるようになったWI。GLATasksのUWIでは調べた結果と添付名>
-根拠: <調査の結論を確かめた記録と、要求の全文の添付の所在>
+結果: <返事を書いたUWI、直す作業を残したWI、回答を待っていて進められるようになったWI。GLATasksの質問型UWIでは調べた結果と添付名>
+根拠: <調査の結論を確かめた記録。要求の全文を添付した時はその所在>
 ```

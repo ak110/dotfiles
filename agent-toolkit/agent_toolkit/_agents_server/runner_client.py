@@ -191,6 +191,12 @@ async def start(
     await asyncio.to_thread(_require_credentials_of, parent or place.orchestrator, caller, withheld)
     display_parent = runtime_environment.environment().get(allocation_trigger.DISPLAY_PARENT_ENV)
     payload["environment"].pop(allocation_trigger.DISPLAY_PARENT_ENV, None)
+    if startup_document is not None:
+        role = startup_document.name.removesuffix(".subagent.md")
+        if role == "exec" and (startup_inputs or {}).get("担当種別") == "レーン担当":
+            payload["environment"][delegated_session.WI_SOURCE_ENV] = "process-wi"
+        elif role in ("user-reply", "process-loop-audit", "publication"):
+            payload["environment"][delegated_session.WI_SOURCE_ENV] = role
     if display_parent and parent is None:
         payload["display_parent_id"] = display_parent
     if place.orchestrator is not None:
@@ -854,6 +860,13 @@ async def call(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
     agent_id = arguments["session_id"]
     if tool in {"kill", "stop"}:
         environment = runtime_environment.environment()
+        if tool == "kill" and agent_id == environment.get(agents_db.AGENT_ENV):
+            raise ActionableError(
+                Check.MISTAKE.explain(f"渡したIDは、このコマンドを実行した担当自身である: {agent_id}"),
+                next_action="中断していない。止めたい担当の`session_id`は、起動した時の応答か、"
+                "`atk agents list`で`label`が一致する担当の`session_id`で確かめる"
+                "（一覧は全員分が1行のJSONなので、`grep`では1人に絞れない）",
+            )
         checked = {**arguments, "stop": tool == "stop" or arguments.get("stop")}
         await asyncio.to_thread(managed_interrupt.check_agent, checked, environment)
     match tool:

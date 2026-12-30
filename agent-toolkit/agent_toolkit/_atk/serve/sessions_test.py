@@ -586,3 +586,54 @@ def test_delegate_view_contains_only_request_and_last_assistant():
         (1, "委譲元の依頼"),
         (4, "最終の発話"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_connected_remote_list_reuses_only_unchanged_successes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, calls = _runner_returning({"ok": True, "entries": []})
+    context = _context(tmp_path, remote_hosts=["away"], ssh_runner=runner)
+    client, _ = _connected_client(context, "away")
+    client.watching = True
+    requests = []
+
+    async def request(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        requests.append(op)
+        if len(requests) == 5:
+            raise TimeoutError
+        return {"ok": True, "entries": [{"path": f"/r/{len(requests)}.jsonl"}]}
+
+    monkeypatch.setattr(client, "request", request)
+
+    async def listed(number: int) -> None:
+        entries, warnings = await sessions.list_sessions(context)
+        assert not warnings
+        assert [entry.path for entry in entries] == [f"/r/{number}.jsonl"]
+        assert requests == ["list"] * number
+
+    await listed(1)
+    await sessions.deliver_refresh(context.state)
+    await listed(1)
+    for number, kind in enumerate(("refresh", "record", "ready"), start=2):
+        stream = asyncio.StreamReader()
+        stream.feed_data(
+            json.dumps({"type": kind, "engine": "claude", "path": "/r/a.jsonl", "watching": True}).encode() + b"\n"
+        )
+        stream.feed_eof()
+        await client._read_events(stream)
+        await listed(number)
+        await listed(number)
+    context.state.remote_lists["away"].received_at -= sessions_models.LOCAL_LIST_REUSE_SEC
+    _, warnings = await sessions.list_sessions(context)
+    assert [warning["host"] for warning in warnings] == ["away"]
+    await listed(6)
+    stream = asyncio.StreamReader()
+    stream.feed_data(b'{"type":"ready","watching":false}\n')
+    stream.feed_eof()
+    await client._read_events(stream)
+    await listed(7)
+    await listed(8)
+    client._connected = False
+    assert await sessions.list_sessions(context) == ([], [])
+    assert len(calls) == 1

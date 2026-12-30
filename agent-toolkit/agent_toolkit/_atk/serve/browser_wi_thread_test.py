@@ -5,16 +5,8 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.wi import uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
-    _at_viewport,
-    _browser_fixture,
-    _BrowserHarness,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _BrowserHarness
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, append_agent_post
 
 pytestmark = [

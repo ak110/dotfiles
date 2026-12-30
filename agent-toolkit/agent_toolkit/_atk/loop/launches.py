@@ -12,7 +12,7 @@ from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_toolkit._atk.loop import children
-from agent_toolkit._common import agents_db, agents_replies
+from agent_toolkit._common import agents_db, agents_replies, delegated_session
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 if TYPE_CHECKING:
@@ -54,12 +54,18 @@ def ensure(
     replaced = replaces()
     path = directory / f"start-{rid}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"request_id": rid, "arguments": arguments(replaced)}, ensure_ascii=False), encoding="utf-8")
+    launch = arguments(replaced)
+    variables = {} if replaced is None else {agents_db.REPLACES_ENV: replaced}
+    if launch.get("step") == "orchestrate":
+        variables[delegated_session.WI_SOURCE_ENV] = "process-loop"
+    elif key.startswith("merge-queue-"):
+        variables[delegated_session.WI_SOURCE_ENV] = "merge-queue"
+    path.write_text(json.dumps({"request_id": rid, "arguments": launch}, ensure_ascii=False), encoding="utf-8")
     submitted = children.atk(
         ["agents", "start-submit", "--arguments-file", str(path)],
         session_id=supervisor_id,
         timeout=_SUBMIT_SECONDS,
-        variables=None if replaced is None else {agents_db.REPLACES_ENV: replaced},
+        variables=variables or None,
     )
     if (known := _read(rid)) is not None:
         return known

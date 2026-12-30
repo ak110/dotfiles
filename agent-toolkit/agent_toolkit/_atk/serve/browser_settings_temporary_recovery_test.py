@@ -8,26 +8,20 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_recovery_test import _READ_AGAIN
-from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
-    _observe_settings_reads,
+from agent_toolkit._atk.serve.browser_settings_test import (
     _open_setting,
     _temporary_host,
-    _wait_settings_read,
     add_temporary,
 )
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing import serve_layout_guard
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
+    _hold_route,
     assert_screen_layout,
     expect_saved,
-    press_when_ready,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses, wait_out_resends
 
@@ -684,29 +678,18 @@ async def test_deadline_conflict_keeps_external_changes_until_explicit_save(
 async def test_cancel_follows_only_own_successful_values_and_deadline(screen_harness: _ScreenHarness) -> None:
     host = ""
     page = screen_harness.page
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        if route.request.method == "POST" and not started.is_set():
-            started.set()
-            await release.wait()
-        await route.continue_()
-
-    await page.route("**/api/settings**", hold)
-    await page.goto(screen_harness.base_url + "/settings?group=temporary")
-    item = page.locator(f'[data-temporary-host="{host}"]')
-    await _open_setting(item)
-    first, second = "codex_payg_weekly_budget_usd", "claude_payg_weekly_budget_usd"
-    for key in (first, second):
-        await add_temporary(item, key)
-        await item.get_by_label(key, exact=True).fill("5.0")
-    await item.get_by_label("until", exact=True).fill("2099-01-02T03:04")
-    try:
+    async with _hold_route(page, "**/api/settings**", method="POST", first_only=True) as (started, _):
+        await page.goto(screen_harness.base_url + "/settings?group=temporary")
+        item = page.locator(f'[data-temporary-host="{host}"]')
+        await _open_setting(item)
+        first, second = "codex_payg_weekly_budget_usd", "claude_payg_weekly_budget_usd"
+        for key in (first, second):
+            await add_temporary(item, key)
+            await item.get_by_label(key, exact=True).fill("5.0")
+        await item.get_by_label("until", exact=True).fill("2099-01-02T03:04")
         await item.get_by_role("button", name="一時指定を保存").click()
         await started.wait()
         await item.get_by_role("button", name=f"{first}の取消").press("Enter")
-    finally:
-        release.set()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text(f"{first}を解除しました。")
     await playwright.async_api.expect(item.get_by_role("alert")).to_have_count(0)
     assert config_usage.temporary_settings() == {second: "5"}

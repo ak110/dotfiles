@@ -39,11 +39,10 @@ WI_HELP: dict[str, dict[str, str]] = {
         ),
         "epilog": (
             "実行例:\n\n"
-            "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --dry-run\n"
-            "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --target-repo=<対象の作業ツリー>\n"
-            "  atk wi add --type=uwi --from-wi <元のWI名かnone> --question-file=<質問のJSONの絶対パス> --source=<スキル名>\n"
-            "  atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=post-approval --body-file=<報告の原稿の絶対パス。"
-            "1行目が表題になる> --source=<スキル名>\n\n"
+            "  atk wi add --from-wi none --body-file=<原稿の絶対パス> --source=<投入元の作業かスキル。なければagent> --dry-run\n"
+            "  atk wi add --from-wi <元のWI名かnone> --body-file=<原稿の絶対パス> --source=<投入元の作業かスキル。なければagent> --target-repo=<対象の作業ツリー>\n"
+            "  atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=report --notice=change --body-file=<原稿> --source=<投入元の作業かスキル。なければagent> --target-repo=<対象の作業ツリー>\n"
+            "  atk wi add --type=uwi --from-wi <元のWI名かnone> --question-file=<質問のJSONの絶対パス> --source=<投入元の作業かスキル。なければagent>\n\n"
             "質問のJSONの例:\n\n"
             '  {"question": "<問い>", "choices": [{"label": "<案1>", "description": "<選んだ結果>"}, {"label": "<案2>", "description": "<選んだ結果>"}], "body": "<判断に要る背景・理由・確かめる手順。'
             '省略可>"}'
@@ -116,6 +115,8 @@ WI_HELP: dict[str, dict[str, str]] = {
         "epilog": (
             "実行例:\n\n"
             "  atk wi list\n"
+            "  atk wi list --summary-only --target-repo=<対象の作業ツリー>\n"
+            "  atk wi list --state=processable --merge-branch=yes --jsonl --target-repo=<対象の作業ツリー>\n"
             "  atk wi list --state=processing --target-repo=<対象の作業ツリー> --skip-pull\n"
             "  atk wi list --state=all --target-repo=all --created-since=2026-12-14 --summary-only\n"
             "  atk wi list --state=adopted --count --closed-since=2026-12-14T00:00:00+09:00 --closed-until=2026-12-15T00:00:00+09:00\n"
@@ -132,7 +133,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "--summary-onlyは本文の代わりにAWIの表題またはUWIの質問の先頭行を、--metaは本文を除いてfrontmatterの項目だけを表示する。\n"
             "添付がある項目は見出しの末尾に` attachments=<件数>`を付け、本文の後に`#### 添付一覧（showが付けた本文外の情報）`と`添付: <名前> (<絶対パス>)`の行を件数だけ表示する。\n"
             "経緯がある場合は末尾に件数を表示する。"
-            "経緯も読むには--historyを指定する。\n"
+            "全項目と経緯を両方読むときは、--fullと--historyを別々に実行する。\n"
             "`atk wi add --batch`には--fullか--allを指定し、--historyを付けずに取得した出力を渡す。"
             "添付一覧と経緯の件数は取り込まない。\n"
             "添付は自動で移らない。"

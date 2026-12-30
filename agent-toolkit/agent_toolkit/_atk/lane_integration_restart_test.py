@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_judgment, lane_treatments
+from agent_toolkit._atk import lane_judgment, lane_records, lane_treatments
 from agent_toolkit._atk.wi import background_sync, partial_record
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup, _skip_adoption, _verify_with
@@ -279,3 +279,51 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
 
     assert code == 0 and result["phase"] == "finalized", stderr
     assert [row["treatment"] for row in result["input"]["wis"]] == ["done"]
+
+
+@pytest.mark.parametrize("registered", [False, True], ids=["wi-only", "wi-and-lane"])
+def test_recorded_partial_result_prevents_adoption_during_restart(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], registered: bool
+) -> None:
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
+    assign_wis(record, _WI, _OTHER)
+    tree = pathlib.Path(record["worktree"])
+    _commit(tree, "first", _WI)
+    head = _commit(tree, "partial", _OTHER)
+    notes = tmp_path / "notes"
+    entry = wi_entry_files.entry_path(notes, _OTHER, state="processing")
+    if registered:
+        _record_partial(notes, _OTHER, head)
+    else:
+        entry.write_bytes(wi_entry_files.entry_path(notes, _WI, state="processing").read_bytes())
+        _notes_with_remote(tmp_path)
+    key = f"partial-record:{_OTHER}"
+    save = lane_records.save
+
+    def interrupt(path: pathlib.Path, data: dict[str, Any]) -> None:
+        if key in data.get("integration", {}).get("completed", []):
+            raise RuntimeError(key)
+        save(path, data)
+
+    with monkeypatch.context() as patch:
+        args = _integration_args(record, repo, head, "--continue", _OTHER)
+        if registered:
+            patch.setattr(lane_treatments, "commands", lambda *_args: [[sys.executable, "-c", "raise SystemExit(1)"]])
+            code, _, err = _invoke(capsys, *args)
+            assert code == 2, err
+        else:
+            patch.setattr(lane_records, "save", interrupt)
+            with pytest.raises(RuntimeError, match=key):
+                _invoke(capsys, *args)
+    path = pathlib.Path(record["record_path"])
+    before = path.read_bytes()
+    stopped = json.loads(before)["integration"]
+    assert stopped["phase"] == "git-integrated" and (key in stopped["completed"]) is registered
+    saved = entry.read_text(encoding="utf-8")
+    assert head in partial_record.heads(saved)
+    successor = _commit(tree, "following", _OTHER)
+    code, _, err = _invoke(capsys, *_integration_args(record, repo, successor, "--adopt", _OTHER))
+    assert code == 2 and _OTHER in err and "扱いを変えられない" in err, err
+    assert entry.read_text(encoding="utf-8") == saved
+    assert path.read_bytes() == before and git_repository.git_output(repo, "rev-parse", "HEAD") == head

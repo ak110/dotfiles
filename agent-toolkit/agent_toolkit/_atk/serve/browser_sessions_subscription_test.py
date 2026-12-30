@@ -1,21 +1,12 @@
 import asyncio
-import functools
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
-    _hold_route,
-    _observe_screen_requests,
-    _wait_screen_requests_consumed,
-)
+from agent_toolkit._testing.serve_browser_support import _hold_route, _observe_screen_requests, _wait_screen_requests_consumed
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -26,8 +17,6 @@ pytestmark = [pytest.mark.browser]
 async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await _observe_screen_requests(page)
-    subscription_started = asyncio.Event()
-    subscription_release = asyncio.Event()
     first_started = asyncio.Event()
     first_release = asyncio.Event()
     second_started = asyncio.Event()
@@ -46,48 +35,40 @@ async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harn
             await second_release.wait()
         await route.fulfill(response=response)
 
-    await page.route(
-        "**/api/updates",
-        functools.partial(_hold_route, started=subscription_started, release=subscription_release),
-    )
     await page.route("**/api/sessions/list", held_list)
-    try:
-        await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
-        await first_started.wait()
-        subscription_release.set()
-        await page.wait_for_function("window.__screenRequests.subscribed.sessions > 0")
-        first_release.set()
-        await second_started.wait()
-        await page.locator("#sessions .session-item").last.click()
-        await page.locator("#detail .event").first.wait_for(state="visible")
-        # 費用が後から届くと行が折り返し、読んでいる位置を保つために送り位置も変わる。 pyfltr: allow-comment(判断の理由)
-        await playwright.async_api.expect(page.locator("#detail-usage")).not_to_contain_text("算出中")
-        selected_url = page.url
+    async with _hold_route(page, "**/api/updates") as (_, subscription_release):
+        try:
+            await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
+            await first_started.wait()
+            subscription_release.set()
+            await page.wait_for_function("window.__screenRequests.subscribed.sessions > 0")
+            first_release.set()
+            await second_started.wait()
+            await page.locator("#sessions .session-item").last.click()
+            await page.locator("#detail .event").first.wait_for(state="visible")
+            # 費用が後から届くと行が折り返し、読んでいる位置を保つために送り位置も変わる。 pyfltr: allow-comment(判断の理由)
+            await playwright.async_api.expect(page.locator("#detail-usage")).not_to_contain_text("算出中")
+            selected_url = page.url
 
-        await page.add_style_tag(content="#detail .event { min-height: 1000px; }")
-        main = page.locator("#screen-sessions main")
-        await main.evaluate("element => { element.scrollTop = 240; }")
-        assert await measure(main, "element => element.scrollTop") == 240
-        second_release.set()
-        await page.wait_for_function("window.__screenRequests.pending === 0")
-        await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        assert page.url == selected_url
-        assert await measure(main, "element => element.scrollTop") == 240
-    finally:
-        subscription_release.set()
-        first_release.set()
-        second_release.set()
+            await page.add_style_tag(content="#detail .event { min-height: 1000px; }")
+            main = page.locator("#screen-sessions main")
+            await main.evaluate("element => { element.scrollTop = 240; }")
+            assert await measure(main, "element => element.scrollTop") == 240
+            second_release.set()
+            await page.wait_for_function("window.__screenRequests.pending === 0")
+            await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            assert page.url == selected_url
+            assert await measure(main, "element => element.scrollTop") == 240
+        finally:
+            first_release.set()
+            second_release.set()
 
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_late_subscription_resynchronizes_the_initial_session_list(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    started = asyncio.Event()
-    release = asyncio.Event()
-    hold_subscription = functools.partial(_hold_route, started=started, release=release)
-    await page.route("**/api/updates", hold_subscription)
-    try:
+    async with _hold_route(page, "**/api/updates") as (started, release):
         async with page.expect_response("**/api/sessions/list") as initial:
             await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         payload = await (await initial.value).json()
@@ -103,8 +84,6 @@ async def test_late_subscription_resynchronizes_the_initial_session_list(screen_
         await page.route("**/api/sessions/list", updated_list)
         release.set()
         await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(3)
-    finally:
-        release.set()
 
 
 @pytest.mark.asyncio(loop_scope="session")

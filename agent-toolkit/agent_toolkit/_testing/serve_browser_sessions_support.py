@@ -8,7 +8,6 @@ from typing import Any
 
 import playwright.async_api
 import pytest
-import pytest_asyncio
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
@@ -83,8 +82,8 @@ async def _remote_sessions_runner(host: str, op: str, _args: list[str]) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
-@pytest_asyncio.fixture(loop_scope="session", name="remote_sessions_harness")
-async def _remote_sessions_harness_fixture(
+@contextlib.asynccontextmanager
+async def open_remote_sessions_harness(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     browser: playwright.async_api.Browser,

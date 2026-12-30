@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from check_rejection import Check
+from ci_scope import requires_impact_record as requires_impact_record
 
 _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
@@ -191,21 +192,6 @@ def needs_review_static(repo_root: pathlib.Path, head: str) -> bool:
     return not any(
         base != head and _is_ancestor(repo_root, base, head) and any(_is_ancestor(repo_root, base, ref) for ref in refs)
         for base in matching_review_static_bases(repo_root, head)
-    )
-
-
-_SCREEN_ASSETS = "agent-toolkit/agent_toolkit/_atk/serve/static/"
-"""画面のJavaScriptとCSSだけの変更をCIに通さないと、当たる画面の試験を統合時の検証がホストで動かす。
-pyfltr: allow-comment(判断の理由)
-"""
-
-
-def requires_impact_record(relative_paths: list[str]) -> bool:
-    return any(
-        path.endswith(".py")
-        or (path.startswith("agent-toolkit/skills/delegate/roles/") and path.endswith(".subagent.md"))
-        or path.startswith(_SCREEN_ASSETS)
-        for path in relative_paths
     )
 
 

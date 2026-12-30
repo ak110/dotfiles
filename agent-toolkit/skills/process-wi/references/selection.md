@@ -27,7 +27,7 @@
 - レーンの外で返事やAWIへの回答の反映を任せるUWIと、`公開後の確認`やコードを変えない`high`のAWIには、担当を起動する直前に自分で`atk wi start-processing <WI>...`を実行し、着手に成功したWIだけに担当を起こす（別の場所も同じ候補を見ているため）。
   UWIは着手後に`atk wi show <WI>`で最新の投稿と添付を読み直し、聞き直しへの回答待ちなら起動せず、下の手順で戻す。
   「発話の理解」だけを投稿して止まった担当の仕事は次の担当に引き継ぐ。
-  `source: glatasks`で要求の全文が添付済みなら、返事の担当を起こさず調査結果と添付名をレーン担当へ渡す。
+  `source: glatasks`の質問型で要求の全文が添付済みなら、返事の担当を起こさず調査結果と添付名をレーン担当へ渡す。
   起動した担当は`atk wi start-processing`で所有を引き継ぐ。
   - 1件でも先に着手されていると、全件が断られるので、候補を取り直し、残ったWIで着手し直す。
   - UWIが回答待ちの時と担当の起動を断られた時は、`atk wi return-to-inbox <WI>...`で戻す。
@@ -55,7 +55,7 @@
 2. 話ごとに分け、行き先を`atk config repos list`から決める。
    決めきれなければ、一番近いリポジトリにする。
 3. 行き先に同じ話の未着手のAWIがあれば`atk wi edit <既存のWI> --append --from-wi <元のAWI> --body-file <追記>`で`## 追記: <主題>`として足す。
-   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user --from-wi <元のAWI> --body-file <原稿>`で足す。
+   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=process-wi --from-wi <元のAWI> --body-file <原稿>`で足す。
 4. 足した先には、担当する話、元のAWIのファイル名、「## 行き先の判断」（理由）、元の本文の全文（「## ユーザー発言の逐語引用」）を書く。
    `confirm_plan`と添付は全部の先へ、`priority`は関わる先だけへ引き継ぐ（足すAWIでは`--confirm-plan`と原稿と同じディレクトリの添付、まとめた先では`atk wi attach`と`atk wi edit <WI> --body-file <原稿>`で付ける）。
 5. 元のAWIは、本文を変えずに、先頭へ題名、末尾へ「## 行き先の判断」（リポジトリと理由、担当する話、ほかの話の置き場所）を足し、frontmatterに`target_repo`を書いて`atk wi edit <WI> --body-file <原稿>`で保存する。
@@ -66,6 +66,7 @@
 
 - マージ用AWIは、公開へ進めない場所（`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」）と、マージキューを使うリポジトリでは選ばない。
   ほかでは、同じ`merge_branch`の全件を1人の担当に任せ、`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」で取り込む。
+  候補の`merge_branch`を見て、取り込み待ちだけを探す時は`agent-toolkit:manage-wi/SKILL.md`「主な手順」の「一覧」を使う。
 - ほかのAWIは、`low`も含めて1レーンに8〜12件をまとめる（1〜2件のレーンは、1件あたりの使用量が約5倍だった）。
   未割当が8件に満たない間は、稼働中のレーンへ足す。
   足せるレーンがなければ、枠が空いていれば新しいレーンで始め、埋まっていれば待つ。

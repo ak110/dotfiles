@@ -11,11 +11,12 @@ import typing
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.managed_temp.removal import remove_directory, remove_tree
-from agent_toolkit._common import file_lock, json_file
+from agent_toolkit._common import file_lock, json_file, unused_locks
 
 _OLD_SCHEDULE_NAME = ".sweep/schedule"
 _LEGACY_REGISTRY_SUFFIX = ".json"
 _UNUSED_STATE_NAMES = ("wi-policies-v1", "wi-policies-v2", "wi-policies-v3", "wi-policies-v4", "wi-policies-v5", "wi-submit")
+_UNUSED_STATE_FILES = ("serve/wi-entry-index.json", "process-loop/supervisor/wi-entry-index.json")
 _LEGACY_CLEANUP_LOCK_SUFFIX = ".json.cleanup.lock"
 
 
@@ -54,14 +55,14 @@ def _try_lock(path: pathlib.Path) -> typing.Generator[bool]:
             yield False
             return
         try:
-            yield True
+            yield file_lock.still_at(handle, path)
         finally:
             file_lock.release_lock(handle)
 
 
 def _unlink_released_lock(path: pathlib.Path) -> None:
     with contextlib.suppress(PermissionError):
-        path.unlink(missing_ok=True)
+        unused_locks.remove_if_unused(path, unused=lambda: True)
 
 
 def remove_legacy_area(state_root: pathlib.Path, area: pathlib.Path, marker: dict[str, typing.Any]) -> bool:
@@ -91,6 +92,9 @@ def sweep_legacy_state(state_root: pathlib.Path) -> None:
         name.unlink(missing_ok=True)
     for unused in _UNUSED_STATE_NAMES:
         remove_directory(state_root.parent / unused)
+    for unused in _UNUSED_STATE_FILES:
+        with contextlib.suppress(PermissionError):
+            (state_root.parent / unused).unlink(missing_ok=True)
     with os.scandir(state_root) as entries:
         names = sorted(entry.name for entry in entries if entry.is_file(follow_symlinks=False))
     consuming = {name.partition(".consuming-")[0] for name in names if ".consuming-" in name}

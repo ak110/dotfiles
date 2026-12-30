@@ -292,14 +292,25 @@ class TestListSourceFilter:
         ("filters", "expected"),
         [
             (["--source=human"], {"unset.md", "empty.md"}),
-            (["--source=agent"], {"review.md", "agent.md", "human-literal.md"}),
-            (["--source=all"], {"unset.md", "empty.md", "review.md", "agent.md", "human-literal.md"}),
+            (["--source=!session-review", "--source=!user"], {"unset.md", "empty.md", "agent.md", "human-literal.md"}),
+            (
+                ["--source=all", "--source=!session-review", "--source=!user"],
+                {"unset.md", "empty.md", "agent.md", "human-literal.md"},
+            ),
+            (
+                ["--source=agent", "--source=!session-review", "--source=!session-review"],
+                {"agent.md", "human-literal.md", "user.md"},
+            ),
+            (["--source=session-review", "--source=!session-review"], set()),
+            (["--source=session-review", "--source=!user"], {"review.md"}),
+            (["--source=agent"], {"review.md", "agent.md", "human-literal.md", "user.md"}),
+            (["--source=all"], {"unset.md", "empty.md", "review.md", "agent.md", "human-literal.md", "user.md"}),
             (
                 ["--source=session-review", "--source=all"],
-                {"unset.md", "empty.md", "review.md", "agent.md", "human-literal.md"},
+                {"unset.md", "empty.md", "review.md", "agent.md", "human-literal.md", "user.md"},
             ),
             (["--source=session-review", "--source=human"], {"unset.md", "empty.md", "review.md"}),
-            (["--source=!session-review"], {"unset.md", "empty.md", "agent.md", "human-literal.md"}),
+            (["--source=!session-review"], {"unset.md", "empty.md", "agent.md", "human-literal.md", "user.md"}),
         ],
     )
     def test_source_categories_split_human_and_agent_entries(
@@ -314,6 +325,7 @@ class TestListSourceFilter:
         _write_awi_file(notes, "empty.md", source="''")
         _write_awi_file(notes, "review.md", source="session-review")
         _write_awi_file(notes, "agent.md", source="agent")
+        _write_awi_file(notes, "user.md", source="user")
         _write_awi_file(notes, "human-literal.md", source="human")
 
         captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--skip-pull", "--jsonl", *filters])

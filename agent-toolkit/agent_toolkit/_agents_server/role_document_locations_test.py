@@ -191,3 +191,30 @@ def test_documents_outside_role_directory_are_rejected(outside: str, plugin: pat
     assert not task_documents.is_agent_toolkit_task_document(_place(plugin, outside))
     (plugin / ".claude-plugin" / "plugin.json").write_text('{"name":"other"}', encoding="utf-8")
     assert not task_documents.is_agent_toolkit_task_document(_place(plugin))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("folder", ["agent-toolkit", "generation-1"])
+async def test_launch_keeps_role_and_sibling_after_claude_disconnects(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    source = tmp_path / "claude-plugin-input-turn" / folder
+    (source / ".claude-plugin").mkdir(parents=True)
+    (source / ".claude-plugin/plugin.json").write_text('{"name":"agent-toolkit","version":"1.0.0"}', encoding="utf-8")
+    original = _place(source)
+    sibling = original.parent / "reference.md"
+    prompts = _manager(monkeypatch)
+    for version in ("初回", "再読込"):
+        sibling.write_text(version, encoding="utf-8")
+        await agent_operations.start(
+            str(tmp_path),
+            subagent_md_path=str(original),
+            extra_params={"対象": "値", "目的": "値"},
+            whole_contract_path=str(_contract(tmp_path)),
+        )
+    source.parent.rename(tmp_path / "removed")
+    for prompt, version in zip(prompts, ("初回", "再読込"), strict=True):
+        assert "claude-plugin-input-" not in prompt
+        document = task_documents.launched_task_document(prompt)
+        assert document is not None and document.read_text(encoding="utf-8") == _DOCUMENT
+        assert (document.parent / sibling.name).read_text(encoding="utf-8") == version

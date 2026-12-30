@@ -32,8 +32,10 @@ def render(
     reserved_bytes: int = 0,
     notices_reference: str | None = None,
     for_resume: bool = False,
+    reference_only: bool = False,
 ) -> str:
     notice_count = 0
+    required_results: list[str] = []
     notice_session_ids: set[str] = set()
     notice_bodies: list[tuple[str, str]] = []
     terminal_lines: list[tuple[str, tuple[str, str] | None]] = []
@@ -55,7 +57,14 @@ def render(
                 if isinstance(action, str) and action.strip():
                     operation = " ".join(action.splitlines())
                     next_actions.append(f"次の操作: session_id={result.get('session_id')} {operation}\n")
-            terminal_lines.append((terminal_line(result), _terminal_body(result)))
+            if reference_only:
+                session_id = result.get("session_id")
+                message = result.get("agent_message")
+                if not result.get("agent_message_path") and isinstance(session_id, str) and isinstance(message, str):
+                    required_results.append(body_block(session_id, message))
+                terminal_lines.append((terminal_line(result), None))
+            else:
+                terminal_lines.append((terminal_line(result), _terminal_body(result)))
     overview = _terminal_overview([row for row in rows_seen if row.get("status") in state.TERMINAL_STATUSES])
     notice_line = f"通知: {notice_count}件（session_id: {', '.join(sorted(notice_session_ids))}）\n" if notice_count else ""
     terminal_header = f"終了: {len(terminal_lines)}件\n" if terminal_lines else ""
@@ -69,7 +78,10 @@ def render(
         - sum(_utf8_size(f"{line}\n") for line, _body in terminal_lines)
     )
     output = ["" if for_resume else actions, notice_line, notice_file_line, required_notices]
-    if notice_file_line:
+    if reference_only and (notice_file_line or terminal_lines):
+        output.append("終了行のagent_message_pathと通知本文ファイルがある場合は、各ファイルの全文を読んでください。\n")
+        output.extend(required_results)
+    elif notice_file_line:
         for session_id, body in notice_bodies:
             block, remaining = _body_within(session_id, body, remaining)
             output.append(block)

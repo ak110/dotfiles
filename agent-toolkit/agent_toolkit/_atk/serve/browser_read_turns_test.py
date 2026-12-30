@@ -5,11 +5,7 @@ import pytest
 import quart
 
 from agent_toolkit._testing.serve_browser_harness_support import _isolate_screen_server
-from agent_toolkit._testing.serve_browser_support import (
-    _browser_app,
-    _browser_fixture,  # noqa: F401
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _serve
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]

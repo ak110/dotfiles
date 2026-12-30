@@ -1,5 +1,3 @@
-import os
-import pathlib
 import re
 import time
 from typing import Any
@@ -9,17 +7,8 @@ import pytest
 
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import usage_settings
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _AnsweredClock,
-    _browser_fixture,
-    _observe_screen_requests,
-    press_usage_refresh,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import _AnsweredClock, _observe_screen_requests, press_usage_refresh
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -70,8 +59,6 @@ async def test_failure_advice_matches_what_the_screen_shows(screen_harness: _Scr
     await _run_until(clock, status, hidden=False)
     await _expect(status).to_contain_text(f"{_EMPTY}自動でやり直しています。続く時は、")
     await _expect(status).not_to_contain_text(_STALE)
-    if directory := os.environ.get("ADVICE_EVIDENCE"):
-        await page.screenshot(path=pathlib.Path(directory) / f"first-{path or 'wi'}.png")
 
     await page.unroute(_API, fail)
     await _run_until(clock, status, hidden=True)
@@ -84,8 +71,6 @@ async def test_failure_advice_matches_what_the_screen_shows(screen_harness: _Scr
     await _run_until(clock, status, hidden=False)
     await _expect(status).to_contain_text(f"{_STALE}自動でやり直しています。続く時は、")
     await _expect(status).not_to_contain_text(_EMPTY)
-    if directory:
-        await page.screenshot(path=pathlib.Path(directory) / f"later-{path or 'wi'}.png")
     if path == "":
         await page.locator('.entry-select[data-key="awi.md"]').click()
         await page.clock.run_for(20_000)

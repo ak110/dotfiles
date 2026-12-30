@@ -226,7 +226,7 @@ def run(host: Literal["claude", "codex", "antigravity"], listing: claude_common.
     executable = {
         "antigravity": lambda: shutil.which("npx"),
         "claude": claude_common.resolve_claude,
-        "codex": lambda: common.resolve_executable("codex"),
+        "codex": codex_runtime.find_runtime_launcher,
     }[host]()
     if executable is None:
         return False

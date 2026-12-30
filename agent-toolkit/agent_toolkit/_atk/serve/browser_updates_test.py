@@ -14,17 +14,10 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._testing import wi_entry_files
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _BrowserHarness,
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _write_entries,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _BrowserHarness, _ScreenHarness, _write_entries
 from agent_toolkit._testing.serve_browser_shell_support import _open_screen, _request_count
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
-    _browser_fixture,
     _observe_screen_requests,
     _pause_clock,
     _serve,

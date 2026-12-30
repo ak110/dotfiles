@@ -230,7 +230,7 @@ class AgentsOperations:
                 ["agents", command, "--arguments", arguments], session_id=self.supervisor_id, timeout=children.KILL_SECONDS
             )
             ok, detail = children.outcome(result)
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, subprocess.SubprocessError, process_tree.ReclaimError) as error:
             ok, detail = False, str(error)
         if not ok:
             _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
@@ -248,7 +248,7 @@ class AgentsOperations:
                     ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
                 )
                 ok, detail = children.outcome(result)
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
+            except (OSError, ValueError, subprocess.SubprocessError, process_tree.ReclaimError) as error:
                 ok, detail = False, str(error)
             if ok:
                 return
@@ -257,7 +257,7 @@ class AgentsOperations:
     def info(self, session_id: str) -> sv.SessionInfo:
         try:
             result = children.atk(["agents", "show", session_id], session_id=self.supervisor_id, timeout=60)
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, subprocess.SubprocessError, process_tree.ReclaimError) as error:
             _report_failure(f"オーケストレーターの状態を照会できない: {error}")
             return sv.SessionInfo(sv.UNREACHABLE, error=str(error))
         if result.returncode != 0:

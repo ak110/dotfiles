@@ -4,24 +4,16 @@ from pathlib import Path
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_sessions_support import (
     _MARKDOWN_REMOTE_HOST,
     _MARKDOWN_REMOTE_PATH,
     _SESSION_MARKDOWN,
     _assistant_record,
     _markdown_sessions_page,
     _open_session,
-    _remote_sessions_harness_fixture,
     _show_all_events,
     _write_local_session,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
-    _isolate_screen_server,
 )
 
 pytestmark = [

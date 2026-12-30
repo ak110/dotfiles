@@ -1,4 +1,5 @@
 import datetime
+import os
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -15,7 +16,7 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
-from agent_toolkit._common import markdown_headings, requirement_units
+from agent_toolkit._common import markdown_headings, requirement_units, wi_origin
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -127,7 +128,7 @@ def warn_temporary_paths(body: str, *, target: str, saved: str = "", adding: boo
 def _applies_agent_awi_checks(frontmatter: Mapping[str, object], *, entry_type: str | None, source: str | None) -> bool:
     raw_source = frontmatter.get("source", source)
     item_source = raw_source if isinstance(raw_source, str) else source
-    return entry_type == WI_TYPE_AWI and bool(item_source) and item_source != "human"
+    return entry_type == WI_TYPE_AWI and bool(item_source)
 
 
 def warn_unfilled_placeholders(
@@ -162,11 +163,19 @@ def item_source(frontmatter: dict[str, object], source: str | None) -> str | Non
     return value if isinstance(value, str) else source
 
 
+def agent_source(frontmatter: dict[str, object], source: str | None) -> str:
+    return (
+        wi_origin.name(item_source(frontmatter, source)) or wi_origin.name(source) or wi_origin.current(os.environ) or "agent"
+    )
+
+
 def _normalize_agent_source(frontmatter: dict[str, object], source: str | None, draft: str | None = None) -> None:
-    if item_source(frontmatter, source) in (None, "", "human"):
-        frontmatter["source"] = "agent"
+    previous = item_source(frontmatter, source)
+    work = agent_source(frontmatter, source)
+    if previous != work:
+        frontmatter["source"] = work
         outcome.report_warning(
-            "エージェント環境でsourceが未指定かhumanのため、agentとして保存する。" + (f"（{draft}）" if draft else ""),
+            f"エージェント環境でsourceを補正し、{work}として保存する。" + (f"（{draft}）" if draft else ""),
             next_action="出所になる作業名やスキル名が分かる場合はsourceに指定する",
         )
 
@@ -214,6 +223,7 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "detailed": "計画を作る時点で詳細化したAWIの新規投入では--detailedを指定する",
     "confirm_plan": "方針を確認してから進めるAWIの投入では--confirm-planを指定する",
     "submitter_session": "atkによる投入元セッションの自動取得に任せる",
+    "batch_run_ids": "朝のまとめと振り返りを結ぶ実行識別子はatkが記録する。手入力しない",
     "run_skill_run_id": "atkによるrun-skill実行識別子の自動取得に任せる",
     "plan_file": "通常新規投入では除き、移行・復元では--batchを使う",
     "queue_schedule": "通常新規投入では除き、移行・復元では--batchを使う",
@@ -396,6 +406,8 @@ def _validate_add_entries(
             _normalize_agent_source(
                 frontmatter, source, draft_sources[index - 1] if draft_sources and len(messages) > 1 else None
             )
+        elif item_source(frontmatter, source) in ("human", "user", "all"):
+            frontmatter["source"] = ""
         warn_unfilled_placeholders(
             body, {"source": source, **frontmatter}, entry_type=entry_type, target=f"{input_name}の本文", adding=True
         )

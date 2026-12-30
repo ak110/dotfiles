@@ -1,18 +1,18 @@
-import asyncio
-import os
 import pathlib
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.wi import attachments, uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _hold_route
+from agent_toolkit._testing.serve_browser_transport import (
+    SEND_ATTEMPTS,
+    lose_answers,
+    routed_responses,
+    wait_for_resend,
+    wait_out_resends,
+)
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _hold_asking,
@@ -73,17 +73,6 @@ async def _open(harness: _BrowserHarness, *, waiting: bool = False) -> playwrigh
     return detail
 
 
-async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
-    if not (directory := os.environ.get("ATTACHMENT_EVIDENCE")):
-        return
-    original = page.viewport_size
-    assert original is not None
-    for label, width, height in (("wide", 1280, 800), ("narrow", 320, 640)):
-        await page.set_viewport_size({"width": width, "height": height})
-        await page.screenshot(path=pathlib.Path(directory) / f"{name}-{label}.png")
-    await page.set_viewport_size(original)
-
-
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_answer_sends_a_pasted_image_with_ctrl_enter(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -95,7 +84,6 @@ async def test_waiting_answer_sends_a_pasted_image_with_ctrl_enter(browser_harne
     await answer.press("End")
     await answer.press("Control+v")
     await _expect(detail.locator("#answer-attachment-list .attachment-row")).to_have_count(1)
-    await _screenshot(page, "waiting-attached")
     await answer.dispatch_event("keydown", {"key": "Enter", "ctrlKey": True, "isComposing": True, "bubbles": True})
     await answer.press("Enter")
     assert _bodies(path) == []
@@ -104,7 +92,6 @@ async def test_waiting_answer_sends_a_pasted_image_with_ctrl_enter(browser_harne
     [body] = _bodies(path)
     assert body.startswith("Aで。 attachment:image-")
     await _expect(detail.locator(".uwi-post-user .uwi-post-body img")).to_have_count(1)
-    await _screenshot(page, "sent")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -146,7 +133,6 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await _expect(detail.locator("#answer-attachment-list .attachment-name")).to_have_text(["mine.txt"])
     await _expect(detail.locator("#answer-clear-hint")).to_be_visible()
     await _expect(edit).to_be_hidden()
-    await _screenshot(page, "editing")
     await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
     await _expect(detail.locator("#cancel-answer-edit-button")).to_be_visible()
     await answer.fill("書きかけ")
@@ -230,7 +216,6 @@ async def test_replaced_answer_attachment_requires_a_new_choice(browser_harness:
             return
     assert _bodies(path) == [original]
     assert (folder / "mine.txt").read_bytes() == b"replaced" and (folder / "other.txt").read_bytes() == b"other"
-    await _screenshot(page, f"conflict-{action}")
     await remove.press("Enter")
     await answer.press("Control+Enter")
     await page.get_by_role("status").filter(has_text="回答しました" if text else "回答を削除しました").wait_for(state="visible")
@@ -294,20 +279,12 @@ async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: 
     await _expect(detail.locator("#answer-input-error")).to_be_hidden()
     await _expect(answer).not_to_have_attribute("aria-invalid", "true")
 
-    release = asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/api/entries/answer", hold)
-    await answer.fill("直した")
-    await answer.press("Control+Enter")
-    await _expect(answer).to_be_disabled()
-    await _expect(detail.locator("#save-answer-button")).to_be_focused()
-    release.set()
+    async with _hold_route(page, "**/api/entries/answer"):
+        await answer.fill("直した")
+        await answer.press("Control+Enter")
+        await _expect(answer).to_be_disabled()
+        await _expect(detail.locator("#save-answer-button")).to_be_focused()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
-    await page.unroute("**/api/entries/answer", hold)
 
 
 @routed_responses
@@ -321,8 +298,10 @@ async def test_hidden_secret_is_shown_after_answering(browser_harness: _BrowserH
         {"name": "server.log", "mimeType": "", "buffer": b"password=k7Qzk7Qzk7Qzk7Qzk7Qz"}
     )
 
-    await lose_answers(page, "**/api/entries/answer", int(lost))
+    sent = await lose_answers(page, "**/api/entries/answer", int(lost))
     await detail.locator("#answer-input").press("Control+Enter")
+    if lost:
+        await wait_for_resend(sent)
     await _expect(detail.locator(".ui-toast")).to_contain_text("秘匿値を伏せて保存した添付: server.log")
     await _expect(detail.locator(".ui-toast")).to_be_in_viewport()
     assert len(_bodies(path)) == 1
@@ -348,7 +327,6 @@ async def test_choosing_after_writing_keeps_the_written_text(browser_harness: _B
     await _expect(answer).to_have_value("A\n\nAだと遅いと思う。\n理由は後で書く")
     await second.click()
     await _expect(answer).to_be_focused()
-    await _screenshot(page, "choice-after-text")
     await detail.get_by_role("button", name="送信", exact=True).click()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     assert _bodies(path) == ["B\n\nAだと遅いと思う。\n理由は後で書く"]

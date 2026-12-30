@@ -103,6 +103,7 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
     previous = weekly_schedule.read_record(work)
     start = weekly_schedule.record_path(work)
     definition = weekly_work.DEFINITIONS[work]
+    trigger = "手動" if manual else "週次の予定"
     if definition.failure_policy == "sync-before-start" and previous.get("report_synced") is False:
         session_review.launch_result()
         if not _save_meta_failure(start, previous):
@@ -115,7 +116,9 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
             return 0
     if getattr(args, "resume_record", None) is not None:
         if definition.require_saved_result:
-            return run_skill_weekly_result.resume(definition, args, execute, _weekly_failed)
+            return run_skill_weekly_result.resume(
+                definition, args, execute, lambda work, row, step, rc: _weekly_failed(work, row, step, rc, trigger=trigger)
+            )
         slot = getattr(args.resume_record, "weekly_slot", None) or previous.get("slot")
         if not isinstance(slot, str):
             return execute(args)
@@ -130,7 +133,16 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
             code = execute(args)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             detail, code = _logged_failure(definition, error), 1
-        return _settle(definition, args, resumed, code=code, stage="execution", detail=detail, report_target=args.target_repo)
+        return _settle(
+            definition,
+            args,
+            resumed,
+            code=code,
+            stage="execution",
+            detail=detail,
+            report_target=args.target_repo,
+            trigger=trigger,
+        )
     work_dir = getattr(args, "work_dir", None)
     if manual:
         latest = weekly_schedule.manual_slot(datetime.datetime.fromtimestamp(time.time(), datetime.UTC))
@@ -222,7 +234,9 @@ def run(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespa
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         detail = _logged_failure(definition, error)
         code = 1
-    return _settle(definition, args, dict(record), code=code, stage=stage, detail=detail, report_target=report_target)
+    return _settle(
+        definition, args, dict(record), code=code, stage=stage, detail=detail, report_target=report_target, trigger=trigger
+    )
 
 
 def _logged_failure(definition: weekly_work.WeeklyWork, error: Exception) -> str:
@@ -239,6 +253,7 @@ def _settle(
     stage: str,
     detail: str | None,
     report_target: str | None,
+    trigger: str,
 ) -> int:
     work, identifier = definition.mode, record["slot"]
     failure_stage, _, failure_detail = (getattr(args, "batch_failure", None) or "").partition(":")
@@ -259,7 +274,7 @@ def _settle(
     if not current:
         return code
     if definition.failure_policy == "count-failures":
-        _weekly_failed(definition, record, stage, code)
+        _weekly_failed(definition, record, stage, code, trigger=trigger)
         return code
     evidence = run_skill_batch_evidence.meta_failure_evidence(
         run_skill_batch_failures.PLUGIN_ROOT,
@@ -282,7 +297,7 @@ def _settle(
     return code
 
 
-def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], stage: str, code: int) -> None:
+def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], stage: str, code: int, *, trigger: str) -> None:
     failures = int(record.get("failures", 0)) + 1
     record.update(
         failures=failures,
@@ -296,19 +311,17 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
                 messages=[
                     "---\nrun_skill_report: true\n---\n\n"
                     f"# 報告: {definition.title}（{record['slot']}）が{failures}回続けて失敗した\n\n"
-                    f"{datetime.date.today().strftime('%Y-%m-%d')}の週次の予定で`atk run-skill`が起動した{definition.title}"
-                    f"（{run_skill_batch_failures.plugin_repository().rsplit('/', 1)[-1]}）が失敗し、この回は完了していません。"
-                    "以後は1日1回だけ同じ回を再実行します。手動での確認は任意です。"
-                    "この対応に問題があれば、「問題がある」を選んで是正内容を書いてください。\n\n"
-                    f"最後の失敗は段階 `{stage}`、終了コードは{code}です。同じ回の失敗は1回だけ報告します。"
-                    "起票元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。"
-                    f"手動での確認には `atk run-skill --args {definition.mode} review-session` を使えます。\n"
+                    f"今回は{trigger}で`atk run-skill`が起動しましたが、正常に終了しませんでした。"
+                    "自動起動が有効で結果を確認できない場合は、同じ回を1日1回、自動で再実行します。\n\n"
+                    f"最後に失敗した段階は `{stage}`、終了コードは{code}です。"
+                    "実行元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。\n\n"
+                    f"最新回を手動で実行する場合: `atk run-skill --args {definition.mode} review-session`\n"
                 ],
                 target_repo=run_skill_batch_failures.plugin_repository(),
                 source="run-skill",
                 scope=definition.scope,
                 entry_type=WI_TYPE_UWI,
-                question_type="post-approval",
+                question_type="report",
                 now=datetime.datetime.now(datetime.UTC),
             )
             record["failure_reported"] = True

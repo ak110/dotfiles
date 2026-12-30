@@ -1,7 +1,6 @@
 import asyncio
 import datetime
 import json
-import os
 import pathlib
 import re
 import typing
@@ -14,14 +13,7 @@ from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_app,
-    _browser_fixture,
-    _fetch_json,
-    _hold_route,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _fetch_json, _serve
 
 pytestmark = [pytest.mark.browser]
 
@@ -139,8 +131,6 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             selected = await measure(overview, "el => getComputedStyle(el).color")
             assert selected != await measure(log, "el => getComputedStyle(el).color")
             assert await measure(overview, "el => getComputedStyle(el).borderBottomColor") == selected
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.screenshot(path=pathlib.Path(directory) / f"tabs-{theme}.png")
         await overview.press("ArrowRight")
         repositories = page.get_by_role("tab", name="リポジトリ")
         await expect(repositories).to_be_focused()
@@ -187,8 +177,6 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             await page.set_viewport_size({"width": width, "height": 800})
             await expect(report.locator("h2").first).to_be_in_viewport()
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")
             boxes = [await measured_box(button) for button in (previous, newer, latest)]
             assert len({box and box["y"] for box in boxes}) == 1, f"{width}pxで点検報告の操作が分かれる: {boxes}"
             row = await measured_box(page.locator("#process-loop-history"))

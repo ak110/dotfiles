@@ -1,7 +1,6 @@
 import asyncio
 import copy
 import json
-import os
 import pathlib
 import re
 import subprocess
@@ -24,15 +23,12 @@ from agent_toolkit._atk.serve import plans, sessions, sessions_remote, settings_
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import model_catalog
 from agent_toolkit._testing import fixed_responses
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _fetch_json,
+    _hold_route,
     _observe_screen_requests,
     expect_saved,
 )
@@ -726,11 +722,6 @@ def _remotes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, names: tup
     return remotes
 
 
-async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.screenshot(path=pathlib.Path(directory) / f"{name}.png")
-
-
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_items_show_values_and_hide_descriptions(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -744,14 +735,13 @@ async def test_closed_items_show_values_and_hide_descriptions(
             expect = playwright.async_api.expect
             await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
             groups = ("接続・利用枠", "外部連携", "自動実行", "秘匿値", "atk serve", "環境")
-            for index, title in enumerate(groups):
+            for title in groups:
                 if width < 600:
                     await page.locator("#settings-group-picker").select_option(label=title)
                 else:
                     await (
                         page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
                     )
-                await _screenshot(page, f"settings-closed-{width}-{index}")
                 summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
                 clipped = await measure_all(
                     summaries,
@@ -772,7 +762,6 @@ async def test_closed_items_show_values_and_hide_descriptions(
             await expect(item.locator(".setting-description")).to_be_visible()
             await expect(item.locator("summary .settings-current-values")).to_be_hidden()
             await expect(item.locator("summary .settings-row-label")).to_be_visible()
-            await _screenshot(page, f"settings-item-open-{width}")
 
 
 @pytest.mark.cpu_limit(3.0, reason="通常幅と狭幅で一覧を追加、変更、削除して毎回ページを読み直す。")
@@ -872,33 +861,24 @@ async def test_queued_temporary_save_checks_absence_or_previous_normalized_value
 ) -> None:
     _temporary_host(tmp_path, monkeypatch, host)
     page = screen_harness.page
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold_first(route: playwright.async_api.Route) -> None:
-        if route.request.method == "POST" and not started.is_set():
-            started.set()
-            await release.wait()
-        await route.continue_()
-
     statuses = []
     page.on(
         "response", lambda r: statuses.append(r.status) if "/api/settings" in r.url and r.request.method == "POST" else None
     )
-    await page.route("**/api/settings**", hold_first)
-    await page.goto(screen_harness.base_url + "/settings?group=temporary")
-    item = page.locator(f'[data-temporary-host="{host}"]')
-    await _open_setting(item)
-    key = "codex_payg_weekly_budget_usd"
-    first = "claude_payg_weekly_budget_usd" if external else key
-    await add_temporary(item, first)
-    await item.get_by_label(first, exact=True).fill("5.0")
-    if external:
-        await add_temporary(item, key)
-        await item.get_by_label(key, exact=True).fill("6")
-    if external and not host:
-        await page.set_viewport_size({"width": 320, "height": 180})
-    submit = item.get_by_role("button", name="一時指定を保存")
-    try:
+    async with _hold_route(page, "**/api/settings**", method="POST", first_only=True) as (started, _):
+        await page.goto(screen_harness.base_url + "/settings?group=temporary")
+        item = page.locator(f'[data-temporary-host="{host}"]')
+        await _open_setting(item)
+        key = "codex_payg_weekly_budget_usd"
+        first = "claude_payg_weekly_budget_usd" if external else key
+        await add_temporary(item, first)
+        await item.get_by_label(first, exact=True).fill("5.0")
+        if external:
+            await add_temporary(item, key)
+            await item.get_by_label(key, exact=True).fill("6")
+        if external and not host:
+            await page.set_viewport_size({"width": 320, "height": 180})
+        submit = item.get_by_role("button", name="一時指定を保存")
         await submit.press("Enter")
         await started.wait()
         if external:
@@ -906,8 +886,6 @@ async def test_queued_temporary_save_checks_absence_or_previous_normalized_value
         else:
             await item.get_by_label(key, exact=True).fill("6")
             await submit.press("Enter")
-    finally:
-        release.set()
     if external:
         await playwright.async_api.expect(item.get_by_role("alert")).to_contain_text("最新の値: 7")
         await playwright.async_api.expect(item.get_by_label(key, exact=True)).to_be_focused()
@@ -926,4 +904,3 @@ async def test_queued_temporary_save_checks_absence_or_previous_normalized_value
         await expect_saved(item)
         assert config_usage.temporary_settings()[key] == "6"
     assert statuses == [200, 409 if external else 200]
-    await _screenshot(page, f"temporary-{host}-external-{external}")

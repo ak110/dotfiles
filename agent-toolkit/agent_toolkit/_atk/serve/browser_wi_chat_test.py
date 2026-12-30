@@ -1,6 +1,4 @@
-import asyncio
 import json
-import os
 import pathlib
 
 import playwright.async_api
@@ -9,12 +7,8 @@ import pytest
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.screen_order import stale_screen
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _hold_route, _wait_connected
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -69,15 +63,6 @@ async def _open(harness: _BrowserHarness, path: pathlib.Path, *, waiting: bool =
     return detail
 
 
-async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
-    if not (directory := os.environ.get("CHAT_EVIDENCE")):
-        return
-    assert page.viewport_size is not None
-    for theme in ("dark", "light"):
-        await page.emulate_media(color_scheme=theme)
-        await page.screenshot(path=pathlib.Path(directory) / f"{name}-{page.viewport_size['width']}-{theme}.png")
-
-
 @pytest.mark.parametrize("size", [(1280, 800), (320, 640)], ids=["wide", "narrow"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_sent_posts_line_up_and_only_current_choices_are_offered(
@@ -92,7 +77,6 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     past = detail.locator(".uwi-post-past-choices")
     await _expect(choices).to_have_text(["日付順", "名前順"])
     await _expect(past).to_have_count(0)
-    await _screenshot(page, "1-question")
     await choices.first.click()
     await detail.get_by_role("button", name="送信", exact=True).click()
     await _expect(posts).to_have_count(2)
@@ -119,7 +103,6 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     await answer.press("Control+Enter")
     await _expect(posts).to_have_count(3)
     assert _own(path) == ["日付順", "古い順は不要です。"]
-    await _screenshot(page, "2-sent")
 
     await detail.get_by_role("button", name="この回答を編集").click()
     await _expect(choices).to_have_text(["日付順", "名前順"])
@@ -137,7 +120,6 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     await _expect(posts).to_have_count(5)
     await _expect(choices).to_have_text(["昇順", "降順"])
     await _expect(past).to_have_count(1)
-    await _screenshot(page, "3-asked-again")
 
 
 @stale_screen
@@ -167,7 +149,6 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     await _expect(posts).to_have_count(3)
     await _expect(notice).to_contain_text("新しい投稿が届きました")
     await _expect(answer).to_have_value("書きかけ")
-    await _screenshot(page, "4-arrived")
     await notice.get_by_role("button", name="操作通知を閉じる").press("Enter")
     await _expect(notice).to_be_hidden()
     await _expect(answer).to_be_focused()
@@ -193,7 +174,6 @@ async def test_draft_survives_updates_and_is_sent_after_reading_new_post(
     await _expect(answer).to_have_value(reply)
     await _expect(answer).to_be_focused()
     assert _own(path) == ["日付順", "書きかけ"]
-    await _screenshot(page, "5-not-sent")
     await send.click()
     await _expect(posts).to_have_count(6)
     await _expect(alert).to_be_hidden()
@@ -332,20 +312,11 @@ async def test_moving_keeps_buttons_in_place_and_drops_old_notice(
     harness.current_state.publish()
     await _expect(detail.locator("#detail-status")).to_contain_text("届きました")
 
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        started.set()
-        await release.wait()
-        await route.continue_()
-
-    await page.route(f"**/api/entries/{second.name}", hold)
-    await following.press("Enter")
-    await started.wait()
-    await _expect(following).to_be_focused()
-    await _expect(following).to_have_attribute("aria-busy", "true")
-    await _screenshot(page, "7-moving")
-    release.set()
+    async with _hold_route(page, f"**/api/entries/{second.name}") as (started, _):
+        await following.press("Enter")
+        await started.wait()
+        await _expect(following).to_be_focused()
+        await _expect(following).to_have_attribute("aria-busy", "true")
     await _expect(detail.locator("#detail-filename")).to_have_text(second.name)
     await _expect(following).not_to_have_attribute("aria-busy", "true")
     await _expect(detail.locator("#detail-status")).to_be_hidden()
@@ -374,7 +345,7 @@ async def test_saved_but_unsynced_post_is_shown_without_leaving_the_draft(browse
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_thread_folds_choices_and_moves_on(browser_harness: _BrowserHarness) -> None:
-    harness, page = browser_harness, browser_harness.page
+    harness = browser_harness
     first, second, third = (_write(harness.root, number) for number in (1, 2, 3))
     second.write_text(
         second.read_text(encoding="utf-8").replace("question_type: choice", "question_type: post-approval"), encoding="utf-8"
@@ -394,7 +365,6 @@ async def test_closed_thread_folds_choices_and_moves_on(browser_harness: _Browse
     await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
     assert wi_entries.entry_state_of(second) == "adopted"
     await _expect(detail.locator("#answer-choices")).to_be_hidden()
-    await _screenshot(page, "6-adopted")
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).to_have_text(third.name)
     await detail.locator("#waiting-previous-button").click()

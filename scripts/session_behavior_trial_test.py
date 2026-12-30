@@ -109,7 +109,7 @@ def test_subject_is_launched_with_the_evaluation_subject_mark(
 
     monkeypatch.setattr(trial, "check_quota", lambda _host: None)
     monkeypatch.setattr(trial, "_cases", lambda _out: tmp_path / "cases")
-    monkeypatch.setattr(trial, "_export_plugins", lambda _rev, _dest: None)
+    monkeypatch.setattr(trial, "_export_tree", lambda _rev, _dest, *_roots: None)
     monkeypatch.setattr(trial, "_export_skills", lambda _rev, _dest: None)
     monkeypatch.setattr(trial, "_exec", launched)
     monkeypatch.setenv("AGENT_TOOLKIT_RUNNER_AGENT", "a2-parent")

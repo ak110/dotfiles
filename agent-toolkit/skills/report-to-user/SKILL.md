@@ -44,7 +44,8 @@ description: >
      - 未処理の是正で送信が止まったら、対処してから送り直す。
 
      ほかの会話、Codex、`send_to_user`で表示できない時は、最後の本文で報告し、末尾に`以上で、このセッションの作業は全て終わった。`を添える。
-   - 自律モード: `agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い1実行1件の報告用UWIを保存してファイル名を返す。
+   - 自律モード: `agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い実行ごとに報告を保存する。
+     即時配信ならUWI名を返し、保留なら`agent-toolkit:draft-wi/references/draft-uwi.md`「通知UWIの届け方」に従って保存結果を返す。
 
 ### 作業完了報告のフォーマット
 
@@ -124,7 +125,7 @@ description: >
 
 ### ユーザー向け発話ルール
 
-対話の返答や報告は、書く時と送信前に`agent-basics:writing-standards/SKILL.md`「人が読む部分」で補足の要否を確かめる。
+対話の返答や報告は、書く時と送信前に`agent-basics:writing-standards/SKILL.md`「人が読む部分」に照らす。
 「ユーザー確認（判断依頼）」と「ユーザーへの報告（確定事実）」を混同しない。
 
 ### 利用上限の猶予通知を受けたときの続行と再開

@@ -1,6 +1,6 @@
 import asyncio
+import contextlib
 import dataclasses
-import functools
 import json
 import os
 from collections.abc import AsyncGenerator
@@ -9,7 +9,6 @@ from typing import Any
 
 import playwright.async_api
 import pytest
-import pytest_asyncio
 
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import retained
@@ -73,8 +72,8 @@ def _write_entries(root: Path) -> None:
         )
 
 
-@pytest_asyncio.fixture(loop_scope="session", name="browser_harness")
-async def _browser_harness_fixture(
+@contextlib.asynccontextmanager
+async def open_browser_harness(
     request: pytest.FixtureRequest,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -166,12 +165,9 @@ class _ScreenHarness:
         screen = path.split("?")[0]
         await _pause_clock(page)
         await _observe_screen_requests(page)
-        started, release = asyncio.Event(), asyncio.Event()
-        if not late:
-            release.set()
-        delayed = functools.partial(_hold_route, started=started, release=release)
-        await page.route("**/api/updates", delayed)
-        try:
+        async with _hold_route(page, "**/api/updates") as (started, release):
+            if not late:
+                release.set()
             await page.goto(self.base_url + path)
             await started.wait()
             if late:
@@ -181,9 +177,6 @@ class _ScreenHarness:
                 assert not any(detail in url for url in self.requests)
             release.set()
             await _wait_screen_requests_consumed(page, (screen.removeprefix("/"),))
-        finally:
-            release.set()
-            await page.unroute("**/api/updates", delayed)
 
     async def notify_file_update(self, markdown: str) -> None:
         while not self.plans_state.subscribers:
@@ -200,8 +193,8 @@ class _ScreenHarness:
             await self.plans_state.debounce_task
 
 
-@pytest_asyncio.fixture(loop_scope="session", name="screen_harness")
-async def _screen_harness_fixture(
+@contextlib.asynccontextmanager
+async def open_screen_harness(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     browser: playwright.async_api.Browser,

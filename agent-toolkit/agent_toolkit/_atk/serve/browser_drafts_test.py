@@ -8,15 +8,10 @@ import pytest
 
 from agent_toolkit._atk import config_usage
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
-from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.wi import attachments, uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _hold_route, _wait_connected, expect_saved
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -76,7 +71,7 @@ def _thread(path: pathlib.Path, *posts: uwi_thread.Post) -> None:
 
 @pytest.mark.cpu_limit(2.0, reason="新規追加の書きかけと添付を、再読み込みと登録の前後で実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_creation_comes_back_after_reload_until_it_is_added(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     prompts = _prompts(page)
@@ -396,22 +391,14 @@ async def test_reply_draft_handled_while_an_update_is_being_read(browser_harness
     await answer.fill("前の文")
     detail = await _open_target(browser_harness)
     await _expect(_offer(detail)).to_be_visible()
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        started.set()
-        await release.wait()
-        await route.continue_()
-
     _thread(path, uwi_thread.agent_post("補足です。", kind="reply"))
-    await page.route("**/api/entries/target.md", hold)
-    await page.evaluate("async () => { void (await import('./static/wi.js')).reloadFromExternalChange(); }")
-    await asyncio.wait_for(started.wait(), 20)
-    if action == "restore":
-        await _restore_draft(detail)
-    elif action == "write":
-        await answer.fill("新しい文")
-    release.set()
+    async with _hold_route(page, "**/api/entries/target.md") as (started, _):
+        await page.evaluate("async () => { void (await import('./static/wi.js')).reloadFromExternalChange(); }")
+        await asyncio.wait_for(started.wait(), 20)
+        if action == "restore":
+            await _restore_draft(detail)
+        elif action == "write":
+            await answer.fill("新しい文")
     await _expect(detail.locator(".uwi-post")).to_have_count(2)
     await _expect(answer).to_have_value({"restore": "前の文", "write": "新しい文", "ignore": ""}[action])
     await _expect(_offer(detail)).to_have_count(1 if action == "ignore" else 0)
@@ -518,7 +505,7 @@ async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _Browser
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_attachment_kept_after_adding_does_not_revive_the_draft(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")

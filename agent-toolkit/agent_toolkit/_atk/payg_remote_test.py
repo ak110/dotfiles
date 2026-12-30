@@ -330,14 +330,15 @@ def test_host_registered_while_waiting_to_issue_is_not_left_out(network, monkeyp
     assert network.spending["a"].reserved_usd("claude") == 0
 
 
-def test_departure_needs_a_new_week_and_clear_old_wallet(network, monkeypatch):
+@pytest.mark.parametrize("destination", ["another", ""])
+def test_departure_needs_a_new_week_and_clear_old_wallet(network, monkeypatch, destination):
     week = payg_budget.week_start_jst()
     previous = week - datetime.timedelta(days=7)
     monkeypatch.setattr(payg_budget, "week_start_jst", lambda now=None: previous)
     network.used["a"] = 0
     active = network.launch("b", "old")
     network.current.set("a")
-    network.accounts["b"] = "another"
+    network.accounts["b"] = destination
 
     def blocked():
         status = config_resolution.payg_budget_status("claude", refresh_peers=True)

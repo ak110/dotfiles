@@ -1,8 +1,6 @@
 import asyncio
-import functools
+import contextlib
 import json
-import os
-from pathlib import Path
 from urllib.parse import urlencode
 
 import playwright.async_api
@@ -13,18 +11,13 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_models, sessions_remote
 from agent_toolkit._common import automated_prompt, skill_modes
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _hold_event_subscription,
     _hold_route,
-    _isolate_screen_server,
     _pause_clock,
     _step_read_retry,
 )
@@ -47,12 +40,8 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
     record_path = record.as_posix()
     item = page.locator(f'#sessions .session-item[data-path="{record_path}"]')
     query = urlencode({"host": "browser-test", "engine": "claude", "path": record_path})
-    started = asyncio.Event()
-    release = asyncio.Event()
     pattern = "**/api/sessions/list" if pending == "list" else "**/api/sessions/detail?*"
-    handler = functools.partial(_hold_route, started=started, release=release)
-    await page.route(pattern, handler)
-    try:
+    async with _hold_route(page, pattern) as (started, release):
         await page.goto(screen_harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
         await started.wait()
         expect = playwright.async_api.expect
@@ -72,9 +61,6 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
         await expect(sidebar).to_be_hidden()
         await expect(page.locator("#detail-title")).to_be_focused()
         await expect(page.locator("#detail .event").first).to_be_visible()
-    finally:
-        release.set()
-        await page.unroute(pattern, handler)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -200,8 +186,6 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
             assert len({metric["height"] for metric in metrics}) == 1, metrics
             pitches = {round(after["top"] - before["top"], 1) for before, after in zip(metrics, metrics[1:], strict=False)}
             assert len(pitches) == 1, metrics
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.locator("#detail").screenshot(path=Path(directory) / f"closed-event-rows-{width}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -271,8 +255,6 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
                 summary = calls.first.locator(":scope > summary")
                 await summary.press("Enter")
                 await playwright.async_api.expect(summary).to_be_focused()
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.locator("#detail").screenshot(path=Path(directory) / f"event-disclosure-mark-{width}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -369,8 +351,6 @@ async def test_session_details_open_run_skill_goal(screen_harness: _ScreenHarnes
     await expect(initial.locator(":scope > pre")).to_contain_text("<atk-auto")
     await expect(initial.locator("details")).to_have_count(0)
     await expect(page.locator("#detail .kind-injected:not([open])")).to_have_count(1)
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.screenshot(path=Path(directory) / f"007-{engine}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -729,12 +709,8 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_typed_before_the_first_list_is_repeated_only_for_that_list(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    listed, searched = asyncio.Event(), asyncio.Event()
+    searched = asyncio.Event()
     attempts = 0
-
-    async def listing(route: playwright.async_api.Route) -> None:
-        await listed.wait()
-        await route.continue_()
 
     async def search(route: playwright.async_api.Route) -> None:
         nonlocal attempts
@@ -742,14 +718,11 @@ async def test_search_typed_before_the_first_list_is_repeated_only_for_that_list
         await route.fulfill(json={"matches": [], "incomplete": False, "unavailable": []})
         searched.set()
 
-    await page.route("**/api/sessions/list", listing)
-    await page.route("**/api/sessions/search", search)
-    await page.goto(screen_harness.base_url + "/sessions")
-    try:
+    async with _hold_route(page, "**/api/sessions/list"):
+        await page.route("**/api/sessions/search", search)
+        await page.goto(screen_harness.base_url + "/sessions")
         await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
         await searched.wait()
-    finally:
-        listed.set()
     await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()
     await playwright.async_api.expect(page.locator("#sessions-empty")).to_be_visible()
     assert attempts == 2
@@ -869,8 +842,6 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
             await expect(notice).to_contain_text(host)
             await expect(notice).to_contain_text("権限を確認" if failure == "permission" else "「atk serve」のログに原因")
         assert await measure(notice, "(el) => el.scrollWidth <= el.clientWidth")
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
         if failure == "temporary":
             await _step_read_retry(page, lambda: attempts, count=3)
             await expect(page.locator('.session-item[data-path="/records/recovered-list.jsonl"]')).to_be_visible()
@@ -890,7 +861,6 @@ async def test_session_search_keeps_focused_result_during_refresh(screen_harness
     records: list[list[str]] = []
     refresh = asyncio.Event()
     release = asyncio.Event()
-    detail = asyncio.Event()
 
     async def listing(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
@@ -913,18 +883,16 @@ async def test_session_search_keeps_focused_result_during_refresh(screen_harness
         assert isinstance(payload, dict)
         await route.fulfill(json={"matches": records if payload["query"] == "body-only" else []})
 
-    if width == 1280:
-        await page.route("**/api/sessions/detail?*", functools.partial(_hold_route, started=asyncio.Event(), release=detail))
-    await page.route("**/api/sessions/list", listing)
-    await page.route("**/api/sessions/search", search)
-    await page.goto(screen_harness.base_url + "/sessions")
-    expect = playwright.async_api.expect
-    items = page.locator("#sessions .session-item")
-    await expect(items).to_have_count(20)
-    box = page.get_by_role("searchbox", name="セッションを検索")
-    async with page.expect_response("**/api/sessions/search"):
-        await box.fill("body-only")
-    detail.set()
+    async with _hold_route(page, "**/api/sessions/detail?*") if width == 1280 else contextlib.nullcontext():
+        await page.route("**/api/sessions/list", listing)
+        await page.route("**/api/sessions/search", search)
+        await page.goto(screen_harness.base_url + "/sessions")
+        expect = playwright.async_api.expect
+        items = page.locator("#sessions .session-item")
+        await expect(items).to_have_count(20)
+        box = page.get_by_role("searchbox", name="セッションを検索")
+        async with page.expect_response("**/api/sessions/search"):
+            await box.fill("body-only")
     if width == 1280:
         await expect(page.locator("#detail .event").first).to_be_visible()
     status = page.locator("#sessions-search-status")
@@ -939,16 +907,12 @@ async def test_session_search_keeps_focused_result_during_refresh(screen_harness
         async with page.expect_request("**/api/sessions/search"):
             await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         await expect(status).to_be_visible()
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=Path(directory) / f"refresh-{width}.png")
         await expect(focused).to_be_focused()
         await expect(focused).to_be_in_viewport(ratio=1)
     finally:
         release.set()
     await expect(items.first).to_have_attribute("data-path", "/fixture/new0.jsonl")
     await expect(focused).to_be_focused()
-    if directory:
-        await page.screenshot(path=Path(directory) / f"updated-{width}.png")
     await expect(focused).to_be_in_viewport(ratio=1)
     await box.fill("another-query")
     await expect(page.locator("#sessions-empty")).to_be_visible()

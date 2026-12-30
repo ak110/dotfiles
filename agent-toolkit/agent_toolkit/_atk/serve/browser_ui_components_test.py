@@ -3,10 +3,7 @@ import pytest
 
 from agent_toolkit._atk.serve import assets
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport
 from agent_toolkit._testing.serve_layout_guard import ACTION_GAPS_SCRIPT, DANGER_ROLES_SCRIPT, GROUP_GAPS_SCRIPT
 
 pytestmark = [pytest.mark.browser]

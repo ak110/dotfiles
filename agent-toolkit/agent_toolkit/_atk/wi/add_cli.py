@@ -33,10 +33,12 @@ from agent_toolkit._atk.wi.add_reports import (
 from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_ERROR,
     _EMPTY_AWI_NEXT_ACTION,
+    agent_source,
     parse_entry_message,
 )
 from agent_toolkit._atk.wi.constants import (
     NOTICE_CHANGE,
+    NOTICE_FINDINGS,
     NOTICE_NOW,
     POST_APPROVAL_CHOICES,
     QUESTION_TYPE_CHOICE,
@@ -55,10 +57,18 @@ from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.mutations.transition_preflight import reject_agent_hold
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import session_review
+from agent_toolkit._common import delegated_session, session_review
 from agent_toolkit._common.rejection import Check
 
 _DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回実行の対象に加えずキューに残します（next-run）。"
+
+
+def _agent_author() -> bool:
+    return (
+        is_agent_environment()
+        or delegated_session.is_delegated(os.environ)
+        or bool(os.environ.get(delegated_session.WI_SOURCE_ENV))
+    )
 
 
 def _resolve_process_wi_timing(
@@ -69,9 +79,8 @@ def _resolve_process_wi_timing(
     timing = getattr(args, "process_wi_timing", None)
     if args.type != WI_TYPE_AWI:
         return None
-    in_process_wi = args.source == "process-wi"
-    if not in_process_wi and data.get("source") == "process-wi":
-        in_process_wi = True
+    source = agent_source(data, args.source) if _agent_author() else data.get("source", args.source)
+    in_process_wi = source == "process-wi"
     if in_process_wi and timing is None and getattr(args, "hold", False):
         _outcome.report_warning(
             "process-wiの単回実行中のAWIを保留として保存するため、この実行の対象には加えない。"
@@ -191,7 +200,10 @@ def _holds_notice(args: argparse.Namespace) -> bool:
         args.question_type == QUESTION_TYPE_REPORT
         and getattr(args, "notice", None) != NOTICE_NOW
         and is_agent_environment()
-        and not any(os.environ.get(name) for name in (run_skill_state.RUN_ID_ENV, session_review.BATCH_ENV))
+        and (
+            not any(os.environ.get(name) for name in (run_skill_state.RUN_ID_ENV, session_review.BATCH_ENV))
+            or (getattr(args, "notice", None) == NOTICE_FINDINGS and bool(os.environ.get(session_review.BATCH_ENV)))
+        )
         and notices.held_here()
     )
 
@@ -206,7 +218,7 @@ def _hold_notices(
     now: datetime.datetime,
     home: pathlib.Path,
     attachment_changes: _attachments.Changes | None,
-) -> None:
+) -> bool:
     prepared = add.prepare_entries(
         private_notes,
         messages=messages,
@@ -221,20 +233,28 @@ def _hold_notices(
         draft_sources=sources,
         now=now,
     )
-    notices.hold(
-        private_notes,
-        [
-            (str(data.get("target_repo", prepared.target_repo)), parse_entry_message(message, entry_type=args.type)[1])
-            for (data, _), message in zip(prepared.messages, messages, strict=True)
-        ],
-        origin_awi=getattr(args, "origin_awi", None),
-        kind=args.notice or NOTICE_CHANGE,
-        now=now,
-        attachment_changes=attachment_changes,
-    )
+    with add.track_batch_report_save(
+        private_notes, args.type, prepared.source, prepared.messages, args.question_type
+    ) as run_id:
+        if os.environ.get(session_review.BATCH_ENV) and (not run_id or len(messages) != 1):
+            return False
+        if not notices.hold(
+            private_notes,
+            [
+                (str(data.get("target_repo", prepared.target_repo)), parse_entry_message(message, entry_type=args.type)[1])
+                for (data, _), message in zip(prepared.messages, messages, strict=True)
+            ],
+            origin_awi=getattr(args, "origin_awi", None),
+            kind=args.notice or NOTICE_CHANGE,
+            now=now,
+            attachment_changes=attachment_changes,
+            batch_run_id=run_id,
+        ):
+            return False
     _outcome.report_success(
         f"{len(messages)}件を、1日1件の通知に載せる分として保存した（次の{notices.DELIVERY_HOUR}:00の後に届く。それまでWIの一覧には出ない）"
     )
+    return True
 
 
 def _write_classification(args: argparse.Namespace, messages: list[str]) -> None:
@@ -476,7 +496,7 @@ def _cmd_add(
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 target_branch=target_branch,
                 draft_basis=draft_basis,
-                agent_cli=is_agent_environment(),
+                agent_cli=_agent_author(),
                 home=home,
                 recheck=recheck,
                 wait_releases=wait_releases,
@@ -554,8 +574,10 @@ def _cmd_add(
                     _warn_awi_kind(metadata.get("kind"), source, dry_run=True)
                 print_deferral_candidates(messages, sources)
             return
-        if _holds_notice(args) and not any(_uwi_thread.is_thread(body) for body in bodies):
-            _hold_notices(
+        if (
+            _holds_notice(args)
+            and not any(_uwi_thread.is_thread(body) for body in bodies)
+            and _hold_notices(
                 args,
                 prepare_storage() if prepare_storage is not None else private_notes,
                 messages,
@@ -565,6 +587,7 @@ def _cmd_add(
                 home=home,
                 attachment_changes=attachment_changes,
             )
+        ):
             return
         generated = add.add_entries(
             private_notes,
@@ -588,7 +611,7 @@ def _cmd_add(
             draft_namespace=namespace,
             detailed=detailed,
             confirm_plan=confirm_plan,
-            agent_cli=is_agent_environment(),
+            agent_cli=_agent_author(),
             prepare_storage=prepare_storage,
             home=home,
             recheck=recheck,

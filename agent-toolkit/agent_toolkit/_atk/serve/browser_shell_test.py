@@ -1,5 +1,4 @@
 import asyncio
-import functools
 import re
 import typing
 import urllib.parse
@@ -8,11 +7,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import runtime as serve_runtime
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_shell_support import (
     _SCREEN_LISTS,
@@ -20,13 +15,11 @@ from agent_toolkit._testing.serve_browser_shell_support import (
     _request_count,
     _resynchronize_visible,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _AnsweredClock,
-    _browser_fixture,
     _hold_event_subscription,
     _hold_route,
     _observe_screen_requests,
-    _UnansweredReads,
     _wait_async_condition,
     _wait_connected,
     _wait_read_retry,
@@ -109,25 +102,19 @@ async def test_initial_screen_acquisition_is_consumed_before_observation(
     delayed_path: str,
 ) -> None:
     page = screen_harness.page
-    started = asyncio.Event()
-    release = asyncio.Event()
-
-    async def delay_first(route: playwright.async_api.Route) -> None:
-        if started.is_set():
-            await route.continue_()
-        else:
-            await _hold_route(route, started=started, release=release)
-
-    await page.route(lambda url: urllib.parse.urlsplit(url).path == delayed_path, delay_first)
-    ready = asyncio.create_task(_open_screen(screen_harness, "wi"))
-    try:
-        await started.wait()
-        if delayed_path == "/api/entries":
-            await page.wait_for_function("window.__screenRequests.opened['/api/updates'] > 0")
-        assert not ready.done(), "初期処理の消費前に観測区間へ進んだ"
-    finally:
-        release.set()
-        await ready
+    async with _hold_route(page, lambda url: urllib.parse.urlsplit(url).path == delayed_path, first_only=True) as (
+        started,
+        release,
+    ):
+        ready = asyncio.create_task(_open_screen(screen_harness, "wi"))
+        try:
+            await started.wait()
+            if delayed_path == "/api/entries":
+                await page.wait_for_function("window.__screenRequests.opened['/api/updates'] > 0")
+            assert not ready.done(), "初期処理の消費前に観測区間へ進んだ"
+        finally:
+            release.set()
+            await ready
     await _resynchronize_visible(page, "wi")
 
 
@@ -228,7 +215,9 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
 
     async def hold_settings(route: playwright.async_api.Route) -> None:
         preloads.append(route.request.headers.get("x-atk-preload") == "1")
-        await _hold_route(route, started=started, release=release)
+        started.set()
+        await release.wait()
+        await route.continue_()
 
     await _observe_screen_requests(page, path)
     await page.route(lambda url: urllib.parse.urlsplit(url).path == path, hold_settings)
@@ -260,17 +249,8 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
     screen_harness: _ScreenHarness,
 ) -> None:
     harness = screen_harness
-    sessions_release = asyncio.Event()
-    sessions_handled = asyncio.Event()
     sync_requested = asyncio.Event()
     plans_requested = asyncio.Event()
-
-    async def delay_sessions(route: playwright.async_api.Route) -> None:
-        try:
-            await sessions_release.wait()
-            await route.continue_()
-        finally:
-            sessions_handled.set()
 
     def record_requests(request: playwright.async_api.Request) -> None:
         if request.url.endswith("/api/sync"):
@@ -279,16 +259,13 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
             plans_requested.set()
 
     harness.page.on("request", record_requests)
-    await harness.page.route("**/api/sessions/list", delay_sessions)
-    try:
+    async with _hold_route(harness.page, "**/api/sessions/list") as (started, release):
         await harness.page.goto(harness.base_url + "/sessions")
         await playwright.async_api.expect(harness.page.locator("#screen-sessions")).to_be_visible()
         await plans_requested.wait()
         assert not sync_requested.is_set()
-    finally:
-        sessions_release.set()
-        await sessions_handled.wait()
-        await harness.page.unroute("**/api/sessions/list", delay_sessions)
+        release.set()
+        await started.wait()
 
 
 @pytest.mark.cpu_limit(
@@ -410,16 +387,14 @@ async def test_controls_accept_presses_only_after_scripts_load(
     expect = playwright.async_api.expect
     page = screen_harness.page
     await page.emulate_media(reduced_motion=motion)
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/static/wi_create.js", functools.partial(_hold_route, started=started, release=release))
-    await page.goto(screen_harness.base_url + "/", wait_until="commit")
-    await started.wait()
-    create = page.locator("#create-button")
-    await expect(create).to_have_css("opacity", "0.55")
-    waiting = await measured_box(create)
-    assert waiting is not None
-    await page.mouse.click(waiting["x"] + waiting["width"] / 2, waiting["y"] + waiting["height"] / 2)
-    release.set()
+    async with _hold_route(page, "**/static/wi_create.js") as (started, _):
+        await page.goto(screen_harness.base_url + "/", wait_until="commit")
+        await started.wait()
+        create = page.locator("#create-button")
+        await expect(create).to_have_css("opacity", "0.55")
+        waiting = await measured_box(create)
+        assert waiting is not None
+        await page.mouse.click(waiting["x"] + waiting["width"] / 2, waiting["y"] + waiting["height"] / 2)
     await expect(create).to_have_css("opacity", "1")
     await expect(page.locator("#create-dialog")).to_be_hidden()
     await create.click()

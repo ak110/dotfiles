@@ -1,4 +1,3 @@
-import asyncio
 import json
 import pathlib
 import re
@@ -8,26 +7,12 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_repository_readers, config_screen, config_settings
-from agent_toolkit._atk.serve.browser_settings_test import (
-    _observe_settings_reads,
-    _open_setting,
-    _remotes,
-    _screenshot,
-    _wait_settings_read,
-)
+from agent_toolkit._atk.serve.browser_settings_test import _observe_settings_reads, _open_setting, _remotes, _wait_settings_read
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import wi_entry_files
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    _open_filters,
-    expect_saved,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _hold_route, _open_filters, expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -103,12 +88,10 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
             await expect(remove).to_have_class(re.compile(r"\bbutton-danger\b"))
             await expect(save).to_have_class(re.compile(r"\bbutton-primary\b"))
             await remove.scroll_into_view_if_needed()
-            await _screenshot(page, f"settings-repositories-{width}")
             await remove.click()
             confirmation = page.get_by_role("dialog", name="登録の削除の確認")
             await expect(confirmation).to_contain_text("github.com/m-owner/repoの登録を削除しますか？")
             await expect(confirmation.get_by_role("button", name="キャンセル")).to_be_focused()
-            await _screenshot(page, f"settings-repositories-confirm-{width}")
             await page.keyboard.press("Escape")
             await expect(confirmation).to_be_hidden()
             await expect(remove).to_be_focused()
@@ -160,7 +143,6 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     repo = "github.com/example/long-name"
     notes, shared = _seed_shared_repository(tmp_path, monkeypatch, repo)
     monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
-    suffix = f"093611-{width}"
     entry = wi_entry_files.entry_path(screen_harness.root.parent, "repo-boundary.md")
     entry.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8")
     page = screen_harness.page
@@ -174,15 +156,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     expect = playwright.async_api.expect
     await name.fill("業務")
     await permission.select_option("awi")
-    response_allowed = asyncio.Event()
-
-    async def wait_before_saving(route: playwright.async_api.Route) -> None:
-        if route.request.method == "POST":
-            await response_allowed.wait()
-        await route.continue_()
-
-    await page.route("**/api/settings", wait_before_saving)
-    try:
+    async with _hold_route(page, "**/api/settings", method="POST"):
         await save.focus()
         await save.evaluate("button => button.parentElement.scrollIntoView({block: 'end'})")
         await save.press("Enter")
@@ -191,11 +165,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
         for element in (outcome, save):
             box = await measure(element, "node => ({...node.getBoundingClientRect().toJSON(), viewport: innerHeight})")
             assert box["top"] >= -1 and box["bottom"] <= box["viewport"] + 1, box
-        await _screenshot(page, f"{suffix}-pending")
-    finally:
-        response_allowed.set()
     await expect(result).to_contain_text("登録の変更を保留しました")
-    await page.unroute("**/api/settings", wait_before_saving)
     await expect(result).to_contain_text("旧バージョンを使う作業が残っています")
     await expect(result).to_contain_text("登録の変更をやり直す")
     await expect(result).to_contain_text("短縮名も保存していません")
@@ -203,13 +173,11 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await expect(result).to_be_in_viewport()
     await expect(save).to_be_focused()
     await expect(save).to_be_in_viewport(ratio=1)
-    await _screenshot(page, f"{suffix}-blocked")
 
     await permission.select_option("allow")
     await save.press("Enter")
     await expect_saved(item)
     await expect(result).to_have_text("")
-    await _screenshot(page, f"{suffix}-saved")
     await page.goto(screen_harness.base_url + "/")
     await expect(page.locator(".entry-row:has(a[data-key='repo-boundary.md']) .target-repo-cell")).to_have_text("業務")
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
@@ -344,7 +312,6 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await shared.get_by_label("edit", exact=True).select_option("awi")
     await hosts.get_by_label("alpha path").fill("/srv/alpha-new")
     await hosts.get_by_label("alpha process_loop").select_option("true")
-    await _screenshot(page, "settings-repository")
     for host in await hosts.locator("[role=group][data-host]").all():
         assert await measure(
             host,
@@ -368,7 +335,6 @@ async def test_repository_separates_shared_and_per_host_attributes(
     assert await measure(hosts, "node => node.getBoundingClientRect().right <= document.documentElement.clientWidth")
     assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     await hosts.scroll_into_view_if_needed()
-    await _screenshot(page, "settings-repository-375")
     assert remotes.updates == [
         ("alpha", {"action": "repo", "operation": "set", "repo": repo, "path": "/srv/alpha-new", "process_loop": True})
     ]
@@ -434,7 +400,6 @@ async def test_long_repository_url_is_shown_only_when_opened(
             url = page.locator(f'[data-repository="{repo}"] .settings-repository-url')
             await playwright.async_api.expect(url).to_have_text(repo)
             assert await measure(url, "url => url.scrollWidth <= url.clientWidth")
-            await _screenshot(page, f"settings-long-repository-{width}")
 
 
 @pytest.mark.parametrize("width", (1280, 390))
@@ -466,11 +431,9 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
     await expect(last.get_by_role("button", name="dを下へ", exact=True)).to_be_disabled()
     move = last.get_by_role("button", name="dを上へ", exact=True)
     await move.focus()
-    await _screenshot(page, f"move-before-{width}")
     for _ in range(2):
         await page.keyboard.press("Enter")
     await expect(move).to_be_disabled()
-    await _screenshot(page, f"move-after-{width}")
     expected = [repos[2], repos[0], repos[1]]
     for reload_page in (False, True):
         if reload_page:
@@ -533,7 +496,6 @@ async def test_change_publisher(
         await places.focus()
         await page.keyboard.type(str(target))
         await expect(places).to_have_value(str(target))
-        await _screenshot(page, f"publisher-selected-{target.host}-{width}")
         await save.focus()
         await page.keyboard.press("Enter")
         await expect(confirmation).to_contain_text(str(target))
@@ -554,7 +516,6 @@ async def test_change_publisher(
         assert await measure(places, "node => node.getBoundingClientRect().right <= window.innerWidth")
     assert requested == ["dev@peer-a", "here"]
     await expect(places.locator("option")).to_have_text([str(here), str(peer)])
-    await _screenshot(page, f"publisher-{width}")
 
     monkeypatch.setattr(publisher, "_destination", _refused_destination)
     await short_name.fill("残る略称")

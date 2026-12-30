@@ -128,7 +128,8 @@ def _maintain(mise_bin: Path, *, require_latest: bool = False) -> bool:
         changed |= setup_mise_tools.ensure_global_node(mise_bin)
         changed |= setup_mise_binary.ensure_gcloud_plugin_usable(mise_bin)
     skipped = setup_mise_gcloud.skip_install(mise_bin, cwd=working_tree_with_config())
-    maintenance_key = _maintenance_key(mise_bin)
+    keep_mcp = setup_mise_common.is_windows() and setup_desktop_commander_mcp.needs_shared_tools()
+    maintenance_key = _maintenance_key(mise_bin, keep_mcp=keep_mcp)
     unchanged = skipped is None and maintenance_key is not None and post_apply_cache.matches("mise-tools", maintenance_key)
     installed = False
     if unchanged:
@@ -141,19 +142,22 @@ def _maintain(mise_bin: Path, *, require_latest: bool = False) -> bool:
     repaired = setup_mise_tools.ensure_tool_bin_paths_present(mise_bin, keep_gcloud=skipped is not None)
     changed |= repaired
     if not unchanged or repaired:
-        keep_mcp = setup_mise_common.is_windows() and setup_desktop_commander_mcp.needs_shared_tools()
-        pruned = (
-            dotfiles_mode.is_minimal()
-            or not keep_mcp
-            and setup_mise_tools.ensure_orphan_shims_removed(mise_bin, prune_tools=skipped.prune_tools if skipped else None)
-        )
-        changed |= pruned and not dotfiles_mode.is_minimal()
-        if skipped is None and installed and pruned and (key := _maintenance_key(mise_bin)) is not None:
+        maintained = True
+        if not dotfiles_mode.is_minimal():
+            maintained = (
+                setup_mise_tools.reshim(mise_bin)
+                if keep_mcp
+                else setup_mise_tools.ensure_orphan_shims_removed(
+                    mise_bin, prune_tools=skipped.prune_tools if skipped else None
+                )
+            )
+            changed |= maintained
+        if skipped is None and installed and maintained and (key := _maintenance_key(mise_bin, keep_mcp=keep_mcp)) is not None:
             post_apply_cache.save("mise-tools", key)
     return changed
 
 
-def _maintenance_key(mise_bin: Path) -> str | None:
+def _maintenance_key(mise_bin: Path, *, keep_mcp: bool) -> str | None:
     cwd = setup_mise_tools.working_tree_with_config()
     configs = setup_mise_tools.config_paths(mise_bin)
     installed = setup_mise_common.run_mise(mise_bin, ["ls", "--json"], cwd=cwd)
@@ -182,6 +186,7 @@ def _maintenance_key(mise_bin: Path) -> str | None:
         values=[
             str(mise_bin),
             version.stdout,
+            str(keep_mcp),
             str(cwd),
             str(dotfiles_mode.is_minimal()),
             json.dumps(tools, sort_keys=True),

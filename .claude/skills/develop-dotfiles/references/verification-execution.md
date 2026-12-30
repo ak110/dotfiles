@@ -64,6 +64,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   `-o addopts=''`では`-p no:cacheprovider`も付け、並列化だけを止めるのは`-n 0`とする。
   `-o`・`-p`を`pyfltr run`へ渡すと終了2になる。
 - リポジトリの外（managed-tempなど）に置いた一時の試験は、ルートをcwdにして`uv run --frozen pytest -n 0 -c pyproject.toml --rootdir . <一時の試験の絶対パス>`で起動する（ブラウザー試験は`-m browser`を加える）。
+  表示だけを確かめる時は`.claude/skills/develop-dotfiles/references/browser.md`「managed-tempの表示確認と画面試験の通信」のコマンドを使う。
 - `レビュー前チェック`の`removed_names_check.py`は、実行時に組み立てる参照（文字列の連結で作る属性名や対象パス）を検出できないので自分で確かめ、候補として表示された同名の一致は読んで判断する。
 - post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は`レビュー前チェック`の対象に含まれない。
 - miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で起動する。

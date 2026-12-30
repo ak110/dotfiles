@@ -5,14 +5,9 @@ import re
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _AnsweredClock,
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _hold_route,
     _pause_clock,
@@ -40,8 +35,6 @@ async def _hold_push_check(route: playwright.async_api.Route, *, release: asynci
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
-    entries_started = asyncio.Event()
-    release_entries = asyncio.Event()
     sync_calls: list[str] = []
 
     async def track_sync(route: playwright.async_api.Route) -> None:
@@ -49,8 +42,7 @@ async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHar
         await route.continue_()
 
     await page.route("**/api/sync", track_sync)
-    await page.route("**/api/entries?*", functools.partial(_hold_route, started=entries_started, release=release_entries))
-    try:
+    async with _hold_route(page, "**/api/entries?*") as (entries_started, _):
         await page.goto(browser_harness.base_url + "/")
         await entries_started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
@@ -58,8 +50,6 @@ async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHar
         await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
         await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "true")
         await playwright.async_api.expect(page.locator("#pagination")).to_be_hidden()
-    finally:
-        release_entries.set()
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
     await playwright.async_api.expect(page.locator("#pagination")).to_be_visible()
@@ -116,9 +106,7 @@ async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server
     normal = page.locator('.entry-select[data-key="awi.md"]')
     waiting = page.locator('.entry-select[data-key="question.md"]')
     await expect(normal).to_be_visible()
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/entries?*", functools.partial(_hold_route, started=started, release=release))
-    try:
+    async with _hold_route(page, "**/api/entries?*") as (started, _):
         for _ in range(2):
             await page.get_by_role("radio", name="判断待ち", exact=True).check()
             await expect(normal).to_have_count(0)
@@ -128,8 +116,6 @@ async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server
             await expect(normal).to_be_visible()
             await expect(page.locator("#wi-state-counts")).to_be_visible()
         await started.wait()
-    finally:
-        release.set()
 
 
 @routed_responses
@@ -157,9 +143,7 @@ async def test_switching_does_not_wait_after_an_operation(browser_harness: _Brow
             await page.locator("#hold-button").click()
     await expect(page.locator("#detail-dialog")).to_be_hidden()
     await expect(page.locator("#loading-indicator")).to_be_hidden()
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/entries?*", functools.partial(_hold_route, started=started, release=release))
-    try:
+    async with _hold_route(page, "**/api/entries?*") as (started, _):
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
         await expect(normal).to_have_count(0)
         await expect(waiting).to_be_visible()
@@ -167,8 +151,6 @@ async def test_switching_does_not_wait_after_an_operation(browser_harness: _Brow
         await expect(normal).to_be_visible()
         await expect(page.locator("#wi-state-counts")).to_be_visible()
         await started.wait()
-    finally:
-        release.set()
 
 
 @routed_responses
@@ -188,15 +170,11 @@ async def test_switching_does_not_wait_after_checking_the_push_subscription(brow
     await expect(normal).to_be_visible()
     release_check.set()
     await expect(page.get_by_role("button", name="Web Pushを解除")).to_be_visible()
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/entries?*", functools.partial(_hold_route, started=started, release=release))
-    try:
+    async with _hold_route(page, "**/api/entries?*") as (started, _):
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
         await expect(normal).to_have_count(0)
         await expect(waiting).to_be_visible()
         await started.wait()
-    finally:
-        release.set()
 
 
 @routed_responses

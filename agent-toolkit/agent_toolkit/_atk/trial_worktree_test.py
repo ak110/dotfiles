@@ -18,7 +18,6 @@ from agent_toolkit._common import commit_hook_environment, plugin_environment, p
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401
 from agent_toolkit._testing.trial_worktree_support import CLAUDE_BASH_HEAD as _CLAUDE_BASH_HEAD
 from agent_toolkit._testing.trial_worktree_support import OVERLONG_WORD, assert_overlong_shell_body
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
@@ -380,6 +379,8 @@ def test_unrelated_and_unreadable_processes_do_not_hold_trial(repo, scan_process
         ("inside", False),
         ("other-argument", False),
         ("normal-argument", False),
+        ("short-command", False),
+        ("medium-command", False),
         ("direct", False),
         ("cwd", False),
         ("later-statement", False),
@@ -414,6 +415,11 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
     argv = ["bash", "-ec", f"fixture={body}\n:"]
     if reference == "normal-argument":
         argv = ["bash", str(repo / "job.sh"), body]
+    elif reference in {"short-command", "medium-command"}:
+        argv[2] = f"cd '{trial.path}' && pytest"
+        if reference == "medium-command":
+            argv[2] += " # " + "x" * 2500
+        assert len(os.fsencode(argv[2])) <= 4096
     elif reference == "direct":
         argv[2] = str(trial.path / "tracked.txt")
     elif reference == "other-argument":

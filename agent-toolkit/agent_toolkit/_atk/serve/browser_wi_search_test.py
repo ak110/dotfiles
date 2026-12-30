@@ -11,15 +11,11 @@ import pytest
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
+    _hold_route,
     _observe_screen_requests,
     _open_filters,
     _open_question,
@@ -407,24 +403,13 @@ async def test_clear_conditions_is_only_available_in_search_even_before_initiali
     browser_harness: _BrowserHarness,
 ) -> None:
     page = browser_harness.page
-    requested = asyncio.Event()
-    release = asyncio.Event()
-
-    async def delay_wi(route: playwright.async_api.Route) -> None:
-        requested.set()
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/static/wi.js", delay_wi)
-    await page.goto(browser_harness.base_url + "/", wait_until="commit")
-    buttons = page.get_by_role("button", name="条件をクリア", exact=True)
-    expect = playwright.async_api.expect
-    try:
+    async with _hold_route(page, "**/static/wi.js") as (requested, _):
+        await page.goto(browser_harness.base_url + "/", wait_until="commit")
+        buttons = page.get_by_role("button", name="条件をクリア", exact=True)
+        expect = playwright.async_api.expect
         await requested.wait()
         await expect(page.locator("#wi-mode-normal")).to_be_checked()
         await expect(buttons).to_have_count(0)
-    finally:
-        release.set()
     await expect(page.locator("#entry-list .entry-select").first).to_be_visible()
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await expect(buttons).to_have_count(0)

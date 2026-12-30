@@ -71,3 +71,25 @@ def test_waits_for_the_cause_until_the_awi_is_settled(capsys: pytest.CaptureFixt
     defect_origin.warn(_A, _BUG, "原因はこれから調べる。", settling=True)
     shown = capsys.readouterr().err
     assert _A in shown and "`持ち込んだAWI: " in shown
+
+
+@pytest.mark.parametrize(
+    ("kind", "analysis", "missing"),
+    [
+        ("feature", "### 原因分析\n\n- 見つかり方: 点検", "持ち込んだAWI"),
+        ("bug", "### 原因分析\n\n- 持ち込んだAWI: 不明", "見つかり方"),
+        ("bug", "- **再発防止:** 次回は保存前に検査する。", "持ち込んだAWI・見つかり方"),
+        ("feature", "#### 原因分析\n\n- 見つかり方: 点検\n- 持ち込んだAWI: 不明", ""),
+        ("bug", "~~~\n### 原因分析\n再発防止: 例\n~~~", ""),
+        ("feature", "- 再発防止: 既存手順を参照する。", ""),
+    ],
+)
+def test_warns_about_missing_origin_in_a_draft(
+    capsys: pytest.CaptureFixture[str], kind: str, analysis: str, missing: str
+) -> None:
+    defect_origin.warn(_A, {"kind": kind}, f"## 追記: 保存の失敗\n\n{analysis}\n")
+    warning = capsys.readouterr().err
+    if missing:
+        assert f"不具合のAWIに記入がない: {missing}" in warning
+    else:
+        assert not warning

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import pathlib
 import subprocess
 import threading
@@ -15,7 +14,7 @@ from agent_toolkit._atk.serve import process_loop_drain
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _serve
 
 pytestmark = [pytest.mark.browser]
 
@@ -47,10 +46,6 @@ async def test_one_press_starts_once_and_shows_the_result(
     cli = _Cli(monkeypatch)
     expect = playwright.async_api.expect
 
-    async def shot(name: str) -> None:
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-glatasks-{name}.png")
-
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         button = page.locator("#process-loop-glatasks-button")
@@ -65,7 +60,6 @@ async def test_one_press_starts_once_and_shows_the_result(
                     await page.get_by_role("tab", name="操作", exact=True).click()
                     await expect(drain).to_be_visible()
                     before = await measured_box(drain)
-                    await shot("loading" if name else "unconfigured")
                     ready.set()
             finally:
                 ready.set()
@@ -96,7 +90,6 @@ async def test_one_press_starts_once_and_shows_the_result(
         for width, height, scheme in ((1280, 800, "light"), (1280, 600, "light"), (390, 664, "light"), (320, 640, "dark")):
             await page.set_viewport_size({"width": width, "height": height})
             await page.emulate_media(color_scheme=typing.cast(typing.Any, scheme))
-            await shot(f"ready-{width}x{height}")
             await button.click()
             await expect(result).to_have_attribute("role", "alert")
             await expect(result).to_contain_text("始められませんでした: GLATasksと未連携です。aki@example-host")
@@ -104,7 +97,6 @@ async def test_one_press_starts_once_and_shows_the_result(
             await expect(result).to_be_in_viewport(ratio=1)
             await expect(button).to_be_focused()
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            await shot(f"failed-{width}x{height}")
 
 
 @pytest.mark.asyncio(loop_scope="session")

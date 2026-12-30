@@ -11,14 +11,9 @@ from agent_toolkit._atk.serve import runtime, state, wi_operations
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.screen_order import counted_reads
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
-    _browser_fixture,
     _BrowserHarness,
     _BrowserOperations,
     _CountedRoute,

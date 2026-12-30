@@ -10,17 +10,11 @@ from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.browser_asset_reload_test import _assert_kept, _serve_newer_assets
 from agent_toolkit._atk.serve.browser_drafts_test import _AWI, _offer, _open_target, _thread
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
-from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held, _open, _reopen_while_answering, _write
 from agent_toolkit._atk.wi import uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
     _wait_connected,
@@ -107,7 +101,7 @@ async def test_offer_is_withdrawn_when_the_reopened_answer_turns_out_to_be_saved
 
 @pytest.mark.cpu_limit(4.0, reason="添付の保存を止めた間に書きかけを置き換え、実ブラウザーで読み直して確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_attachment_of_the_replacing_draft_outlives_the_removal_of_the_old_one(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")

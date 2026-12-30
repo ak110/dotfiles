@@ -817,8 +817,7 @@ def task_document_request(
         document_text,
     ]
     if launch_kind == "delegate":
-        notice_path = handoff_path if _HANDOFF_INPUT_NAME not in extra_params else None
-        prompt_lines.append(handoff_notice(notice_path))
+        prompt_lines.append(handoff_notice(None))
         if whole_contract is not None:
             prompt_lines.append(whole_contract)
     return model_type, "\n".join(prompt_lines), launch_kind, handoff_path

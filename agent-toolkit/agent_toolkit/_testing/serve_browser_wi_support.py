@@ -396,8 +396,7 @@ async def _saved_mutation_commit_failure(
     assert git_repository.git_output(remote, "rev-parse", "main") == before
     if low_height:
         await alert.evaluate("e => e.scrollIntoView({block: 'start', behavior: 'instant'})")
-        await page.screenshot(path=str(harness.root / f"{operation}-notice.png"))
-        await _assert_detail_notice_and_controls_reachable(page, harness.root / f"{operation}-notice-end.png")
+        await _assert_detail_notice_and_controls_reachable(page)
     hook.unlink()
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(root))
     with pytest.raises(SystemExit) as committed:
@@ -407,7 +406,7 @@ async def _saved_mutation_commit_failure(
     assert git_repository.git_output(remote, "rev-parse", "main") == git_repository.git_output(root, "rev-parse", "HEAD")
 
 
-async def _assert_detail_notice_and_controls_reachable(page: playwright.async_api.Page, notice_image: pathlib.Path) -> None:
+async def _assert_detail_notice_and_controls_reachable(page: playwright.async_api.Page) -> None:
     assert await page.evaluate("""() => {
       const body = document.getElementById('detail-dialog-body').getBoundingClientRect();
       const footer = document.getElementById('detail-footer').getBoundingClientRect();
@@ -439,7 +438,6 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
         }
       }
     }""")
-    await page.screenshot(path=str(notice_image))
     buttons = page.locator("#detail-dialog button")
     labels = [
         await button.evaluate('e => e.id || e.getAttribute("aria-label")')
@@ -465,8 +463,6 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
         if focused["id"] in required:
             assert focused["visible"], focused
             visited.add(focused["id"])
-            if focused["id"] == "edit-button":
-                await page.screenshot(path=str(notice_image.with_name(notice_image.name.replace("notice-end", "controls"))))
     assert visited == required
 
 

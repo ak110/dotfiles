@@ -87,6 +87,24 @@ def test_reply_classification_is_shared_by_the_visible_candidates(thread: Thread
     assert all(f"atk wi start-processing {name}" in table for name in (_UWI, _name(2)))
 
 
+def test_glatasks_notice_correction_goes_to_reply_handler(thread: Thread, run: Run) -> None:
+    thread.ask(source="glatasks", question_type="report")
+    path = entry_path(thread.notes, _UWI)
+    data, _ = frontmatter.parse_frontmatter(thread.text) or ({}, "")
+    path.write_text(
+        frontmatter.serialize_frontmatter(data, uwi_thread.new_report_thread("# 提案\n\n試します。").render()), "utf-8"
+    )
+    folder = thread.notes / "attachments" / path.stem
+    folder.mkdir(parents=True)
+    (folder / "task.md").write_text("要求の全文", "utf-8")
+    thread.answer("対象を直して")
+    notice = supervisor_lines.item_line({"id": "uwi-a", "uwi_answered": _UWI, "target_repo": "github.com/example/foo"})
+    for guidance in (notice, run("candidates")):
+        assert _COMMAND in guidance and "報告への訂正は通常の返事" in guidance
+        assert "関連する作業へ反映" in guidance
+        assert "`source: glatasks`の質問型で要求の全文が添付済みなら" in guidance
+
+
 @pytest.mark.parametrize("outcome", ["declined", "investigated", "asked"])
 def test_only_one_host_can_claim_a_reply_before_launch(
     outcome: str,
@@ -243,19 +261,22 @@ def test_a_started_or_detailed_wi_is_not_new_from_the_user(notes: pathlib.Path, 
     written = _name(2)
     _write_awi_file(notes, written, body="# なぜ止まっている？\n\n本文")
     _change(notes, written, *change)
-    assert "ユーザーが直接書いた" not in run("candidates")
+    assert "ユーザーへの応答を確認する新しいWI" not in run("candidates")
 
 
-def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Path, run: Run) -> None:
+@pytest.mark.parametrize("source", [None, "human", "user"])
+def test_a_wi_written_by_the_user_is_pointed_out_once_per_body(notes: pathlib.Path, run: Run, source: str | None) -> None:
     written, delegated = _name(2), _name(3)
     _write_awi_file(notes, written, body="# なぜ止まっている？\n\n本文")
+    if source:
+        _change(notes, written, "type: awi\n", f"type: awi\nsource: {source}\n")
     _write_awi_file(notes, delegated)
     _change(notes, delegated, "type: awi\n", "type: awi\nsource: intervene\n")
     heading = f"対象: {written}\n"
     first = run("candidates")
     assert heading in first and first.count(f"--role {user_utterance.ROLE} --param 発話='WI <ファイル名>'") == 1
     assert "atk wi start-processing" not in first.partition(heading)[2].splitlines()[0]
-    assert "ユーザーが直接書いた" not in run("candidates")
+    assert "ユーザーへの応答を確認する新しいWI" not in run("candidates")
     _change(notes, written, "本文", "まだ直っていない")
     assert heading in run("candidates")
 

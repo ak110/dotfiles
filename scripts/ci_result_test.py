@@ -564,3 +564,45 @@ def test_develop_reuses_the_second_lane_after_a_late_push(tmp_path: Path, monkey
 
 def _lint_steps(base: str, attempt: int = 1) -> dict[str, str]:
     return {"Python 3.15 pytest以外の検査": "success", f"共通CI比較元: {base} (attempt {attempt})": "success"}
+
+
+@pytest.mark.parametrize(
+    ("branch", "change", "owns"),
+    [
+        ("develop", "docs/guide.md", False),
+        ("develop", ".claude/skills/develop-dotfiles/references/merge-queue.md", False),
+        ("develop", "agent-toolkit/skills/delegate/roles/exec.subagent.md", True),
+        ("develop", ".github/README.md", True),
+        ("develop", "rust/README.md", True),
+        ("develop", "docs/windows.md", True),
+        ("develop", "pyproject.toml", True),
+        ("develop", "rename", True),
+        ("develop", "missing", True),
+        ("master", "docs/guide.md", True),
+        ("release/test", "docs/guide.md", True),
+    ],
+)
+def test_only_develop_skips_common_checks_for_documentation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, branch: str, change: str, *, owns: bool
+) -> None:
+    repo = init_repository(tmp_path / "repo")
+    monkeypatch.chdir(repo)
+    code = repo / "mod.py"
+    code.write_text("pass\n", encoding="utf-8")
+    commit_all(repo, "initial")
+    before = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "README.md").write_text("# title\n", encoding="utf-8")
+    if change == "rename":
+        code.rename(repo / "mod.md")
+    elif change != "missing":
+        path = repo / change
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# updated\n", encoding="utf-8")
+    commit_all(repo, "update")
+    sha = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    output = _owner_input(tmp_path, monkeypatch, sha)
+    monkeypatch.setenv("GITHUB_REF", f"refs/heads/{branch}")
+    monkeypatch.setenv("BEFORE_SHA", "1" * 40 if change == "missing" else before)
+    monkeypatch.setattr(ci_owner, "_paginated", lambda *_args: [])
+    ci_owner.main()
+    assert output.read_text(encoding="utf-8") == f"owns={str(owns).lower()}\nlint_base=\n"

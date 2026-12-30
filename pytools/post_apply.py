@@ -520,7 +520,9 @@ def main(
         help="linked worktreeからの実行を明示的に許可する",
     )
     parser.add_argument("--mode", choices=dotfiles_mode.MODES, help="導入モードを保存して適用する")
-    parser.add_argument("--prune", action="store_true", help="互換入力。不要ツールとキャッシュは通常更新でも整理する")
+    parser.add_argument(
+        "--prune", action="store_true", help="自動更新でも前回の完了時刻によらずキャッシュと古いセッションを整理する"
+    )
     parser.add_argument("--no-sudo", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--prune-only", action="store_true", help="更新後に不要な導入済みツールとキャッシュだけを削除する")
     parser.add_argument("--prune-only-if-minimal", action="store_true", help="互換入力。モードによらず更新後の整理を実行する")
@@ -571,6 +573,10 @@ def main(
                 file=sys.stderr,
             )
             sys.exit(2)
+    if args.prune:
+        os.environ["UPDATE_DOTFILES_FORCE_PRUNE"] = "1"
+    if args.published_head:
+        os.environ[codex_plugin_manifests.PUBLISHED_HEAD_ENV] = args.published_head
     if args.prune_only or args.prune_only_if_minimal:
         if ready := os.environ.get("DOTFILES_PRUNE_READY_FILE"):
             Path(ready).unlink(missing_ok=True)
@@ -597,10 +603,9 @@ def main(
         notices = _pytools_install_notices() + [notice for result in results for notice in result.notices]
         warned = list(dict.fromkeys(result.name for result in results if result.ok and result.warned))
         if warned:
+            action = "原因を解消する" if failed else "原因を解消し、`update-dotfiles`を再実行する"
             notices.append(
-                post_apply_outcome.PostApplyNotice(
-                    f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある原因を解消し、`update-dotfiles`を再実行する"
-                )
+                post_apply_outcome.PostApplyNotice(f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある{action}")
             )
         if postponed := [result.postponed for result in results if result.postponed is not None]:
             notices.append(
@@ -702,7 +707,10 @@ _step_log_state = threading.local()
 
 
 def _step_warned() -> bool:
-    return any(record.levelno >= logging.WARNING for record in getattr(_step_log_state, "records", ()))
+    return any(
+        record.levelno >= logging.WARNING and not getattr(record, "post_apply_manual_action", False)
+        for record in getattr(_step_log_state, "records", ())
+    )
 
 
 class _StepLogFilter(logging.Filter):

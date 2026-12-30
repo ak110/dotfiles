@@ -16,7 +16,7 @@ _MONTH = re.compile(r"[0-9]{4}(?:0[1-9]|1[0-2])")
 
 def _conflict(path: Path) -> ActionableError:
     return ActionableError(
-        f"退避台帳と作業ツリーに競合があります: {path}",
+        f"Gitの履歴へ移したWIの台帳と作業ツリーに競合があります: {path}",
         next_action="残す変更は`atk wi commit`で保存し、残さない変更はファイルを元へ戻すか削除して、再実行してください",
     )
 
@@ -71,7 +71,9 @@ def save_interrupted(notes: Path) -> None:
     except (ValueError, TypeError) as error:
         outcome.report_warning(
             f"前の操作で残ったWIの変更を保存できません: {error}",
-            next_action=for_error(error, known="private-notesのGit履歴と退避台帳を比較し、破損した台帳を復旧してください"),
+            next_action=for_error(
+                error, known="private-notesのGit履歴と、履歴へ移したWIの台帳を比較し、破損した台帳を復旧してください"
+            ),
         )
         return
     if saved:

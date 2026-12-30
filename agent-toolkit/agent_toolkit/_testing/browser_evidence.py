@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import collections
 import contextlib
@@ -14,15 +16,16 @@ import traceback
 from collections.abc import AsyncGenerator
 from typing import Any
 
-import playwright.async_api
 import pytest
 import pytest_asyncio
 from _pytest.pathlib import LOCK_TIMEOUT, make_numbered_dir_with_cleanup
 from _pytest.terminal import TerminalReporter
+lazy import playwright.async_api
 
 from agent_toolkit._atk.managed_temp.paths import is_link
 from agent_toolkit._common import private_directory, storage_locations
-from agent_toolkit._testing import browser_fonts, isolation, network_isolation, serve_browser_transport
+from agent_toolkit._testing import browser_fonts, isolation, network_isolation
+lazy from agent_toolkit._testing import serve_browser_transport
 
 _BROWSER_REPORTS = pytest.StashKey[dict[str, pytest.TestReport]]()
 _BROWSER_EVIDENCE = pytest.StashKey[pathlib.Path]()
@@ -33,6 +36,7 @@ _BROWSER_PHASES = {"setup": "準備", "call": "試験中", "teardown": "後始�
 
 
 _SERVED_REQUESTS: collections.deque[dict[str, Any]] = collections.deque(maxlen=2000)
+_SLOW_ANSWER_SECONDS = 1.0
 
 _IMAGE_STATE_SCRIPT = """() => ({
   images: [...document.images].map(image => ({
@@ -62,10 +66,15 @@ def record_served_requests(app: Any) -> None:
         }
         _SERVED_REQUESTS.append(row)
         active[id(row)] = scope["path"]
+        # 失敗した後に調べても、遅れた要求は終わっていて、待った箇所が残らない。 pyfltr: allow-comment(判断の理由)
+        slow = asyncio.get_running_loop().call_later(
+            _SLOW_ANSWER_SECONDS, lambda: row.update(server_while_waiting=_server_state())
+        )
 
         async def send_recorded(message: Any) -> None:
             await send(message)
             if message["type"] == "http.response.start":
+                slow.cancel()
                 row["head_sent"] = time.time() * 1000
             elif message["type"] == "http.response.body" and not message.get("more_body", False):
                 row["body_sent"] = time.time() * 1000
@@ -73,6 +82,7 @@ def record_served_requests(app: Any) -> None:
         try:
             await respond(scope, receive, send_recorded)
         finally:
+            slow.cancel()
             del active[id(row)]
 
     app.asgi_app = recorded

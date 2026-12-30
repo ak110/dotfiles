@@ -11,11 +11,7 @@ import pytest
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import fixed_responses, serve_browser_manual
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _serve
 
 pytestmark = [pytest.mark.browser]
 

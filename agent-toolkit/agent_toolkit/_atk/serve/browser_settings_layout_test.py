@@ -14,22 +14,14 @@ from agent_toolkit._atk.serve.browser_settings_test import (
     add_temporary,
 )
 from agent_toolkit._common import usage_settings
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import (
     assert_unmoved,
     element_boxes,
     measure,
     measure_all,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    assert_screen_layout,
-    expect_saved,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _hold_route, assert_screen_layout, expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_layout_guard import FIELD_GRID_SCRIPT, GROUP_GAPS_SCRIPT
 
@@ -287,25 +279,14 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
             await expect(clear).to_be_visible()
             await expect_saved(section.locator(row))
             assert_unmoved(added, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
-            answer_allowed = asyncio.Event()
-
-            async def hold(route: playwright.async_api.Route, *, allowed: asyncio.Event = answer_allowed) -> None:
-                if route.request.method == "POST":
-                    await allowed.wait()
-                await route.continue_()
-
-            await section.page.route("**/api/settings", hold)
-            await clear.press("Enter")
-            await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").press("Enter")
-            try:
+            async with _hold_route(section.page, "**/api/settings", method="POST"):
+                await clear.press("Enter")
+                await section.page.locator("#confirm-dialog").get_by_role("button", name="全解除する").press("Enter")
                 await expect(clear).to_have_attribute("aria-busy", "true")
-            finally:
-                answer_allowed.set()
             await expect(clear).to_be_hidden()
             await expect(section.page.locator("#operation-notice")).to_contain_text("をすべて解除しました。")
             await expect(value).to_have_count(0)
             await expect(section.locator(f"{row} > summary")).to_be_focused()
-            await section.page.unroute("**/api/settings", hold)
 
 
 @pytest.mark.parametrize("width", [390, 320])

@@ -39,7 +39,6 @@ OLDEST_LIMIT = 10
 TOGETHER = listing_candidates.TOGETHER
 WAITING = listing_candidates.WAITING
 LOW = "low"
-GLATASKS_SOURCE = "glatasks"
 UNDECIDED = "行き先を決めていないAWI"
 UNDECIDED_ACTION = "割り当ての前に、agent-toolkit:process-wi/references/selection.md「行き先の決定」に従って行き先を決める"
 _SURPLUS_ENGINES = frozenset({"claude", "codex"})
@@ -337,9 +336,7 @@ def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None], shown
     path, _repo, text, _state, kind = entry
     if kind != WI_TYPE_UWI or uwi_scan.only_choices_pending(text):
         return ""
-    glatasks = parse_source(text) == GLATASKS_SOURCE
-    condition = "要求の全文の添付があれば割り当てる。なければ: " if glatasks else ""
-    return f"\n  - {condition}{user_utterance.launch_for_uwi(path.name, shown=shown)}"
+    return f"\n  - {user_utterance.launch_for_uwi(path.name, shown=shown)}"
 
 
 def _full(rows: list[_Row]) -> list[str]:
@@ -756,7 +753,7 @@ def table(
         for path, _repo, text, state, kind in item.candidates
         if kind == WI_TYPE_AWI
         and state == WI_STATE_INBOX
-        and provisional.awaits_detail((parse_frontmatter(text) or ({}, ""))[0])
+        and provisional.awaits_reply_check((parse_frontmatter(text) or ({}, ""))[0])
         and record.seen.get(path.name) != digests[path.name]
     ]
     for root in notes:
@@ -765,7 +762,7 @@ def table(
     if written:
         lines += [
             "",
-            f"## ユーザーが直接書いた新しいWI {len(written)}件（同じ本文では1回だけ出す）",
+            f"## ユーザーへの応答を確認する新しいWI {len(written)}件（同じ本文では1回だけ出す）",
             f"対象: {'、'.join(path.name for path in written)}",
         ]
         lines.append(

@@ -25,7 +25,7 @@ def test_agent_edit_restores_source_with_warning(
     with pytest.raises(SystemExit, match="0"):
         atk.main(_edit_body_args(tmp_path, item.name, f'---\nsource: ""\n---\n{AGENT_AWI_BODY}\n編集後'), home=tmp_path)
     assert "source: add-awi-by-user" in item.read_text(encoding="utf-8")
-    assert "として保存する" in capsys.readouterr().err
+    assert "編集前のsourceを保って保存する" in capsys.readouterr().err
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(

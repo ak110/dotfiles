@@ -5,7 +5,7 @@
 ## 公開前の検証
 
 プッシュ前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3で比較する。
-`develop`へは次節の`公開前チェック`を済ませてからプッシュし、CI全体を並行させる。
+`develop`へは次節の`公開前チェック`を済ませてからプッシュする。
 レーンか取り込みで対象と同じツリーに対して済んだ`全体検証`は繰り返さない（次節の3つのチェックを除く）。
 リリースの候補はプッシュ時のCIが成功した`develop`のコミットから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
@@ -43,7 +43,7 @@ Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:tes
 
 Windows実機のテストにはテスト側へ`windows` マーカーを付ける。
 CIの領域選択を変えるときは、選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須チェック名と失敗の伝播を保つ（Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない）。
-例外は`ci-lane/*`だけで、省く条件は本書「CIで持つ検証」にある。
+例外は`ci-lane/*`と`develop`の文書だけのプッシュで、省く条件は本書「CIで持つ検証」にある。
 
 ## CI試験の初回結果を確認する
 
@@ -282,12 +282,13 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 | `ci-candidate/*`のCIに成功したコミットの`develop`へのプッシュ | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
 | リリースブランチをマージした`master`へのプッシュ | 共通の検証は動かない |
 | リリースの採番を`develop`へ戻しただけのプッシュ | 共通の検証は動かない（条件は`docs/development/design-release.md`「必須チェックとCIの実処理所有権」） |
-| 上の再利用の条件を満たさない`develop`・`master`へのプッシュ | 共通の検証 |
+| 再利用する結果がなく、プッシュ前からの差分が候補のCIを必要としないMarkdown文書だけの`develop`へのプッシュ | 共通の検証は動かない。`common-ci-owner`のログで省いた理由を確かめる |
+| 上の条件に当たらない`develop`・`master`へのプッシュ | 共通の検証 |
 | リリースPRの`pull_request` | 共通の検証は動かない（リリースブランチへのプッシュのrunが持つ） |
 
 `handoff/*`と`audit/*`へのプッシュではCIが動かない。
 Windows・更新・導入・Rust・CIの定義など、省くジョブだけが確かめるものを変えたレーンは、`ci-candidate/*`で全部を動かす（条件は`scripts/ci_candidate.py`の`platform_reasons`）。
-共通の検証が動かないrunでは、`common-ci-owner`のログが示すrun（採番を戻したプッシュでは2つ）の全部の結果を、検証済みの根拠として読む。
+結果を再利用する時は、`common-ci-owner`のログが示すrun（採番を戻したプッシュでは2つ）の全部の結果を、検証済みの根拠として読む。
 
 下の名前のうち、`plugin-version`以外は、CIでは前に`common-checks /`が付く。
 `master`の必須チェックは`common-checks / required / result`、`plugin-version`、`Dependency Review`である。

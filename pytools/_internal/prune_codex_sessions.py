@@ -15,7 +15,7 @@ from pathlib import Path
 import filelock
 import platformdirs
 
-from pytools._internal import codex_runtime, common, post_apply_outcome, prune_installation, update_log
+from pytools._internal import codex_runtime, common, post_apply_cache, post_apply_outcome, prune_installation, update_log
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ def expired_sessions(now: float | None = None) -> list[tuple[str, Path]]:
 
 
 def delete_expired(*, budget_seconds: float = _BUDGET_SECONDS) -> tuple[Result, int, str]:
-    codex = common.resolve_executable("codex")
+    codex = codex_runtime.find_runtime_launcher()
     if codex is None:
         logger.info("%s: codexは未導入のため対象なし", _TAG)
         return Result.COMPLETED, 0, ""
@@ -154,7 +154,9 @@ def _read_record() -> _Record | None:
     deleted = data["deleted"]
     if not isinstance(deleted, int) or isinstance(deleted, bool) or deleted < 0:
         raise ValueError("記録の削除件数が0以上の整数ではありません")
-    return _Record(Result(data["result"]), str(data["finished_at"]), deleted, str(data["detail"]))
+    if not isinstance(data["finished_at"], str) or not isinstance(data["detail"], str):
+        raise ValueError("記録の完了時刻か詳細が文字列ではありません")
+    return _Record(Result(data["result"]), data["finished_at"], deleted, data["detail"])
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
@@ -179,7 +181,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 log=update_log.LOG_PATH,
             )
         )
-    if common.resolve_executable("codex") is None:
+    if record is not None and record.result is Result.COMPLETED and post_apply_cache.recent_automatic_prune(record.finished_at):
+        return post_apply_outcome.PostApplyOutcome()
+    if codex_runtime.find_runtime_launcher() is None:
         return post_apply_outcome.PostApplyOutcome(notices=tuple(notices))
     try:
         prune_installation.start_detached_post_apply(INTERNAL_OPTION)

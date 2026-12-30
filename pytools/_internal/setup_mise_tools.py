@@ -310,6 +310,8 @@ def _with_installed_versions(lock: str, installed: dict[str, list[str]]) -> str:
     replaced = False
     for block in re.split(r"(?m)^(?=\[)", lock):
         if replaced and not block.startswith("[["):
+            if block.partition("\n")[0].endswith(".options]"):
+                kept.append(block)
             continue
         replaced = False
         tools = tomllib.loads(block).get("tools", {}) if block.startswith("[[tools.") else {}
@@ -649,6 +651,10 @@ def ensure_orphan_shims_removed(mise_bin: Path, *, prune_tools: tuple[str, ...] 
             ),
         )
         return False
+    return reshim(mise_bin)
+
+
+def reshim(mise_bin: Path) -> bool:
     result = setup_mise_common.run_mise(mise_bin, ["reshim", "--force"])
     if result is None:
         setup_mise_common.logger.warning(

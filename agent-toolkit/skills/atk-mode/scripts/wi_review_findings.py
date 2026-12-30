@@ -50,7 +50,7 @@ _EXEC_ROUNDS = "実行レビュー"
 def table_wis(path: pathlib.Path) -> tuple[str, list[str]]:
     """表の命名の種類と、表が扱うWIのファイル名を返す。
 
-    直接実装の表（`wi-<短縮OID>-<先頭WIのstem>.exec-review.tsv`）は名前の先頭WI、
+    直接実装の表（`wi-<OID>-<先頭WIのstem>.exec-review.tsv`）は名前の先頭WI、
     処理対象WI一覧と同名の表は同名の一覧（`<stem>.md`）のfrontmatterの`related_wis`から得る。
     pyfltr: allow-comment(判断の理由)
     """

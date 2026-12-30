@@ -1,21 +1,13 @@
 import asyncio
-import functools
 import urllib.parse
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _hold_route,
     _observe_screen_requests,
@@ -45,27 +37,14 @@ _RETURN_TO_TAB = """() => {
 }"""
 
 
-@asynccontextmanager
-async def _held(page: playwright.async_api.Page, *patterns: str) -> AsyncGenerator[asyncio.Event]:
-    started, release = asyncio.Event(), asyncio.Event()
-    for pattern in patterns:
-        await page.route(pattern, functools.partial(_hold_route, started=started, release=release))
-    try:
-        yield started
-    finally:
-        release.set()
-        for pattern in patterns:
-            await page.unroute(pattern)
-
-
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_review_records_appear_before_slow_source_states(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     files = page.locator("#files .file")
-    async with _held(
+    async with _hold_route(
         page, "**/api/review-records/host-status", "**/api/review-records/root-info", "**/api/review-records/root-status"
-    ) as started:
+    ) as (started, _):
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         await started.wait()
         await _expect(files).to_have_count(1)
@@ -153,7 +132,7 @@ async def test_work_items_appear_before_slow_candidates(browser_harness: _Browse
         await _open_filters(page)
         await page.locator("#search-input").fill("一致しない条件")
         await _expect(rows).to_have_count(0)
-    async with _held(page, "**/api/repos?*", "**/api/branches") as started:
+    async with _hold_route(page, "**/api/repos?*", "**/api/branches") as (started, _):
         if operation == "create":
             await page.get_by_role("button", name="新規追加").click()
             dialog = page.get_by_role("dialog", name="新規追加")

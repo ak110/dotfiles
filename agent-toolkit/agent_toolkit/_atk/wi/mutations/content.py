@@ -40,8 +40,8 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _USER_COMMENT_BROKEN_NEXT_ACTION,
     _message_starts_result_heading,
     _move_user_comment,
-    _normalize_agent_edit_source,
     _preserve_agent_user_comment,
+    _preserve_source,
     _read_expected_user_comment,
     _reject_agent_user_comment_message,
     _require_interactive_awi_metadata,
@@ -386,7 +386,7 @@ def _cmd_edit(
             if not is_uwi:
                 _require_interactive_awi_metadata(original, edited)
             verify_target_repo_content(path, edited, normalized_target_repo, edited=True)
-        edited = _normalize_agent_edit_source(original, edited)
+        edited = _preserve_source(original, edited)
         if args.dry_run:
             edited = prepare_content(original, edited)
         else:
@@ -695,7 +695,7 @@ def cmd_append(
     if entry_type == WI_TYPE_AWI:
         saved = _frontmatter.parse_frontmatter(finalized_content["content"]) or ({}, "")
         prevention.warn(path.name, *saved)
-        defect_origin.warn(path.name, *saved)
+        defect_origin.warn(path.name, *saved, draft=draft.decode("utf-8"))
     if dry_run:
         print(f"追記原稿: {pathlib.Path(args.body_file).expanduser().resolve()}")
         if archived:

@@ -2,6 +2,7 @@ import datetime
 import os
 import pathlib
 import subprocess
+import types
 
 import pytest
 
@@ -9,7 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import run_skill_state
 from agent_toolkit._atk.loop import periodic_commands
 from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
-from agent_toolkit._atk.wi import attachments, frontmatter, layout, notices, uwi_thread
+from agent_toolkit._atk.wi import add, attachments, frontmatter, layout, notices, uwi_thread
 from agent_toolkit._common import session_review
 from agent_toolkit._testing import git_repository
 
@@ -124,8 +125,10 @@ def test_daily_updates_keep_precautions_and_only_the_latest_steps(notes: pathlib
 
 
 def test_a_day_gets_no_second_notice(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    assert _add(tmp_path / "0", "# 報告: 個別の報告\n\n本文", "--notice=now", at=_MORNING.replace(minute=0)) == 0
     _add(tmp_path / "1", "# 報告: 先に届いた分\n\n本文")
     assert notices.deliver(notes, _MORNING) is not None
+    assert [data["source"] for data, _ in _delivered(notes)] == ["test", "daily-notice"]
     _add(tmp_path / "2", "# 報告: 遅れて届いた分\n\n本文")
     _add(tmp_path / "3", "# 報告: 配った後の分\n\n本文", at=_MORNING)
     assert notices.deliver(notes, _MORNING + datetime.timedelta(minutes=30)) is None
@@ -225,3 +228,50 @@ def test_the_periodic_job_delivers(notes: pathlib.Path, tmp_path: pathlib.Path) 
     context = periodic_commands.Context(tmp_path, "sup", 0.0, _MORNING.timestamp(), notes)
     assert not periodic_commands.execute("notices", context).handoff
     assert len(_delivered(notes)) == 1
+
+
+@pytest.mark.parametrize("when", ["before", "save-start", "after"])
+def test_drain_delivers_a_batch_report_once(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    monkeypatch.setenv(session_review.BATCH_ENV, "active")
+
+    def stop(step: str, _details: object = None) -> None:
+        if step == when:
+            monkeypatch.setattr(drain, "read", lambda _directory: object())
+            notices.deliver(notes, _MORNING, stopping=True)
+
+    writer = types.SimpleNamespace(record_report_step=stop)
+    batch = types.SimpleNamespace(report_notes=str(notes), run_id="one")
+    monkeypatch.setattr(add, "_active_batch", lambda: (writer, batch))
+    stop("before")
+    assert _add(tmp_path, "# 報告: 定例の振り返り\n\n追加なし。", "--notice=findings") == 0
+    stop("after")
+    assert len(_delivered(notes)) == 1 and not _held(notes)
+    assert add.check_run_report_sync(notes, run_id="one") is None
+
+
+def test_batch_report_is_committed_before_and_after_delivery(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(session_review.BATCH_ENV, "active")
+    writer = types.SimpleNamespace(record_report_step=lambda *_: None)
+    batch = types.SimpleNamespace(report_notes=str(notes), run_id="one")
+    monkeypatch.setattr(add, "_active_batch", lambda: (writer, batch))
+    for run in ("one", "two"):
+        batch.run_id = run
+        assert _add(tmp_path / run, "# 報告: 定例の振り返り\n\n追加なし。", "--notice=findings") == 0
+        assert add.check_run_report_sync(notes, run_id=run) is None
+    assert len(_held(notes)) == 2 and not _delivered(notes)
+    assert notices.deliver(notes, _MORNING)
+    assert not _held(notes)
+    [(data, thread)] = _delivered(notes)
+    assert data["question_type"] == "report" and not thread.posts[0].choices
+    for run in ("one", "two"):
+        assert add.check_run_report_sync(notes, run_id=run) is None
+    assert add.check_run_report_sync(notes, run_id="other") is not None
+    assert add.check_run_report_sync(notes, run_id="one", weekly_slot="weekly") is not None
+    [path] = layout.iter_entry_paths(notes)
+    path.write_text(path.read_text("utf-8").replace("追加なし。", "変更"), "utf-8")
+    assert add.check_run_report_sync(notes, run_id="one", sync_report=True) is not None
+    assert git_repository.run_git(notes, "status", "--porcelain").stdout.strip()

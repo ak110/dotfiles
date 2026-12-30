@@ -10,12 +10,8 @@ import pytest
 from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.serve.browser_read_turns_test import _app
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import (
     _hold_event_subscription,
     _hold_route,
     _pause_clock,
@@ -179,7 +175,7 @@ async def test_each_host_waits_its_own_time_before_a_session_list_warning(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_first_session_opens_when_only_the_queued_list_read_succeeds(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    subscribing, subscribe, listed, answer = (asyncio.Event() for _ in range(4))
+    listed, answer = asyncio.Event(), asyncio.Event()
     reads = 0
 
     async def listing(route: playwright.async_api.Route) -> None:
@@ -192,23 +188,19 @@ async def test_first_session_opens_when_only_the_queued_list_read_succeeds(scree
         await answer.wait()
         await route.fulfill(status=403, json={"error": "模擬の拒否"})
 
-    async def subscription(route: playwright.async_api.Route) -> None:
-        await _hold_route(route, started=subscribing, release=subscribe)
-
     await page.add_init_script("""document.addEventListener("atk-observation", ({detail}) => {
         if (detail.kind === "resync") setTimeout(() => { window.resynced = true; });
     });""")
-    await page.route("**/api/updates", subscription)
     await page.route("**/api/sessions/list", listing)
-    try:
-        await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
-        await listed.wait()
-        subscribe.set()
-        await page.wait_for_function("window.resynced === true")
-        assert reads == 1
-    finally:
-        subscribe.set()
-        answer.set()
+    async with _hold_route(page, "**/api/updates") as (_, subscribe):
+        try:
+            await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
+            await listed.wait()
+            subscribe.set()
+            await page.wait_for_function("window.resynced === true")
+            assert reads == 1
+        finally:
+            answer.set()
     await _expect(page.locator("#sessions .session-item").first).to_have_attribute("aria-current", "true")
     await _expect(page.locator("#detail .event").first).to_be_visible()
 

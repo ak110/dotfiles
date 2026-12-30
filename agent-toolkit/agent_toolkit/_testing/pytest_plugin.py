@@ -305,12 +305,21 @@ def _isolate_browser_run(config: pytest.Config) -> None:
         or not _selects_browser(config.option.markexpr)
         or network_isolation.isolated()
         or list(config.invocation_params.args) != sys.argv[1:]
-        or not (prefix := network_isolation.prefix())
     ):
         return
-    # 切り離した中では取得できないため、先に取得する。 pyfltr: allow-comment(判断の理由)
-    with contextlib.suppress(browser_fonts.FontFetchError, OSError):
+    prefix = network_isolation.prefix()
+    if (
+        sys.platform.startswith("linux")
+        and config.option.markexpr == "browser"
+        and getattr(config.option, "numprocesses", None)
+    ):
         browser_fonts.ensure(browser_evidence.fonts_root())
+    elif prefix:
+        # 混在・直列実行ではブラウザーを使う試験がある時だけ起動時に失敗させる。 pyfltr: allow-comment(判断の理由)
+        with contextlib.suppress(browser_fonts.FontFetchError, OSError):
+            browser_fonts.ensure(browser_evidence.fonts_root())
+    if not prefix:
+        return
     if (capture := config.pluginmanager.getplugin("capturemanager")) is not None:
         capture.stop_global_capturing()
     sys.stdout.flush()
@@ -386,7 +395,7 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(file_shards, "dotfiles-file-shards")
     if not config.pluginmanager.is_registered(worker_order):
         config.pluginmanager.register(worker_order, "dotfiles-worker-order")
-    file_shards.configure(config, pathlib.Path(__file__).with_name("test_file_seconds.json"))
+    file_shards.configure(config, pathlib.Path(__file__).with_name("test_durations.json"))
     os.environ.setdefault(plugin_environment.RUNTIME_DATA_ENV, str(plugin_environment.runtime_data(os.environ)))
     os.environ.setdefault(sweep.MIN_FREE_RATIO_ENV, "0")
     stack = contextlib.ExitStack()

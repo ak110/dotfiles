@@ -103,8 +103,12 @@ class RecoveryBridge:
         self._server_requests.clear()
         self._deferred_mcp.clear()
 
-    def daemon_generation(self) -> tuple[int, str] | None:
-        return self._generation()
+    async def daemon_generation(self) -> tuple[int, str] | None:
+        while True:
+            generation = self._generation()
+            if self._generation_error_since is None:
+                return generation
+            await asyncio.sleep(0.1)
 
     async def wait_tui_closed(self) -> None:
         try:
@@ -156,20 +160,22 @@ class RecoveryBridge:
     def _generation(self) -> tuple[int, str] | None:
         try:
             content = (self.home / "app-server-daemon" / "daemon.pid").read_text(encoding="utf-8")
+            value = json.loads(content)
         except FileNotFoundError:
             self._generation_error_since = None
             return None
-        if not content:
+        except (PermissionError, json.JSONDecodeError) as error:
             # ネイティブ0.166はO_CREAT|O_EXCLで空の予約ファイルを作成してから、
             # 完全なJSONを別inodeからrenameする。予約状態は世代として使用しない。 pyfltr: allow-comment(外部制約)
             now = time.monotonic()
             if self._generation_error_since is None:
                 self._generation_error_since = now
             if now - self._generation_error_since >= self.timeout:
-                raise RuntimeError("Codexのデーモン世代を読み取れない。codex doctorで管理デーモンを確認する")
+                if isinstance(error, json.JSONDecodeError) and not error.doc:
+                    raise RuntimeError("Codexのデーモン世代を読み取れない。codex doctorで管理デーモンを確認する") from error
+                raise
             return None
         self._generation_error_since = None
-        value = json.loads(content)
         # ネイティブのPidRecordはprocessIdentityを省略可能とし、Linux・macOS以外（Windows）では書かない。
         # 全OSで書くprocessStartTimeを、その場合の同じ世代の識別に使う。 pyfltr: allow-comment(外部制約)
         identity = value.get("processIdentity") if isinstance(value, dict) else None
@@ -401,7 +407,7 @@ class RecoveryBridge:
         async with asyncio.TaskGroup() as readers, contextlib.AsyncExitStack() as resources:
             back = await resources.enter_async_context(native_proxy(self.binary, self.environment, timeout=self.timeout))
             pump = readers.create_task(receive_front())
-            generation = self._generation()
+            generation = await self.daemon_generation()
             self.connected_generation = generation
             from_front = asyncio.create_task(incoming.get())
             from_back = asyncio.create_task(back.receive())
@@ -463,7 +469,8 @@ class RecoveryBridge:
                     if tick in done:
                         current = self._generation()
                         restart = restart or generation is not None and current is not None and current != generation
-                        generation = current or generation
+                        if generation is None:
+                            self.connected_generation = generation = current
                         tick = asyncio.create_task(asyncio.sleep(1))
                     if not restart:
                         continue
@@ -504,7 +511,7 @@ class RecoveryBridge:
                                 delay = min(1, delay * 2)
                         await self._recover(front, back)
                     self.phase = RecoveryPhase.RELAYING
-                    generation = self._generation()
+                    generation = await self.daemon_generation()
                     self.connected_generation = generation
                     from_back = asyncio.create_task(back.receive())
             finally:

@@ -20,13 +20,18 @@ from agent_toolkit._atk.wi.constants import (
     QUESTION_TYPE_REPORT,
     REPORT_TITLE_PREFIX,
     WI_TYPE_UWI,
+    batch_ids,
+)
+from agent_toolkit._atk.wi.constants import (
+    NOTICE_DIRECTORY as DIRECTORY,
+)
+from agent_toolkit._atk.wi.constants import (
+    NOTICE_SOURCE as SOURCE,
 )
 from agent_toolkit._common.markdown_headings import top_level_atx_headings, without_literal_blocks
 from agent_toolkit._common.next_action import for_error
 
-DIRECTORY = pathlib.PurePosixPath("process-loop/notices")
 DELIVERY_HOUR = 5
-SOURCE = "daily-notice"
 # 画面では見出し2から6が同じ大きさに見えるので、まとまりは見出し1の大きさで、項目の始まりは線で示す。
 # pyfltr: allow-comment(判断の理由)
 _ITEM_LEVEL = 2
@@ -41,6 +46,7 @@ class _Notice(typing.NamedTuple):
     title: str
     body: str
     roots: tuple[str, ...] = ()
+    batch_run_ids: tuple[str, ...] = ()
 
 
 def held_here() -> bool:
@@ -61,10 +67,14 @@ def hold(
     *,
     kind: str,
     now: datetime.datetime,
+    batch_run_id: str | None = None,
     origin_awi: list[str] | None = None,
     attachment_changes: attachments.Changes | None = None,
-) -> None:
+) -> bool:
     with sync.DEFAULT_STORAGE.mutation(private_notes) as mutation:
+        # 停止時の最終配信と同じロック内で、準備中に終了待ちに入った場合も即時配信に戻す。 pyfltr: allow-comment(判断の理由)
+        if not held_here():
+            return False
         written = []
         for repo, body in items:
             path = private_notes / DIRECTORY / f"{now.astimezone():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}.md"
@@ -73,6 +83,7 @@ def hold(
                 {
                     **({origins.KEY: origin_awi} if origin_awi else {}),
                     "target_repo": repo,
+                    **({"batch_run_ids": [batch_run_id]} if batch_run_id else {}),
                     "notice": kind,
                     "at": now.astimezone().isoformat(),
                 },
@@ -86,6 +97,7 @@ def hold(
                 written += attachment_changes.relative_paths(private_notes)
             written.append(path.relative_to(private_notes).as_posix())
         mutation.commit(f"chore: hold {len(items)} notices", written)
+        return True
 
 
 def _read(path: pathlib.Path) -> _Notice:
@@ -97,7 +109,14 @@ def _read(path: pathlib.Path) -> _Notice:
         raise ValueError("日時、表題、対象リポジトリまたは通知種別が不正")
     title = re.sub(r"^(?:(?:報告|通知)[:：]\s*)+", "", title) or title
     return _Notice(
-        path, at, str(fields["target_repo"]), str(fields["notice"]), title, rest.strip("\n"), tuple(origins.names(fields))
+        path,
+        at,
+        str(fields["target_repo"]),
+        str(fields["notice"]),
+        title,
+        rest.strip("\n"),
+        tuple(origins.names(fields)),
+        tuple(batch_ids(fields)),
     )
 
 
@@ -244,16 +263,23 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
             return None
         # 区切りの時刻をファイル名に使い、遅れて同期された通知で同じ日に2件目を届けない。 pyfltr: allow-comment(判断の理由)
         folder = wi_entries.entry_path(private_notes, f"{at:%Y%m%d-%H%M%S}-000.md").parent
-        if not notices or any(folder.glob(f"{at:%Y%m%d-%H%M%S}-*.md")):
+        if not notices:
             return None
+        for path in folder.glob(f"{at:%Y%m%d-%H%M%S}-*.md"):
+            data, _ = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
+            if data.get("type") == WI_TYPE_UWI and data.get("source") == SOURCE:
+                return None
         composed, added, sources = _with_attachments(private_notes, notices)
         changes = attachments.Changes(added=added, reports=False) if added else None
         roots = list(dict.fromkeys(root for notice in notices for root in notice.roots))
+        metadata: dict[str, object] = {origins.KEY: roots} if roots else {}
+        if runs := list(dict.fromkeys(run for notice in notices for run in notice.batch_run_ids)):
+            metadata["batch_run_ids"] = runs
         ((filename, _content),) = add.add_entries_locked(
             private_notes,
             parsed_messages=[
                 (
-                    {origins.KEY: roots} if roots else {},
+                    metadata,
                     thread_body(
                         _compose(composed, at), {}, question_type=QUESTION_TYPE_REPORT, choices=None, source=SOURCE, now=now
                     ),

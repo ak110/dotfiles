@@ -9,13 +9,8 @@ from agent_toolkit._atk.serve.browser_kept_content_test import KEPT
 from agent_toolkit._atk.serve.browser_layout_stability_test import _held
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _write_config
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
     _wait_async_condition,

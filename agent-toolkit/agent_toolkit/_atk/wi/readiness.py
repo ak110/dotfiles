@@ -47,6 +47,7 @@ REWORK_WAIT = "rework-elsewhere"
 @dataclasses.dataclass(frozen=True)
 class QueueEntry:
     filename: str
+    in_inbox: bool
     text: str
     kind: str | None
     target_repo: str | None
@@ -126,6 +127,8 @@ def _queue_entry(
     entry_repo: str,
     text: str,
     entry_type: str | None,
+    *,
+    in_inbox: bool = False,
 ) -> QueueEntry:
     text = text if isinstance(text, EntryText) else EntryText(text)
     parsed = parse_frontmatter(text)
@@ -136,6 +139,7 @@ def _queue_entry(
     cooldown = data.get("cooldown_until")
     return QueueEntry(
         filename=path.name,
+        in_inbox=in_inbox,
         text=text,
         kind=entry_type,
         target_repo=entry_repo,
@@ -456,29 +460,32 @@ def _repository_comparison_names(
     return names, ambiguous
 
 
-def calculate_readiness(
+@dataclasses.dataclass(frozen=True)
+class PreparedQueue:
+    active: tuple[QueueEntry, ...]
+    by_repo: dict[str | None, list[QueueEntry]]
+    terminal: tuple[QueueEntry, ...]
+    grouped: dict[str, tuple[QueueEntry, ...]]
+    by_name: dict[str, QueueEntry]
+    dependencies: Callable[[QueueEntry], tuple[str, ...] | None]
+    held: set[tuple[str, str | None]]
+    unfinished: set[tuple[str, str | None]]
+    cycles: set[str]
+    replies: dict[str, set[str]]
+
+
+def prepare_queue(
     private_notes: pathlib.Path,
-    target_repo: str | None,
+    snapshot: tuple[_wi_entries.EntryRecord, ...],
+    branch_settings: _wi_branches.Registry | None,
+    resolver_cache: dict[str, str | None],
     *,
-    now: datetime.datetime | None = None,
-    snapshot: tuple[_wi_entries.EntryRecord, ...] | None = None,
-    texts: EntryTexts | None = None,
-    branch_settings: _wi_branches.Registry | None = None,
-    target_branch: str | None = None,
-    resolver_cache: dict[str, str | None] | None = None,
-    landing_together: Mapping[str, Collection[str]] | None = None,
-) -> ReadinessResult:
-    if now is None:
-        now = datetime.datetime.now(datetime.UTC)
-    if now.tzinfo is None:
-        raise ValueError("nowはタイムゾーン付き日時で指定してください")
-    if snapshot is None:
-        snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts, archive_states=()))
-    now_utc = now.astimezone(datetime.UTC)
-    resolver_cache = {} if resolver_cache is None else resolver_cache
-    canonical_target = _normalized_repo_or_none(target_repo, resolver_cache)
+    by_repository: bool,
+) -> PreparedQueue:
     all_active = tuple(
-        _queue_entry(path, repo, text, kind) for path, repo, text, state, kind in snapshot if state in WI_PROCESSABLE_STATES
+        _queue_entry(path, repo, text, kind, in_inbox=state == WI_STATE_INBOX)
+        for path, repo, text, state, kind in snapshot
+        if state in WI_PROCESSABLE_STATES
     )
     saved = {path.name: (state, text) for path, _repo, text, state, _kind in snapshot}
 
@@ -519,16 +526,24 @@ def calculate_readiness(
         terminal += (dataclasses.replace(archived, uwi_answered=record.answered),)
     compared, ambiguous = _repository_comparison_names(all_active, (*held, *terminal), all_dependency_map, dependency_names)
 
+    @functools.cache
+    def remote_only(value: str) -> str:
+        try:
+            return _git_remote.normalize_remote_url(value)
+        except ValueError:
+            return value
+
     def normalized(entry: QueueEntry, *, needed: bool) -> QueueEntry:
-        if not needed:
-            return entry
-        repo = _normalized_repo_or_none(entry.target_repo, resolver_cache)
+        if needed or not entry.target_repo:
+            repo = _normalized_repo_or_none(entry.target_repo, resolver_cache)
+        else:
+            repo = remote_only(entry.target_repo)
         return entry if repo == entry.target_repo else dataclasses.replace(entry, target_repo=repo)
 
     all_active = tuple(
         normalized(
             entry,
-            needed=target_repo is not None
+            needed=by_repository
             or entry.filename in compared
             or any(name in ambiguous for name in all_dependency_map.get(entry.filename) or ())
             or (branch_settings is not None and _wi_branches.stored(entry.text) is not None),
@@ -537,12 +552,60 @@ def calculate_readiness(
     )
     held = tuple(normalized(entry, needed=entry.filename in compared) for entry in held)
     terminal = tuple(normalized(entry, needed=entry.filename in compared) for entry in terminal)
+    grouped = _entries_by_filename((*all_active, *held, *terminal))
+    held_pairs = {(entry.filename, entry.target_repo) for entry in held}
+    by_repo: dict[str | None, list[QueueEntry]] = {}
+    if by_repository and not any(entry.frontmatter_broken for entry in all_active):
+        for entry in all_active:
+            by_repo.setdefault(entry.target_repo, []).append(entry)
+    return PreparedQueue(
+        active=all_active,
+        by_repo=by_repo,
+        terminal=terminal,
+        grouped=grouped,
+        by_name={name: group[-1] for name, group in grouped.items()},
+        dependencies=effective_dependencies,
+        held=held_pairs,
+        unfinished={(entry.filename, entry.target_repo) for entry in all_active} | held_pairs,
+        cycles=_cycle_members({name: deps for name, deps in all_dependency_map.items() if deps is not None}),
+        replies=_replies_in_progress(snapshot),
+    )
+
+
+def calculate_readiness(
+    private_notes: pathlib.Path,
+    target_repo: str | None,
+    *,
+    now: datetime.datetime | None = None,
+    snapshot: tuple[_wi_entries.EntryRecord, ...] | PreparedQueue | None = None,
+    texts: EntryTexts | None = None,
+    branch_settings: _wi_branches.Registry | None = None,
+    target_branch: str | None = None,
+    resolver_cache: dict[str, str | None] | None = None,
+    landing_together: Mapping[str, Collection[str]] | None = None,
+) -> ReadinessResult:
+    if now is None:
+        now = datetime.datetime.now(datetime.UTC)
+    if now.tzinfo is None:
+        raise ValueError("nowはタイムゾーン付き日時で指定してください")
+    if snapshot is None:
+        snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts, archive_states=()))
+    now_utc = now.astimezone(datetime.UTC)
+    resolver_cache = {} if resolver_cache is None else resolver_cache
+    canonical_target = _normalized_repo_or_none(target_repo, resolver_cache)
+    queue = (
+        snapshot
+        if isinstance(snapshot, PreparedQueue)
+        else prepare_queue(private_notes, snapshot, branch_settings, resolver_cache, by_repository=target_repo is not None)
+    )
+    all_active = queue.active
+    candidates = all_active if not queue.by_repo else queue.by_repo.get(canonical_target, ())
     active = (
         all_active
         if target_repo is None
         else tuple(
             entry
-            for entry in all_active
+            for entry in candidates
             if entry.frontmatter_broken
             or (
                 canonical_target is not None
@@ -554,9 +617,6 @@ def calculate_readiness(
             )
         )
     )
-    entries_by_name = _entries_by_filename((*all_active, *held, *terminal))
-    held_pairs = {(entry.filename, entry.target_repo) for entry in held}
-    unfinished_pairs = {(entry.filename, entry.target_repo) for entry in all_active} | held_pairs
     target_pairs = {(entry.filename, entry.target_repo) for entry in active}
     cooldown_values: dict[str, str] = {}
     invalid_cooldowns: set[str] = set()
@@ -575,8 +635,7 @@ def calculate_readiness(
     deferred = cooldown_pending
     broken = tuple(sorted(entry.filename for entry in active if entry.frontmatter_broken))
 
-    dependency_map = {entry.filename: effective_dependencies(entry) for entry in active if not entry.frontmatter_broken}
-    all_entries_by_name = {entry.filename: entry for entry in (*all_active, *held, *terminal)}
+    dependency_map = {entry.filename: queue.dependencies(entry) for entry in active if not entry.frontmatter_broken}
     invalid_external_user_targets: set[str] = set()
     for entry in active:
         if _has_explicit_dependencies(entry):
@@ -585,7 +644,7 @@ def calculate_readiness(
         if legacy is None or legacy.get("kind") != "external-user":
             continue
         filename = legacy.get("uwi_filename")
-        target = all_entries_by_name.get(filename) if isinstance(filename, str) else None
+        target = queue.by_name.get(filename) if isinstance(filename, str) else None
         if target is not None and target.kind != WI_TYPE_UWI:
             invalid_external_user_targets.add(entry.filename)
     invalid = tuple(
@@ -605,12 +664,11 @@ def calculate_readiness(
                 for entry in active
                 if entry.filename in graph
                 and entry.filename not in deferred
-                and any(not _dependency_targets(entry, dependency, entries_by_name) for dependency in graph[entry.filename])
+                and any(not _dependency_targets(entry, dependency, queue.grouped) for dependency in graph[entry.filename])
             }
         )
     )
-    all_graph = {name: dependencies for name, dependencies in all_dependency_map.items() if dependencies is not None}
-    cyclic = tuple(sorted((set(_cycle_members(all_graph)) & set(dependency_map)) - deferred))
+    cyclic = tuple(sorted((queue.cycles.intersection(dependency_map)) - deferred))
     unregistered_branches: set[str] = set()
     unconfirmed_branches: set[str] = set()
     if branch_settings is not None:
@@ -637,7 +695,7 @@ def calculate_readiness(
     release_waits: set[str] = set()
     rework_waits: set[str] = set()
     published = _ReleaseWaits(branch_settings, resolver_cache)
-    replies = _replies_in_progress(snapshot)
+    replies = queue.replies
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     for entry in active:
@@ -654,14 +712,14 @@ def calculate_readiness(
         waiting_targets = tuple(
             target
             for dependency in graph.get(entry.filename, ())
-            for target in _dependency_targets(entry, dependency, entries_by_name)
-            if (target.filename, target.target_repo) in unfinished_pairs
+            for target in _dependency_targets(entry, dependency, queue.grouped)
+            if (target.filename, target.target_repo) in queue.unfinished
             and target.filename not in (landing_together or {}).get(entry.filename, ())
         )
         legacy_satisfied = _legacy_dependency_is_satisfied(
             entry,
             all_active=all_active,
-            terminal=terminal,
+            terminal=queue.terminal,
             target_active=active,
             now=now_utc,
             resolver_cache=resolver_cache,
@@ -670,7 +728,7 @@ def calculate_readiness(
             waiting = bool(waiting_targets)
         else:
             waiting = legacy_satisfied is False or any(
-                (target.filename, target.target_repo) in held_pairs
+                (target.filename, target.target_repo) in queue.held
                 or not (target.kind == WI_TYPE_UWI and target.uwi_answered is True)
                 for target in waiting_targets
             )
@@ -678,7 +736,7 @@ def calculate_readiness(
         # pyfltr: allow-comment(判断の理由)
         if (
             entry.filename in replies
-            and saved[entry.filename][0] == WI_STATE_INBOX
+            and entry.in_inbox
             and not has_merge_branch((parse_frontmatter(entry.text) or ({}, ""))[0])
         ):
             replying = tuple(target for target in all_active if target.filename in replies[entry.filename])
@@ -687,11 +745,7 @@ def calculate_readiness(
         key = (entry.filename, entry.target_repo)
         unconfirmed = entry.filename in unconfirmed_branches
         observed = (parse_frontmatter(entry.text) or ({}, ""))[0].get(WI_OBSERVES_KEY)
-        if (
-            not waiting
-            and isinstance(observed, str)
-            and published.awaits_release(entry, all_entries_by_name.get(observed), now_utc)
-        ):
+        if not waiting and isinstance(observed, str) and published.awaits_release(entry, queue.by_name.get(observed), now_utc):
             blocked.append(entry.filename)
             release_waits.add(entry.filename)
             continue
@@ -716,9 +770,7 @@ def calculate_readiness(
             internal_wait_targets[key] = waiting_targets
     internal_waits = _internal_dependency_waits(internal_wait_targets, ready)
     eligible = ready | internal_waits
-    inbox: set[tuple[str, str | None]] = {
-        (path.name, repo) for path, repo, _text, state, _kind in snapshot if state == WI_STATE_INBOX
-    }
+    inbox = {(entry.filename, entry.target_repo) for entry in active if entry.in_inbox}
     return ReadinessResult(
         ready=tuple(sorted({name for name, _repo in ready})),
         blocked=tuple(sorted(blocked)),

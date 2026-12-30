@@ -284,3 +284,25 @@ def test_failed_resume_of_a_lost_worktree_never_takes_back_a_slot_in_use(
     assert failed["worktree"] != other["worktree"]
     code, resumed, stderr = _invoke(capsys, *lost)
     assert code == 0 and resumed["worktree"] == failed["worktree"], stderr
+
+
+@pytest.mark.parametrize("last", ["--discard", "--suspend"])
+def test_resumed_worktree_runs_its_own_delete_procedure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], last: str
+) -> None:
+    repo = _setup(tmp_path, monkeypatch)
+    allow_lanes(monkeypatch, 1)
+    lane = "lane-20261023-000000-001"
+    args = ("create", "--integration-worktree", str(repo), "--lane", lane, "--wi", _WI_1, "--wi", _WI_2)
+    code, record, err = _invoke(capsys, *args, "--commands-file", str(_commands_file(tmp_path, tmp_path)))
+    assert code == 0, err
+    _finalize(repo, record, _WI_1)
+    for index, option in enumerate(("--suspend", last)):
+        marker = tmp_path / lane
+        marker.touch()
+        code, result, err = _invoke(capsys, "delete", "--lane", lane, option)
+        assert code == 0 and not result["retained"], (result, err)
+        assert not marker.exists()
+        if index == 0:
+            code, resumed, err = _invoke(capsys, *args)
+            assert code == 0 and pathlib.Path(resumed["worktree"]).exists(), err

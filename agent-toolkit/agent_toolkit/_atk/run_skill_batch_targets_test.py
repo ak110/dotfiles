@@ -7,7 +7,6 @@ from agent_toolkit._atk import run_skill_batch_targets
 from agent_toolkit._atk.wi import add
 from agent_toolkit._common import private_notes
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.session_evidence_support import local_time_jst  # noqa: F401
 
 _NOW = datetime.datetime(2026, 12, 28, 3, tzinfo=datetime.UTC)
 

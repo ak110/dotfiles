@@ -20,6 +20,7 @@ import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import (
+    ci_expiry,
     ci_query_failures,
     commit_ci,
     lane_merge_queue,
@@ -27,8 +28,10 @@ from agent_toolkit._atk import (
     wait_ci_failed_tests,
     wait_ci_records,
 )
-from agent_toolkit._common import atomic_file, file_lock, process_tree
+from agent_toolkit._common import atomic_file, ci_cache, process_tree, unused_locks
 from agent_toolkit._common.state_paths import state_dir
+from ci_scope import ci_only_reasons as ci_only_reasons
+from ci_scope import required_reasons as required_reasons
 
 _PREFIX = "ci-candidate/"
 LANE_PREFIX = "ci-lane/"
@@ -36,8 +39,6 @@ LANE_PREFIX = "ci-lane/"
 省くジョブは、`common-checks.yaml`の`platform`の条件と、`ci_scope.py`のRustとブラウザーの判定が決める。 pyfltr: allow-comment(連動先)
 """
 _RELEASED = "master"
-_REQUIRED_FILE_COUNT = 200
-_WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _WINDOWS_ONLY = re.compile(r'!= "(?:nt|win32)"|== "win32" else')
 _COMMAND_TIMEOUT = 60
 _POLL_SECONDS = 60
@@ -139,15 +140,18 @@ def _recorded_shown_job_ids(prefix: str, candidate: str, jobs: list[dict[str, ty
 @contextlib.contextmanager
 def _failure_lock(path: pathlib.Path) -> Generator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+b") as lock:
-        file_lock.acquire_until(lock, time.monotonic() + _COMMAND_TIMEOUT, target=str(path))
+    with unused_locks.locked(path.with_suffix(".lock"), deadline=time.monotonic() + _COMMAND_TIMEOUT):
         yield
+
+
+def _worktree_origin() -> dict[str, str]:
+    return ci_expiry.worktree_origin(_run("git", "rev-parse", "--show-toplevel"))
 
 
 def _write_last_failure(payload: dict[str, typing.Any]) -> None:
     path = _last_failure_path(payload["prefix"])
     with _failure_lock(path):
-        atomic_file.atomic_write(path, json.dumps(payload, ensure_ascii=False))
+        atomic_file.atomic_write(path, json.dumps({**payload, **_worktree_origin()}, ensure_ascii=False))
 
 
 def _record_pending_run(prefix: str, candidate: str) -> None:
@@ -369,7 +373,12 @@ def _yield_to_priority(repository: str, deadline: float) -> None:
 
 def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
     runs = _runs(repository, prefix, sha)
-    return next((run["url"] for run in runs if commit_ci.run_state(run) is commit_ci.State.SUCCESS), None)
+    for run in runs:
+        if commit_ci.run_state(run) is commit_ci.State.SUCCESS:
+            if run.get("databaseId") and run.get("attempt"):
+                ci_expiry.finish_rerun(sha, run["databaseId"], run["attempt"])
+            return run["url"]
+    return None
 
 
 def _settled(repository: str, number: int, attempt: int, deadline: float) -> dict[str, typing.Any] | None:
@@ -425,12 +434,13 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, 
         if run["conclusion"] not in {"failure", "timed_out"}:
             return None
         attempt = run["attempt"] + 1
+        origin = _worktree_origin()
         try:
             _run("gh", "run", "rerun", str(number), "--failed", "--repo", repository)
         except subprocess.CalledProcessError as error:
             print(f"ci-candidate: 落ちたジョブを動かし直せないため、CI全体を動かす: {(error.stderr or '').strip()}", flush=True)
             return None
-        atomic_file.atomic_write(marker, json.dumps({"run": number, "attempt": attempt}))
+        atomic_file.atomic_write(marker, json.dumps({"run": number, "attempt": attempt, **origin}))
         print(f"ci-candidate: 候補 {candidate} の落ちたジョブだけを動かし直した: {run['url']}", flush=True)
     if (run := _settled(repository, number, attempt, deadline)) is None:
         return _still_running(candidate, latest["url"])
@@ -478,65 +488,11 @@ def _passed(candidate: str, url: str, prefix: str) -> int:
     return 0
 
 
-def required_reasons(paths: list[str]) -> list[str]:
-    reasons = ci_only_reasons(paths)
-    if len(paths) >= _REQUIRED_FILE_COUNT:
-        reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
-    if verification_records.requires_impact_record(paths):
-        reasons.append("Pythonファイル・役割文書・画面の資産")
-    return reasons
-
-
-def ci_only_reasons(paths: list[str]) -> list[str]:
-    reasons = []
-    rules = (
-        (
-            "CIの設定と判定スクリプト",
-            lambda path, name: path.startswith(".github/") or (path.startswith("scripts/ci_") and path.endswith(".py")),
-        ),
-        (
-            "性能回帰のチェックの基盤",
-            lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
-        ),
-        (
-            "更新の処理（update-dotfilesと更新時に実行されるchezmoiの設定・スクリプト）",
-            lambda path, name: (
-                "update_dotfiles" in name
-                or name.startswith("update-dotfiles")
-                or path == "scripts/check_update_dotfiles_upgrade.py"
-                or path == ".chezmoiroot"
-                or (path.startswith(".chezmoi-source/") and path.count("/") == 1 and name.startswith((".chezmoi", "run_")))
-            ),
-        ),
-        (
-            "Windowsだけで動く処理",
-            lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
-        ),
-    )
-    for label, matches in rules:
-        hits = [path for path in paths if matches(path, path.rsplit("/", 1)[-1])]
-        if hits:
-            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
-    return reasons
-
-
 def platform_reasons(root: pathlib.Path, paths: list[str]) -> list[str]:
     """`common-checks.yaml`の`platform`で省くジョブが確かめるものを増やしたら、条件を足す。 pyfltr: allow-comment(連動先)"""
-    reasons = ci_only_reasons(paths)
-    rules: tuple[tuple[str, typing.Callable[[str], bool]], ...] = (
-        ("Rustと共有の設定", lambda path: path.startswith("rust/") or ci_scope.is_shared(path)),
-        (
-            "導入と適用の処理",
-            lambda path: (
-                path.startswith(("install.", "install_", "pytools/_internal/", "pytools/post_apply.py", "bin/", "libexec/"))
-                or path.endswith((".sh", ".tmpl"))
-            ),
-        ),
-        ("省くジョブだけが動かす試験", lambda path: _needs_platform_job(root, path)),
-    )
-    for label, matches in rules:
-        if hits := [path for path in paths if matches(path)]:
-            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
+    reasons = ci_scope.platform_path_reasons(paths)
+    if hits := [path for path in paths if _needs_platform_job(root, path)]:
+        reasons.append(f"省くジョブだけが動かす試験（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
     return reasons
 
 
@@ -653,11 +609,38 @@ def verify(
             )
             return 0
         print(f"ci-candidate: 候補のCI全体を待つ条件に当たる: {'、'.join(reasons)}", flush=True)
-    own = _own_branch(prefix)
     heads = _remote_heads(f"{prefix}*")
+    repository = _repository()
+    ci_expiry.discard_superseded(repository, prefix, heads)
+    with ci_cache.in_use():
+        return _verify_candidate(
+            base,
+            prefix,
+            timeout,
+            candidate,
+            heads,
+            repository,
+            share=share,
+            local_check=local_check,
+            check_previous_failures=check_previous_failures,
+        )
+
+
+def _verify_candidate(
+    base: str | None,
+    prefix: str,
+    timeout: float,
+    candidate: str,
+    heads: dict[str, str],
+    repository: str,
+    *,
+    share: bool,
+    local_check: bool,
+    check_previous_failures: bool,
+) -> int:
+    own = _own_branch(prefix)
     shared = heads if share else ()
     branch = next((name for name in (own, *shared) if heads.get(name) == candidate), own)
-    repository = _repository()
     baseline = _baseline(prefix, candidate)
     target = ["--repo", repository, "--forge", "github", "--ref", f"refs/heads/{branch}", "--source-ref", "HEAD"]
     if heads.get(branch) != candidate:
