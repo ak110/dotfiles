@@ -249,7 +249,10 @@ class EntryIndex:
     def mark_changed(self, paths: tuple[pathlib.Path, ...] = ()) -> None:
         with self._lock:
             if paths:
-                self._pending.update(paths)
+                # Windowsの大小文字だけの改名では両方が等しい。後から届いた移動先の表記を残す。 pyfltr: allow-comment(外部制約)
+                for path in paths:
+                    self._pending.discard(path)
+                    self._pending.add(path)
             else:
                 self._changed = True
 
@@ -326,9 +329,9 @@ class EntryIndex:
         self, reusable: tuple[float, list[IndexedEntry], list[dict[str, str]]]
     ) -> tuple[float, list[IndexedEntry], list[dict[str, str]]]:
         pending = self._pending
-        changed = {os.fspath(path) for path in pending}
+        changed = {os.path.normcase(path) for path in pending}
         refreshed: dict[pathlib.Path, IndexedEntry] = {}
-        warnings = [warning for warning in reusable[2] if warning["path"] not in changed]
+        warnings = [warning for warning in reusable[2] if os.path.normcase(warning["path"]) not in changed]
         scan_started_ns = time.time_ns()
         real_directories: dict[str, str] = {}
         still_pending: set[pathlib.Path] = set()
@@ -346,7 +349,9 @@ class EntryIndex:
         ]
         listed = {entry.path for entry in entries}
         added = set(refreshed).difference(listed)
-        if added:
+        if added or any(
+            entry.path in refreshed and entry.path.name != refreshed[entry.path].path.name for entry in reusable[1]
+        ):
             entries.extend(refreshed[path] for path in added)
             entries.sort(key=lambda entry: _entry_order(entry.path))
         fixed = {path for path in pending if path.parent.name not in wi_constants.WI_STATES}

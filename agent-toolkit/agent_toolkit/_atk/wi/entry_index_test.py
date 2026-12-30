@@ -660,12 +660,13 @@ def test_destination_notification_before_removed_source(tmp_path: pathlib.Path) 
     assert [item.path for item in index.scan(("inbox",))[0]] == [target]
 
 
-def test_watch_case_only_rename(tmp_path: pathlib.Path) -> None:
+def test_watch_case_only_rename(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _write_entry(tmp_path, "inbox", "one.md", "本文")
     _age(source)
     index = entry_index.EntryIndex(tmp_path)
     index.enable_change_tracking()
     index.scan(("inbox",))
+    monkeypatch.setattr(entry_index, "iter_entry_paths", lambda *_a, **_kw: pytest.fail("全件走査"))
     state = serve_state.ServeState(tmp_path, debounce_seconds=0)
     state.change_listener = index.mark_changed
     target = source.rename(source.with_name("One.md"))
