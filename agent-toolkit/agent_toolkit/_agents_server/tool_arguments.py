@@ -10,6 +10,7 @@ import dataclasses
 import functools
 import json
 import pathlib
+import shlex
 import types
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, get_args, get_origin
@@ -392,6 +393,26 @@ def given(args: argparse.Namespace, arguments: Sequence[Argument]) -> dict[str, 
             for name in dict(named)
         }
     return values
+
+
+def start_command(arguments: Mapping[str, Any]) -> str:
+    words = ["atk", "agents", "start"]
+    for item in START:
+        if not item.flags or not (value := arguments.get(item.name)):
+            continue
+        flag = item.flags[0]
+        if item.name == "params":
+            for name, given_value in value.items():
+                for entry in given_value if isinstance(given_value, list) else [given_value]:
+                    text = entry if isinstance(entry, str) else json.dumps(entry, ensure_ascii=False)
+                    words += [flag, f"{name}={text}"]
+        elif value is True:
+            words.append(flag)
+        else:
+            words += [flag, value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)]
+    if prompt := arguments.get("prompt"):
+        words += ["--", prompt]
+    return shlex.join(words)
 
 
 def undecodable(value: Any) -> str | None:

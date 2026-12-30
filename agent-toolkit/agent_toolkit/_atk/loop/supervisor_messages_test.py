@@ -289,6 +289,9 @@ def test_progress_of_a_running_agent_is_reported_without_losing_the_record(
     assert not warned(f"{ended}へ続きを送る。survey-gvの返却の後に起票を頼む")
     assert warned("publication-gmscripts(02e847a)とsurvey-gv(a37281a)が実行中(完了時にレーンも回収)。未割当なし")
     assert not warned("survey-gv-2が実行中")
+    assert warned("16:40にagyで survey-gv・survey-docs を起動。返却後は範囲と読み残しを記録する")
+    assert warned("17:0x起動: survey-gv(無駄の調査)。記録は/tmp/survey-gv.md")
+    assert not warned("survey-gvが返ったら、残りの2件を起動する")
     assert not warned("survey-gvの返却の後に起票を頼む。eco@circeのオーケストレーターが処理中のWIは割り当てない")
     with agents_db.connect() as connection:
         agents_db.update(connection, running, row={"turn_seq": 1, "label": "lane-51-exec"})

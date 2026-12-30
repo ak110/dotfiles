@@ -65,6 +65,10 @@ def role_label(cwd: str, role: str, inputs: Mapping[str, str]) -> str | None:
 _NUMBERED = re.compile(r"(?:improvement-)?lane-[0-9]{2}-(?P<name>.+)")
 
 
+def numbered(name: str | None) -> bool:
+    return name is not None and _NUMBERED.fullmatch(name) is not None
+
+
 def caller_in_same_lane(
     cwd: str,
     caller_session_id: str | None,
