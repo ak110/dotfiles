@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 import sqlite3
 import threading
@@ -30,6 +31,7 @@ from agent_toolkit._common import (
     delegated_session,
     delivery_class,
     message_format,
+    runtime_environment,
     session_registry,
     task_documents,
 )
@@ -131,6 +133,28 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
         assert (await agent_operations.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
         assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options", [{}, {"stop": True}, {"force": True}])
+async def test_agent_cannot_interrupt_itself_but_can_interrupt_its_child(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, options: dict[str, bool]
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        own, child = [
+            (await agent_operations.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+            for _ in range(2)
+        ]
+        monkeypatch.setenv(agents_db.AGENT_ENV, own)
+        with runtime_environment.bind(runtime_environment.CallerContext(dict(os.environ), tmp_path)):
+            with pytest.raises(ActionableError, match="担当自身") as refused:
+                await agent_operations.kill(own, **options)
+            assert "session_id" in str(refused.value.next_action)
+            assert (await agent_calls.show(own))["status"] == "running"
+            assert (await agent_operations.kill(child, **options))["status"] == "interrupted"
+        place.release.set()
+        await ended(own)
+        assert (await agent_calls.show(own))["status"] == "completed"
 
 
 @pytest.mark.asyncio
