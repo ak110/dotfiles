@@ -31,7 +31,7 @@ def read_record(path: pathlib.Path, project: str) -> dict[str, Any]:
 
 
 def _updates(source: pathlib.Path, project: str) -> dict[str, Any]:
-    data = json.loads(source.read_text(encoding="utf-8"))
+    data = json.loads(source.read_text(encoding="utf-8-sig"))
     if (
         not isinstance(data, dict)
         or data.get("project") != project

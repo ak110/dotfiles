@@ -96,6 +96,33 @@ def test_notices_of_a_day_arrive_as_one(notes: pathlib.Path, tmp_path: pathlib.P
     assert not status.stdout
 
 
+def test_daily_decisions_follow_display_order(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    choices = "\n\n### 自ら確定した判断\n\n#### 後から変えやすい決定\n\n1. **表示**\n   - **1a（採用）**: 上\n   - **1b**: 下"
+    extra = "\n\n2. **色**\n   - **2a（採用）**: 青\n   - **2b**: 赤"
+    other = "\n\n```\n- 1a. 例\n```\n\n### 別の節\n\n- 1b. 原文"
+    assert _add(tmp_path / "1", "# 通知: First: 結果" + choices + extra + other, "--notice=findings") == 0
+    assert _add(tmp_path / "2", "# 通知: FIRSTを更新" + choices, "--notice=action") == 0
+    assert _add(tmp_path / "3", "# 通知: 変更\n\n### 自ら確定した判断\n\n- 1a. 左\n- 1b. 右") == 0
+    assert notices.deliver(notes, _MORNING)
+    body = _delivered(notes)[0][1].posts[0].body
+    assert "## FIRSTを更新" + choices in body
+    assert "## 変更\n\n### 自ら確定した判断\n\n- 2a. 左\n- 2b. 右" in body
+    assert "## First: 結果" + choices.replace("1", "3") + extra.replace("2", "4") + other in body
+
+
+def test_daily_updates_keep_precautions_and_only_the_latest_steps(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    for index, title in enumerate(("v1.6.2", "v1.6.3", "v1.7.0")):
+        text = f"# 報告: らんちゃを{title}に更新できる\n\n注意{index}\n\n## 更新手順\n\n{title}を入れる"
+        assert _add(tmp_path / str(index), text, "--notice=action", at=_YESTERDAY + index * _MINUTE) == 0
+    assert _add(tmp_path / "other", "# 報告: 設定を保存\n\n別の操作", "--notice=action") == 0
+    assert _add(tmp_path / "app", "# 報告: 別製品をv2に更新できる\n\n## 更新手順\n\n再起動", "--notice=action") == 0
+    assert notices.deliver(notes, _MORNING)
+    body = _delivered(notes)[0][1].posts[0].body
+    assert body.count("らんちゃ") == 1 and "v1.6." not in body
+    assert "らんちゃをv1.7.0に更新できる\n\n注意0\n\n注意1\n\n注意2\n\n### 更新手順\n\nv1.7.0を入れる" in body
+    assert "別の操作" in body and "別製品をv2に更新できる" in body and "再起動" in body
+
+
 def test_a_day_gets_no_second_notice(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
     _add(tmp_path / "1", "# 報告: 先に届いた分\n\n本文")
     assert notices.deliver(notes, _MORNING) is not None

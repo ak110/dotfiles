@@ -699,10 +699,10 @@ def cmd_add_batch(
 ) -> None:
     texts = _collect_batch_texts(args)
     resolutions = _cli_resolutions(args)
-    if is_agent_environment() and any(_user_comment.has_reserved_heading(text) for text in texts):
+    if is_agent_environment() and (text := next((item for item in texts if _user_comment.has_reserved_heading(item)), None)):
         _outcome.report_failure(
             f"投入を拒否した: {_user_comment.AGENT_USER_COMMENT_ADD_ERROR}",
-            next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
+            next_action=_provisional.comment_guidance(text, _user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION),
             check=Check.AUTHORITY,
         )
         sys.exit(1)
@@ -776,7 +776,7 @@ def _import_warnings(
             )
         if entry.frontmatter["type"] == WI_TYPE_AWI and _provisional.undeliverable(entry.frontmatter, entry.body):
             yield (
-                f"{saved}の`### 先行適用`は、要る項目が欠けているか2つ以上あるため、どの担当にも配られない",
+                f"{saved}の{_provisional.DELIVERY_ERROR}",
                 _provisional.FORMAT_GUIDANCE,
             )
     if missing:

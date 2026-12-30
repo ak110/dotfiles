@@ -16,7 +16,9 @@ lazy from agent_toolkit._git import command, remote
 _HEADING = "先行適用"
 _MARKER = f"### {_HEADING}"
 _HEADING_PATTERN = rf"###[[:blank:]]+{_HEADING}"
-FORMAT_GUIDANCE = f"""次の節を1つだけ置き、4項目を書いて保存し直す（節の位置と項目の順は問わない）
+DELIVERY_ERROR = "`### 先行適用`の位置、節の数、または項目に誤りがあり、担当に配れない"
+FORMAT_GUIDANCE = f"""`## ユーザーコメント`より前で、`## ユーザー発言の逐語引用`の外に次の節を1つだけ置いてください。
+4項目の順は問いません。
 {_MARKER}
 
 - 対象: <target_repoかagent-toolkitかprocess-loop>
@@ -53,7 +55,7 @@ def _policy(text: str) -> Policy | None:
     repo = meta.get("target_repo")
     if not isinstance(repo, str) or not repo:
         return None
-    policy = _selected(body, repo)
+    policy = _selected(_sections(body)[0], repo)
     if policy is None:
         return None
     return policy._replace(
@@ -71,7 +73,10 @@ def awaits_detail(meta: Mapping[str, object]) -> bool:
     return meta.get("source") in USER_SOURCES and not constants.is_detailed(meta)
 
 
-def _sections(body: str) -> list[tuple[str, list[str]]]:
+type _Sections = list[tuple[str, list[str]]]
+
+
+def _sections(body: str) -> tuple[_Sections, _Sections]:
     text = frontmatter.normalize_newlines(body)
     lines = text.split("\n")
     starts = [
@@ -81,22 +86,31 @@ def _sections(body: str) -> list[tuple[str, list[str]]]:
         if token.map
     ]
     starts.sort()
-    found = []
+    candidates: _Sections = []
+    misplaced: _Sections = []
+    in_comments = False
     parent = ""
     for index, (start, level, content) in enumerate(starts):
         if level == 2 and content == user_comment.COMMENT_HEADING:
-            break
+            in_comments = True
         if level < 3:
             parent = content
-        elif content == _HEADING and parent != QUOTATION_HEADING:
+        elif content == _HEADING:
+            found = misplaced if in_comments or parent == QUOTATION_HEADING else candidates
             end = starts[index + 1][0] if index + 1 < len(starts) else len(lines)
             found.append((parent, "\n".join(lines[start:end]).rstrip().split("\n")))
-    return found
+    return candidates, misplaced
 
 
-def _undelivered(body: str) -> list[tuple[str, list[str]]]:
-    sections = _sections(body)
-    return [] if _selected(body, "") else sections
+def comment_guidance(message: str, action: str) -> str:
+    if _HEADING in message and _sections(message)[1]:
+        return f"{action}\n{FORMAT_GUIDANCE}"
+    return action
+
+
+def _undelivered(body: str) -> _Sections:
+    candidates, misplaced = _sections(body)
+    return misplaced if _selected(candidates, "") else candidates + misplaced
 
 
 def undeliverable(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str, object], str] | None = None) -> bool:
@@ -105,20 +119,30 @@ def undeliverable(meta: Mapping[str, object], body: str, previous: tuple[Mapping
     sections = _undelivered(body)
     if not sections:
         return False
-    saved = _undelivered(previous[1]) if previous is not None else []
-    return len(saved) != len(sections) or any(
-        old_parent != parent or lines[: len(old)] != old
-        for (old_parent, old), (parent, lines) in zip(saved, sections, strict=True)
+    saved = iter(_undelivered(previous[1]) if previous is not None else [])
+    return any(
+        not any(
+            old_parent == parent and lines[: len(old)] == old and _fields(old) == _fields(lines) for old_parent, old in saved
+        )
+        for parent, lines in sections
     )
 
 
-def _selected(body: str, repo: str) -> Policy | None:
-    sections = _sections(body)
+def _selected(sections: _Sections, repo: str) -> Policy | None:
     if len(sections) != 1:
         return None
+    fields = _fields(sections[0][1])
+    scope, basis, rule, release = (fields.get(name, "") for name in ("対象", "根拠", "指示", "解除"))
+    scope = scope.strip("`")
+    if not (basis and rule and release) or scope not in ("target_repo", _COMMON, _ORCHESTRATOR):
+        return None
+    return Policy(repo if scope == "target_repo" else scope, basis, rule, release)
+
+
+def _fields(lines: list[str]) -> dict[str, str]:
     fields: dict[str, str] = {}
     label = None
-    for line in sections[0][1][1:]:
+    for line in lines[1:]:
         if match := _FIELD.fullmatch(line):
             label = match[1] if match[1] not in fields else None
             if label:
@@ -127,11 +151,7 @@ def _selected(body: str, repo: str) -> Policy | None:
             fields[label] += line.strip()
         else:
             label = None
-    scope, basis, rule, release = (fields.get(name, "") for name in ("対象", "根拠", "指示", "解除"))
-    scope = scope.strip("`")
-    if not (basis and rule and release) or scope not in ("target_repo", _COMMON, _ORCHESTRATOR):
-        return None
-    return Policy(repo if scope == "target_repo" else scope, basis, rule, release)
+    return fields
 
 
 def _git(root: pathlib.Path, *args: str) -> str:

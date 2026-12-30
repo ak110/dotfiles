@@ -82,7 +82,8 @@
 所要の記録は、`agent-toolkit/agent_toolkit/_testing/`に用途の違う3つがある。
 
 - `test_file_seconds.json`: 試験ファイルごとの所要。
-  CIの分割（toolkit、直下、ブラウザーE2E、Windows）が、試験ファイルを配るために使う。
+  CIではtoolkit、ブラウザーE2E、Windowsの試験ファイルを各分割に配るために使う。
+  直下の試験は1本（`pytest-root`の`1/1`）で実行し、そのJUnit XMLも所要の更新に含める。
 - `test_durations.json`: 1秒以上の試験ごとの所要。
   手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
 - `test_long_seconds.json`: 5秒以上の試験ごとの所要（OS別）。
