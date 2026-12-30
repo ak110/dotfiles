@@ -299,7 +299,7 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
                     f"{datetime.date.today().strftime('%Y-%m-%d')}の週次の予定で`atk run-skill`が起動した{definition.title}"
                     f"（{run_skill_batch_failures.plugin_repository().rsplit('/', 1)[-1]}）が失敗し、この回は完了していません。"
                     "以後は1日1回だけ同じ回を再実行します。手動での確認は任意です。"
-                    "この対応に問題があれば、「問題がある」を選んで是正内容を書いてください。\n\n"
+                    "修正の指示はこの通知に返信してください。\n\n"
                     f"最後の失敗は段階 `{stage}`、終了コードは{code}です。同じ回の失敗は1回だけ報告します。"
                     "起票元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。"
                     f"手動での確認には `atk run-skill --args {definition.mode} review-session` を使えます。\n"
@@ -308,7 +308,7 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
                 source="run-skill",
                 scope=definition.scope,
                 entry_type=WI_TYPE_UWI,
-                question_type="post-approval",
+                question_type="report",
                 now=datetime.datetime.now(datetime.UTC),
             )
             record["failure_reported"] = True

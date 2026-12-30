@@ -448,7 +448,8 @@ def test_research_failure_is_reported_once_after_consecutive_failures(weekly, mo
     assert "この回は完了していません" in summary
     assert "1日1回だけ同じ回を再実行" in summary
     assert "手動での確認は任意" in summary
-    assert "「問題がある」を選んで是正内容" in summary
+    assert reports[0]["question_type"] == "report"
+    assert "この通知に返信" in summary
     assert weekly_schedule.read_record("research")["failures"] == 3
     weekly["save"] = True
     weekly["code"] = 0

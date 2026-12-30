@@ -3,6 +3,7 @@ import contextvars
 import dataclasses
 import functools
 import io
+import itertools
 import pathlib
 import re
 import stat
@@ -29,6 +30,7 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
+lazy from agent_toolkit._atk.wi import notices
 
 
 @dataclasses.dataclass(frozen=True)
@@ -56,7 +58,9 @@ def check_run_report_sync(
         matched = 0
         unsaved: list[str] = []
         read_errors: list[OSError] = []
-        for path in iter_entry_paths(private_notes, on_error=read_errors.append):
+        directory = private_notes / notices.DIRECTORY
+        held = directory.glob("*.md") if run_id and not weekly_slot else ()
+        for path in itertools.chain(held, iter_entry_paths(private_notes, on_error=read_errors.append)):
             try:
                 content = path.read_text(encoding="utf-8") if stat.S_ISREG(path.stat().st_mode) else None
             except OSError as error:
@@ -68,7 +72,13 @@ def check_run_report_sync(
                     continue
                 data, _body = parsed
                 saved_run = data.get("run_skill_run_id")
-                if not (
+                grouped = (
+                    run_id is not None
+                    and weekly_slot is None
+                    and (path.parent == directory or (data.get("type") == WI_TYPE_UWI and data.get("source") == notices.SOURCE))
+                    and run_id in notices.batch_ids(data)
+                )
+                if not grouped and not (
                     data.get("type") == WI_TYPE_UWI
                     and data.get("source") == "run-skill"
                     and (data.get("run_skill_report") == "true" or bool(data.get("weekly_slot")))
@@ -101,7 +111,7 @@ def check_run_report_sync(
                 )
                 report_content = _run_report_content(content)
                 if committed.returncode != 0 or _run_report_content(committed.stdout) != report_content:
-                    if sync_report and not path.is_symlink():
+                    if sync_report and not grouped and not path.is_symlink():
                         unsaved.append(relative)
                     if gap is None:
                         head_state = "内容が異なる"

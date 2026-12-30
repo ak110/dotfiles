@@ -35,7 +35,9 @@ skills:
 `発話`は、次のどれかの形で届く。
 
 - `UWI <ファイル名>`: `atk wi show <ファイル名> --pull`で、スレッドの全文と添付を読む。
-  `source: glatasks`なら、次の「手順」でなく「GLATasksの方針を確かめるUWI」に従う。
+  `source: glatasks`の質問型なら、次の「手順」でなく「GLATasksの方針を確かめるUWI」に従う。
+  同じ出所の報告型への訂正は通常の手順で返事をする。
+  `agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」で反映先を確かめる。
 - `伝言 msg-<名前>`: private-notesの`process-loop/messages/<名前>.json`の`text`が発話の原文、`note`は送り手の注記である。
 - `WI <ファイル名>`: ユーザーが直接書いた本文と`## ユーザーコメント`のうち、作業の完了を待たずに答える問い・是正・提案だけを扱う。
   そのWIには着手せず、実装はレーン担当に任せる。

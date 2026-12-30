@@ -338,6 +338,8 @@ def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None], shown
     if kind != WI_TYPE_UWI or uwi_scan.only_choices_pending(text):
         return ""
     glatasks = parse_source(text) == GLATASKS_SOURCE
+    if glatasks and (parse_frontmatter(text) or ({}, ""))[0].get("question_type") == "report":
+        return f"\n  - 訂正は関連する作業へ反映する。{user_utterance.launch_for_uwi(path.name, shown=shown)}"
     condition = "要求の全文の添付があれば割り当てる。なければ: " if glatasks else ""
     return f"\n  - {condition}{user_utterance.launch_for_uwi(path.name, shown=shown)}"
 

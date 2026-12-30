@@ -266,7 +266,7 @@ process-loopの会話は個別の振り返りの対象にならないため、�
    投入後に中断した時は、投入済みのAWIを`atk wi list`で確かめ、同じ案をもう一度投入しない。
    完了後に評価済みソースだけを`atk run-script research-sources -- --mark-read <source>...`へ渡す。
    試しても読めなかった情報源は`--mark-unreadable <source> <試した操作と結果>`で記録し、報告にも書いて、出力の`unread`を空にする（空になるまで報告用UWIは保存できない）。
-   改善提案と購読提案は「どのモードでも守ること」に従って採否を決め、採用分のAWI登録と購読の変更を済ませてから、報告先へ`post-approval`のUWIを1件保存する。
+   改善提案と購読提案は「どのモードでも守ること」に従って採否を決め、採用分のAWI登録と購読の変更を済ませてから、報告先へ`report`のUWIを1件保存する。
    指針更新投入回は`指針の更新: <AWI名>`を添える。
 
 ## 週次の設計の点検
@@ -314,7 +314,7 @@ process-loopの会話は個別の振り返りの対象にならないため、�
 手順3・4で決めた質問UWIのほかに、採用した提案のAWIと、結果の報告用UWIを1件残す。
 
 - 「直す」と決めた提案は、`agent-toolkit:draft-wi/SKILL.md`に従い検収して、提案の所属リポジトリへ`proposal_id`と`source: session-review`を付けたAWIとして登録する。
-- 報告用UWIは、表題を`# 報告:`で始め、`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=post-approval --target-repo <起動入力のtarget_repo> --body-file <原稿>`で保存する。
+- 報告用UWIは、表題を`# 報告:`で始め、`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=report --target-repo <起動入力のtarget_repo> --body-file <原稿>`で保存する。
   `source`・起動単位（`scope`）・週枠はCLIが補うため、指定しない。
   登録したAWI（提案IDとファイル名）と、見送った提案ごとの理由を書く。
 - 全登録先について、完全OIDと、次の区別を書く。

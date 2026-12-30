@@ -87,6 +87,19 @@ def test_reply_classification_is_shared_by_the_visible_candidates(thread: Thread
     assert all(f"atk wi start-processing {name}" in table for name in (_UWI, _name(2)))
 
 
+def test_glatasks_notice_correction_goes_to_reply_handler(thread: Thread, run: Run) -> None:
+    thread.ask(source="glatasks", question_type="report")
+    path = entry_path(thread.notes, _UWI)
+    data, _ = frontmatter.parse_frontmatter(thread.text) or ({}, "")
+    path.write_text(
+        frontmatter.serialize_frontmatter(data, uwi_thread.new_report_thread("# 提案\n\n試します。").render()), "utf-8"
+    )
+    thread.answer("対象を直して")
+    table = run("candidates")
+    assert _COMMAND in table and "訂正は関連する作業へ反映" in table
+    assert "要求の全文の添付" not in table
+
+
 @pytest.mark.parametrize("outcome", ["declined", "investigated", "asked"])
 def test_only_one_host_can_claim_a_reply_before_launch(
     outcome: str,

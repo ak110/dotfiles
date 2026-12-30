@@ -39,6 +39,7 @@ class _Notice(typing.NamedTuple):
     title: str
     body: str
     roots: tuple[str, ...] = ()
+    batch_run_ids: tuple[str, ...] = ()
 
 
 def held_here() -> bool:
@@ -59,6 +60,7 @@ def hold(
     *,
     kind: str,
     now: datetime.datetime,
+    batch_run_id: str | None = None,
     origin_awi: list[str] | None = None,
     attachment_changes: attachments.Changes | None = None,
 ) -> None:
@@ -71,6 +73,7 @@ def hold(
                 {
                     **({origins.KEY: origin_awi} if origin_awi else {}),
                     "target_repo": repo,
+                    **({"batch_run_ids": [batch_run_id]} if batch_run_id else {}),
                     "notice": kind,
                     "at": now.astimezone().isoformat(),
                 },
@@ -86,6 +89,11 @@ def hold(
         mutation.commit(f"chore: hold {len(items)} notices", written)
 
 
+def batch_ids(fields: dict[str, object]) -> list[str]:
+    values = fields.get("batch_run_ids")
+    return [v for v in values if isinstance(v, str)] if isinstance(values, list) else []
+
+
 def _read(path: pathlib.Path) -> _Notice:
     fields, body = frontmatter.parse_frontmatter(frontmatter.decode_entry_text(path.read_bytes())) or ({}, "")
     uwi_thread.reject_reserved_markup(body, what="お知らせ")
@@ -95,7 +103,14 @@ def _read(path: pathlib.Path) -> _Notice:
         raise ValueError("日時、表題、対象リポジトリまたは通知種別が不正")
     title = title.removeprefix(REPORT_TITLE_PREFIX.removeprefix("# "))
     return _Notice(
-        path, at, str(fields["target_repo"]), str(fields["notice"]), title, rest.strip("\n"), tuple(origins.names(fields))
+        path,
+        at,
+        str(fields["target_repo"]),
+        str(fields["notice"]),
+        title,
+        rest.strip("\n"),
+        tuple(origins.names(fields)),
+        tuple(batch_ids(fields)),
     )
 
 
@@ -191,11 +206,14 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
         composed, added, sources = _with_attachments(private_notes, notices)
         changes = attachments.Changes(added=added, reports=False) if added else None
         roots = list(dict.fromkeys(root for notice in notices for root in notice.roots))
+        metadata: dict[str, object] = {origins.KEY: roots} if roots else {}
+        if runs := list(dict.fromkeys(run for notice in notices for run in notice.batch_run_ids)):
+            metadata["batch_run_ids"] = runs
         ((filename, _content),) = add.add_entries_locked(
             private_notes,
             parsed_messages=[
                 (
-                    {origins.KEY: roots} if roots else {},
+                    metadata,
                     thread_body(
                         _compose(composed, at), {}, question_type=QUESTION_TYPE_REPORT, choices=None, source=SOURCE, now=now
                     ),
