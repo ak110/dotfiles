@@ -355,7 +355,9 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
         folder.mkdir(parents=True)
         (folder / "diff.patch").write_bytes(b"patch")
         for name in ("notes.MD", "log.txt"):
-            text = f"# {path.name}\n  <button>{name}</button>\n" + ("a" * 300 + "\n") * 16
+            text = path.stem
+            if name == "notes.MD":
+                text = f"# {path.name}\n  <button>{name}</button>\n" + ("a" * 300 + "\n") * 16
             (folder / name).write_bytes(text.encode())
             samples[path, name] = (page.locator(selector).get_by_role("link", name=name, exact=True), text)
     git_repository.init_repository(root, commit_message="同名の添付")
@@ -383,7 +385,7 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
     assert pathlib.Path(await patch.path()).read_bytes() == b"patch"
 
     started, release = asyncio.Event(), asyncio.Event()
-    original, _ = samples[source, "log.txt"]
+    original, short_text = samples[source, "log.txt"]
     other, expected = samples[question, "notes.MD"]
     url = f"**/api/wi-attachments/{source.name}/log.txt"
     finished = asyncio.Event()
@@ -415,6 +417,13 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
     await page.keyboard.press("Escape")
     for width, height in ((844, 390), (320, 256)):
         async with _at_viewport(page, width, height):
+            await original.press("Enter")
+            await expect(pending.locator(".dialog-body")).to_have_js_property("textContent", short_text)
+            bottom_gap = await measure(
+                pending, "d => d.getBoundingClientRect().bottom - d.querySelector('footer').getBoundingClientRect().bottom"
+            )
+            assert bottom_gap == pytest.approx(0, abs=1)
+            await page.keyboard.press("Escape")
             await other.press("Enter")
             await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
             await current.evaluate("d => d.scrollTop = 900")
