@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
 import pathlib
+import sqlite3
 import subprocess
 from unittest import mock
 
@@ -33,7 +35,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
 
     data = snapshot.collect(sup_dir, notes, now=now)
 
-    assert not (tmp_path / "state" / "serve" / "wi-entry-index.json").exists()
+    assert not (tmp_path / "state" / "serve" / entry_index.CACHE_NAME).exists()
     assert data["supervisor"]["running"] is False
     assert data["supervisor"]["generation"] == 2
     assert data["supervisor"]["last_wake_age_seconds"] == 3900
@@ -619,7 +621,7 @@ def test_unresolved_wake_is_not_an_overdue_unsent_item(tmp_path):
 
 
 def test_scan_reads_the_shared_analysis_without_writing_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cache = tmp_path / "state" / "wi-entry-index.json"
+    cache = tmp_path / "state" / entry_index.CACHE_NAME
     monkeypatch.setattr(entry_index, "default_cache_path", lambda: cache)
     path = tmp_path / "2026" / "12" / "20261207-100000-001.md"
     write_wi(path, frontmatter="type: awi\nstate: inbox", body="first")
@@ -639,7 +641,7 @@ def test_scan_reads_the_shared_analysis_without_writing_it(tmp_path: pathlib.Pat
 
 
 def test_restart_reuses_only_intact_wi_analysis(tmp_path: pathlib.Path) -> None:
-    cache = tmp_path / "wi-entry-index.json"
+    cache = tmp_path / entry_index.CACHE_NAME
     path = tmp_path / "2026" / "12" / "20261207-100000-001.md"
     write_wi(path, frontmatter="type: awi\nstate: inbox", body="first")
     os.utime(path, (1_796_640_000, 1_796_640_000))
@@ -656,16 +658,21 @@ def test_restart_reuses_only_intact_wi_analysis(tmp_path: pathlib.Path) -> None:
     path.write_text(original.replace("first", "other"), encoding="utf-8")
     os.utime(path, (1_796_640_000, 1_796_640_000))
     assert "other" in scan(1)
-    payload = json.loads(cache.read_text(encoding="utf-8"))
-    payload["version"] = -1
-    cache.write_text(json.dumps(payload), encoding="utf-8")
+    with contextlib.closing(sqlite3.connect(cache)) as connection, connection:
+        connection.execute("UPDATE entries SET record = replace(record, 'inbox', 'adopted')")
     scan(1)
-    payload = json.loads(cache.read_text(encoding="utf-8"))
-    next(iter(payload["entries"].values()))[2]["state"] = "adopted"
-    cache.write_text(json.dumps(payload), encoding="utf-8")
+    with contextlib.closing(sqlite3.connect(cache)) as connection, connection:
+        connection.execute("DROP TABLE entries")
+        connection.execute("CREATE TABLE entries(path TEXT PRIMARY KEY, record TEXT, checksum TEXT)")
+        connection.execute("INSERT INTO entries VALUES (?, NULL, NULL)", (os.path.realpath(path),))
     scan(1)
     cache.write_text("{", encoding="utf-8")
     scan(1)
+    scan(0)
+    damaged = cache.read_bytes()
+    cache.write_bytes(damaged[:4096] + b"\xff" * (len(damaged) - 4096))
+    scan(1)
+    scan(0)
     cache.unlink()
     scan(1)
     path.write_text("---\ntype: awi", encoding="utf-8")
