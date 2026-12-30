@@ -25,9 +25,9 @@ def test_writer_does_not_see_the_original_prevention(heading: str) -> None:
 
 
 def test_mixed_rows_hide_the_format_and_are_scored_per_side(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (tmp_path / "write-input.md").write_text("## S01\n\n# 甲\n\n## S02\n\n# 乙\n", encoding="utf-8")
-    (tmp_path / "before.tsv").write_text("S01\t再発防止: 直した\nS02\t再発防止: 試験を足した\n", encoding="utf-8")
-    (tmp_path / "after.tsv").write_text("S01\t再発防止: 別の例 → 共通化\nS02\t再発防止: 他の例 → 検査\n", encoding="utf-8")
+    (tmp_path / "write-input.md").write_text("## S01\n\n# 甲\n\n## S100\n\n# 乙\n", encoding="utf-8")
+    (tmp_path / "before.tsv").write_text("S01\t再発防止: 直した\nS100\t再発防止: 試験を足した\n", encoding="utf-8")
+    (tmp_path / "after.tsv").write_text("S01\t再発防止: 別の例 → 共通化\nS100\t再発防止: 他の例 → 検査\n", encoding="utf-8")
     arguments = ["--before", str(tmp_path / "before.tsv"), "--after", str(tmp_path / "after.tsv"), "--out", str(tmp_path)]
     assert evaluation.main(["mix", *arguments]) == 0
     given = (tmp_path / "judge-input.md").read_text(encoding="utf-8")
@@ -48,3 +48,10 @@ def test_mixed_rows_hide_the_format_and_are_scored_per_side(tmp_path: pathlib.Pa
 def test_score_rejects_missing_rows() -> None:
     with pytest.raises(ValueError, match="R01"):
         evaluation.score({"R01": {"side": "after", "sample": "S01", "text": ""}}, {})
+
+
+def test_duplicate_label_is_rejected(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "rows.tsv"
+    path.write_text("S01\t甲\nS01\t乙\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="S01"):
+        evaluation.read_rows(path)

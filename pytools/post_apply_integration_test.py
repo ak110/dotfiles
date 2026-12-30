@@ -106,7 +106,7 @@ def test_normal_main_reports_failure_and_runs_successor(
     if failure_mode == "outcome":
         assert "対象設定の権限を直して" in captured.err
     if log_available:
-        assert str(log_path) in captured.err
+        assert (str(log_path) in captured.err) == (failure_mode == "exception")
         log_text = log_path.read_text(encoding="utf-8")
         assert reason in log_text
         assert "次の操作:" in log_text

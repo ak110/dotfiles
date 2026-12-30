@@ -188,7 +188,7 @@ def _stop_daemon() -> None:
     if sessions:
         raise RuntimeError("Codexが使用中のため保持しました: " + ", ".join(sessions))
     if any(process.role == "managed-daemon" for process in processes):
-        codex = common.resolve_executable("codex")
+        codex = codex_runtime.find_runtime_launcher()
         if codex is None:
             raise RuntimeError("稼働中Codexデーモンの公開CLIを解決できないため保持しました")
         _command([str(codex), "app-server", "daemon", "stop"])

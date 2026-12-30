@@ -105,7 +105,7 @@ def plugin_env_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     current_hook.parent.mkdir(parents=True)
     current_hook.write_text("hook", encoding="utf-8")
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
-    monkeypatch.setattr(install_codex_plugins.common, "resolve_executable", lambda _name: Path("codex"))
+    monkeypatch.setattr(install_codex_plugins.codex_runtime, "find_runtime_launcher", lambda: Path("codex"))
     monkeypatch.setattr(install_codex_plugins, "CODEX_HOME", tmp_path / ".codex")
     monkeypatch.setattr(install_codex_plugins, "_hook_bin", lambda: tmp_path / ".local/bin")
     hook_bin = tmp_path / ".local/bin"

@@ -18,7 +18,7 @@ _UPDATE_TIMEOUT = 120.0
 
 
 def restart(timeout: float = _COMMAND_TIMEOUT) -> str | None:
-    codex = common.resolve_executable("codex")
+    codex = codex_runtime.find_runtime_launcher()
     if codex is None:
         return "再起動の失敗: codexが見つからない。PATHを確認して再実行する。"
     result = common.run_subprocess(

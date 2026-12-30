@@ -323,7 +323,9 @@ def _npm_global_package(found: Path, name: str) -> Removal | None:
         if not isinstance(data, dict):
             unreadable.append(key)
             continue
-        if name in {Path(bin_name.lower()).stem for bin_name in setup_cli_common.normalize_npm_package_bins(data)}:
+        bins = setup_cli_common.normalize_npm_package_bins(data)
+        names = {Path(bin_name.lower()).stem for bin_name in bins} if sys.platform == "win32" else bins.keys()
+        if name in names:
             declared[key] = data
     owner = _launcher_package(found, modules)
     if any(setup_cli_common.protected_npm_package(key, data) for key, data in declared.items()) or (

@@ -3,12 +3,11 @@ r"""`C:\Program Files\Git`への導入の更新には管理者の確認（UAC）
 pyfltr: allow-comment(判断の理由)
 """
 
-import ntpath
 import os
 import re
 import shutil
 import sys
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 import psutil
 
@@ -73,15 +72,27 @@ def _is_interactive() -> bool:
 
 def _is_in_use() -> bool:
     install = winutils.read_git_install_path()
-    root = PureWindowsPath(ntpath.normpath(install)) if install else None
+    root = common.windows_comparison_path(Path(install)) if install else None
     for process in psutil.process_iter():
         try:
             try:
-                if root is not None and PureWindowsPath(process.exe()).is_relative_to(root):
-                    return True
+                executable = process.exe()
             except psutil.AccessDenied:
-                if process.name().lower() in _PROCESS_NAMES:
+                executable = None
+            if executable:
+                path = common.windows_comparison_path(Path(executable))
+                if root is not None:
+                    if path.is_relative_to(root):
+                        return True
+                    continue
+                if any(
+                    parent.name.lower() == "git"
+                    and path.relative_to(parent).parts[0].lower() in {"usr", "mingw64", "mingw32", "cmd", "bin"}
+                    for parent in path.parents
+                ):
                     return True
+            if process.name().lower() in _PROCESS_NAMES:
+                return True
         except psutil.Error:
             continue
     return False

@@ -73,10 +73,10 @@ def test_windows_visible_native_survives_separate_config_home(monkeypatch, tmp_p
     monkeypatch.setattr(Path, "resolve", resolve)
     if kind in {"io", "permission"}:
         with pytest.raises(OSError) as caught:
-            codex_runtime.find_runtime_launcher(windows=True)
+            codex_runtime.find_runtime_launcher()
         assert caught.value.errno == (errno.EIO if kind == "io" else errno.EACCES)
     else:
-        assert codex_runtime.find_runtime_launcher(windows=True) == (native if kind in {"current", "release"} else None)
+        assert codex_runtime.find_runtime_launcher() == (native if kind in {"current", "release"} else None)
 
 
 @pytest.mark.parametrize("module", [codex_runtime, setup_herdr_cli])
@@ -592,7 +592,7 @@ def test_public_install_keeps_native_package_and_official_launcher(
         assert not (visible / ".dotfiles-codex-native").is_symlink()
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-runtime-home"))
     assert codex_runtime.find_standalone_launcher() is None
-    runtime = codex_runtime.find_runtime_launcher(windows=windows)
+    runtime = codex_runtime.find_runtime_launcher()
     assert runtime is not None and runtime.samefile(native)
     assert os.environ["CODEX_HOME"] == str(tmp_path / "empty-runtime-home")
     if windows:

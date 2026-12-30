@@ -411,24 +411,20 @@ def _overlong_argument_paths(argument: str, *, strict: bool) -> Iterator[pathlib
 
 
 def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) -> Iterator[pathlib.Path]:
+    if shell_body:
+        yield from _shell_paths(argument)
+        return
     candidate = pathlib.Path(argument.split("=", 1)[-1])
-    if shell_body and not candidate.is_absolute():
-        candidate = pathlib.Path(os.sep, argument)
     drive = candidate.drive.casefold()
     if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
         return
     try:
         yield _resolve_process_path(candidate, strict=strict, shell_body=False)
     except OSError:
-        if shell_body:
-            yield from _overlong_shell_paths(argument)
-        else:
-            yield from _overlong_argument_paths(argument, strict=strict)
+        yield from _overlong_argument_paths(argument, strict=strict)
 
 
-def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
-    # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。
-    # pyfltr: allow-comment(判断の理由)
+def _shell_paths(body: str) -> Iterator[pathlib.Path]:
     parts = claude_bash_wrapper.split(body)
     bodies, prefix_words = (body,), ()
     if parts is not None:

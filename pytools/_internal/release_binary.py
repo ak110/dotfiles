@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 
+from agent_toolkit._common import atomic_file
 lazy import httpx
 
 from pytools._internal import common, http_retry, log_format, post_apply_outcome
@@ -98,7 +99,22 @@ def install(
     changed = current != content
     if changed and not common.atomic_write_bytes(destination, content, mode=mode, tag=binary.crate):
         return Installed(not_replaced(destination))
-    common.atomic_write_text(binary.marker_path, marker(release, content), tag=binary.crate)
+    try:
+        atomic_file.atomic_write(binary.marker_path, marker(release, content).replace("\n", os.linesep))
+    except OSError as error:
+        logger.error("リリース情報の保存失敗: %s", error, extra=log_format.LOG_ONLY)
+        action = (
+            "保存先にあるディレクトリの内容を確認し、別の場所へ退避する"
+            if binary.marker_path.is_dir()
+            else "保存先と親ディレクトリの書き込み権限と、ファイルを使用中のアプリを確認する"
+        )
+        return Installed(
+            post_apply_outcome.PostApplyOutcome(
+                changed=changed,
+                failure=f"{binary.crate}のリリース情報を保存できなかった: {binary.marker_path}",
+                next_action=action,
+            )
+        )
     logger.info(log_format.format_status(binary.crate, f"{release}を導入しました: {destination}"))
     return Installed(post_apply_outcome.PostApplyOutcome(changed=changed), content)
 

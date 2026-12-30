@@ -229,7 +229,7 @@ def test_cleanup_if_content_matches_accepts_sha256(tmp_path: Path) -> None:
     digest = hashlib.sha256(content).hexdigest()
     (tmp_path / "match").write_bytes(content)
     (tmp_path / "edited").write_bytes(content + b"# user\n")
-    (tmp_path / "bytes").write_bytes(b"old\n")
+    (tmp_path / "bytes").write_bytes(b"old\r\n")
 
     removed = cleanup_paths_if_content_matches(
         tmp_path,

@@ -163,7 +163,7 @@ def test_hook_trust_notice_for_each_install_state(
 @pytest.mark.parametrize(
     ("result", "expected"),
     [
-        pytest.param(None, False, id="unavailable"),
+        pytest.param(None, True, id="unavailable"),
         pytest.param({"data": []}, False, id="empty"),
         pytest.param({"data": {}}, False, id="invalid-data"),
         pytest.param({"data": [None, {"hooks": None}]}, False, id="invalid-entries"),

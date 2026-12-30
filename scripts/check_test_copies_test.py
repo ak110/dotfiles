@@ -42,6 +42,47 @@ from agent_toolkit._testing.git_repository import init_repository, run_git
             "text-only",
         ),
         (
+            "sample.test.ts",
+            'test("ratio", () => { const n = size / 2; // )\n expect(module.REGISTRY).toEqual(["a"]); });',
+            "ratio@1",
+            "constant-only",
+        ),
+        (
+            "sample.test.tsx",
+            'it("ratios", () => { const x = f() / 2; expect(module.REGISTRY).toEqual(["a"]); const y = 6 / 3; });',
+            "ratios@1",
+            "constant-only",
+        ),
+        (
+            "sample.test.ts",
+            'test("member", () => { const data = {in: 4}; const n = data.in / 2; // )\n'
+            'expect(module.REGISTRY).toEqual(["a"]); });',
+            "member@1",
+            "constant-only",
+        ),
+        (
+            "sample.test.ts",
+            'test("between", () => { const data = {in: 4}; const x = data.in / 2; '
+            'expect(module.REGISTRY).toEqual(["a"]); const y = 6 / 3; });',
+            "between@1",
+            "constant-only",
+        ),
+        (
+            "sample.test.ts",
+            'test("condition", () => { if (ok) /[)]/.test(text); expect(module.REGISTRY).toEqual(["a"]); });',
+            "condition@1",
+            "constant-only",
+        ),
+        *[
+            (
+                "sample.test.ts",
+                f'test("ratio", () => {{ {prefix} expect(module.REGISTRY).toEqual(["a"]); const y = 6 / 3; }});',
+                "ratio@1",
+                "constant-only",
+            )
+            for prefix in ("const n = 1. / 2;", "const n = 1. / 2; // )\n", "if(ok) {} /[)]/.test(text);", "const n = {} / 2;")
+        ],
+        (
             "sample.test.tsx",
             'it("registry", () => { expect(module.REGISTRY).toEqual(["a"]); });',
             "registry@1",

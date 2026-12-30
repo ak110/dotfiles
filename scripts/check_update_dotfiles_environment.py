@@ -274,7 +274,16 @@ def restore_and_compare(
 
 
 def leak_message(leaks: Sequence[pathlib.Path]) -> str:
-    paths = "\n".join(f"  {path}" for path in leaks)
+    entries = [f"  {path}" for path in leaks]
+    for path in leaks:
+        if path.name.casefold() == "crashdumps" and path.is_dir() and not path.is_symlink() and not path.is_junction():
+            try:
+                names = sorted(item.name for item in path.iterdir() if item.suffix.lower() == ".dmp")
+            except OSError as error:
+                entries.append(f"  ダンプ名を取得できない: {error}")
+            else:
+                entries.append(f"  クラッシュしたプロセスを確認するダンプ名: {names}")
+    paths = "\n".join(entries)
     return (
         "通常プロファイル側の次の項目が検証の前後で追加または削除された:\n"
         f"{paths}\n"

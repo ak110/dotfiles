@@ -121,7 +121,7 @@ def cleanup_empty_dirs(base_dir: Path, relative_dirs: Iterable[Path], *, failure
 
 def _content_matches(actual: bytes, expected: bytes | str) -> bool:
     if isinstance(expected, bytes):
-        return actual == expected
+        return actual == expected or actual.replace(b"\r\n", b"\n") == expected
     return (
         hashlib.sha256(actual).hexdigest() == expected or hashlib.sha256(actual.replace(b"\r\n", b"\n")).hexdigest() == expected
     )

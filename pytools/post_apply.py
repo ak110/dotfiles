@@ -597,10 +597,9 @@ def main(
         notices = _pytools_install_notices() + [notice for result in results for notice in result.notices]
         warned = list(dict.fromkeys(result.name for result in results if result.ok and result.warned))
         if warned:
+            action = "原因を解消する" if failed else "原因を解消し、`update-dotfiles`を再実行する"
             notices.append(
-                post_apply_outcome.PostApplyNotice(
-                    f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある原因を解消し、`update-dotfiles`を再実行する"
-                )
+                post_apply_outcome.PostApplyNotice(f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある{action}")
             )
         if postponed := [result.postponed for result in results if result.postponed is not None]:
             notices.append(
@@ -702,7 +701,10 @@ _step_log_state = threading.local()
 
 
 def _step_warned() -> bool:
-    return any(record.levelno >= logging.WARNING for record in getattr(_step_log_state, "records", ()))
+    return any(
+        record.levelno >= logging.WARNING and not getattr(record, "post_apply_manual_action", False)
+        for record in getattr(_step_log_state, "records", ())
+    )
 
 
 class _StepLogFilter(logging.Filter):

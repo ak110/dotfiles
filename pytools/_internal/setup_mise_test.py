@@ -157,10 +157,10 @@ def test_gcloud_code_invalidates_maintenance_key(
     monkeypatch.setattr(_setup_mise.setup_mise_gcloud, "__file__", str(module))
     module.write_text("a", encoding="utf-8")
     binary = tmp_path / "mise"
-    before = _setup_mise._maintenance_key(binary)
-    assert before is not None and before == _setup_mise._maintenance_key(binary)
+    before = _setup_mise._maintenance_key(binary, keep_mcp=False)
+    assert before is not None and before == _setup_mise._maintenance_key(binary, keep_mcp=False)
     module.write_text("b", encoding="utf-8")
-    after = _setup_mise._maintenance_key(binary)
+    after = _setup_mise._maintenance_key(binary, keep_mcp=False)
     assert after is not None and before != after
 
 

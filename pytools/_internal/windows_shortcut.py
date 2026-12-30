@@ -81,8 +81,22 @@ public class Shortcut {
         }
         set { link.SetArguments(value); }
     }
-    public string WorkingDirectory { set { link.SetWorkingDirectory(value); } }
-    public int WindowStyle { set { link.SetShowCmd(value); } }
+    public string WorkingDirectory {
+        get {
+            var path = new StringBuilder(32768);
+            link.GetWorkingDirectory(path, path.Capacity);
+            return path.ToString();
+        }
+        set { link.SetWorkingDirectory(value); }
+    }
+    public int WindowStyle {
+        get {
+            int command;
+            link.GetShowCmd(out command);
+            return command;
+        }
+        set { link.SetShowCmd(value); }
+    }
 }
 '@
 """
@@ -98,22 +112,25 @@ def ensure(
     window_style: int | None = None,
 ) -> bool:
     open_link = _SHELL_LINK + f"$s = [Shortcut]::new('{ps_escape(str(lnk))}'); "
+    fields: dict[str, str | int] = {"TargetPath": target}
+    if arguments is not None:
+        fields["Arguments"] = arguments
+    if working_directory is not None:
+        fields["WorkingDirectory"] = str(working_directory)
+    if window_style is not None:
+        fields["WindowStyle"] = window_style
     if lnk.is_file():
-        read = open_link + "$s.Load(); [Console]::Out.Write($s.TargetPath); "
-        if arguments is not None:
-            read += "[Console]::Out.Write([char]9); [Console]::Out.Write($s.Arguments)"
+        properties = ", ".join(f"$s.{name}" for name in fields)
+        read = open_link + f"$s.Load(); [Console]::Out.Write(@({properties}) -join [char]9)"
         result = run_powershell(read, tag=tag)
-        expected = target if arguments is None else f"{target}\t{arguments}"
+        expected = "\t".join(map(str, fields.values()))
         if result is not None and result.returncode == 0 and result.stdout.lower() == expected.lower():
             return False
 
-    write = open_link + f"$s.TargetPath = '{ps_escape(target)}'; "
-    if arguments is not None:
-        write += f"$s.Arguments = '{ps_escape(arguments)}'; "
-    if working_directory is not None:
-        write += f"$s.WorkingDirectory = '{ps_escape(str(working_directory))}'; "
-    if window_style is not None:
-        write += f"$s.WindowStyle = {window_style}; "
+    write = open_link
+    for name, value in fields.items():
+        literal = f"'{ps_escape(value)}'" if isinstance(value, str) else str(value)
+        write += f"$s.{name} = {literal}; "
     result = run_powershell(write + "$s.Save()", tag=tag)
     if result is None or result.returncode != 0:
         raise OSError(f"ショートカット生成に失敗: {lnk}: {common.format_cli_error(result)}")

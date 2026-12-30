@@ -49,11 +49,15 @@ def wrapper_launchers() -> set[Path]:
     return {root / "bin" / name for name in ("codex", "codex.cmd")} if root is not None else set()
 
 
+def _standalone_candidates() -> tuple[Path, Path]:
+    current = standalone_root() / "current"
+    return current / "bin/codex", current / "codex"
+
+
 def find_standalone_launcher() -> Path | None:
     if sys.platform == "win32":
         return _find_windows_standalone_launcher(standalone_root())
-    current = standalone_root() / "current"
-    return next((candidate for candidate in (current / "bin/codex", current / "codex") if candidate.is_file()), None)
+    return next((candidate for candidate in _standalone_candidates() if candidate.is_file()), None)
 
 
 def _find_windows_standalone_launcher(root: Path) -> Path | None:
@@ -132,22 +136,33 @@ def _find_visible_windows_launcher() -> Path | None:
     return None
 
 
-def find_runtime_launcher(*, windows: bool) -> Path | None:
-    if windows:
+def find_runtime_launcher() -> Path | None:
+    if sys.platform == "win32":
         return find_standalone_launcher() or _find_visible_windows_launcher()
     wrappers = wrapper_launchers()
+    shims = common.mise_shim_directories()
     directories = [
         visible_bin_dir(),
         *(Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry),
     ]
+
+    def executable(candidate: Path) -> bool:
+        return (
+            candidate.is_file()
+            and os.access(candidate, os.X_OK)
+            and not any(candidate.samefile(wrapper) for wrapper in wrappers if wrapper.is_file())
+        )
+
     for directory in dict.fromkeys(directories):
+        if common.safe_resolve(directory) in shims:
+            continue
         reference = directory / ".dotfiles-codex-native"
         for candidate in (reference, directory / "codex"):
             if candidate == reference and not reference.is_symlink():
                 continue
-            if candidate.is_file() and not any(candidate.samefile(wrapper) for wrapper in wrappers if wrapper.is_file()):
-                return candidate
-    candidate = find_standalone_launcher()
-    if candidate is not None and not any(candidate.samefile(wrapper) for wrapper in wrappers if wrapper.is_file()):
-        return candidate
+            if executable(candidate):
+                return candidate.absolute()
+    for candidate in _standalone_candidates():
+        if executable(candidate):
+            return candidate.absolute()
     return None
