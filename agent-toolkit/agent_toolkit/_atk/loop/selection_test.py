@@ -2,6 +2,7 @@ import itertools
 import json
 import pathlib
 import shlex
+import sys
 import time
 import types
 from collections.abc import Callable
@@ -550,16 +551,32 @@ def test_repositories_without_work_are_gathered_into_one_line(
         ("process-loop", "status", "--json"),
     ],
 )
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "absolute",
+        "relative",
+        pytest.param("link", marks=pytest.mark.skipif(sys.platform == "win32", reason="リンクの作成に特権が要る")),
+    ],
+)
 def test_queue_queries_reuse_unchanged_bodies(
-    tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+    tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...], alias: str
 ) -> None:
     name = _name(1)
     _write_awi_file(notes, name)
     path = entry_path(notes, name)
+    root = notes
+    if alias == "relative":
+        monkeypatch.chdir(notes.parent)
+        root = pathlib.Path(notes.name)
+    elif alias == "link":
+        root = tmp_path / "alias"
+        root.symlink_to(notes, target_is_directory=True)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(root))
     monkeypatch.setattr(
         entry_index, "time", types.SimpleNamespace(time_ns=lambda: time.time_ns() + 10_000_000_000, monotonic=time.monotonic)
     )
-    monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda *_args: notes)
+    monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda *_args: root)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
     monkeypatch.setattr(cli.place_status, "remote_states", list)
     monkeypatch.setattr(cli.service, "status_line", lambda: None)
@@ -569,7 +586,7 @@ def test_queue_queries_reuse_unchanged_bodies(
         original = getattr(pathlib.Path, method)
 
         def read(self, *args, original=original, **kwargs):
-            if self == path:
+            if self.name == path.name and self.resolve() == path.resolve():
                 reads.append(self)
             return original(self, *args, **kwargs)
 

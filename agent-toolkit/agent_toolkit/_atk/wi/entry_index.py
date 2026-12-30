@@ -183,6 +183,16 @@ class CliScan:
     paths: list[pathlib.Path]
 
 
+def _file_info(path: pathlib.Path, real_directories: dict[str, str]) -> tuple[os.stat_result, str]:
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        return path.stat(), str(path.resolve())
+    directory, name = os.path.split(os.fspath(path))
+    if directory not in real_directories:
+        real_directories[directory] = os.path.realpath(directory)
+    return info, os.path.join(real_directories[directory], name)
+
+
 def _change_ns(path: pathlib.Path, info: os.stat_result) -> int | None:
     if sys.platform != "win32":
         return info.st_ctime_ns
@@ -238,13 +248,13 @@ class EntryIndex:
         rows, warnings = self.scan(wi_constants.WI_STATES)
         return CliScan(rows, warnings, paths)
 
-    def unchanged_metadata(self, path: pathlib.Path) -> dict[str, typing.Any] | None:
-        saved = self._saved.get(os.fspath(path))
-        if saved is None or saved[8] is None or saved[9] is None:
-            return None
+    def unchanged_metadata(self, path: pathlib.Path, real_directories: dict[str, str]) -> dict[str, typing.Any] | None:
         try:
-            info = path.stat()
+            info, real_path = _file_info(path, real_directories)
         except OSError:
+            return None
+        saved = self._saved.get(real_path)
+        if saved is None or saved[8] is None or saved[9] is None:
             return None
         if (info.st_mtime_ns, info.st_size, info.st_ctime_ns, _change_ns(path, info)) != (
             saved[0],
@@ -454,15 +464,7 @@ class EntryIndex:
     ) -> tuple[str, _CacheEntry, IndexedEntry | None] | None:
         state = "unknown"
         try:
-            file_stat = os.lstat(path)
-            if stat.S_ISLNK(file_stat.st_mode):
-                file_stat = path.stat()
-                real_path = str(path.resolve())
-            else:
-                directory, name = os.path.split(os.fspath(path))
-                if directory not in real_directories:
-                    real_directories[directory] = os.path.realpath(directory)
-                real_path = os.path.join(real_directories[directory], name)
+            file_stat, real_path = _file_info(path, real_directories)
         except FileNotFoundError:
             return None
         except OSError:

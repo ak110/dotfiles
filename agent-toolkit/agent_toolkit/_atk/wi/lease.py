@@ -248,8 +248,11 @@ def _processing(
 ) -> Iterable[tuple[pathlib.Path, dict[str, object]]]:
     if index is None:
         index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path())
+    directories: dict[str, str] = {}
     for path in iter_entry_paths(private_notes):
-        if (metadata := index.unchanged_metadata(path)) is not None and metadata.get("state") != WI_STATE_PROCESSING:
+        if (metadata := index.unchanged_metadata(path, directories)) is not None and metadata.get(
+            "state"
+        ) != WI_STATE_PROCESSING:
             continue
         try:
             text = normalize_newlines(path.read_bytes().decode("utf-8"))
