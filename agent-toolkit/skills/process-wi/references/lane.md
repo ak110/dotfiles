@@ -28,7 +28,7 @@
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行する処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
-| ユーザーだけが決める事項が出たか、指定された手段を替えたくなった | `agent-toolkit:confirm-with-user/SKILL.md` |
+| ユーザーだけが決める事項が出た、指定された手段を替えたくなった、ユーザーが了承した案を変えるか補う | `agent-toolkit:confirm-with-user/SKILL.md`（了承の重みは「承認源と適用範囲」） |
 | 差し戻し・途中成果・処置しないWIがある、割当にないWIのコミットを含む、`merge_branch`を持つAWIを取り込む | `agent-toolkit:process-wi/references/integration.md` |
 | 工程別モデルの保存値・候補の順・一時指定を変える | `agent-toolkit:delegate/SKILL.md`「候補列と設定の確認・変更」 |
 | 費用を減らすために、モデル・手順・読む量・レビューの範囲や回数を変える | `agent-toolkit:process-loop/references/upkeep.md`「費用を減らす変更の採否」 |
