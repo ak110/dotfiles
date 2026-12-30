@@ -2,6 +2,7 @@ import contextlib
 import datetime
 import os
 import pathlib
+import random
 import sqlite3
 import time
 import types
@@ -14,7 +15,7 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import entries, entry_index, filters
+from agent_toolkit._atk.wi import entries, entry_index, entry_store, filters
 
 
 def _write_entry(root: pathlib.Path, state: str, filename: str, body: str) -> pathlib.Path:
@@ -574,6 +575,27 @@ def test_saved_index_is_private_restores_texts_and_keeps_texts_of_the_scan(
     paths[1].unlink()
     entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
     assert [(row.state, row.text) for row in rows] == before
+
+
+def test_partly_damaged_index_is_rebuilt_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, cache = tmp_path / "notes", tmp_path / "state" / entry_index.CACHE_NAME
+    paths = [_write_entry(notes, "inbox", f"{index:02}.md", f"本文{index}") for index in range(60)]
+    _report_scans_at(monkeypatch, time.time_ns() + 10_000_000_000)
+
+    def scan() -> list[str]:
+        return [row.text for row in entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))[0]]
+
+    expected = scan()
+    assert expected == [path.read_text(encoding="utf-8") for path in paths]
+    intact = cache.read_bytes()
+    contents = random.Random(0)
+    for offset in range(4096, len(intact), 512):
+        cache.write_bytes(intact[:offset] + contents.randbytes(512) + intact[offset + 512 :])
+        assert scan() == expected
+        rebuilt = cache.read_bytes()
+        assert scan() == expected
+        assert cache.read_bytes() == rebuilt
+        assert len(entry_store.EntryStore(cache).load(with_texts=True)[1]) == len(paths)
 
 
 @pytest.mark.windows

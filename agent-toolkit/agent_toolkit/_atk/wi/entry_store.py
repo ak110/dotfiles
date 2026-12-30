@@ -35,8 +35,8 @@ def _checksum(path: str, record: str) -> str:
     return hashlib.sha256(json.dumps([path, record]).encode()).hexdigest()
 
 
-def _is_damaged(error: sqlite3.Error) -> bool:
-    return (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+def _failed_with(error: sqlite3.Error, *codes: int) -> bool:
+    return (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF in codes
 
 
 class EntryStore:
@@ -48,6 +48,7 @@ class EntryStore:
 
     def __init__(self, path: pathlib.Path) -> None:
         self._path = path
+        self._damaged = False
 
     def load(self, *, with_texts: bool = False) -> tuple[dict[str, SavedEntry], dict[str, bytes]]:
         """圧縮した本文も、使う側では同じ読み取りで取る。後から読むと、間の更新で、古い状態と新しい本文を組にする。
@@ -59,18 +60,27 @@ class EntryStore:
                 rows = connection.execute(
                     f"SELECT path, record, checksum, digest, {content} FROM entries LEFT JOIN texts USING(path)"  # noqa: S608
                 ).fetchall()
-        except OSError, sqlite3.Error:
+        except (OSError, sqlite3.Error) as error:
+            # 壊れた値の読み取りは、破損の番号が付かないエラーにもなる。 pyfltr: allow-comment(外部制約)
+            self._damaged = isinstance(error, sqlite3.Error) and not _failed_with(
+                error, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED
+            )
             return {}, {}
         entries = {}
         texts = {}
         for path, record, checksum, digest, text in rows:
-            # 一部が壊れたDBは、エラーを出さずに、列の型と違う値を返すことがある。 pyfltr: allow-comment(外部制約)
-            if isinstance(path, str) and isinstance(record, str) and _checksum(path, record) == checksum:
-                entry = SavedEntry(*json.loads(record))
-                has_text = entry.has_text and digest == entry.digest and (not with_texts or isinstance(text, bytes))
-                entries[path] = entry._replace(has_text=has_text)
-                if has_text and with_texts:
-                    texts[path] = text
+            # 一部が壊れたDBは、エラーを出さずに違う値を返すことも、その後の書き込みを受け付けることもある。
+            # 書き足しても直らないため、1か所でも合わなければ、次の保存で全体を作り直す。 pyfltr: allow-comment(外部制約)
+            if not (isinstance(path, str) and isinstance(record, str) and _checksum(path, record) == checksum):
+                self._damaged = True
+                return {}, {}
+            entry = SavedEntry(*json.loads(record))
+            if entry.has_text and (digest != entry.digest or (with_texts and not isinstance(text, bytes))):
+                self._damaged = True
+                return {}, {}
+            entries[path] = entry
+            if entry.has_text and with_texts:
+                texts[path] = text
         return entries, texts
 
     def save(self, changed: typing.Mapping[str, tuple[SavedEntry, bytes | None]], removed: typing.Iterable[str]) -> bool:
@@ -84,15 +94,18 @@ class EntryStore:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             os.close(os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600))
+            if self._damaged:
+                atomic_write(self._path, b"")
             try:
                 self._write(records, texts, gone, stale)
             except sqlite3.DatabaseError as error:
-                if not _is_damaged(error):
+                if not _failed_with(error, sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
                     raise
                 atomic_write(self._path, b"")
                 self._write(records, texts, gone, stale)
         except OSError, sqlite3.Error:
             return False
+        self._damaged = False
         return True
 
     def _write(
