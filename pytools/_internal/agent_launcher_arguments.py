@@ -236,7 +236,7 @@ def claude_conversation_arguments(
     result: list[str] = []
     for option in model_args:
         if option.startswith("--settings="):
-            settings.update(_settings_value(option.partition("=")[2]))
+            settings = claude_connection.overlay_settings(settings, _settings_value(option.partition("=")[2]))
         else:
             result.append(option)
     remaining: list[str] = []
@@ -250,12 +250,12 @@ def claude_conversation_arguments(
             break
         if token.startswith("--settings="):
             user_settings = True
-            settings.update(_settings_value(token.partition("=")[2]))
+            settings = claude_connection.overlay_settings(settings, _settings_value(token.partition("=")[2]))
         elif token == "--settings":
             user_settings = True
             if index == len(argv):
                 raise ValueError("--settingsに値が無い")
-            settings.update(_settings_value(argv[index]))
+            settings = claude_connection.overlay_settings(settings, _settings_value(argv[index]))
             index += 1
         else:
             end = _claude_values_end(argv, index - 1)
