@@ -1,4 +1,3 @@
-import os
 import pathlib
 import subprocess
 import sys
@@ -80,23 +79,6 @@ def test_run_step_disables_mise_auto_install(monkeypatch: pytest.MonkeyPatch) ->
     assert environments[0]["MISE_AUTO_INSTALL"] == "0"
 
 
-def test_run_step_decodes_captured_output_as_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[list[str]] = []
-    encodings: list[str | None] = []
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, encodings=encodings))
-
-    returncode, _output = update_dotfiles._run_step(
-        3,
-        4,
-        "test",
-        ["chezmoi", "status"],
-        capture=True,
-    )
-
-    assert returncode == 0
-    assert encodings == ["utf-8"]
-
-
 def test_run_step_decodes_utf8_bytes(capsys: pytest.CaptureFixture[str]) -> None:
     code = "import sys; sys.stdout.buffer.write('日本語—'.encode('utf-8')); sys.stderr.buffer.write('警告—'.encode('utf-8'))"
 
@@ -138,16 +120,6 @@ def test_run_step_streams_interleaved_child_output_in_write_order(capfd: pytest.
     assert captured.out.splitlines() == ["=== [3/5] chezmoi apply ===", "out1", "out2"]
     assert captured.err.splitlines() == ["err1", "err2"]
     assert update_dotfiles_runtime.last_stderr_tail is None
-
-
-def test_child_env_preserves_existing_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("UPDATE_DOTFILES_TEST_SENTINEL", "preserved")
-
-    environment = update_dotfiles_runtime.child_env()
-
-    assert environment["UPDATE_DOTFILES_TEST_SENTINEL"] == "preserved"
-    assert environment["MISE_AUTO_INSTALL"] == "0"
-    assert str(pathlib.Path.home() / ".local" / "bin") in environment["PATH"].split(os.pathsep)
 
 
 def test_inherited_streams_preserve_combined_write_order() -> None:

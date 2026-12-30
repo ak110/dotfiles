@@ -99,7 +99,6 @@ def test_periodic_update_reads_only_its_own_log_when_another_update_starts(
     logs_path: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, recorded: bool
 ) -> None:
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", logs_path.with_suffix(".lock"))
     other = "2099-10-01 12:00:00,000 run=9999999999999999999-2 INFO update-dotfiles開始: root=other\n"
 
     def stages(*_args: Any, **_kwargs: Any) -> int:
@@ -145,7 +144,6 @@ def test_update_logs_retains_path_limit_diagnostics_without_requesting_retry(
     logs_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", logs_path.with_suffix(".lock"))
     monkeypatch.setattr(update_dotfiles.update_dotfiles_stages, "run_stages", lambda *_args, **_kwargs: 0)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
