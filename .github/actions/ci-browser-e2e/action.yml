@@ -18,7 +18,7 @@ runs:
       shell: bash
     - name: Playwright Chromiumの導入
       id: chromium
-      run: uv run playwright install --with-deps chromium
+      run: uv run playwright install chromium
       shell: bash
     - name: ブラウザーE2E
       id: pytest

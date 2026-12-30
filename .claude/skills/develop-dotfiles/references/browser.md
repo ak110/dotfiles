@@ -90,7 +90,7 @@ uv run --frozen pytest -c pyproject.toml --rootdir . -o addopts='' -p no:cachepr
 CIの画面試験（`browser-e2e`）の失敗は、認可済みの使い捨てVMで再現する。
 失敗したジョブと同じバージョンのUbuntuで、一般ユーザーとして動かす。
 `.github/workflows/common-checks.yaml`の共通の環境変数と`browser-e2e-shards`の環境変数を設定する。
-`.github/actions/ci-browser-e2e/action.yml`に合わせてuvを導入し、`uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`の順に準備する。
+失敗したコミットの`.github/actions/ci-browser-e2e/action.yml`を開き、uvの導入からChromiumのインストールまで、同じ順とオプションで実行する。
 
 - 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
   `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。

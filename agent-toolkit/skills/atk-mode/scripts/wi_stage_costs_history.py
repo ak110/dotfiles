@@ -27,7 +27,13 @@ def historical_records(path: pathlib.Path, runtime: str, since: datetime.datetim
                     response = b'"assistant"' in raw and _ASSISTANT.search(raw) is not None
                 else:
                     response = b"input_tokens" in raw or b"output_tokens" in raw
-                event = lane and runtime != "agy" and any(word in raw for word in (b"integrated", b"finalized", b"submitted"))
+                event = (
+                    lane
+                    and runtime != "agy"
+                    and any(
+                        word in raw for word in (b"integrated", b"finalized", b"submitted", b"compacted", b"compact_boundary")
+                    )
+                )
                 mention = lane and runtime != "agy" and b".md" in raw
                 if not (response or event or mention):
                     continue

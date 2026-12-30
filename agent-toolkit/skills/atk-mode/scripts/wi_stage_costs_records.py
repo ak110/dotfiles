@@ -132,6 +132,8 @@ class _RecordSources:
         self._index = (
             session_record_paths.RecordLocator(codex_home=codex, claude_home=claude, state_root=state) if indexed else None
         )
+        self.detailed = False
+        self.reviews: set[str] = set()
         self.table_since: datetime.datetime | None = None
         self.index_prefix = ""
         """前日の集計は、直近の集計のために残した読み取り結果を期間の外として捨てるため、索引を分ける。
@@ -252,6 +254,7 @@ class _Usage:
     compactions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     handoffs: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """ブランチで渡した変更。統合先に入ったかは、WIの採用の記録で決まる。 pyfltr: allow-comment(判断の理由)"""
+    historical: bool = False
     unread: bool = False
     """読めない記録があった。次の実行では読めることがあるため、索引に残さない。 pyfltr: allow-comment(判断の理由)"""
 
@@ -597,12 +600,15 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     pyfltr: allow-comment(判断の理由)
     """
     return _read_files(
-        _record_files(session_id, homes), homes.table_since, session_id in homes.lanes, session_id in homes.orchestrators
+        _record_files(session_id, homes),
+        None if homes.detailed else homes.table_since,
+        session_id in homes.lanes,
+        session_id in homes.orchestrators,
     )
 
 
 type RecordFiles = tuple[str | None, list[pathlib.Path], list[pathlib.Path]]
-type ReadRequest = tuple[RecordFiles, datetime.datetime | None, bool, bool]
+type ReadRequest = tuple[RecordFiles, datetime.datetime | None, bool, bool, bool, bool]
 
 
 def read_many(requests: list[ReadRequest]) -> Iterator[_Usage]:
@@ -620,6 +626,8 @@ def _read_files(
     since: datetime.datetime | None,
     is_lane: bool,
     orchestrator: bool,
+    detailed: bool = False,
+    review: bool = False,
 ) -> _Usage:
     runtime, paths, subagent_paths = files
     usage = _Usage(runtime, [], [], [], [], set(), [])
@@ -643,11 +651,12 @@ def _read_files(
         if since and runtime in {"codex", "claude", "agy"}:
             history = historical_records(path, runtime, since, lane=lane)
             if history is not None:
+                usage.historical = True
                 return history
         return whole(path)
 
     for path in paths:
-        complete = orchestrator and (subagent_paths or len(paths) > 1)
+        complete = (orchestrator or detailed) and (subagent_paths or len(paths) > 1)
         records = whole(path) if complete else load(path, lane=is_lane)
         usage.responses.extend(_responses(runtime, records, nested=False, since=since))
         if runtime not in {"codex", "claude"}:
@@ -667,7 +676,7 @@ def _read_files(
                         previous = found.get(key)
                         if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
                             found[key] = event
-        if since and not orchestrator:
+        if since and not (orchestrator or detailed):
             continue
         usages = (
             {record.line: _codex_normalized_tokens(tokens) for record, tokens in _codex_token_usages(records)}
@@ -695,7 +704,8 @@ def _read_files(
                     usage.turns.append(_Turn(started_at=at))
             if text is not None:
                 turn = current(record)
-                turn.texts.append(" ".join(text.split()))
+                if since is None or review:
+                    turn.texts.append(" ".join(text.split()))
                 turn.wake = turn.wake or wake_kind(text)
             if record.line in usages:
                 _count(current(record), usages[record.line], at)
@@ -712,9 +722,9 @@ def _read_files(
                     if call_id in repeated_calls:
                         usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
     for path in subagent_paths:
-        records = load(path)
+        records = whole(path) if detailed else load(path)
         usage.responses.extend(_responses("claude", records, nested=True, since=since))
-        if since:
+        if since and not detailed:
             continue
         for record, tokens in _latest_claude_usages(records):
             at = _record_timestamp(record)
