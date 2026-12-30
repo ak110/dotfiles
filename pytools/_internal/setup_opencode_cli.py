@@ -51,8 +51,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             logger.warning(
                 log_format.format_status(
                     "opencode",
-                    f"`mise reshim`に失敗: {common.format_cli_error(reshim)}。"
-                    "表示された原因を解消して`update-dotfiles`を再実行する",
+                    f"`mise reshim`に失敗: {common.format_cli_error(reshim)}",
                 )
             )
             return post_apply_outcome.PostApplyOutcome()

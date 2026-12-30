@@ -102,12 +102,15 @@ def _clone(plugin: _Plugin) -> bool:
         )
         if result is None or result.returncode != 0:
             logger.warning(
-                log_format.format_status(
-                    _TAG, f"クローン失敗: {plugin.dest}: {common.format_cli_error(result)}。`update-dotfiles`を再実行する"
-                ),
+                log_format.format_status(_TAG, f"クローン失敗: {plugin.dest}: {common.format_cli_error(result)}"),
             )
             return False
-        checkout.rename(plugin.dest)
+        try:
+            checkout.rename(plugin.dest)
+        except OSError:
+            if not (plugin.dest / ".git").exists():
+                raise
+            return False
     post_apply_cache.mark_external_refreshed(_refresh_record(plugin), plugin.pin)
     logger.info(log_format.format_status(_TAG, f"クローン: {plugin.dest} ({plugin.pin})"))
     return True

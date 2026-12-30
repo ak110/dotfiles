@@ -105,7 +105,7 @@ def test_opencode_install_failure_is_warning(
         result = setup_opencode_cli.run()
     assert not result.changed
     assert result.failure is None
-    assert "update-dotfiles" in caplog.text
+    assert ("update-dotfiles" in caplog.text) == (failure not in ("reshim", "timeout"))
     if failure in ("reshim", "timeout"):
         assert "mise reshim" in caplog.text
     if failure in ("install", "verification", "reshim"):

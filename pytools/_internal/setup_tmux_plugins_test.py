@@ -271,3 +271,23 @@ def test_transfer_timeout_warns_and_continues(
         monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
         assert setup_tmux_plugins.run().changed
         assert plugin.dest.is_dir()
+
+
+def test_concurrent_clone_keeps_first_checkout_and_continues(tmp_path, monkeypatch):
+    first = _make_plugin(tmp_path, pin_is_tag=False)
+    second = _make_plugin(tmp_path, pin_is_tag=True)
+    _install_env(monkeypatch, tmp_path, first)
+    monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (first, second))
+    run = common.run_subprocess
+
+    def clone(cmd, **kwargs):
+        result = run(cmd, **kwargs)
+        if "clone" in cmd and cmd[-2] == first.origin:
+            (first.dest / ".git").mkdir(parents=True)
+            (first.dest / "local").touch()
+        return result
+
+    monkeypatch.setattr(common, "run_subprocess", clone)
+    assert setup_tmux_plugins.run().changed
+    assert (first.dest / "local").is_file()
+    assert second.dest.is_dir()
