@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import sys
 import time
 from collections.abc import Callable, Generator
@@ -21,9 +22,9 @@ from typing import NamedTuple
 from agent_toolkit._common import file_lock, host_homes, json_file, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._agents_server import logging_config, shared_roots, shared_sweep, steward
-lazy from agent_toolkit._atk import agents_exit_session
+lazy from agent_toolkit._atk import agents_exit_session, ci_expiry, plans_checkout
 lazy from agent_toolkit._atk.managed_temp import finished_sessions
-lazy from agent_toolkit._common import session_activity, session_state
+lazy from agent_toolkit._common import session_activity, session_state, unused_locks
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.expiry-sweep")
 INTERVAL_SECONDS = 24 * 60 * 60
@@ -106,6 +107,9 @@ def sweep(session_id: str | None) -> bool:
         session_activity.sweep_exited_records,
         lambda: agents_exit_session.sweep_function_hook_files(keep_session_id=session_id),
         lambda: _sweep_nested_launch_caches(time.time()),
+        lambda: _sweep_review_locks(time.time() - shared_sweep.STALE_SHARED_STATE_SECONDS),
+        lambda: plans_checkout.sweep_checkouts(time.time() - shared_sweep.STALE_SHARED_STATE_SECONDS),
+        lambda: ci_expiry.sweep(time.time()),
     )
     errors = []
     for step in steps:
@@ -126,6 +130,16 @@ def _sweep_nested_launch_caches(now: float) -> None:
         with contextlib.suppress(OSError):
             if path.stat().st_mtime < cutoff:
                 path.unlink()
+
+
+def _sweep_review_locks(cutoff: float) -> None:
+    root = state_paths.lock_dir() / "review-table"
+    if root.is_symlink() or root.is_junction():
+        return
+    for lock in root.glob("*.lock"):
+        with contextlib.suppress(OSError):
+            if re.fullmatch(r"[0-9a-f]{32}\.lock", lock.name) and lock.stat().st_mtime < cutoff:
+                unused_locks.remove_if_unused(lock, unused=lambda lock=lock: lock.stat().st_mtime < cutoff)
 
 
 def main() -> int:

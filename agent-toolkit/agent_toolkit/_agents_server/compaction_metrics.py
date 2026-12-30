@@ -7,8 +7,8 @@ from typing import Any
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._common import file_lock
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common import unused_locks
 from agent_toolkit._common.json_lines import split_lines
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
@@ -53,26 +53,22 @@ def append_compaction_record(
     path = record_directory() / f"{thread_id}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(f"{path.name}.lock")
-    with lock_path.open("a+", encoding="utf-8") as lock_file:
-        file_lock.acquire_lock(lock_file)
-        try:
-            if path.exists():
-                for line in split_lines(path.read_text(encoding="utf-8")):
-                    try:
-                        existing = json.loads(line)
-                    except json.JSONDecodeError, ValueError:
-                        continue
-                    if isinstance(existing, dict) and existing.get("item_id") == item_id:
-                        return
-            record = {
-                "version": 1,
-                "thread_id": thread_id,
-                "item_id": item_id,
-                "started_at_ms": started_at_ms,
-                "completed_at_ms": completed_at_ms,
-                "duration_seconds": round((completed_at_ms - started_at_ms) / 1000, 1),
-            }
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(f"{json.dumps(record, ensure_ascii=False)}\n")
-        finally:
-            file_lock.release_lock(lock_file)
+    with unused_locks.locked(lock_path):
+        if path.exists():
+            for line in split_lines(path.read_text(encoding="utf-8")):
+                try:
+                    existing = json.loads(line)
+                except json.JSONDecodeError, ValueError:
+                    continue
+                if isinstance(existing, dict) and existing.get("item_id") == item_id:
+                    return
+        record = {
+            "version": 1,
+            "thread_id": thread_id,
+            "item_id": item_id,
+            "started_at_ms": started_at_ms,
+            "completed_at_ms": completed_at_ms,
+            "duration_seconds": round((completed_at_ms - started_at_ms) / 1000, 1),
+        }
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(f"{json.dumps(record, ensure_ascii=False)}\n")

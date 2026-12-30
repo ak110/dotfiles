@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import time
+from typing import IO
+
+import pytest
+
+from agent_toolkit._agents_server import expiry_sweep, shared_sweep
+from agent_toolkit._atk import ci_expiry, git_sync, plans_checkout, review_table, wait_ci_records
+from agent_toolkit._common import ci_cache, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._testing.plans_support import _create_saved_plan, _init_local_notes
+
+_DAY = 86400
+
+
+def _age(path: pathlib.Path, days: int = 8) -> pathlib.Path:
+    stamp = time.time() - days * _DAY
+    os.utime(path, (stamp, stamp))
+    return path
+
+
+def _old(path: pathlib.Path, days: int = 8) -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"{}")
+    return _age(path, days)
+
+
+def test_sweep_retains_busy_and_recent_review_locks(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "review.tsv"
+    review_table.init(path)
+    lock = _age(review_table.lock_path(path))
+    with unused_locks.locked(lock):
+        assert expiry_sweep.sweep(None)
+        assert lock.exists()
+    assert expiry_sweep.sweep(None)
+    assert not lock.exists()
+    recent = tmp_path / "other.tsv"
+    _old(review_table.lock_path(recent))
+    review_table.init(recent)
+    assert expiry_sweep.sweep(None)
+    assert review_table.lock_path(recent).is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsでは開いているファイルの削除が共有違反になる")
+def test_sweep_between_open_and_lock_never_splits_writers(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "review.tsv"
+    lock = _old(review_table.lock_path(path))
+    acquire = file_lock.acquire_lock
+    swept = False
+
+    def interleave(stream: IO, *, blocking: bool = True) -> None:
+        nonlocal swept
+        if blocking and not swept and stream.name == str(lock):
+            swept = True
+            assert expiry_sweep.sweep(None)
+            assert not lock.exists()
+        acquire(stream, blocking=blocking)
+
+    write = review_table.atomic_write
+
+    def check_exclusive(target: pathlib.Path, data: str, *, fsync: bool) -> None:
+        assert swept and lock.exists()
+        assert not unused_locks.remove_if_unused(lock, unused=lambda: True)
+        write(target, data, fsync=fsync)
+
+    monkeypatch.setattr(file_lock, "acquire_lock", interleave)
+    monkeypatch.setattr(review_table, "atomic_write", check_exclusive)
+    assert review_table.init(path) == 0
+    assert path.is_file()
+
+
+def test_sweep_keeps_busy_locks_in_old_roots_and_compaction(tmp_path: pathlib.Path) -> None:
+    claim = _old(tmp_path / "agents-server" / "old" / "results" / ".pending.claim.lock")
+    record = _old(tmp_path / "agents-server" / "compaction" / "thread.jsonl")
+    lock = _old(record.with_suffix(".jsonl.lock"))
+    with unused_locks.locked(claim), unused_locks.locked(lock):
+        shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path)
+        assert claim.exists() and lock.exists() and record.exists()
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path)
+    assert not claim.exists() and not lock.exists() and not record.exists()
+
+
+@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
+def test_only_unused_checkout_expires(tmp_path: pathlib.Path, directory: str) -> None:
+    notes = private_notes.default_private_notes()
+    _init_local_notes(notes)
+    relative = pathlib.Path("2026/08/30-再実装.md")
+    main, _ = _create_saved_plan(notes, relative)
+    if directory != "plans":
+        (notes / "plans").rename(notes / directory)
+    (working,) = plans_checkout.checkout_plan(notes, str(notes / directory / relative), home=tmp_path / "other")
+    working.write_text("未保存", encoding="utf-8")
+    record = state_paths.state_dir() / "plan-checkouts"
+    if directory != "plans":
+        record /= directory
+    record /= main.stem
+    assert expiry_sweep.sweep(None)
+    assert record.exists()
+    for member in [*record.rglob("*"), record]:
+        _age(member)
+    assert expiry_sweep.sweep(None)
+    assert record.exists()
+    working.unlink()
+    sibling = working.with_suffix(".bugs.md")
+    sibling.touch()
+    assert expiry_sweep.sweep(None)
+    assert record.exists()
+    sibling.unlink()
+    metadata = record / "meta.json"
+    original = metadata.read_bytes()
+    for partial in (b"{}", b"{", json.dumps({"relative_main": relative.as_posix()}).encode()):
+        metadata.write_bytes(partial)
+        _age(metadata)
+        assert expiry_sweep.sweep(None)
+        assert (record / "files" / main.name).exists()
+    metadata.write_bytes(original)
+    _age(metadata)
+    with git_sync.repo_lock(notes):
+        assert expiry_sweep.sweep(None)
+        assert record.exists()
+    assert expiry_sweep.sweep(None)
+    assert not record.exists()
+    assert (notes / directory / relative).is_file()
+
+
+def test_ci_expiry_respects_evidence_groups_and_active_checks() -> None:
+    root = state_paths.state_dir()
+    candidates = root / "ci-candidate"
+    gone = _old(candidates / ("1" * 40 + ".json.logs") / "job-1.log")
+    _age(gone.parent)
+    kept = _old(candidates / ("2" * 40 + ".json.logs") / "job-2.log")
+    kept.with_name("job-3.log").touch()
+    _age(kept.parent)
+    held = _old(candidates / ("3" * 40 + ".json.logs") / "job-4.log")
+    _age(held.parent)
+    wi = private_notes.default_private_notes() / "2026/12/20261201-123456-001.md"
+    wi.parent.mkdir(parents=True, exist_ok=True)
+    wi.write_text(f"---\nstate: hold\n---\n{held}", encoding="utf-8")
+    pending = _old(candidates / "last-failure-aaaaaaaaaaaa.json")
+    pending.write_text(json.dumps({"candidate": "4" * 40, "run_id": None}), encoding="utf-8")
+    _age(pending)
+    baseline = _old(candidates / ("4" * 40 + ".json"))
+    rerun = _old(candidates / ("ci-lane-" + "4" * 40 + ".rerun.json"))
+    first = root / "ci-first-failures"
+    old = _old(first / ("a" * 64 + ".json"), 31)
+    recent = _old(first / ("b" * 64 + ".json"), 22)
+    retired = _old(candidates / ("." + "c" * 40 + ".json.logs.expired") / "job-5.log")
+    release = _old(root / "release-verification" / ("d" * 40) / "function-hooks-types.json", 31)
+    _age(release.parent, 31)
+    with ci_cache.in_use():
+        assert expiry_sweep.sweep(None)
+        assert old.exists() and gone.exists()
+    assert expiry_sweep.sweep(None)
+    assert not old.exists() and not gone.parent.exists() and not retired.parent.exists() and not release.parent.exists()
+    assert all(path.exists() for path in (held, kept, recent, pending, baseline, rerun))
+
+
+@pytest.mark.parametrize("prefix", ["", "ci-lane-"])
+def test_only_a_confirmed_superseded_baseline_expires(prefix: str) -> None:
+    sha = "e" * 40
+    path = state_paths.state_dir() / "ci-candidate" / f"{prefix}{sha}.json"
+    path.parent.mkdir(parents=True)
+    ref = "ci-lane/first"
+    wait_ci_records.write_baseline(
+        path, wait_ci_records.CiBaseline("github", "example/repo", f"refs/heads/{ref}", "HEAD", sha, frozenset())
+    )
+    ci_expiry.discard_superseded("example/repo", "ci-lane/", {})
+    assert path.exists()
+    _age(path)
+    assert expiry_sweep.sweep(None)
+    ci_expiry.discard_superseded("example/repo", "ci-candidate/", {})
+    ci_expiry.discard_superseded("example/repo", "ci-lane/", {ref: sha})
+    with ci_cache.in_use():
+        ci_expiry.discard_superseded("example/repo", "ci-lane/", {})
+    assert wait_ci_records.load_baseline(path).sha == sha
+    ci_expiry.discard_superseded("example/repo", "ci-lane/", {ref: "f" * 40})
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("prefix", ["", "ci-lane-"])
+def test_only_the_completed_rerun_is_forgotten(prefix: str) -> None:
+    sha = "e" * 40
+    marker = state_paths.state_dir() / "ci-candidate" / f"{prefix}{sha}.rerun.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text(json.dumps({"run": 3, "attempt": 2}), encoding="utf-8")
+    _age(marker)
+    assert expiry_sweep.sweep(None)
+    ci_expiry.finish_rerun(sha, 3, 1)
+    assert marker.is_file()
+    ci_expiry.finish_rerun(sha, 3, 2)
+    assert not marker.exists()

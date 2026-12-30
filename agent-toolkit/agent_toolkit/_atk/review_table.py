@@ -12,9 +12,9 @@ from typing import NotRequired, TypedDict
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import body_match as _body_match
-from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common import unused_locks
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.display_time import format_display_time_with_offset
 from agent_toolkit._common.next_action import recover_from_failure
@@ -147,12 +147,9 @@ def lock_path(path: str | Path) -> Path:
 def _table_lock(path: Path) -> Generator[None]:
     target_lock = lock_path(path)
     target_lock.parent.mkdir(parents=True, exist_ok=True)
-    with target_lock.open("a+", encoding="utf-8") as lock_file:
-        _file_lock.acquire_lock(lock_file)
-        try:
-            yield
-        finally:
-            _file_lock.release_lock(lock_file)
+    with unused_locks.locked(target_lock):
+        target_lock.touch()
+        yield
 
 
 def _locked_update(

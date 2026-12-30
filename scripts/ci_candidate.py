@@ -20,6 +20,7 @@ import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import (
+    ci_expiry,
     ci_query_failures,
     commit_ci,
     lane_merge_queue,
@@ -27,7 +28,7 @@ from agent_toolkit._atk import (
     wait_ci_failed_tests,
     wait_ci_records,
 )
-from agent_toolkit._common import atomic_file, file_lock, process_tree
+from agent_toolkit._common import atomic_file, ci_cache, file_lock, process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 _PREFIX = "ci-candidate/"
@@ -369,7 +370,12 @@ def _yield_to_priority(repository: str, deadline: float) -> None:
 
 def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
     runs = _runs(repository, prefix, sha)
-    return next((run["url"] for run in runs if commit_ci.run_state(run) is commit_ci.State.SUCCESS), None)
+    for run in runs:
+        if commit_ci.run_state(run) is commit_ci.State.SUCCESS:
+            if run.get("databaseId") and run.get("attempt"):
+                ci_expiry.finish_rerun(sha, run["databaseId"], run["attempt"])
+            return run["url"]
+    return None
 
 
 def _settled(repository: str, number: int, attempt: int, deadline: float) -> dict[str, typing.Any] | None:
@@ -653,11 +659,38 @@ def verify(
             )
             return 0
         print(f"ci-candidate: 候補のCI全体を待つ条件に当たる: {'、'.join(reasons)}", flush=True)
-    own = _own_branch(prefix)
     heads = _remote_heads(f"{prefix}*")
+    repository = _repository()
+    ci_expiry.discard_superseded(repository, prefix, heads)
+    with ci_cache.in_use():
+        return _verify_candidate(
+            base,
+            prefix,
+            timeout,
+            candidate,
+            heads,
+            repository,
+            share=share,
+            local_check=local_check,
+            check_previous_failures=check_previous_failures,
+        )
+
+
+def _verify_candidate(
+    base: str | None,
+    prefix: str,
+    timeout: float,
+    candidate: str,
+    heads: dict[str, str],
+    repository: str,
+    *,
+    share: bool,
+    local_check: bool,
+    check_previous_failures: bool,
+) -> int:
+    own = _own_branch(prefix)
     shared = heads if share else ()
     branch = next((name for name in (own, *shared) if heads.get(name) == candidate), own)
-    repository = _repository()
     baseline = _baseline(prefix, candidate)
     target = ["--repo", repository, "--forge", "github", "--ref", f"refs/heads/{branch}", "--source-ref", "HEAD"]
     if heads.get(branch) != candidate:
