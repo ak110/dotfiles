@@ -265,3 +265,18 @@ def test_init_creates_working_table_without_private_notes(tmp_path: pathlib.Path
     with pytest.raises(SystemExit) as ended:
         atk.main(["review-table", "init", str(target)])
     assert ended.value.code == 0 and target.is_file()
+
+
+def test_diff_review_without_wi(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["review-table", "init", "--help"])
+    assert ended.value.code == 0
+    help_text = "".join(capsys.readouterr().out.split())
+    name = "diff-<初回の対象HEADの完全OID>.exec-review.tsv"
+    assert "記録なし" in help_text and name in help_text
+    target = tmp_path / name.replace("<初回の対象HEADの完全OID>", "a" * 40)
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["review-table", "init", str(target)])
+    assert ended.value.code == 0 and target.is_file()
+    assert table.add(target, "1", "exec-review", "場所", "指摘", "詳細") == 0
+    assert table.validate(target, require_responses=False) == 0

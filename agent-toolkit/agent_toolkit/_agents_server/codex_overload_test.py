@@ -186,12 +186,8 @@ async def test_child_result_is_kept_until_a_turn_is_accepted_again(
             await manager._process_auto_resume()
             assert not agents_db.pending_reports(connection, ["a2-child"])
     prompts = [str(params["input"]) for method, params in client.requests if method == "turn/start"]
-    assert [prompt.count(wait_summary.body_block("a2-child", "結果").strip().splitlines()[0]) for prompt in prompts] == [
-        0,
-        0,
-        0,
-        1,
-    ]
+    assert [prompt.count(f"{wait_summary.TERMINAL_LINE_PREFIX}session_id=a2-child ") for prompt in prompts] == [0, 0, 0, 1]
+    assert "agent_message_path=" in prompts[-1] and wait_summary.WAIT_BODY_START_PREFIX not in prompts[-1]
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
@@ -236,11 +232,10 @@ async def test_children_ending_apart_are_each_delivered_once_across_overloads(
             assert not agents_db.pending_reports(connection, ["a2-first", "a2-second"])
     prompts = [str(params["input"]) for method, params in client.requests if method == "turn/start"]
     delivered = [
-        [child in line for child in ("a2-first", "a2-second")]
+        [prompt.count(f"{wait_summary.TERMINAL_LINE_PREFIX}session_id={child} ") for child in ("a2-first", "a2-second")]
         for prompt in prompts
-        for line in [prompt.partition(wait_summary.WAIT_BODY_START_PREFIX)[2]]
     ]
-    assert delivered == [[False, False], [False, False], [True, False], [False, False], [False, False], [False, True]]
+    assert delivered == [[0, 0], [0, 0], [1, 0], [0, 0], [0, 0], [0, 1]]
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
