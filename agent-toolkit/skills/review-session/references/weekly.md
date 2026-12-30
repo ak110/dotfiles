@@ -106,7 +106,11 @@
    ただし、文章を分かりやすくする対策は、`agent-basics:writing-standards/SKILL.md`「人が読む部分」の末尾に従って判定する。
    同じ種類の指摘が残る間は、減っていても件数を書いて「変わらない」（増えたら「悪くなった」）とし、なくなった時は判定を付けずに件数だけを書いて閉じる。
    「良くなった」は、ユーザーがそう答えた時だけにする。
-   直し方を選び直す時は、GLATasksから取り込んで見送った文章の投稿も候補として読み直す（`atk wi grep '^source: glatasks$' --state=all --target-repo=all --summary-only`で探す）。
+   直し方を選び直す時は、GLATasksから取り込んで見送った、文章の分かりやすさがテーマの投稿も候補として読み直す。
+   前に作った一覧を`atk wi grep -F '文章の投稿の一覧:' --state=all --target-repo=all`で探す。
+   その後に取り込んだ投稿は、`atk wi grep '^source: glatasks$' --state=all --target-repo=all --summary-only`で足す。
+   複数の投稿をまとめたUWIは投稿ごとに分け、題や要約でなく、添付のタスク全文か元の投稿で主張を読む。
+   直した一覧は報告用UWIに添付し、本文に`文章の投稿の一覧: <添付名>`の行を書く。
    見送りの理由が「今の基準にある」「比べても差がなかった」でも、候補から外さない。
    良くなっていない対策は原因を調べ直し、直すか戻す。
    費用を減らす対策の採否は、`agent-toolkit:process-loop/references/upkeep.md`「費用を減らす変更の採否」で決める。
