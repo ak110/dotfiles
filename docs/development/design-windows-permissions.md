@@ -112,7 +112,7 @@ WMIの`Win32_Process.Create`で切り離して起動し直したプロセスは�
 - `explorer.exe`に起動させる案（`ShellWindows`のCOMから`ShellExecute`）: 起動したプロセスのIDが得られず、待機と停止の判定を作り直す必要がある。
   遠隔操作の手口と同じ形のため、Defenderの検出も招きやすい（推論）。
 - 親プロセスを指定して`explorer.exe`の子として起動する案（`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`）: 実行ごとにC#のコンパイルが要り、親の偽装は検出の対象になりやすい（推論）。
-- sshのセッションから`explorer.exe`のトークンで`CreateProcessWithTokenW`を呼ぶ案: 予定タスクを使わない作りへの書き換えになり、他のプロセスのトークンの複製も検出の対象になりやすい（推論）。
+- sshのセッションから`explorer.exe`のトークンで`CreateProcessWithTokenW`を呼ぶ案: 予定タスクを使わない設計への書き換えになり、他のプロセスのトークンの複製も検出の対象になりやすい（推論）。
 - Codexのデーモンの再起動だけを避ける案: 切り離して起動する他の処理が同じ理由で失敗する。
 
 ### 後始末
