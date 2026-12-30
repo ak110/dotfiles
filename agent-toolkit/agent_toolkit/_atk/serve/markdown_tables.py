@@ -30,6 +30,7 @@ _KEPT_EM = 9.0
 _LATIN_EXTRA_EM = 0.05
 _ESTIMATE_SLACK = 1.1
 _FITTING = 0.8
+_OVERFLOWING = 1.1
 _LATIN = re.compile(r"[!-~]")
 _WORD = re.compile(r"[!-,.-~]+")
 
@@ -59,6 +60,8 @@ def _mark_widths(state: markdown_it.rules_core.StateCore) -> None:
             text = "".join(child.content for child in state.tokens[index + 1].children or ())
             width = display_width(text) / 2
             token.attrSet("data-text", "short" if width <= _NOWRAP_EM else "medium" if width <= _LONG_EM else "long")
+            if width <= _READABLE_EMS[0]:
+                token.attrSet("data-brief", "")
             if column == len(columns):
                 columns.append(0.0)
                 longest.append(0.0)
@@ -70,7 +73,7 @@ def _mark_widths(state: markdown_it.rules_core.StateCore) -> None:
             column += 1
         elif token.type == "table_close" and table is not None:
             table.meta["crowded"] = sum(columns) > _CROWDED_LINES * (_PHONE_EM - _CELL_PADDING_EM * len(columns))
-            wrapped = []
+            wrapped, scrolled = [], []
             for frame in _FRAME_EMS:
                 available = frame - _CELL_PADDING_EM * len(columns)
                 reserved = _reserved_widths(longest, available)
@@ -80,10 +83,12 @@ def _mark_widths(state: markdown_it.rules_core.StateCore) -> None:
                     or _readable_when_wrapped(longest, laid, _laid_out(longest, available, {}, words))
                 ):
                     wrapped.append(str(frame))
+                elif sum(words) > _OVERFLOWING * available:
+                    scrolled.append(str(frame))
                 for number, cell in cells:
                     if number in reserved:
                         cell.attrSet(f"data-fit-{frame}", str(reserved[number]))
-            table.meta["wrapped"] = " ".join(wrapped)
+            table.meta["frames"] = {"wrap": " ".join(wrapped), "scroll": " ".join(scrolled)}
 
 
 def _reserved_widths(columns: list[float], available: float) -> dict[int, int]:
@@ -147,8 +152,8 @@ def _open(
     _env: collections.abc.MutableMapping[str, typing.Any],
 ) -> str:
     crowded = " data-crowded" if tokens[index].meta.get("crowded") else ""
-    wrapped = f' data-wrap="{value}"' if (value := tokens[index].meta.get("wrapped")) else ""
-    return f'<div class="table-scroll"{crowded}{wrapped}>{renderer.renderToken(tokens, index, options, _env)}'
+    frames = "".join(f' data-{name}="{value}"' for name, value in tokens[index].meta["frames"].items() if value)
+    return f'<div class="table-scroll"{crowded}{frames}>{renderer.renderToken(tokens, index, options, _env)}'
 
 
 def _close(

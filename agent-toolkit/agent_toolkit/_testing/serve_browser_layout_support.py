@@ -161,11 +161,14 @@ SHORT_COLUMN_TABLES = f"""\
 """
 SHORT_CELLS = ["合格", "対応状況", "A211", "合格", "対応状況", "レーン", "公開後", "dd9e975b", "再試行"]
 SHORT_CELLS += ["対応状況", "合格", "修正済み"]
+# 横にスクロールして読む表。短い列は、足りない幅を理由に縦へ割れない。 pyfltr: allow-comment(判断の理由)
 LONG_COLUMN_TABLE = "\n".join(
     [
-        "| # | 止める操作 | 所在 | 識別 | 案内 | 経緯 | 試験 | 例外 | 担当 |",
-        "|" + " --- |" * 9,
-        "| 1 | " + " | ".join([f"`agent_toolkit/_hooks/pretooluse/shared_command_checks.py`{_EVIDENCE[:60]}"] * 8) + " |",
+        "| # | 止める操作 | 所在 | 識別 | 案内 | 経緯 | 試験 | 例外 | 担当 | 判定 | 区分 |",
+        "|" + " --- |" * 11,
+        "| 1 | "
+        + " | ".join([f"`agent_toolkit/_hooks/pretooluse/shared_command_checks.py`{_EVIDENCE[:60]}"] * 8)
+        + " | 残す | 原文照合 |",
     ]
 )
 
@@ -180,4 +183,4 @@ async def short_cell_lines(body: playwright.async_api.Locator) -> list[tuple[str
             return [cell.textContent.trim(), rects.filter(rect => rect.top >= rects[0].bottom).length + 1];
         })""",
     )
-    return [(word, lines) for word, lines in measured if word in SHORT_CELLS]
+    return [(word, lines) for word, lines in measured if word in [*SHORT_CELLS, "残す", "原文照合"]]

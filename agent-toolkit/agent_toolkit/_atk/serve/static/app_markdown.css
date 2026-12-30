@@ -176,6 +176,7 @@
   @container (inline-size >= 30em) and (inline-size < 38em) {
     .table-scroll[data-wrap~="30"] > table { overflow-wrap: anywhere; }
     .event-markdown .table-scroll:not([data-wrap~="30"]) [data-fit-30] { --fit-size: auto; }
+    .event-markdown .table-scroll[data-scroll~="30"] [data-brief] { white-space: nowrap; }
     .table-scroll [data-fit-30] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
     .table-scroll [data-fit-30="2"] { --fit: 2em; }
     .table-scroll [data-fit-30="3"] { --fit: 3em; }
@@ -186,6 +187,7 @@
   @container (inline-size >= 38em) and (inline-size < 47em) {
     .table-scroll[data-wrap~="38"] > table { overflow-wrap: anywhere; }
     .event-markdown .table-scroll:not([data-wrap~="38"]) [data-fit-38] { --fit-size: auto; }
+    .event-markdown .table-scroll[data-scroll~="38"] [data-brief] { white-space: nowrap; }
     .table-scroll [data-fit-38] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
     .table-scroll [data-fit-38="2"] { --fit: 2em; }
     .table-scroll [data-fit-38="3"] { --fit: 3em; }
@@ -196,6 +198,7 @@
   @container (inline-size >= 47em) {
     .table-scroll[data-wrap~="47"] > table { overflow-wrap: anywhere; }
     .event-markdown .table-scroll:not([data-wrap~="47"]) [data-fit-47] { --fit-size: auto; }
+    .event-markdown .table-scroll[data-scroll~="47"] [data-brief] { white-space: nowrap; }
     .table-scroll [data-fit-47] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
     .table-scroll [data-fit-47="2"] { --fit: 2em; }
     .table-scroll [data-fit-47="3"] { --fit: 3em; }

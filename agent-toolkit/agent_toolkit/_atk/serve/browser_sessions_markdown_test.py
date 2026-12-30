@@ -58,8 +58,8 @@ async def test_session_tables_keep_short_columns_on_one_line_and_long_columns_re
         await _open_session(page, base_url, "browser-test", path)
         for width in (1280, 853):
             await page.set_viewport_size({"width": width, "height": 800})
-            assert await short_cell_lines(page.locator("#detail")) == [(word, 1) for word in SHORT_CELLS]
-            long_cells = page.locator("#detail .table-scroll").last.locator("td:not(:first-child)")
+            assert await short_cell_lines(page.locator("#detail")) == [(word, 1) for word in [*SHORT_CELLS, "残す", "原文照合"]]
+            long_cells = page.locator("#detail .table-scroll").last.locator("[data-text=long]")
             assert min(await measure_all(long_cells, "cells => cells.map(cell => cell.clientWidth)")) >= 100
 
 
