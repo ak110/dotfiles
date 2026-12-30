@@ -306,7 +306,7 @@ class _Merge:
 
 
 def _month(path: str) -> str | None:
-    """添付だけの変更も、別の側の退避と重なれば、本文の置き場所を1つに決める必要がある。 pyfltr: allow-comment(判断の理由)"""
+    """添付だけの変更も、別の側が本文をGitの履歴へ移す処理と重なれば、本文の置き場所を1つに決める必要がある。 pyfltr: allow-comment(判断の理由)"""
     if (match := _ATTACHMENT.fullmatch(path)) is None:
         return archive_merge.month_of(path)
     stem = match["stem"]

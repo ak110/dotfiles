@@ -33,5 +33,5 @@ def test_ledger_accepts_extensions_and_checks_required_fields(tmp_path: Path) ->
         wi_archive.records(tmp_path)
     data[name]["answered"] = 1
     ledger.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ActionableError, match="退避記録の項目が不正"):
+    with pytest.raises(ActionableError, match="台帳の項目が不正"):
         wi_archive.records(tmp_path)

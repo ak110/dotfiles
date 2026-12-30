@@ -116,14 +116,14 @@ _SAME_SECOND_ADD = Scenario(
 )
 _ARCHIVE_REOPEN = Scenario(
     "archive-reopen",
-    "退避と、同じ項目を再開して裏の同期で送る操作",
+    "Gitの履歴への移動と、同じ項目を再開して裏の同期で送る操作",
     (Update("A", "x", 1, local_only=True, kind="reopen"), Update("B", "y", 2, kind="archive")),
     conflict=False,
     worker_clone="x",
 )
 _REOPEN_TWO = Scenario(
     "reopen-two-archived",
-    "同じ月の退避済みの別々の項目を、別々のクローンで再開し、片方は裏の同期で送信する",
+    "同じ月の、Gitの履歴へ移した別々の項目を、別々のクローンで再開し、片方は裏の同期で送信する",
     (Update("A", "x", 1, local_only=True, kind="reopen"), Update("B", "y", 2, kind="reopen")),
     conflict=False,
     worker_clone="x",
@@ -144,7 +144,7 @@ _ADOPT_ATTACH = Scenario(
 )
 _ATTACH_REOPEN = Scenario(
     "attach-reopen",
-    "退避済みの同じ項目の添付と再開",
+    "Gitの履歴へ移した同じ項目の添付と再開",
     (Update("A", "x", 1, kind="attach"), Update("B", "y", 1, kind="reopen")),
     conflict=False,
     archived=True,
@@ -391,7 +391,7 @@ MUTANTS = Mutants(
         ),
         Mutant(
             "reopened-stays-archived",
-            "再開と退避を合成した後も、共有先の台帳をそのまま残す。",
+            "再開とGitの履歴への移動を合成した後も、共有先の台帳をそのまま残す。",
             REOPENED_ONCE,
             (Swap(archive_merge, "merge_month", lambda real: lambda *args: (real(*args)[0], None)),),
             ("test_every_interleaving_keeps_sync_contract[archive-reopen]",),

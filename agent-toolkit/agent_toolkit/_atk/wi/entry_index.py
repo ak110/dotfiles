@@ -326,7 +326,7 @@ class EntryIndex:
                     del records[entry.path.name]
                     continue
                 raise ActionableError(
-                    f"WIの現物と退避台帳に同じ名前があります: {entry.path.name}",
+                    f"WIの現物と、Gitの履歴へ移したWIの台帳に同じ名前があります: {entry.path.name}",
                     next_action="private-notesを同期して現物と台帳の内容を確認してください",
                 )
         return {name: record for name, record in records.items() if record.metadata["state"] in states}
