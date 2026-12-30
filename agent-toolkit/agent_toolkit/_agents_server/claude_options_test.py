@@ -94,7 +94,7 @@ def test_build_options_contract_for_every_launch_kind(
     buffer_size = captured["max_buffer_size"]
     assert isinstance(buffer_size, int) and buffer_size > 1073741824
     assert captured.get("disallowed_tools", []) == (
-        list(claude_skills.UNUSED_TOOLS) if launch_kind == "delegate" else ["Skill"]
+        list(claude_skills.UNUSED_TOOLS) if launch_kind == "delegate" else ["Skill", "Agent"]
     )
     assert captured["permission_mode"] == "auto"
     assert captured["setting_sources"] == (["user", "project"] if launch_kind == "delegate" else ["user"])
@@ -267,7 +267,7 @@ def test_explore_options_keep_search_tools_and_mcp_on_resume(tmp_path: pathlib.P
     assert set(options.allowed_tools) == {"Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"}
     assert options.permission_mode == "auto"
     assert not options.hooks
-    assert options.disallowed_tools == ["Skill"]
+    assert options.disallowed_tools == ["Skill", "Agent"]
     assert options.extra_args == {
         "debug-file": str(tmp_path / "debug.log"),
         "permission-prompts": "none",

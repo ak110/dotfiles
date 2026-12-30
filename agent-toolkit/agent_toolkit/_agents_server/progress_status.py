@@ -527,7 +527,7 @@ def _registered_overrun_lanes(
             continue
         longest = max(batch, key=lambda row: row["elapsed_seconds"])
         grouped.update((row["target"], row["wi"]) for row in batch)
-        if longest["elapsed_seconds"] > longest["median_seconds"] * len(batch):
+        if longest["elapsed_seconds"] > longest["median_seconds"] * len(batch) * progress_findings.OVERRUN_RATIO:
             longest["batch_size"] = len(batch)
             grouped.remove((longest["target"], longest["wi"]))
     report.attention[:] = [
