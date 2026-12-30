@@ -265,7 +265,7 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
         "`review_fast`",
         "`chores`",
         "`chores_fast`",
-        "`step=execute`",
+        "`--step=execute`",
     ):
         assert name in body
     assert "`write`" not in body
@@ -366,7 +366,7 @@ async def test_direct_override_refused_before_backend_start(
 ) -> None:
     manager = SimpleNamespace(start=AsyncMock())
     manager_conversation.use(monkeypatch, manager)
-    with pytest.raises(ActionableError, match="model_override|haiku"):
+    with pytest.raises(ActionableError, match="model-override|haiku"):
         await agent_operations.start(
             str(tmp_path),
             mode="explore",

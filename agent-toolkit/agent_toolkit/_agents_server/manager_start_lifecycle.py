@@ -134,7 +134,7 @@ def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> st
     if not listed:
         return ""
     return (
-        "設定済みの候補から選ぶ時は、次のいずれか1つの工程の候補列から求める候補を設定の順のまま`step`へ渡す: "
+        "設定済みの候補から選ぶ時は、次のいずれか1つの工程の候補列から求める候補を設定の順のまま`--step`へ渡す: "
         + "; ".join(listed)
         + "。"
     )
@@ -194,9 +194,9 @@ async def check_model_override(
         hint = await run_file_operation(_configured_selection_hint, default_type, launch_kind)
         raise ActionableError(
             Check.AUTHORITY.explain(
-                "候補外の起動には、ユーザー指定または全候補の週間上限を示すmodel_overrideが必要です。委譲先は起動していない。"
+                "候補外の起動には、ユーザー指定または全候補の週間上限を示す`--model-override`が必要です。委譲先は起動していない。"
             ),
-            next_action=next_action + hint + "ユーザーが明示した場合だけmodel_override=user_instructionを渡す。",
+            next_action=next_action + hint + "ユーザーが明示した場合だけ`--model-override=user_instruction`を渡す。",
         )
     return [
         {

@@ -103,20 +103,20 @@ _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 
 
 _TASK_DOCUMENT_PATH_NEXT_ACTION = (
-    "`role`へ、受理する役割名（例: `add-wi`）か、役割文書のない`explore`・`write`・`shell`を渡す。"
-    "当てはまる役割がなければ、`role`を省いて本文だけで`atk agents start`を再発行する"
+    "`--role`へ、受理する役割名（例: `add-wi`）か、役割文書のない`explore`・`write`・`shell`を渡す。"
+    "当てはまる役割がなければ、`--role`を省いて本文だけで`atk agents start`を再発行する"
 )
 _INPUTS_PATH_NEXT_ACTION = (
     "役割名か役割文書の絶対パスを指定し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
 )
 
 _TASK_DOCUMENT_DEFECT_NEXT_ACTION = (
-    "役割文書の読取を妨げた原因を解消し、同じ`role`で`atk agents start`を再発行する。"
+    "役割文書の読取を妨げた原因を解消し、同じ`--role`で`atk agents start`を再発行する。"
     "自身で修復できなければ、文書の所在と診断を委譲元（委譲元が無ければユーザー）へ返す"
 )
 
 MODEL_TYPE_NEXT_ACTION = (
-    "`step`へ工程名（例: `chores`）か`<claude|codex|agy>:<model>[/<effort>]`、"
+    "`--step`へ工程名（例: `chores`）か`<claude|codex|agy>:<model>[/<effort>]`、"
     "`opencode:<provider>/<model>[@<effort>]`の候補列を指定する。"
     "工程に対応する候補列は`atk config get <工程>_model`（例: `chores_model`）で確かめる"
 )
@@ -209,8 +209,8 @@ def unknown_role(role: str) -> StartInputError:
 
 def require_start_cwd() -> None:
     raise StartInputError(
-        Check.MISTAKE.explain("呼出元の作業ディレクトリが分からないため、cwdが必要です。委譲先は起動していない。"),
-        next_action="`cwd`へ既存ディレクトリの絶対パスを渡す",
+        Check.MISTAKE.explain("呼出元の作業ディレクトリが分からないため、`-C`が必要です。委譲先は起動していない。"),
+        next_action="`-C`へ既存ディレクトリの絶対パスを渡す",
         kind="missing_required",
     )
 
@@ -220,12 +220,12 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
     if not handoff_from.strip() or mixed:
         raise StartInputError(
             Check.MISTAKE.explain(
-                "handoff_fromの引き継ぎに前任ID、追加の指示、モデル指定以外の入力を混ぜません。"
+                "`--handoff-from`の引き継ぎに前任ID、追加の指示、モデル指定以外の入力を混ぜません。"
                 f"混在した入力: {', '.join(mixed) or 'なし'}。"
             ),
             next_action=(
-                "`atk agents start --handoff-from`へ前任session_idを渡し、`role`など通常起動の引数を省く。"
-                "前任の終了後に分かった事実と依頼は本文へ書き、作業ディレクトリを変える時だけ`cwd`を添える。"
+                "`atk agents start --handoff-from`へ前任session_idを渡し、`--role`など通常起動の引数を省く。"
+                "前任の終了後に分かった事実と依頼は本文へ書き、作業ディレクトリを変える時だけ`-C`を添える。"
                 + HANDOFF_MODEL_INPUTS
             ),
         )
@@ -268,7 +268,7 @@ def validate_model_type_for_mode(mode: StartMode, model_type: Any, *, label: str
             f"{_ROLE_NAMES.get(mode, f'`role={mode}`')}では`step={model_type.strip()}`を指定できない。委譲先は起動していない。"
         ),
         next_action=(
-            "実装・修正は、`role`を省いて`step=execute`で起動する。"
+            "実装・修正は、`--role`を省いて`--step=execute`で起動する。"
             "ほかの作業は`review`・`review_fast`・`chores`・`chores_fast`から合う工程を選ぶ"
         ),
     )
@@ -443,7 +443,9 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
             except (OSError, ValueError, RuntimeError) as error:
                 reason = f"現行の工程{current}と起動情報を比較できない: {error}"
     if reason is not None and session.status == "completed":
-        phase_input = f"`step`へ現行の工程名`{current}`を渡す" if current is not None else "役割の現行工程が確定したら引き継ぐ"
+        phase_input = (
+            f"`--step`へ現行の工程名`{current}`を渡す" if current is not None else "役割の現行工程が確定したら引き継ぐ"
+        )
         error = ActionableError(
             Check.MISTAKE.explain(f"{reason}ため、追送は配送していない: {session.session_id}"),
             next_action=(
@@ -452,7 +454,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
                 + (
                     f"。{WRITE_USE_POLICY}"
                     if current == "write"
-                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す。"
+                    else "。今回だけの上書きは、ユーザーが指定した場合に`--model-override=user_instruction`を渡す。"
                 )
                 + "後任へ未配送の指示を渡す"
             ),
@@ -606,7 +608,7 @@ def delegate_request(
     return prompt + "\n\n" + handoff_notice(None if present else path) + suffix, path
 
 
-_WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約の絶対パスを指定して`atk agents start`を再発行する"
+_WHOLE_CONTRACT_REISSUE = "`--whole-contract-path`へ既存の全体作業契約の絶対パスを指定して`atk agents start`を再発行する"
 
 
 def _inherited_whole_contract(launcher_session_id: str | None) -> pathlib.Path | None:
@@ -642,7 +644,7 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
                 f"whole_contract_pathの全体作業契約を使えません: {value}: {reason}。委譲先は起動していない。"
             ),
             next_action=(
-                "既存の全体作業契約の絶対パスを`whole_contract_path`へ指定するか、"
+                "既存の全体作業契約の絶対パスを`--whole-contract-path`へ指定するか、"
                 "`skills/work-contract/SKILL.md`に従い、"
                 "目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`atk agents start`を再発行する"
             ),
@@ -720,7 +722,7 @@ def whole_contract_lifetime_warning(
     if inherited is not None and not inherited.is_file():
         return (
             f"委譲元が受領した全体作業契約が見つからないため、参照を渡さずに起動した: {inherited}。"
-            "一時領域の回収で消えた可能性がある。一時領域の外にある全体作業契約を`whole_contract_path`で渡す"
+            "一時領域の回収で消えた可能性がある。一時領域の外にある全体作業契約を`--whole-contract-path`で渡す"
         )
     path = _resolve_whole_contract(whole_contract_path, launcher_session_id)
     if path is None or not _rotating_launcher(launcher_session_id) or not _in_managed_temp(path):
@@ -728,7 +730,7 @@ def whole_contract_lifetime_warning(
     return (
         f"全体作業契約が一時領域にある: {path}。"
         "委譲元が交代して会話が終わると一時領域ごと回収され、委譲先と孫は契約のファイルを読めなくなる。"
-        "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`atk agents start`は`whole_contract_path`でそのパスを渡す"
+        "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`atk agents start`は`--whole-contract-path`でそのパスを渡す"
     )
 
 

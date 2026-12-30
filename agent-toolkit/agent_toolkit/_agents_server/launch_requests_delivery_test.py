@@ -256,7 +256,7 @@ async def test_start_rejects_task_document_that_cannot_be_read(
         await agent_operations.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
-    assert "`role`" in next_action and "再発行" in next_action
+    assert "`--role`" in next_action and "再発行" in next_action
     assert "`delegate`" not in next_action
     manager.start.assert_not_awaited()
 

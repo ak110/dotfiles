@@ -139,7 +139,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
         "description": (
             "要求IDの起動結果を照会する。\n\n"
             "目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n"
-            "利用場面: `atk agents start-submit`で受け付けた起動か、引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n"
+            "利用場面: `atk agents start-submit`で受け付けた起動の結果か、前任の`atk agents show`が`handoff_request_id`を返した引き継ぎの結果を確かめるとき。\n"
             "対象と出力: request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを書く。"
             "担当の今の状態は`atk agents show`で確かめる。"
             "結果がエラーなら終了コード1を返す。\n"

@@ -199,7 +199,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
 
         if handoff_record_only:
             raise ActionableError(
-                Check.MISTAKE.explain("handoff_record_onlyにはhandoff_fromが必要です"),
+                Check.MISTAKE.explain("`--handoff-record-only`には`--handoff-from`が必要です"),
                 next_action="終了した前任のsession_idを`--handoff-from`へ渡す",
             )
         launch_mode = agents_server_tools.start_mode(

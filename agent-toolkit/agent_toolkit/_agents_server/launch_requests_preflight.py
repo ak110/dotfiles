@@ -43,7 +43,7 @@ def _run_preflight_command(
     except subprocess.TimeoutExpired:
         return (
             f"command={' '.join(command)} error={PREFLIGHT_TIMEOUT:g}秒以内に終了しない",
-            "時間をおいて再実行するか、`cwd`を別の作業ディレクトリへ変えて再実行する",
+            "時間をおいて再実行するか、`-C`を別の作業ディレクトリへ変えて再実行する",
         )
     if completed.returncode != 0:
         return (
@@ -53,7 +53,7 @@ def _run_preflight_command(
             "`export MISE_STATE_DIR=<managed-tempの新しいディレクトリ>`の後に`mise trust <複製>/mise.toml`を実行し、"
             "同じシェルで`atk agents start`をやり直す。"
             "第三者から取得したリポジトリは信頼せず、外の作業ディレクトリから読む。"
-            "それ以外は標準エラー出力の原因を解消するか、`cwd`を変えて再実行する",
+            "それ以外は標準エラー出力の原因を解消するか、`-C`を変えて再実行する",
         )
     return None
 
@@ -62,13 +62,13 @@ def require_working_directory(cwd: str, session_id: str | None = None) -> None:
     if pathlib.Path(cwd).is_dir():
         return
     next_action = (
-        "作業ディレクトリを同じパスへ復元してから再実行する。復元しない場合は既存のディレクトリを`cwd`に指定して新しく起動する"
+        "作業ディレクトリを同じパスへ復元してから再実行する。復元しない場合は既存のディレクトリを`-C`に指定して新しく起動する"
     )
     if session_id is not None:
         next_action = (
             f"作業ディレクトリを同じパスへ復元してから再実行する。"
             f"復元しない場合は`atk agents start --handoff-from`に`{session_id}`、"
-            "`cwd`に存在する新しい作業ディレクトリの絶対パスを渡し、前任の記録と進捗を引き継いだ後任で続ける"
+            "`-C`に存在する新しい作業ディレクトリの絶対パスを渡し、前任の記録と進捗を引き継いだ後任で続ける"
             "（前任の会話そのものは新しい場所では再開しない）"
         )
     raise delivery_class.mark(
