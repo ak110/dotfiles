@@ -127,9 +127,11 @@ def test_a_test_outside_the_repository_is_isolated_by_the_configuration_alone(tm
     outside = tmp_path / "outside_test.py"
     outside.write_text(
         textwrap.dedent("""\
+            import sys
             from agent_toolkit._common import agents_db_storage
 
             def test_probe(tmp_path):
+                assert "playwright" not in sys.modules and "quart" not in sys.modules
                 with agents_db_storage.connect():
                     pass
                 database = agents_db_storage.database_path()
@@ -297,7 +299,7 @@ def test_test_shards_partition_files_across_runs(tmp_path: pathlib.Path, mode: s
         "invalid": {"a_test.py": -1},
     }
     if mode != "missing":
-        (tmp_path / "test_file_seconds.json").write_text(json.dumps({"linux": records[mode]}), encoding="utf-8")
+        (tmp_path / "test_durations.json").write_text(json.dumps({"linux_files": records[mode]}), encoding="utf-8")
     load_record = ("-p", "recorded")
     if mode == "invalid":
         result = _run_child_pytest(tmp_path, *load_record, "--test-shard=1/2")
@@ -334,7 +336,16 @@ def test_recorded_long_tests_start_first_on_separate_workers(tmp_path: pathlib.P
         "probe_test.py::test_probe[5]": 30.0,
         "probe_test.py::test_probe[3]": 1.0,
     }
-    (tmp_path / "long.json").write_text(json.dumps({"linux": durations, "windows": durations}), encoding="utf-8")
+    (tmp_path / "long.json").write_text(
+        json.dumps(
+            {
+                "short": {key: value for key, value in durations.items() if value != 30},
+                "linux_extra": {"probe_test.py::test_probe[5]": 30.0},
+                "windows": durations,
+            }
+        ),
+        encoding="utf-8",
+    )
     (tmp_path / "recorded.py").write_text(
         "import pathlib\nfrom agent_toolkit._testing import worker_order\n"
         "worker_order._RECORD = pathlib.Path(__file__).with_name('long.json')\n",

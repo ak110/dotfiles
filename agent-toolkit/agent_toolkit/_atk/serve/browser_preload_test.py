@@ -12,11 +12,7 @@ from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.serve import retained
 from agent_toolkit._testing.screen_order import SLOW_READS
 from agent_toolkit._testing.serve_browser_harness_support import _isolate_screen_server
-from agent_toolkit._testing.serve_browser_support import (
-    _browser_app,
-    _browser_fixture,  # noqa: F401
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _serve
 
 pytestmark = [pytest.mark.browser]
 

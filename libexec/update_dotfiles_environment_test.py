@@ -22,3 +22,11 @@ def test_child_env_passes_only_current_published_head(monkeypatch) -> None:
 
     monkeypatch.setattr(update_dotfiles_runtime, "published_head", "a" * 40)
     assert update_dotfiles.child_env()["UPDATE_DOTFILES_PUBLISHED_HEAD"] == "a" * 40
+
+
+def test_child_env_forwards_only_current_explicit_prune(monkeypatch):
+    monkeypatch.setenv("UPDATE_DOTFILES_FORCE_PRUNE", "1")
+    monkeypatch.setattr(update_dotfiles_runtime, "force_prune", False)
+    assert "UPDATE_DOTFILES_FORCE_PRUNE" not in update_dotfiles.child_env()
+    monkeypatch.setattr(update_dotfiles_runtime, "force_prune", True)
+    assert update_dotfiles.child_env()["UPDATE_DOTFILES_FORCE_PRUNE"] == "1"

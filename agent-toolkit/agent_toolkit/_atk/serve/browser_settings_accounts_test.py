@@ -8,22 +8,10 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.serve.browser_settings_repositories_test import _seed_shared_repository
-from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
-    _FakeRemotes,
-    _open_setting,
-    _screenshot,
-)
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _open_setting
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    _hold_route,
-    expect_saved,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _hold_route, expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -82,7 +70,6 @@ async def test_hosts_of_one_account_share_one_budget_field(
     await expect(shared).to_have_value("1600")
     rows = item.locator("[data-host]")
     assert await rows.evaluate_all("rows => rows.map(row => row.dataset.host)") == ["", "peer-b", "old", "outside"]
-    await _screenshot(page, f"budget-before-{width}")
     await shared.fill("50")
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect_saved(item)
@@ -93,7 +80,6 @@ async def test_hosts_of_one_account_share_one_budget_field(
     for host, value in (("peer-b", "30"), ("old", "20"), ("outside", "40")):
         await expect(item.get_by_label(host, exact=True)).to_have_value(value)
     assert remotes.updates == []
-    await _screenshot(page, f"budget-after-{width}")
     await item.locator(":scope > summary").click()
     await expect(summary).to_contain_text("browser-test・peer-a: 50")
     await page.reload()
@@ -166,7 +152,6 @@ async def test_shared_budget_field_shows_every_host_name(
             )
             assert clipped <= 1
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            await _screenshot(page, f"budget-names-{width}")
 
 
 @contextlib.asynccontextmanager

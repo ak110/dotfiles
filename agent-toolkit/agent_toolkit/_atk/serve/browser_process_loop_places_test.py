@@ -1,6 +1,5 @@
 import asyncio
 import json
-import os
 import pathlib
 import re
 import typing
@@ -10,9 +9,8 @@ import pytest
 
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.serve import process_loop_remote, retained
-from agent_toolkit._atk.serve.browser_process_loop_hosts_test import (  # noqa: F401
+from agent_toolkit._atk.serve.browser_process_loop_hosts_test import (
     _host_records,
-    _no_repository_counts,
     _open_log,
     _places,
 )
@@ -26,15 +24,10 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
-    _hold_route,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _hold_route, _serve
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
-pytestmark = [pytest.mark.browser]
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("skip_initial_repository_counts")]
 
 
 @routed_responses
@@ -120,8 +113,6 @@ async def test_switching_places_shows_prepared_content_without_waiting(
                 await page.locator("#process-loop-log-button").click()
                 await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
                 await expect(notice).to_be_visible(visible=not recover)
-                if directory_name := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                    await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-recovered-{recover}.png")
 
         await round_trip(recover=False)
         failing = False
@@ -385,8 +376,6 @@ async def test_the_place_choice_shares_the_row_of_the_status(
         for width in (320, 390, 1280):
             await page.set_viewport_size({"width": width, "height": 800})
             layouts[width] = await _status_layout(page)
-            if directory_name := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-{count}-places-{width}.png")
         for layout in layouts.values():
             assert (layout["place"] is not None) == (count > 1), layout
             assert [item["text"].split() for item in layout["items"]] == [["オーケストレーター", "停止"]], layout
@@ -520,10 +509,6 @@ async def test_a_silent_place_is_named_and_does_not_cover_the_confirmation(
     async def fail(route: playwright.async_api.Route) -> None:
         await route.fulfill(status=503, json={"error": "sthenoの発話を取得できません。"})
 
-    async def shot(page: playwright.async_api.Page, name: str) -> None:
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-silent-{name}.png")
-
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         banner = page.locator("#update-status")
         transcript = page.locator("#process-loop-transcript")
@@ -533,7 +518,6 @@ async def test_a_silent_place_is_named_and_does_not_cover_the_confirmation(
         await expect(transcript).to_have_text("発話を取得できません。")
         await expect(banner).to_contain_text(re.compile(advice))
         await expect(banner).not_to_contain_text("atk serve")
-        await shot(page, "log-1280")
         await page.set_viewport_size({"width": 320, "height": 640})
         choice = await measure(
             page.get_by_role("combobox", name="表示する場所"),
@@ -564,7 +548,6 @@ async def test_a_silent_place_is_named_and_does_not_cover_the_confirmation(
             await expect(dialog.locator("#update-status")).to_have_count(0)
             warning = page.locator("#process-loop-drain-publisher")
             await expect(warning).to_be_in_viewport()
-            await shot(page, f"confirm-{width}")
             await warning.scroll_into_view_if_needed()
             await expect(warning).to_be_in_viewport(ratio=0.99)
             await page.keyboard.press("Escape")
@@ -604,8 +587,6 @@ async def test_another_place_can_be_chosen_before_the_first_status_is_read(
         await page.locator("#process-loop-log-button").click()
         await expect(places).to_have_value("stheno")
         await expect(page.locator("#process-loop-transcript")).to_have_text("発話を取得できません。")
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-no-status.png")
 
         other_status = "**/api/process-loop/status?place=euryale"
         await page.route(other_status, lambda route: route.fulfill(status=503, json={"error": "取得できません"}))

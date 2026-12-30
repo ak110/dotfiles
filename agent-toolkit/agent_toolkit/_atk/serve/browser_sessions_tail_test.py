@@ -5,11 +5,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import sessions_models
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 
 pytestmark = [pytest.mark.browser]
 

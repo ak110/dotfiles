@@ -17,7 +17,7 @@ from agent_toolkit._atk.serve.browser_encrypted_transport_test import (
 )
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, browser_timing_records  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import browser_timing_records
 from agent_toolkit._testing.serve_browser_wi_support import _open_detail_more_if_needed
 from agent_toolkit._testing.serve_support import _held_port
 

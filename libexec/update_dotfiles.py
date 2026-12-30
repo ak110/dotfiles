@@ -227,7 +227,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("job_id", nargs="?", help="jobで取得する更新のID。省略するとこの会話が最後に始めた更新")
     parser.add_argument("--request", help="logsで、直近1回の代わりに、この依頼番号で始めた更新だけを表示する")
     parser.add_argument("--mode", choices=dotfiles_mode.MODES, help="導入モードを保存して適用する")
-    parser.add_argument("--prune", action="store_true", help="互換入力。不要ツールとキャッシュは通常更新でも整理する")
+    parser.add_argument(
+        "--prune", action="store_true", help="自動更新でも前回の完了時刻によらずキャッシュと古いセッションを整理する"
+    )
     parser.add_argument("--no-sudo", action="store_true", help="管理一時資源の回収でsudoやUACを使わない")
     parser.add_argument(
         "--published-head",
@@ -477,6 +479,7 @@ def main(argv: list[str] | None = None) -> int:
     request_note = f" request={request}" if _REQUEST_ID.fullmatch(request) else ""
     update_dotfiles_runtime.current_run_id = f"{time.time_ns()}-{os.getpid()}"
     update_dotfiles_runtime.published_head = args.published_head
+    update_dotfiles_runtime.force_prune = args.prune
     update_dotfiles_runtime.current_stage_title = None
     update_dotfiles_runtime.last_stderr_tail = None
     update_dotfiles_runtime.continued_failures.clear()
@@ -553,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
             update_stopped_services.resume(process_tree.run_with_timeout)
             update_dotfiles_runtime.current_run_id = None
             update_dotfiles_runtime.published_head = None
+            update_dotfiles_runtime.force_prune = False
             update_dotfiles_runtime.current_stage_title = None
             update_dotfiles_runtime.last_stderr_tail = None
             update_dotfiles_runtime.continued_failures.clear()

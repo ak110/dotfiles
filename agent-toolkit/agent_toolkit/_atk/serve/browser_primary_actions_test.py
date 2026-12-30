@@ -15,19 +15,9 @@ from agent_toolkit._atk.serve.browser_auth_test import _open_settings, _register
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._atk.wi import uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _write_session_records,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _write_session_records
 from agent_toolkit._testing.serve_browser_pressable import PHONE, assert_shown_and_pressable
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
-    _BrowserHarness,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _BrowserHarness, _serve
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]

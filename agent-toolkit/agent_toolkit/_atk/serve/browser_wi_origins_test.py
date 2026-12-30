@@ -5,13 +5,9 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _hold_route,
     _observe_screen_requests,
@@ -229,6 +225,7 @@ async def test_reference_origin_arrives_after_open(browser_harness: _BrowserHarn
 async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
+    await page.set_viewport_size({"width": 390, "height": 844})
     expect = playwright.async_api.expect
     source = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
     attachment_dir = harness.root / "attachments" / source.stem
@@ -300,11 +297,15 @@ async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: 
         await expect(first_post.locator("blockquote")).to_be_visible()
         await expect(first_post.get_by_text("2020-01-01 00:00の発話:")).to_be_visible()
         await expect(first_post.get_by_text(f"発話の元: WI {source.name}")).to_be_visible()
+        heading = first_post.get_by_text("発話の理解", exact=True)
+        await heading.evaluate("h => h.scrollIntoView()")
+        top = await measure(heading, "h => h.getBoundingClientRect().top")
     origins = page.locator(".wi-origins")
     await expect(origins).to_contain_text("余り枠の改善が細かなバグ修正ばかりになっていないか？")
     await expect(origins.get_by_role("link", name="log.txt", exact=True)).to_be_visible()
     await expect(origins).not_to_contain_text("UWIの回答本文です。")
     await expect(first_post.locator("blockquote")).to_be_hidden()
+    assert await measure(heading, "h => h.getBoundingClientRect().top") == pytest.approx(top, abs=1)
     await expect(first_post.get_by_text("2020-01-01 00:00の発話:")).to_be_hidden()
     await expect(first_post.get_by_text(f"発話の元: WI {source.name}")).to_be_hidden()
     await expect(first_post.get_by_text("余り枠の使い方を品質改善へ寄せてほしい要望。")).to_be_visible()

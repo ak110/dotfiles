@@ -6,12 +6,9 @@ import PIL.Image
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _at_viewport
 
 pytestmark = [pytest.mark.browser]
 

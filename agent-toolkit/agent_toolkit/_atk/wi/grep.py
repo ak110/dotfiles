@@ -170,6 +170,16 @@ _CLOSED_PREVIEW_BYTES = 2 * 1024
 _ACTIVE_STATES = frozenset({"inbox", "processing", "hold"})
 
 
+def closed_summary_over_limit(text: str) -> bool:
+    size = 0
+    for line in text.split("\n"):
+        if line and json.loads(line)["state"] not in _ACTIVE_STATES:
+            size += len(line.encode()) + 1
+            if size > _CLOSED_PREVIEW_BYTES:
+                return True
+    return False
+
+
 def report_saved_summary(path: pathlib.Path, remaining: int) -> None:
     with path.open(encoding="utf-8") as stream:
         first = stream.readline()
@@ -229,10 +239,12 @@ def _saved_patterns_header(records: list[dict[str, Any]], shown: set[int]) -> st
 def _report_saved_active(path: pathlib.Path, remaining: int) -> None:
     rows: list[str] = []
     count = 0
+    closed = 0
     with path.open(encoding="utf-8") as stream:
         for line in stream:
             record = json.loads(line)
             if record["state"] not in _ACTIVE_STATES:
+                closed += 1
                 continue
             count += 1
             if remaining >= 0:
@@ -241,7 +253,7 @@ def _report_saved_active(path: pathlib.Path, remaining: int) -> None:
                 rows.append(row)
     while True:
         omitted = count - len(rows)
-        header = f"未終了: {count}件" + (f"（ほか{omitted}件は保存先）" if omitted else "") + "\n"
+        header = f"終了済み: {closed}件は保存先。未終了: {count}件" + (f"（ほか{omitted}件は保存先）" if omitted else "") + "\n"
         if len(header.encode()) <= remaining:
             print(header + "".join(rows), end="")
             return

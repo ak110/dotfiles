@@ -10,13 +10,8 @@ import pytest
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._testing.screen_order import counted_reads
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _BrowserHarness,
     _open_filters,
     _wait_connected,
@@ -127,14 +122,10 @@ async def test_low_height_saved_notice_and_controls_are_reachable(
     for width, height in [(320, 480), (320, 800), (1280, 900)]:
         await page.set_viewport_size({"width": width, "height": height})
         if height == 480:
-            await _assert_detail_notice_and_controls_reachable(
-                page, browser_harness.root / f"{operation}-320x480-notice-end.png"
-            )
+            await _assert_detail_notice_and_controls_reachable(page)
         else:
             assert await measure(page.locator("#detail-dialog"), "e => getComputedStyle(e).display") == "grid"
             assert await measure(page.locator("#detail-alert"), "e => getComputedStyle(e).position") == "sticky"
-        await page.locator("#detail-dialog").evaluate("e => { e.scrollTop = 0; }")
-        await page.screenshot(path=str(browser_harness.root / f"{operation}-{width}x{height}.png"))
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -320,7 +320,9 @@ def closed_agents(written: Iterable[str], state_root: pathlib.Path | None = None
     return [ident for ident, row in counted.items() if row["found"] and row["found"] == row["closed"]]
 
 
-def rows_by_owner(state_root: pathlib.Path | None = None, *, unsettled: bool) -> dict[str, list[dict[str, Any]]]:
+def rows_by_owner(
+    state_root: pathlib.Path | None = None, *, unsettled: bool, owner_root: str | None = None
+) -> dict[str, list[dict[str, Any]]]:
     """会話ごとの担当の行を、1回の接続で全部の会話の分だけ読む。
 
     `unsettled`では、動作中か、未処理の依頼か未受領の結果がある担当だけを読む。 pyfltr: allow-comment(判断の理由)
@@ -329,7 +331,12 @@ def rows_by_owner(state_root: pathlib.Path | None = None, *, unsettled: bool) ->
     if not exists(state_root):
         return found
     with connect(state_root) as connection, snapshot(connection):
-        for place in _places(connection, "state<>'closed'", source=_UNSETTLED if unsettled else _LISTED):
+        condition = "state<>'closed'"
+        if owner_root is not None:
+            condition += " AND owner_root=?"
+        for place in _places(
+            connection, condition, () if owner_root is None else (owner_root,), source=_UNSETTLED if unsettled else _LISTED
+        ):
             found.setdefault(place["owner_root"], []).append(public_row(connection, _full(connection, place["id"])))
     return found
 

@@ -18,6 +18,18 @@ def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
             encoding="utf-8",
         )
         paths.append(path)
+    for job, number, count, module, seconds in (
+        ("pytest-root", 1, 1, "root_test", 4.9),
+        ("perf-controls", 1, 1, "perf_test", 35.0),
+        ("pytest-windows", 1, 2, "pkg.sample_test", 7.0),
+        ("pytest-windows", 2, 2, "pkg.sample_test", 0.5),
+    ):
+        path = tmp_path / f"{job}-junit-{number}-of-{count}.xml"
+        path.write_text(
+            f'<testsuite><testcase classname="{module}" name="test_{number}" time="{seconds}"/></testsuite>',
+            encoding="utf-8",
+        )
+        paths.append(path)
     return paths
 
 
@@ -42,7 +54,17 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
         expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[9]"] = 4.0
     if browser_reports == 3:
         expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[10]"] = 5.0
-    assert json.loads(first) == expected
+    assert json.loads(first) == {
+        "short": expected,
+        "linux_extra": {"perf_test.py::test_1": 35.0},
+        "windows": {"pkg/sample_test.py::test_1": 7.0},
+        "linux_files": {
+            "pkg/sample_test.py": 11.5,
+            "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py": (2.0, 6.0, 11.0)[browser_reports - 1],
+            "root_test.py": 4.9,
+        },
+        "windows_files": {"pkg/sample_test.py": 7.5},
+    }
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, reversed(paths)), "--output", str(output)])
     assert update_test_durations.main() == 0
     assert output.read_bytes() == first
@@ -67,7 +89,7 @@ def test_invalid_duration_rejected(
         "duplicate-path",
         "duplicate-test",
         "missing-shard",
-        "extra-shard",
+        "missing-job",
         "xml",
         "empty",
         "failed",
@@ -87,8 +109,8 @@ def test_invalid_inputs_rejected(
         paths[1].write_bytes(paths[0].read_bytes())
     elif mode == "missing-shard":
         paths.pop(0)
-    elif mode == "extra-shard":
-        paths.append(tmp_path / "pytest-root-junit-1-of-1.xml")
+    elif mode == "missing-job":
+        paths.pop(-3)
     elif mode == "read":
         paths[0].unlink()
     elif mode == "save":
@@ -110,7 +132,7 @@ def test_invalid_inputs_rejected(
         "duplicate-path": "重複なし",
         "duplicate-test": "重複",
         "missing-shard": "全分割のJUnitを重複なし",
-        "extra-shard": "toolkitとブラウザーE2Eの全分割",
+        "missing-job": "Windowsを合わせて",
         "xml": "XMLが不正",
         "empty": "試験がありません",
         "failed": "未成功",
@@ -121,69 +143,13 @@ def test_invalid_inputs_rejected(
     assert causes[mode] in message
 
 
-def test_file_record_separates_windows_and_requires_every_shard(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    paths = _inputs(tmp_path)
-    root = tmp_path / "pytest-root-junit-1-of-1.xml"
-    root.write_text('<testsuite><testcase classname="root_test" name="test_x" time="3"/></testsuite>', encoding="utf-8")
-    paths.append(root)
-    for index, duration in ((1, 7.0), (2, 0.5)):
-        path = tmp_path / f"pytest-windows-junit-{index}-of-2.xml"
-        path.write_text(
-            f'<testsuite><testcase classname="pkg.sample_test" name="test_{index}" time="{duration}"/></testsuite>',
-            encoding="utf-8",
-        )
-        paths.append(path)
-    output = tmp_path / "files.json"
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--files-output", str(output)])
-    assert update_test_durations.main() == 0
-    assert json.loads(output.read_text(encoding="utf-8")) == {
-        "linux": {
-            "pkg/sample_test.py": 11.5,
-            "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py": 2.0,
-            "root_test.py": 3.0,
-        },
-        "windows": {"pkg/sample_test.py": 7.5},
-    }
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths[:-1]), "--files-output", str(output)])
-    with pytest.raises(SystemExit):
+@pytest.mark.parametrize("job", ["pytest-toolkit", "pytest-root", "browser-e2e", "perf-controls", "pytest-windows"])
+def test_missing_job_keeps_previous_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str) -> None:
+    paths = [str(path) for path in _inputs(tmp_path) if not path.name.startswith(job)]
+    output = tmp_path / "out.json"
+    output.write_bytes(b"{}")
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *paths, "--output", str(output)])
+    with pytest.raises(SystemExit) as error:
         update_test_durations.main()
-    assert "全分割のJUnit" in capsys.readouterr().err
-    original = output.read_bytes()
-    for job in ("pytest-root", "browser-e2e", "pytest-toolkit", "pytest-windows"):
-        remaining = [str(path) for path in paths if not path.name.startswith(job)]
-        monkeypatch.setattr(sys, "argv", ["update_test_durations", *remaining, "--files-output", str(output)])
-        with pytest.raises(SystemExit) as error:
-            update_test_durations.main()
-        assert error.value.code == 2
-        assert output.read_bytes() == original
-
-
-def test_long_record_keeps_each_platform_and_requires_every_job(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    paths: list[Path] = []
-    for job, module, seconds in (
-        ("pytest-toolkit", "a", 6.0),
-        ("pytest-root", "b", 4.9),
-        ("browser-e2e", "c", 1.0),
-        ("perf-controls", "d", 35.0),
-        ("pytest-windows", "a", 30.0),
-    ):
-        path = tmp_path / f"{job}-junit-1-of-1.xml"
-        path.write_text(
-            f'<testsuite><testcase classname="{module}_test" name="test_x" time="{seconds}"/></testsuite>', encoding="utf-8"
-        )
-        paths.append(path)
-    output = tmp_path / "long.json"
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--long-output", str(output)])
-    assert update_test_durations.main() == 0
-    assert json.loads(output.read_text(encoding="utf-8")) == {
-        "linux": {"a_test.py::test_x": 6.0, "d_test.py::test_x": 35.0},
-        "windows": {"a_test.py::test_x": 30.0},
-    }
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths[:-1]), "--long-output", str(output)])
-    with pytest.raises(SystemExit):
-        update_test_durations.main()
-    assert "Windowsを合わせて" in capsys.readouterr().err
+    assert error.value.code == 2
+    assert output.read_bytes() == b"{}"

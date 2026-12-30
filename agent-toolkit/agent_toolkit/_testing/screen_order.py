@@ -15,10 +15,6 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
-lazy import playwright.async_api
-lazy import quart
-
-lazy from agent_toolkit._atk.serve import retained
 
 UPDATE_FIRST = "update-first"
 SLOW_READS = "slow-reads"
@@ -118,6 +114,8 @@ def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, pytest.TestR
 
 
 def _after_update(operation: Any, app: Any) -> Any:
+    from agent_toolkit._atk.serve import retained
+
     @functools.wraps(operation)
     async def run(*args: Any, **kwargs: Any) -> Any:
         # 描き直しの後に押す場合と、押している間に描き直す場合の両方を作る。 pyfltr: allow-comment(判断の理由)
@@ -134,10 +132,13 @@ def _after_update(operation: Any, app: Any) -> Any:
 def applied(app: Any) -> Generator[None]:
     with pytest.MonkeyPatch.context() as patch:
         if _current == UPDATE_FIRST:
+            import playwright.async_api
+
             for name in _OPERATIONS:
                 operation = getattr(playwright.async_api.Locator, name)
                 patch.setattr(playwright.async_api.Locator, name, _after_update(operation, app))
         elif _current == SLOW_READS:
+            import quart
 
             async def delay() -> None:
                 path = quart.request.path

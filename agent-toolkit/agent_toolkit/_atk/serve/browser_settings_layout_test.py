@@ -14,23 +14,14 @@ from agent_toolkit._atk.serve.browser_settings_test import (
     add_temporary,
 )
 from agent_toolkit._common import usage_settings
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import (
     assert_unmoved,
     element_boxes,
     measure,
     measure_all,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    _hold_route,
-    assert_screen_layout,
-    expect_saved,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _hold_route, assert_screen_layout, expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_layout_guard import FIELD_GRID_SCRIPT, GROUP_GAPS_SCRIPT
 

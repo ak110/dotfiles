@@ -299,7 +299,9 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         "--summary-only",
         action="store_true",
         help="一致した項目ごとに`filename`・`summary`・`match_count`・`state`を持つ1件1行のJSON Linesを出力する。"
-        "-eで複数の語を渡すと、当たった語の`patterns`も加える。" + _SUMMARY_OUTCOME_HELP,
+        "-eで複数の語を渡すと、当たった語の`patterns`も加える。"
+        "エージェント向けの表示では終了済みの行が合計2KiBを超えると全件を保存し、未終了の項目を優先して表示する。"
+        + _SUMMARY_OUTCOME_HELP,
     )
     grep.add_argument(
         "--type",

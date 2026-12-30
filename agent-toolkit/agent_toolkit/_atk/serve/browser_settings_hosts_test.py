@@ -11,22 +11,12 @@ from agent_toolkit._atk import (
     config_settings,
 )
 from agent_toolkit._atk.serve import settings_routes
-from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
-    _observe_settings_reads,
-    _open_setting,
-    _remotes,
-    _screenshot,
-    _wait_settings_read,
-)
+from agent_toolkit._atk.serve.browser_settings_test import _observe_settings_reads, _open_setting, _remotes, _wait_settings_read
 from agent_toolkit._atk.ssh import config_access
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure_all, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _wait_read_retry,
     expect_saved,
     press_when_ready,
@@ -60,7 +50,6 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
     item = page.locator('[data-setting="serve_host"]')
     summary = item.locator(":scope > summary")
     await expect(summary).to_contain_text("browser-test: 127.0.0.1（次回起動: local-host） alpha: alpha-host beta: beta-host")
-    await _screenshot(page, "settings-closed")
     await _open_setting(item)
     rows = item.locator("[data-host]")
     assert await rows.evaluate_all("rows => rows.map(row => row.dataset.host)") == ["", "alpha", "beta"]
@@ -68,7 +57,6 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_label("beta").fill("beta-new")
     await expect(item.locator(".settings-draft-state")).to_be_visible()
-    await _screenshot(page, "settings-host-item-open")
     await item.get_by_role("button", name="保存", exact=True).click()
     for host, _before, after in (
         ("", "local-host", "local-new"),
@@ -110,7 +98,6 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await expect(row).to_have_attribute("data-saving", "")
         await expect(item.locator(".settings-item-result")).to_have_text("保存中")
         await expect(item.locator('[data-host=""]')).not_to_have_attribute("data-saving", "")
-        await _screenshot(page, "settings-saving")
         port = page.locator('[data-setting="serve_port"]')
         await _open_setting(port)
         await port.get_by_label("browser-test", exact=True).fill("54003")
@@ -237,7 +224,6 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     )
     lines = [await measured_box(line) for line in await failures.locator("[data-failed-host]").all()]
     assert lines[0] and lines[1] and lines[1]["y"] - lines[0]["y"] - lines[0]["height"] >= 8
-    await _screenshot(page, "settings-unreachable-host")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect_saved(item)
@@ -285,10 +271,8 @@ async def test_single_failed_refresh_keeps_the_host_row_until_it_repeats(
     await refresh()
     await expect(field).to_have_value("alpha-host")
     await expect(failures.locator('[data-failed-host="alpha"]')).to_have_count(0)
-    await _screenshot(page, "settings-one-failure")
     await refresh()
     await expect(failures.locator('[data-failed-host="alpha"]')).to_contain_text("SSH先に接続できません")
-    await _screenshot(page, "settings-two-failures")
     del remotes.failures["alpha"]
     remotes.values["alpha"]["serve_host"] = "alpha-new"
     await refresh()
@@ -331,7 +315,6 @@ async def test_host_summary_groups_nondefault_values(
     service = page.locator('[data-setting="serve_service"]')
     await expect(service).to_contain_text("反映: 次回のupdate-dotfiles")
     assert (await service.text_content() or "").count("update-dotfiles") == 1
-    await _screenshot(page, "settings-grouped")
     await page.get_by_role("button", name="工程別モデル", exact=True).click()
     summaries = page.locator("#settings-group-models .settings-current-values")
     await expect(summaries.first).to_be_visible()
@@ -339,7 +322,6 @@ async def test_host_summary_groups_nondefault_values(
     review = page.locator('[data-setting="review_models"]')
     summary = review.locator(".settings-current-values")
     await expect(summary).to_contain_text("stheno・eco@circe: " + candidates)
-    await _screenshot(page, "settings-models")
     await _open_setting(review)
     notes = review.locator(".settings-row-note")
     await expect(notes.last).to_contain_text(candidates)
@@ -394,7 +376,6 @@ async def test_one_retry_per_cause(
     reasons = page.get_by_text("Failed to fetch", exact=False).filter(visible=True)
     await expect(retry).to_have_count(1)
     await expect(reasons).to_have_count(1)
-    await _screenshot(page, f"read-error-{initial}-{len(failed)}-{failed[0]}")
     await watch_retry_presses(page)
     if failed != ("",) and "" in failed:
         await expect(page.locator("[data-failed-host]")).to_have_count(0)
@@ -576,7 +557,6 @@ async def test_host_retry_keeps_focus_and_size_while_reading(
                 await expect(retry).to_have_attribute("aria-disabled", "true")
                 await expect(retry).to_be_focused()
                 assert await measured_box(retry) == before
-                await _screenshot(page, f"settings-retry-busy-{width}")
                 await retry.press("Enter")
                 held.set()
                 if broken:
@@ -758,10 +738,8 @@ async def test_first_listen_save_keeps_the_next_host_in_place(
     field = item.get_by_label("alpha", exact=True)
     await field.scroll_into_view_if_needed()
     before = await measured_box(field)
-    await _screenshot(page, f"{key}-before-{width}")
     await item.get_by_role("button", name="保存", exact=True).press("Enter")
     await expect_saved(item)
     await playwright.async_api.expect(item.locator('[data-host=""] .settings-row-note')).to_contain_text("実行中:")
     after = await measured_box(field)
-    await _screenshot(page, f"{key}-after-{width}")
     assert before and after and before["y"] == after["y"]
