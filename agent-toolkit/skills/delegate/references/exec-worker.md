@@ -4,10 +4,8 @@
 
 ## 読込表
 
-| 時点または条件 | 全文読む資料 |
-| --- | --- |
-| `実装担当`・`レビュー修正担当`・`CI修正担当`が作業を始める前 | `agent-toolkit:process-wi/references/lane.md`（冒頭の原則の決まりと表、「実装」だけを使う） |
-| `レビュー修正担当`・`CI修正担当`が修正を始める前 | `agent-toolkit:exec-review/references/fix.md` |
+- `実装担当`・`レビュー修正担当`・`CI修正担当`が作業を始める前に、`agent-toolkit:process-wi/references/lane.md`の冒頭の原則と表（「着手と詳細化」の手前まで）と「実装」の節だけを読む。
+- `レビュー修正担当`・`CI修正担当`が修正を始める前に、`agent-toolkit:exec-review/references/fix.md`を全文読む。
 
 ## レーン担当と違う点
 
