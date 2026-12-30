@@ -25,7 +25,7 @@
 なくなったファイルの行は消し、文が変わった行は見込みと過去の結果を確かめ直す。
 
 洗い出しでは、直近7日間の次の集計の`api_cost.known_usd_by_document`を使う。
-`agent-basics`と`agent-toolkit`のファイルを額の大きい順に読んで、候補を選ぶ。
+`agent-basics`・`agent-toolkit`・`.claude/skills/`のファイルを額の大きい順に読んで、候補を選ぶ。
 
 ```sh
 atk run-script wi-stage-costs -- period --since <開始> --until <終了>
