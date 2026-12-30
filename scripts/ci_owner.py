@@ -247,6 +247,9 @@ def main() -> None:
                         "全体検証済みの2つの内容の違いがバージョンの値だけ: "
                         f"取り込む前のCI {merged[0]['html_url']} とリリースブランチのCI {merged[1]['html_url']} を再利用する。"
                     )
+                elif valid and base == os.environ["BEFORE_SHA"] and ci_scope.documents_only(base, sha):
+                    owns = False
+                    reason = "プッシュ前からの変更が候補のCIを必要としない文書に限られるため、共通CIを省く。"
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print(f"他のCIの成功を確認できないため、このrunで共通検証を実行する: {type(error).__name__}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

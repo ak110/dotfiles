@@ -1,6 +1,10 @@
 import json
 import os
 import subprocess
+import typing
+
+_REQUIRED_FILE_COUNT = 200
+_WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 
 _LANE_REF_PREFIX = "refs/heads/ci-lane/"
 _FULL_CANDIDATE_REF_PREFIX = "refs/heads/ci-candidate/"
@@ -72,6 +76,92 @@ def _affects_browser(path: str) -> bool:
     name = path.rsplit("/", 1)[-1].lower()
     return (
         is_shared(path) or "/_atk/serve/" in wrapped or "/_testing/" in wrapped or name == "auth_store.py" or "browser" in name
+    )
+
+
+_SCREEN_ASSETS = "agent-toolkit/agent_toolkit/_atk/serve/static/"
+"""画面のJavaScriptとCSSだけの変更をCIに通さないと、当たる画面の試験を統合時の検証がホストで動かす。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
+def requires_impact_record(relative_paths: list[str]) -> bool:
+    return any(
+        path.endswith(".py")
+        or (path.startswith("agent-toolkit/skills/delegate/roles/") and path.endswith(".subagent.md"))
+        or path.startswith(_SCREEN_ASSETS)
+        for path in relative_paths
+    )
+
+
+def required_reasons(paths: list[str]) -> list[str]:
+    reasons = ci_only_reasons(paths)
+    if len(paths) >= _REQUIRED_FILE_COUNT:
+        reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
+    if requires_impact_record(paths):
+        reasons.append("Pythonファイル・役割文書・画面の資産")
+    return reasons
+
+
+def ci_only_reasons(paths: list[str]) -> list[str]:
+    reasons = []
+    rules = (
+        (
+            "CIの設定と判定スクリプト",
+            lambda path, name: path.startswith(".github/") or (path.startswith("scripts/ci_") and path.endswith(".py")),
+        ),
+        (
+            "性能回帰のチェックの基盤",
+            lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
+        ),
+        (
+            "更新の処理（update-dotfilesと更新時に実行されるchezmoiの設定・スクリプト）",
+            lambda path, name: (
+                "update_dotfiles" in name
+                or name.startswith("update-dotfiles")
+                or path == "scripts/check_update_dotfiles_upgrade.py"
+                or path == ".chezmoiroot"
+                or (path.startswith(".chezmoi-source/") and path.count("/") == 1 and name.startswith((".chezmoi", "run_")))
+            ),
+        ),
+        (
+            "Windowsだけで動く処理",
+            lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
+        ),
+    )
+    for label, matches in rules:
+        hits = [path for path in paths if matches(path, path.rsplit("/", 1)[-1])]
+        if hits:
+            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
+    return reasons
+
+
+def platform_path_reasons(paths: list[str]) -> list[str]:
+    reasons = ci_only_reasons(paths)
+    rules: tuple[tuple[str, typing.Callable[[str], bool]], ...] = (
+        ("Rustと共有の設定", lambda path: path.startswith("rust/") or is_shared(path)),
+        (
+            "導入と適用の処理",
+            lambda path: (
+                path.startswith(("install.", "install_", "pytools/_internal/", "pytools/post_apply.py", "bin/", "libexec/"))
+                or path.endswith((".sh", ".tmpl"))
+            ),
+        ),
+    )
+    for label, matches in rules:
+        if hits := [path for path in paths if matches(path)]:
+            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
+    return reasons
+
+
+def documents_only(base: str, head: str) -> bool:
+    changed = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"])
+    paths = [path.decode("utf-8") for path in changed.split(b"\0") if path]
+    return (
+        bool(paths)
+        and all(path.endswith(".md") for path in paths)
+        and not platform_path_reasons(paths)
+        and not required_reasons(paths)
     )
 
 

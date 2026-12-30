@@ -110,7 +110,7 @@ class _ShowOutput:
         if not history:
             return
         if not getattr(args, "history", False):
-            self.write(_show_attachments.history_notice(len(history)))
+            self.write(_show_attachments.history_notice(len(history), full=_full_output(args)))
             return
         self.write(f"経緯: {len(history)}件")
         for timestamp, body in history:
