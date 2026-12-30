@@ -128,7 +128,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=(
             "UWIの形式。質問は--question-fileで渡す（省略時はchoice）。"
-            "post-approvalは完了報告（承認の2択が付く）、reportは回答を求めない通知で、どちらも--body-fileで渡す。"
+            "post-approvalは無承認操作の事後承認（2択）、reportは回答不要の完了報告・通知で、どちらも--body-fileで渡す。"
         ),
     )
     add.add_argument(

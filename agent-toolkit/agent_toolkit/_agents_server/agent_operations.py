@@ -276,14 +276,14 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
 
         if launch_mode == "task":
             assert subagent_md_path is not None
-            placed, notes = await run_file_operation(
-                start_inputs.role_inputs, subagent_md_path, extra_params or {}, prompt, place
-            )
-            params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, placed, place)
+            document = await run_file_operation(launch_requests.resolve_task_document_path, subagent_md_path)
+            stable_path = str(document)
+            placed, notes = await run_file_operation(start_inputs.role_inputs, stable_path, extra_params or {}, prompt, place)
+            params = await run_file_operation(launch_requests.task_start_inputs, stable_path, placed, place)
             launcher = await run_file_operation(direct_context.caller().launcher_session_id)
             task_model_type, task_prompt, launch_kind, handoff_path = await run_file_operation(
                 launch_requests.task_document_request,
-                subagent_md_path,
+                stable_path,
                 params,
                 whole_contract_path=contract_path,
                 launcher_session_id=launcher,
@@ -295,7 +295,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
                     launcher_session_id=launcher,
                 )
             resolved_type = model_type or task_model_type
-            document = launch_requests.resolve_task_document_path(subagent_md_path).resolve()
+            document = document.resolve()
             if breakage := await run_file_operation(review_breakage.section, document.name, params, place):
                 task_prompt = f"{task_prompt}\n{breakage}"
             warnings = await check_model_override(

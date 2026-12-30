@@ -335,7 +335,7 @@ def _validate_uwi_add_args(args: argparse.Namespace) -> None:
             f"--type=uwiの--question-typeが不正か未指定のため保存しなかった（指定値: {args.question_type}）",
             next_action=(
                 "質問は`--question-file`のJSONで問いと選択肢を渡して投入する。"
-                "報告は`--question-type=post-approval`（作業完了の報告）か`--question-type=report`（回答を求めない通知）と"
+                "報告は`--question-type=report`（無承認操作の事後承認だけ`--question-type=post-approval`）と"
                 "`--body-file`で投入する"
             ),
             check=Check.MISTAKE,

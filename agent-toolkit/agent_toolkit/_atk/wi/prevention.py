@@ -12,8 +12,12 @@ LINE_GUIDE = (
 _PREVENTION_LINE = re.compile(r"^[ \t*+`-]*再発防止[*`]*[:：][ \t*`]*(?:\n[ \t]+[-*+` \t]*)?[^\s*`]", re.MULTILINE)
 
 
+def has_prevention(body: str) -> bool:
+    return _PREVENTION_LINE.search(body) is not None
+
+
 def missing(data: Mapping[str, object], body: str) -> bool:
-    return data.get("kind") == "bug" and data.get("source") != "revert" and not _PREVENTION_LINE.search(body)
+    return data.get("kind") == "bug" and data.get("source") != "revert" and not has_prevention(body)
 
 
 def warn(name: str, data: Mapping[str, object], body: str, *, starting: bool = False) -> None:

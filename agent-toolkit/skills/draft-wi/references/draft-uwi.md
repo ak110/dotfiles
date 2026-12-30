@@ -4,7 +4,7 @@
 
 ## 構成
 
-- **報告・通知UWI**: 報告は`--question-type=post-approval --body-file`、回答不要の通知は`--question-type=report --body-file`で保存する。
+- **報告・通知UWI**: 無承認で実施した操作の事後承認だけに`--question-type=post-approval --body-file`を使い、通常の完了報告と通知は`--question-type=report --body-file`で保存する。
   1行目が表題になる。
 - **質問UWI**: `atk wi add --type=uwi --from-wi <元のWI名かnone> --question-file <JSON絶対パス> --source=<source>`で1問1件のJSONを渡す。
   書くのは、`question`、2択以上の`choices`と、任意の`body`である。
@@ -18,14 +18,15 @@
   担当がいれば、未解決の判断を伝えて投稿を任せる。
   終了済みのスレッドは状態と担当を確かめ、`atk wi return-to-inbox <UWI> --state=<元の状態>`で戻してから`atk wi start-processing <UWI>`で引き受ける。
   直近の問いへの回答だけが有効なので、前の回答を処理してから次を尋ねる。
-  独立した判断、別途の操作依頼、日ごとの通知、実行全体の完了報告は別のUWIにする。
+  独立した判断と別途の操作依頼は別のUWIにし、完了報告は「通知UWIの届け方」に従う。
   完了時は`atk wi adopt <UWI> --reply "<一言>" --answer-dispositions <JSON>`で閉じる。
   ユーザーの質問への答えは、残る判断がなければ閉じる時の`--reply`で返す。
   詳細は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
 
 ## 通知UWIの届け方
 
-process-loopが動く場所では、`--question-type=report`の通知をコマンドがためて、毎朝1件にまとめて届ける（ほかの場所ではすぐ届く）。
+process-loopが動く場所では、`--question-type=report`の通知をコマンドがためて、毎朝1件にまとめて届ける（停止中・終了待ちならすぐ届く）。
+`atk run-skill`の完了報告は、`agent-toolkit:review-session/references/batch.md`「報告と終了」でまとめに載せる回を除き、すぐ届く。
 通常の変更は次の例で保存する。
 ほかの通知では内容に合う`--notice`に替える。
 
@@ -36,7 +37,7 @@ atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=report --no
 - `change`（省略時）: 使い方や見た目の変更（製品ごとに並ぶ）。
 - `action`: アプリの更新など、急がない操作（先頭に並ぶ）。
 - `findings`: 調べた結果や試した結果（最後に並ぶ）。
-- `now`: 次の朝まで待つと、使えなくなる機能かなくなるデータがある知らせと、秘匿すべき情報が公開された知らせ、ユーザーが待っている作業の返事（`implement --uwi`など）。
+- `now`: 次の朝まで待つと、使えなくなる機能かなくなるデータがある知らせと、秘匿すべき情報が公開された知らせ、GLATasksの取り込み時に意図を伝える報告、ユーザーが待っている作業の返事（`implement --uwi`など）。
   すぐに届く。
 
 変更を知らせるのは、ユーザーが実際に使えるようになった時の1回とする（急ぎの`now`はすぐに届ける）。

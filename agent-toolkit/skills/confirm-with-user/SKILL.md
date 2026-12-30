@@ -30,7 +30,8 @@ description: >
    尋ねる前に、UWIは`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」を通す。
    対話は`agent-toolkit:confirm-with-user/references/presentation.md`「送信前レビュー（対話の確認ツール）」を通す。
    - `方針確認`: 対話では`agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」が求める新規目的ごとに1回行う。
-     自律モードでは、`方針確認`の対象のAWI（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で方針が未合意の時と、GLATasksの取り込みでAWIを作る前に行う。
+     自律モードでは、`方針確認`の対象のAWI（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で方針が未合意の時に行う。
+     GLATasksからの取り込みでは、AWIを作る前に、`agent-toolkit:process-loop/references/upkeep.md`「GLATasksの取り込み」で質問と即時の報告を分ける。
      技術判断もエージェントが一案に決めて示し、選択を求めず追加提案を受ける。
    - 既存基準で決まらないユーザー固有の目的・要件・選好・未開示制約と、ユーザーが行わないと作業を続けられない操作（秘密の値の入力、ログインしていないアカウントへのログイン、使用中の画面を閉じるなど）。
      指定された手段を別の手段へ替えること（「要件と技術判断を分ける」）も含む。
@@ -47,7 +48,7 @@ description: >
      画像の届け方は`agent-toolkit:publish-changes/SKILL.md`「画面の見た目の変更」に従う（作業ごとの新しい報告は作らない）。
      機能や情報を失う変更、依頼のない要素の追加（`agent-toolkit:draft-wi/SKILL.md`「依頼のない画面要素と処理」）、使い方の大きな変更は、見た目に含めない。
      見た目の案に混じる時は、その部分を今のまま残して見た目だけを入れ、外すか足すかを決める必要がある時だけ、その部分を一案で尋ねる。
-     ユーザーが自分で見て決めると言った画面は見せて尋ね、`confirm_plan`の印のあるAWIは見た目だけの方針でも一案を示して確かめる。
+     ユーザーが自分で見て決めると言った画面は見せて尋ね、`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」で方針確認の対象となる未合意の案は、見た目だけでも一案を示して確かめる。
      それ以外では、WIや方針に、画面をユーザーに選んでもらう工程や条件を入れない。
    - 復旧で、変更を取り消すか直すか。
      使われている機能を止める案は、止める必要を示す根拠がなければ退ける。

@@ -102,13 +102,13 @@ def _active_batch() -> tuple[session_review.BatchWriter, session_review.ReviewBa
 
 
 @contextlib.contextmanager
-def _track_batch_report_save(
+def track_batch_report_save(
     private_notes: pathlib.Path,
     entry_type: str,
     source: str | None,
     parsed_messages: list[tuple[dict[str, object], str]],
     question_type: str | None = None,
-) -> Generator[None]:
+) -> Generator[str | None]:
     active = None
     if entry_type == WI_TYPE_UWI:
         for data, body in parsed_messages:
@@ -136,7 +136,7 @@ def _track_batch_report_save(
                 Check.MISTAKE.explain("振り返りの報告は起動元と同じprivate-notesへ保存する"),
                 next_action="保存先の上書きを外し、振り返りバッチ内で保存し直す",
             )
-        yield
+        yield batch.run_id
         status = "returned"
     finally:
         writer.record_report_step("save-result", {**details, "status": status})
@@ -204,7 +204,7 @@ def needs_run_skill_report_mark(
     kind = question_type if question_type is not None else data.get("question_type")
     return (
         "run_skill_report" not in data
-        and bool(os.environ.get(run_skill_state.RUN_ID_ENV))
+        and (bool(os.environ.get(run_skill_state.RUN_ID_ENV)) or _active_batch() is not None)
         and item_source(data, source) == "run-skill"
         and _uwi.is_work_report(body, question_type=kind, metadata=data)
     )
@@ -430,7 +430,7 @@ def add_entries_locked(
         if effective_source:
             frontmatter_data["source"] = effective_source
         frontmatter_data.update((key, value) for key, value in frontmatter.items() if key not in _RESERVED_FRONTMATTER_KEYS)
-        for key in (_add_drafts.FINGERPRINT, "github_source"):
+        for key in (_add_drafts.FINGERPRINT, "github_source", "batch_run_ids"):
             if key in frontmatter:
                 frontmatter_data[key] = frontmatter[key]
         effective_scope = item_scope(frontmatter, scope)
@@ -685,7 +685,7 @@ def add_entries(
     if prepare_storage is not None:
         private_notes = prepare_storage()
     with (
-        _track_batch_report_save(private_notes, entry_type, source, parsed_messages, question_type),
+        track_batch_report_save(private_notes, entry_type, source, parsed_messages, question_type),
         storage.mutation(private_notes) as mutation,
     ):
         if draft_basis is not None:
