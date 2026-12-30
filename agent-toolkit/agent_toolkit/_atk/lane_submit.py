@@ -8,6 +8,7 @@ import typing
 
 from agent_toolkit._atk import (
     help_text,
+    lane_batch,
     lane_integration,
     lane_integration_input,
     lane_judgment,
@@ -89,6 +90,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--push",
         action="store_true",
         help="ブランチをプッシュして渡す。GitLabのマージトレインなど、プロジェクトの手順書が自前の取り込みを定める時に付ける。",
+    )
+    parser.add_argument(
+        "--together",
+        metavar="REASON",
+        help=f"マージキューへ渡すブランチに、互いに関係のないWIを{lane_batch.LIMIT + 1}件以上載せる理由。WIにも残る。",
     )
     parser.add_argument(
         "--run-verification",
@@ -284,7 +290,16 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         warnings.append(f"{review}（--forceにより続行した）")
     if pushes:
         handoff = lane_push.Request(
-            path, base, chosen, answers, text, args.check_only, request.writer_sessions, args.force, warnings
+            path,
+            base,
+            chosen,
+            answers,
+            text,
+            args.check_only,
+            request.writer_sessions,
+            args.force,
+            warnings,
+            (args.together or "").strip() or None,
         )
         pushed = lane_push.push(handoff, callers, head)
         output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])

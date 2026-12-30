@@ -43,7 +43,7 @@ Desktop Commanderなどの外部MCP経由で作業するときは、先に`docs/
 ## 主要な流れ
 
 ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、別環境へのWIの移送、委譲、フック）は、一覧`scripts/golden_paths.json`にそれぞれの持ち主のファイルと試験を載せている。
-流れの持ち主のファイルを変えたら、`uv run --frozen pytest golden_paths_invariant_test.py`と、一覧の`tests`のうち当たった流れの試験を実行する。
+流れの持ち主のファイルを変えたら、一覧の`tests`のうち当たった流れの試験を実行する（`golden_paths_invariant_test.py`は`レビュー前チェック`が実行する）。
 流れの追加・削除と一覧の追従は`agent-basics:lock-golden-paths`、設計と経緯は`docs/development/design-golden-paths.md`に従う。
 
 ## 記録の所在

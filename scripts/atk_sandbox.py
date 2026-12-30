@@ -173,13 +173,15 @@ def remaining_processes(scratch: pathlib.Path) -> list[psutil.Process]:
     return found
 
 
-def _syncing(process: psutil.Process) -> bool:
+def _may_be_syncing(process: psutil.Process) -> bool:
     try:
-        return any(_SYNC_MODULE in argument for each in (process, *process.parents()) for argument in each.cmdline())
+        commands = [each.cmdline() for each in (process, *process.parents())]
     except psutil.NoSuchProcess:
         return True
     except psutil.Error, OSError:
         return False
+    # Linuxは、終了の途中のプロセスの引数を、消えるまで空で返す。 pyfltr: allow-comment(外部制約)
+    return any(not command or any(_SYNC_MODULE in argument for argument in command) for command in commands)
 
 
 def _left_processes(scratch: pathlib.Path) -> list[psutil.Process]:
@@ -187,7 +189,7 @@ def _left_processes(scratch: pathlib.Path) -> list[psutil.Process]:
     数秒で終わるのが正常なので、期限まで終わりを待ち、残った時だけ知らせる。 pyfltr: allow-comment(判断の理由)
     """
     deadline = time.monotonic() + _SYNC_WAIT_SECONDS
-    while any(map(_syncing, remaining := remaining_processes(scratch))) and time.monotonic() < deadline:
+    while any(map(_may_be_syncing, remaining := remaining_processes(scratch))) and time.monotonic() < deadline:
         time.sleep(0.1)
     return remaining
 

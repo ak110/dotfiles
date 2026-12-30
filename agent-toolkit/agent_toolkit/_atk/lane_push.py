@@ -179,6 +179,7 @@ class Request:
     writer_sessions: tuple[str, ...] = ()
     force: bool = False
     bypass_warnings: list[str] = dataclasses.field(default_factory=list)
+    together: str | None = None
 
 
 def _head_line(head: str) -> str:
@@ -290,6 +291,7 @@ def _judge(
         force=request.force,
         warnings=request.bypass_warnings,
         result=request.result,
+        together=request.together,
     )
     pending = record.get("handoff_pending")
     if pending:
@@ -402,6 +404,7 @@ def _hand_off(
         del record["integration"]
     lane_records.save(path, record)
     queue = lane_merge_queue.settings(tree, request.base) if plan.finished else None
+    together = f"まとめて渡す理由: {request.together}\n" if request.together else ""
     with contextlib.ExitStack() as rollback:
         ci, created = _publish(tree, ref, head, draft.checks.values(), queue) if plan.finished else ("", False)
         if created:
@@ -414,7 +417,9 @@ def _hand_off(
         # CIを待つ間に書き直された回答を、読まずに閉じない。 pyfltr: allow-comment(判断の理由)
         lane_treatments.check_answers(plan.rows)
         _settle(record, state, plan.rows, tree)
-        _return(plan, tree, ref, head, branch, f"{draft.report}\n\n{_head_line(head)}\nCI: {ci}\n", draft.texts, notes)
+        _return(
+            plan, tree, ref, head, branch, f"{draft.report}\n\n{together}{_head_line(head)}\nCI: {ci}\n", draft.texts, notes
+        )
         rollback.pop_all()
     return _finish(path, record)
 

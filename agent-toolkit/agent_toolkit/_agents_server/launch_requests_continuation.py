@@ -8,6 +8,7 @@ import shlex
 import subprocess
 from collections.abc import Callable, Mapping
 
+from agent_toolkit._agents_server import review_breakage
 from agent_toolkit._agents_server.launch_requests_inputs import (
     input_file_list,
     named_input_lines,
@@ -190,7 +191,12 @@ def continuation_prompt(
         else params
     )
     body = "\n".join([contract.instruction, *named_input_lines(inputs)])
-    return body if supplement is None else f"{body}{_SUPPLEMENT_BOUNDARY}{supplement}"
+    breakage = ""
+    if review_round is not None:
+        given = {**_launch_inputs(launch_prompt, documents[0]), **params}
+        breakage = review_breakage.section(documents[0].name, given, cwd, shown=launch_prompt)
+    attached = "\n\n".join(filter(None, (supplement, breakage)))
+    return f"{body}{_SUPPLEMENT_BOUNDARY}{attached}" if attached else body
 
 
 def _review_round(value: str) -> int:
@@ -207,13 +213,7 @@ def _review_round(value: str) -> int:
 
 
 def _check_review_responses(launch_prompt: str, document: pathlib.Path, review_round: int | None, cwd: object) -> None:
-    first_line, _, remainder = launch_prompt.partition("\n")
-    if task_documents.is_builtin_task_prompt_header(first_line, document) and "\n入力:\n" not in launch_prompt:
-        inputs = task_documents.parse_named_inputs(remainder.splitlines())
-    elif task_documents.launched_task_document(launch_prompt) is not None or _starts_with_task_heading(first_line, document):
-        inputs = task_documents.task_prompt_inputs(launch_prompt)
-    else:
-        inputs = _freeform_named_inputs(launch_prompt)
+    inputs = _launch_inputs(launch_prompt, document)
     if plan := inputs.get("計画"):
         try:
             first = pathlib.Path(json.loads(plan)[0] if plan.lstrip().startswith("[") else plan)
@@ -234,6 +234,15 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, review_r
     else:
         return
     table_inputs.require_recheck_responses(table, review_round)
+
+
+def _launch_inputs(launch_prompt: str, document: pathlib.Path) -> dict[str, str]:
+    first_line, _, remainder = launch_prompt.partition("\n")
+    if task_documents.is_builtin_task_prompt_header(first_line, document) and "\n入力:\n" not in launch_prompt:
+        return task_documents.parse_named_inputs(remainder.splitlines())
+    if task_documents.launched_task_document(launch_prompt) is not None or _starts_with_task_heading(first_line, document):
+        return task_documents.task_prompt_inputs(launch_prompt)
+    return _freeform_named_inputs(launch_prompt)
 
 
 def _starts_with_task_heading(first_line: str, document: pathlib.Path) -> bool:
