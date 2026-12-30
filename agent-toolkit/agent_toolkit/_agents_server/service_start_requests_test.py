@@ -26,8 +26,9 @@ async def test_general_start_submit_still_rejects_handoff(tmp_path, by_predecess
     async def unexpected_start(_params):
         pytest.fail("引き継ぎが新規受付を通過した")
 
-    with pytest.raises(ActionableError, match="要求IDと新規起動の引数が必要"):
+    with pytest.raises(ActionableError, match="要求IDと新規起動の引数が必要") as refused:
         await requests.call("owner", submit, unexpected_start)
+    assert "handoff-<" not in refused.value.next_action and "UUID v4" in refused.value.next_action
     assert not list(tmp_path.rglob("handoff-*"))
 
 

@@ -170,7 +170,7 @@ class StartRequests:
         if handoff is not None and agents_db.is_agent_id(handoff[0].removeprefix(_HANDOFF_PREFIX)):
             raise ActionableError(
                 Check.MISTAKE.explain("`a2-`で始まる担当の引き継ぎでは、前任のIDからrequest_idを作れません"),
-                next_action="新規起動と同じUUID v4をrequest_idにし、`--handoff-from <前任のID>`を付ける",
+                next_action="新規起動と同じUUID v4を要求IDにし、`--handoff-from <前任のID>`を付ける",
             )
         if params.name == "start_status":
             if set(inputs) != {"request_id"}:
@@ -210,7 +210,7 @@ class StartRequests:
                 Check.MISTAKE.explain("`atk agents start-submit`には要求IDと新規起動の引数が必要です"),
                 next_action=(
                     "新規起動は要求IDに続けて`atk agents start`と同じ引数を渡す。"
-                    "引き継ぎは要求IDを`handoff-<前任ID>`、引数を`--handoff-from`と任意の本文だけにする"
+                    "引き継ぎも要求IDは新規起動と同じUUID v4にし、`--handoff-from <前任のID>`を付ける"
                 ),
             )
         cwd, lane = (value if isinstance(value := arguments.get(name), str) else None for name in ("cwd", "lane"))

@@ -820,3 +820,24 @@ def test_conversation_orders_mixed_offsets_by_instant() -> None:
     first = ConversationRow("", "先", 0, "", "2026-12-12T20:46:12+09:00")
     second = ConversationRow("", "後", 0, "", "2026-12-12T11:47:00Z")
     assert _merge_by_time([[second], [first]]) == [first, second]
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "required"),
+    [
+        ("--conversation-record", "main", ["--conversation-window"]),
+        ("--conversation-since", "2026-12-01T00:00:00+09:00", ["--conversation-window"]),
+        ("--conversation-until", "2026-12-01T00:00:00+09:00", ["--conversation-window"]),
+        ("--conversation-recent", "1", ["--conversation-window"]),
+        ("--conversation-after", "0", ["--conversation-window", "--work-dir"]),
+        ("--conversation-max-bytes", "100", ["--conversation-window", "--conversation-digest"]),
+        ("--conversation-digest", None, ["--conversation-window"]),
+    ],
+)
+def test_conversation_option_help_names_what_it_depends_on(tmp_path, capsys, option, value, required):
+    given = [option] if value is None else [option, value]
+    conflicting = ["--conversation-window"] if value is None else []
+    assert prepare.main(["--transcript", str(tmp_path / "missing.jsonl"), *given, *conflicting], now=_FIXED_NOW) != 0
+    assert "--conversation-window" in "".join(capsys.readouterr())
+    text = next(action.help or "" for action in prepare._build_parser()._actions if option in action.option_strings)
+    assert not [name for name in required if name not in text]

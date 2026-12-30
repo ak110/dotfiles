@@ -81,7 +81,7 @@ async def test_explicit_contract_in_temp_warns_rotating_launcher(
     )
     [warning] = _warnings(response)
     assert str(contract) in warning
-    assert "whole_contract_path" in warning
+    assert "--whole-contract-path" in warning
     assert "交代" in warning
 
 
@@ -184,4 +184,4 @@ async def test_inherited_contract_lost_after_reclaim_is_reported(
     assert "全体作業契約:" not in manager.start.await_args.args[1]
     [warning] = _warnings(response)
     assert str(contract) in warning
-    assert "whole_contract_path" in warning
+    assert "--whole-contract-path" in warning

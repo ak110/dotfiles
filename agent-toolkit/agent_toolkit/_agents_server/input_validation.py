@@ -19,7 +19,7 @@ def validate_prompt(prompt: str) -> None:
         )
 
 
-_CWD_NEXT_ACTION = "既存ディレクトリの絶対パスを`cwd`へ指定する"
+_CWD_NEXT_ACTION = "既存ディレクトリの絶対パスを`-C`へ指定する"
 
 
 def validate_cwd(cwd: str) -> None:
@@ -33,18 +33,18 @@ def validate_shell_request(command: str, summary_policy: str) -> None:
     if not isinstance(command, str) or not command.strip():
         raise ActionableError(
             Check.MISTAKE.explain("command must be a non-empty string"),
-            next_action="実行する空でないコマンドを`command`へ指定する",
+            next_action="実行する空でないコマンドを本文へ書く",
         )
     if not isinstance(summary_policy, str) or not summary_policy.strip():
         raise ActionableError(
             Check.MISTAKE.explain("summary_policy must be a non-empty string"),
-            next_action="報告へ含める値と粒度を書いた空でない要約方針を`summary_policy`へ指定する",
+            next_action="報告へ含める値と粒度を書いた空でない要約方針を`--param summary_policy=<方針>`で渡す",
         )
 
 
 _MODEL_EFFORT_NEXT_ACTION = (
     "工程設定の候補が対応するmodelとeffortを確かめる。直接指定が認められた場合は候補を"
-    "`<engine>:<model>/<effort>`で書き、`model_override`を添える"
+    "`<engine>:<model>/<effort>`で書き、`--model-override`を添える"
 )
 
 

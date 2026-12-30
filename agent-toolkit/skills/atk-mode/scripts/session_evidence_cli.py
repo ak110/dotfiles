@@ -81,6 +81,10 @@ def _active_queries(args: argparse.Namespace) -> list[str]:
     return [name for name in _QUERY_OPTIONS if getattr(args, name) is not None and getattr(args, name) is not False]
 
 
+def _options(*, summary: bool) -> str:
+    return "・".join(f"--{name.replace('_', '-')}" for name, query in _QUERY_OPTIONS.items() if query.summary is summary)
+
+
 def _query_option_names(names: list[str]) -> str:
     return "・".join(f"`--{name.replace('_', '-')}`" for name in names)
 
@@ -134,8 +138,20 @@ def _build_parser() -> argparse.ArgumentParser:
         help="このホストのClaude CodeとCodexの全会話。--user-eventsと--user-match-fixedか--user-match-regexを指定する。"
         "--since・--observation-boundaryの片方または両方で期間を絞れる。初回は発話の索引を作る",
     )
-    scan.add_argument("--scan-claude-projects", metavar="DIR", help="Claudeの複数projectを収納する絶対ディレクトリ。")
-    scan.add_argument("--scan-codex-history", metavar="DIR", help="Codexの履歴を収納する絶対ディレクトリ。")
+    scan_requirements = (
+        "--tool-calls・--failure-fixed-string・--since・--observation-boundaryが全部必須で、"
+        "ほかの対象の指定や照会とは併用できない"
+    )
+    scan.add_argument(
+        "--scan-claude-projects",
+        metavar="DIR",
+        help=f"Claudeの複数projectを収納する絶対ディレクトリ。{scan_requirements}",
+    )
+    scan.add_argument(
+        "--scan-codex-history",
+        metavar="DIR",
+        help=f"Codexの履歴を収納する絶対ディレクトリ。{scan_requirements}",
+    )
     parser.add_argument(
         "transcript_path",
         nargs="?",
@@ -221,7 +237,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--summary-only",
         action="store_true",
-        help="件数・判定・保存先だけを返す",
+        help=f"件数・判定・保存先だけを返す。{_options(summary=True)}のどれかと併用する（{_options(summary=False)}と、照会の指定がない時は使えない）",
     )
     parser.add_argument(
         "--delivery-reposts",
@@ -269,7 +285,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--since",
         metavar="TIMESTAMP",
-        help="この時刻より後だけを対象にする（ISO 8601。時差を省くとローカル時刻）",
+        help="この時刻より後だけを対象にする（ISO 8601。時差を省くとローカル時刻）。"
+        "--grep・--user-events・--delivery-reposts・--tool-calls・--catalog-*・--scan-*のどれかが必須",
     )
     parser.add_argument(
         "--tool-calls",

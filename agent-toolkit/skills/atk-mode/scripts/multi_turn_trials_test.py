@@ -820,3 +820,9 @@ def test_codex_agents_server_guard_preflight(
     monkeypatch.setattr(process_tree, "run_with_timeout", fake_run)
     result = module._verify_codex_agents_server_guard({}, tmp_path)
     assert (result is None) is expected_ok
+
+
+def test_grade_help_does_not_call_the_recorded_condition_optional() -> None:
+    result = subprocess.run([sys.executable, str(SCRIPT), "grade", "--help"], check=True, capture_output=True, encoding="utf-8")
+    _, separator, record_format = result.stdout.partition("--dialogueと--executionに渡すJSONの書式")
+    assert separator and "condition" in record_format and "省略時は課題の先頭条件" not in record_format
