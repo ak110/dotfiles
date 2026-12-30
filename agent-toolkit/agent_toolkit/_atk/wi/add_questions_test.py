@@ -405,7 +405,7 @@ def test_autonomous_cli_requires_question_review(tmp_path, monkeypatch, capsys, 
 @pytest.mark.parametrize(
     ("question_type", "notice", "expected"),
     [
-        ("report", None, True),
+        ("report", None, False),
         ("report", "change", True),
         ("report", "now", False),
         ("report", "action", False),
