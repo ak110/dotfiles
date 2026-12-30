@@ -33,8 +33,9 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     (
         "dispatch",
-        "_decide_gh_posts",
-    ): "公開投稿の転記を防ぐ。読めない本文は照合していないと知らせて通し、検出した語を直して解消する",
+        "_decide_gh_commands",
+    ): "GitHubの共有枠を守るため、高頻度の監視を止め、wait-ciか15秒以上の間隔へ案内する。"
+    "公開投稿の転記を防ぐ。読めない本文は照合していないと知らせて通し、検出した語を直して解消する",
     (
         "shell_checks",
         "_check_bash_unquoted_heredoc_substitution",

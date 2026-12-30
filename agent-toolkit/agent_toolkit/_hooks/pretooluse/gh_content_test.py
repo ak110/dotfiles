@@ -415,3 +415,28 @@ def test_command_that_cannot_be_read_is_reported_only_when_a_post_is_written(
     assert decision.block is None
     assert any("確かめていません" in notice for notice in decision.notices) == warned
     assert "qz" not in "".join(decision.notices).lower()
+
+
+@pytest.mark.parametrize(
+    ("tool", "command", "blocked"),
+    [
+        ("Bash", "gh run watch 123 --exit-status", True),
+        ("PowerShell", "GH.EXE -R owner/repo run watch 123 --interval=3", True),
+        ("Bash", "echo ok && gh run watch 123 -i 14", True),
+        ("Bash", "gh run watch 123 --interval 30 -i3", True),
+        ("Bash", "gh run watch 123 --interval=15 --exit-status", False),
+        ("PowerShell", "gh run watch 123 -i 20", False),
+        ("Bash", "gh run watch --help", False),
+        ("Bash", "rg 'gh run watch' docs", False),
+        ("Bash", "atk run-script wait-ci -- --wait-sha " + "a" * 40, False),
+        ("Bash", "uv run --frozen python pytools/releaser.py", False),
+    ],
+)
+def test_watch_interval(tool: str, command: str, blocked: bool, capsys: pytest.CaptureFixture[str]) -> None:
+    payload = {"tool_name": tool, "tool_input": {"command": command}}
+    assert dispatch.main(json.dumps(payload)) == 0
+    output = json.loads(capsys.readouterr().out or "{}").get("hookSpecificOutput", {})
+    assert (output.get("permissionDecision") == "deny") is blocked
+    if blocked:
+        reason = output["permissionDecisionReason"]
+        assert "atk run-script wait-ci" in reason and "--interval" in reason
