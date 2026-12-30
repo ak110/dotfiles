@@ -242,8 +242,8 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
             "role": "audit",
             "params": {},
         }
-    for _ in range(2):
-        operations.start("key", arguments)
+    launched = [operations.start("key", arguments) for _ in range(2)]
+    assert [bool(launch.policies) for launch in launched] == [attached] * 2
     assert [boot_state.HEADING in call["prompt"] for call in submitted] == [attached]
     prompt = submitted[0]["prompt"]
     assert (policy.rule in prompt) == attached

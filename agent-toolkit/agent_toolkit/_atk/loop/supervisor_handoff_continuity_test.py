@@ -226,8 +226,9 @@ def test_a_request_of_an_earlier_version_does_not_replace_the_successor(tmp_path
     assert supervisor.state.generation == 2
 
 
-def test_policies_are_told_again_after_the_conversation_changes(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("launched", "told"), [(None, True), ("一覧0", True), ("一覧1", False)])
+def test_policies_are_told_again_unless_the_successor_was_launched_with_them(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, launched: str | None, told: bool
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.box = tmp_path
@@ -247,10 +248,12 @@ def test_policies_are_told_again_after_the_conversation_changes(
     assert supervisor._with_policies("伝言", attempt) == "伝言"
     ops.status[orchestrator] = "failed"
     supervisor.box = None
+    if launched is not None:
+        ops.server_start = lambda _key, _arguments: supervisor_records.Launch("started", orchestrator, policies=launched)
     supervisor.step(NOW + 10, "gen-1")
     assert supervisor.state.generation == 2 and supervisor.state.orchestrator == orchestrator
     supervisor.box = tmp_path
-    assert "一覧1" in supervisor._with_policies("伝言", attempt)
+    assert ("一覧1" in supervisor._with_policies("伝言", attempt)) is told
 
 
 def test_the_note_of_an_unfinished_predecessor_is_shown_to_the_next_successor(tmp_path: pathlib.Path, ops: FakeOps) -> None:

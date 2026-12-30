@@ -14,6 +14,10 @@ if TYPE_CHECKING:
     from agent_toolkit._atk.wi.listing_candidates import Divisions
 
 SELF_CHECK_INTERVAL_SECONDS = 30 * 60
+OVERRUN_RATIO = 2
+"""正常に進む作業の約半分は中央値を超える。2026年12月の7日間の知らせでは、超えた分の6割が中央値の2倍未満だった。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 def time_overruns(
@@ -62,7 +66,7 @@ def time_overruns(
         stamp = processing.get(name)
         if stamp is None:
             missing.append(name)
-        elif now - stamp > estimate[0]:
+        elif now - stamp > estimate[0] * OVERRUN_RATIO:
             overdue.append((name, now - stamp, *estimate))
     return tuple(sorted(overdue)), tuple(sorted(missing))
 

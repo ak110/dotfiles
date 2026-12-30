@@ -495,9 +495,7 @@ class Handoffs(Wakes):
             self._claim_early_end(session_id)
         for wake in st.wake_attempts.values():
             wake["idle_since"], wake["token_notice"] = None, False
-        # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。
-        # pyfltr: allow-comment(判断の理由)
-        self._accepted_policies = None
+        self._accepted_policies = None if launch.policies is None else (session_id, launch.policies)
         self._refused_engines = set()
         self._failure_ended(INFO)
         st.orchestrator = session_id

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import pathlib
 import uuid
 from unittest.mock import AsyncMock
 
@@ -16,6 +17,10 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs
 from agent_toolkit._testing.limit_policies import submit
 
 __all__ = ["_isolate_platformdirs"]
+
+
+def _environment(home: pathlib.Path, **extra: str) -> dict[str, str]:
+    return {**dict.fromkeys(("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA"), str(home)), **extra}
 
 
 def _save(tmp_path):
@@ -85,7 +90,7 @@ async def test_stalled_review_is_interrupted_and_releases_the_next_review(tmp_pa
         requests.append((request.name, request.arguments, store.review_state().process))
         return OperationResult({"status": "interrupted"})
 
-    with runtime_environment.bind(runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)):
+    with runtime_environment.bind(runtime_environment.CallerContext(_environment(tmp_path), tmp_path)):
         await allocation_review._review("first", dispatch)  # noqa: SLF001
     assert requests == [("kill", {"session_id": "child", "stop": True}, "first")]
     failure = store.review_state().failure
@@ -107,7 +112,7 @@ async def test_unconfirmed_start_is_interrupted(tmp_path, monkeypatch, role):
         requests.append((request.name, request.arguments))
         return OperationResult({"status": "interrupted"})
 
-    with runtime_environment.bind(runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)):
+    with runtime_environment.bind(runtime_environment.CallerContext(_environment(tmp_path), tmp_path)):
         result = await allocation_review._run(dispatch, role)  # noqa: SLF001
     assert requests == [("kill", {"session_id": "pending", "stop": True})]
     assert result.session_id == "pending" and "時間切れ" in result.reason
@@ -115,7 +120,7 @@ async def test_unconfirmed_start_is_interrupted(tmp_path, monkeypatch, role):
 
 @pytest.mark.asyncio
 async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
-    caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": str(uuid.uuid4()), "HOME": str(tmp_path)}, tmp_path)
+    caller = runtime_environment.CallerContext(_environment(tmp_path, CODEX_THREAD_ID=str(uuid.uuid4())), tmp_path)
     requests = []
 
     async def dispatch(request):
@@ -137,7 +142,7 @@ async def test_review_refused_while_full_is_due_again_without_new_materials(tmp_
     monkeypatch.setattr(allocation_review, "_begin", lambda process: store.begin_review(materials, process, lambda _: True))
     monkeypatch.setattr(usage_review, "reset_choice", lambda: ("a", _W, False))
     monkeypatch.setattr(usage_review, "checked", lambda: None)
-    caller = runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)
+    caller = runtime_environment.CallerContext(_environment(tmp_path), tmp_path)
 
     async def dispatch(request):
         if request.arguments.get("role") == refused_role:
@@ -163,16 +168,22 @@ async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_
         delegated_session.RERUN_CALLER: "orchestrator",
         "ANTHROPIC_API_KEY": "dummy-connection-key",
     }
-    caller = runtime_environment.CallerContext({"HOME": str(tmp_path), **inherited}, tmp_path)
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    caller = runtime_environment.CallerContext(_environment(tmp_path, **inherited), repository)
+    directories: list[pathlib.Path] = []
     seen = []
 
-    async def dispatch(_request):
+    async def dispatch(request):
         seen.append(inherited.keys() & runtime_environment.environment().keys())
+        directories.append(pathlib.Path(request.arguments["cwd"]))
         return OperationResult(None, "断った")
 
     with runtime_environment.bind(caller):
         await allocation_review._run(dispatch, role)  # noqa: SLF001
     assert seen == [set()]
+    (directory,) = directories
+    assert directory.is_dir() and not directory.is_relative_to(repository)
 
 
 _W = 2_000_000_000.0
@@ -362,7 +373,9 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
             raise ConnectionRefusedError
         return CallToolResult(content=[], is_error=stop == "refused")
 
-    with runtime_environment.bind(runtime_environment.CallerContext({"CODEX_THREAD_ID": "original"}, tmp_path)):
+    with runtime_environment.bind(
+        runtime_environment.CallerContext(_environment(tmp_path, CODEX_THREAD_ID="original"), tmp_path)
+    ):
         await allocation_review._review("process", dispatch)  # noqa: SLF001
     assert list(owners) == (["allocation-review", "allocation-reset-check"] if saved else ["allocation-review"])
     assert "original" not in owners.values()
@@ -434,16 +447,7 @@ async def test_failed_review_records_the_missing_input_and_is_not_repeated(tmp_p
             }
         )
 
-    caller = runtime_environment.CallerContext(
-        {
-            "CODEX_THREAD_ID": "caller",
-            "HOME": str(tmp_path),
-            "USERPROFILE": str(tmp_path),
-            "LOCALAPPDATA": str(tmp_path),
-            "APPDATA": str(tmp_path),
-        },
-        tmp_path,
-    )
+    caller = runtime_environment.CallerContext(_environment(tmp_path, CODEX_THREAD_ID="caller"), tmp_path)
     with runtime_environment.bind(caller):
         await allocation_review._review("proc-1", dispatch)  # noqa: SLF001
         failure = usage_control.local_store().review_state().failure
