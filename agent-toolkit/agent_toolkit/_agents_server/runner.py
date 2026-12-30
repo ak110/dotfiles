@@ -171,7 +171,7 @@ class Runner(RequestHandler):
         session = self.session
         return (
             session is not None
-            and session.result_available
+            and session.status in {"completed", "failed"}
             and not self._accepts_while_running()
             and self._unavailable() is None
         )
