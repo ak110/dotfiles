@@ -37,7 +37,7 @@ from agent_toolkit._review.review_table_format import (
     decision_body,
     mark_issue,
 )
-from agent_toolkit._review.table_inputs import require_repair_decisions
+from agent_toolkit._review.table_inputs import is_wi_review_name, require_repair_decisions
 
 _ActionableError = _next_action.ActionableError
 
@@ -139,7 +139,6 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         show_help_when_missing=True,
     )
     init_parser = _atk_help.add_command(sub, "init", **_atk_help.HELP["atk review-table init"])
-    init_parser.add_argument("path", help="前提に示した書式で、新しく作るレビュー指摘管理表の絶対パスを指定する。")
     list_parser = _atk_help.add_command(sub, "list", **_atk_help.HELP["atk review-table list"])
     list_parser.add_argument(
         "wi", nargs="?", metavar="WI", help="WIのファイル名。指定すると、名前にそのWIを含む表だけを示す（省略すると全部）。"
@@ -151,7 +150,18 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         allow_abbrev=False,
         **_atk_help.HELP["atk review-table add"],
     )
-    add_command_parser.add_argument("path", help=path_help)
+    for parser, description in (
+        (init_parser, "新しく作る表の絶対パス。"),
+        (add_command_parser, "新規または追記先の表の絶対パス。"),
+    ):
+        target = parser.add_mutually_exclusive_group(required=True)
+        target.add_argument("path", nargs="?", help=description)
+        target.add_argument(
+            "--new-wi",
+            nargs=2,
+            metavar=("OID", "WI"),
+            help="開始時のHEADと先頭WIのファイル名から作業先に新しい表を作る。同名の表があれば変更せずに止まる。",
+        )
     add_command_parser.add_argument(
         "--round",
         required=True,
@@ -172,7 +182,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     add_input.add_argument(
         "--items-file",
         metavar="PATH",
-        help="複数指摘のUTF-8 JSON配列。各要素は文字列のlocation・issueが必須、levelは任意。"
+        help="1件以上の指摘のUTF-8 JSON配列。各要素は文字列のlocation・issueが必須、levelは任意。"
         "round・trackは全件共通。単数形の--level・--location-file・--issue-fileとは併用できない。",
     )
     for name, description in (
@@ -287,11 +297,25 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     validate_parser.add_argument("path", help=path_help)
 
 
+def _write_target(args: argparse.Namespace) -> str:
+    path = args.path
+    if path is None:
+        oid, wi = args.new_wi
+        name = f"wi-{oid}-{wi.removesuffix('.md')}.exec-review.tsv"
+        if not is_wi_review_name(name):
+            raise _ActionableError(
+                Check.MISTAKE.explain(f"--new-wiの開始時のHEADか先頭WIの名前が不正: {oid} {wi}"),
+                next_action="--new-wi <開始時のHEADの7文字以上のOID> <先頭WIのファイル名> を指定してください",
+            )
+        path = str(_plan_locations.working_plans_root() / name)
+    _require_writable_exec_review(path)
+    return path
+
+
 def dispatch(args: argparse.Namespace) -> int:
     command = args.review_table_subcommand
     if command == "init":
-        _require_writable_exec_review(args.path)
-        return init(args.path)
+        return init(_write_target(args))
     if command == "list":
         return list_tables(args.wi)
     if command == "show":
@@ -302,7 +326,7 @@ def dispatch(args: argparse.Namespace) -> int:
             return 0
         return validate(args.path, require_responses=not args.allow_unanswered)
     if command == "add":
-        _require_writable_exec_review(args.path)
+        path = _write_target(args)
         items_file = getattr(args, "items_file", None)
         if items_file is not None:
             if any((args.level is not None, args.location_file is not None, args.issue_file is not None)):
@@ -310,11 +334,19 @@ def dispatch(args: argparse.Namespace) -> int:
                     Check.MISTAKE.explain("--items-fileは単数形のlevel・location・issue指定と同時に使えない"),
                     next_action="--items-fileか、--level・--location-file・--issue-fileのどちらか一方を指定する",
                 )
-            return _add_rows(_path(args.path), _read_add_items(items_file, args.round, args.track))
+            return _add_rows(_path(path), _read_add_items(items_file, args.round, args.track), create=args.path is None)
         location = _required_value(args, "location")
         issue = _required_value(args, "issue")
         _require_issue_text(issue, "--issue-file")
-        return add(args.path, args.round, args.track, location, mark_issue(issue, args.track, location), args.level or "")
+        return add(
+            path,
+            args.round,
+            args.track,
+            location,
+            mark_issue(issue, args.track, location),
+            args.level or "",
+            create=args.path is None,
+        )
     if command == "recheck":
         _require_writable_exec_review(args.path)
         return recheck(args.path, args.row_id, args.round, args.verdict, _cell_value(args, "issue"))

@@ -26,7 +26,12 @@
 ## 通知UWIの届け方
 
 process-loopが動く場所では、`--question-type=report`の通知をコマンドがためて、毎朝1件にまとめて届ける（ほかの場所ではすぐ届く）。
-内容に合う`--notice`を選ぶ。
+通常の変更は次の例で保存する。
+ほかの通知では内容に合う`--notice`に替える。
+
+```sh
+atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=report --notice=change --body-file=<原稿> --source=<投入元の作業かスキル。なければagent> --target-repo=<対象の作業ツリー>
+```
 
 - `change`（省略時）: 使い方や見た目の変更（製品ごとに並ぶ）。
 - `action`: アプリの更新など、急がない操作（先頭に並ぶ）。

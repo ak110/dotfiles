@@ -66,6 +66,7 @@
 
 - マージ用AWIは、公開へ進めない場所（`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」）と、マージキューを使うリポジトリでは選ばない。
   ほかでは、同じ`merge_branch`の全件を1人の担当に任せ、`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」で取り込む。
+  候補の`merge_branch`を見て、取り込み待ちだけを探す時は`agent-toolkit:manage-wi/SKILL.md`「主な手順」の「一覧」を使う。
 - ほかのAWIは、`low`も含めて1レーンに8〜12件をまとめる（1〜2件のレーンは、1件あたりの使用量が約5倍だった）。
   未割当が8件に満たない間は、稼働中のレーンへ足す。
   足せるレーンがなければ、枠が空いていれば新しいレーンで始め、埋まっていれば待つ。

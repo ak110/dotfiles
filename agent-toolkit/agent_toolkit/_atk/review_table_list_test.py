@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import pathlib
 
 import pytest
 
@@ -52,3 +54,27 @@ def test_list_without_tables_shows_where_to_create_one(capsys: pytest.CaptureFix
     root = locations.working_plans_root()
     _run("list", *arguments)
     assert str(root) in capsys.readouterr().out
+
+
+def test_first_finding_creates_a_named_table_only_once(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    wi = "20261225-000000-001.md"
+    new = ["--new-wi", "0123456789", wi]
+    data = tmp_path / "items.json"
+    options = ["--round=1", "--track=exec-review", f"--items-file={data}"]
+    data.write_text('[{"location":"a:1","issue":"説明が古い。変更後に表示を確かめる"}]', encoding="utf-8")
+    _run("add", *new, *options)
+    table = locations.working_plans_root() / "wi-0123456789-20261225-000000-001.exec-review.tsv"
+    assert str(table) in capsys.readouterr().out
+    assert _listed(capsys, wi) == [str(table)]
+    original = table.read_bytes()
+    data.write_text('[{"location":"b:1","issue":"別の指摘"}]', encoding="utf-8")
+    for args in (["add", *new, *options], ["init", *new]):
+        with pytest.raises(SystemExit) as failed:
+            atk.main(["review-table", *args])
+        assert failed.value.code == 1
+        assert "既に存在" in capsys.readouterr().err
+        assert table.read_bytes() == original
+    _run("add", str(table), *options)
+    capsys.readouterr()
+    _run("show", str(table), "--format=summary", "--round=2")
+    assert json.loads(capsys.readouterr().out)["recheck_pending_count"] == 2

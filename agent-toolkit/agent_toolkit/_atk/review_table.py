@@ -175,14 +175,19 @@ def _locked_update(
         return updated
 
 
+def _require_new(target: Path) -> None:
+    if target.exists():
+        raise _ActionableError(
+            Check.DATA.explain(f"レビュー指摘管理表が既に存在する: {target}"),
+            next_action="既存の表をそのまま使う場合は、その絶対パスを指定してください",
+        )
+
+
 def init(path: str | Path) -> int:
     target = _path(str(path))
     target.parent.mkdir(parents=True, exist_ok=True)
     with _table_lock(target):
-        if target.exists():
-            raise _ActionableError(
-                Check.DATA.explain(f"レビュー指摘管理表が既に存在する: {target}"), next_action="既存の表をそのまま使う"
-            )
+        _require_new(target)
         # 決まりと違う名前の表は、取り込みの時に保存されず、指摘の記録が失われる。 pyfltr: allow-comment(判断の理由)
         if target.name.startswith("wi-") and not is_wi_review_name(target.name):
             raise _ActionableError(
@@ -212,9 +217,11 @@ def list_tables(wi: str | None = None) -> int:
     return 0
 
 
-def add(path: str | Path, round_value: str, track: str, location: str, issue: str, level: str = "") -> int:
+def add(
+    path: str | Path, round_value: str, track: str, location: str, issue: str, level: str = "", *, create: bool = False
+) -> int:
     row = [round_value, _normalize_track(track), location, issue, level, "", ""]
-    return _add_rows(_path(str(path)), [row])
+    return _add_rows(_path(str(path)), [row], create=create)
 
 
 def _require_current_round(rows: list[list[str]], track: str, round_number: int) -> None:
@@ -229,10 +236,12 @@ def _require_current_round(rows: list[list[str]], track: str, round_number: int)
         )
 
 
-def _add_rows(target: Path, additions: list[list[str]]) -> int:
+def _add_rows(target: Path, additions: list[list[str]], *, create: bool = False) -> int:
     _validate_rows(additions)
 
     def updater(rows: list[list[str]]) -> list[list[str]]:
+        if create:
+            _require_new(target)
         for row in additions:
             _require_current_round(rows, row[1], int(_normalized(row[0])))
         if {_key(row) for row in additions} & {_key(existing) for existing in rows}:
