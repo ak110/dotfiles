@@ -30,7 +30,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     tokens = usage.tokens
     environ = os.environ if environ is None else environ
     delegated = delegated_session.is_delegated(environ)
-    orchestrator = agent_id is None and delegated and _is_orchestrator(session_id, payload, environ)
+    orchestrator = agent_id is None and delegated and is_orchestrator(session_id, payload, environ)
     due = context_policy.orchestrator_boundary_due if orchestrator else context_policy.boundary_due
     if tokens is None or not due(tokens, engine):
         return None
@@ -106,7 +106,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     )
 
 
-def _is_orchestrator(session_id: str, payload: dict, environ: Mapping[str, str]) -> bool:
+def is_orchestrator(session_id: str, payload: dict, environ: Mapping[str, str]) -> bool:
     cwd = payload.get("cwd")
     return (
         isinstance(cwd, str)

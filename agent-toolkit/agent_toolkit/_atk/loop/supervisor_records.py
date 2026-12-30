@@ -39,6 +39,7 @@ class Launch:
     conversation_id: str | None = None
     detail: str = ""
     failure: Mapping[str, Any] | None = None
+    policies: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)

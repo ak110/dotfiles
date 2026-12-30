@@ -32,7 +32,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.wi import provisional
-from agent_toolkit._common import context_policy
+from agent_toolkit._common import agents_replies, context_policy
 from agent_toolkit._common.atomic_file import atomic_write
 
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
@@ -107,7 +107,7 @@ class Wakes(Inbox):
         if policies is None or self._accepted_policies == (attempt["session"], policies):
             return text
         attempt["policies"] = policies
-        return f"{text}\n\n## AWIの先行適用（前の一覧を置き換える）\n{policies or 'なし'}"
+        return f"{text}\n\n{agents_replies.POLICIES_HEADING}\n{policies or 'なし'}"
 
     if TYPE_CHECKING:
 
