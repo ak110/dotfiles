@@ -529,8 +529,11 @@ def test_antigravity_wait_limits_the_body_without_other_agent_markers(
         [{"session_id": "session-1", "status": "completed", "agent_message_path": str(body), "agent_message": text}]
     )
     output = capsys.readouterr().out
-    assert str(body) in output and len(output.encode()) < 10240
-    assert wait_summary.terminal_session_ids(output) == {"session-1"}
+    assert output.startswith("保存先: ") and len(output.encode()) < 10240
+    saved = pathlib.Path(output.splitlines()[0].removeprefix("保存先: "))
+    row = json.loads(saved.read_text(encoding="utf-8"))
+    assert row["agent_message_path"] == str(body) and row["agent_message"] == text
+    assert wait_output_tracking._collected_from_wait_output(output) == {"session-1"}  # noqa: SLF001
 
 
 def test_wait_summary_shows_all_fields_except_body_and_notices() -> None:

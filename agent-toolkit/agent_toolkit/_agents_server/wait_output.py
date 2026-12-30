@@ -137,8 +137,8 @@ def print_rows(rows: list[dict[str, Any]]) -> None:
     public = [
         public_wait_response(row) | ({"agent_message": row["agent_message"]} if "agent_message" in row else {}) for row in rows
     ]
-    if not (is_agent_environment() or is_antigravity_shell()):
-        print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in public), flush=True)
+    if not is_agent_environment():
+        _write_rows("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in public) + "\n")
         return
     others = "".join(
         json.dumps(
@@ -154,7 +154,10 @@ def print_rows(rows: list[dict[str, Any]]) -> None:
     if warning is not None:
         print(warning, file=sys.stderr, flush=True)
     summary = wait_summary.render(public, reserved_bytes=len(others.encode("utf-8")), notices_reference=notices_reference)
-    text = summary + others
+    _write_rows(summary + others)
+
+
+def _write_rows(text: str) -> None:
     if is_antigravity_shell() and len(text.encode("utf-8")) > output_file.auto_save_threshold_bytes():
         text = output_file.saved_report_text(BodyFileWriter().write("summary", text))
     sys.stdout.write(text)
