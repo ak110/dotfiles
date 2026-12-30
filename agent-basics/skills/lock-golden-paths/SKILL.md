@@ -20,7 +20,8 @@ description: >
 4. 主要な流れごとに`agent-basics:formal-verification`「当てるかの判定」を行い、追従費用に見合うものだけに形式検証と負の対照を置く。
 5. 各主要な流れに公開操作から最後まで通す試験（`agent-basics:testing-standards`）と外部入力境界の性質ベース試験/ファズを置く。
    CIは変更ファイルが一致した所有者globの主要な流れの試験（共有ファイル・一覧変更時は全部の主要な流れ、不一致時は省略、既存影響範囲選定がある場合はそこへ統合）を実行し、スキップや収集0件は未確認通過を防ぐため、主要な流れの識別子と修正方法を出してCI失敗にする。
-6. 機械判定でき便益が誤検出・保守費を上回る規則は違反位置と直し方を出すlint/CIチェックにし、機械判定不能または費用超過の規則だけを理由付きでADR（`agent-basics:writing-standards/references/artifact-writing.md`）へ残す。
+6. 機械判定でき便益が誤検出・保守費を上回る規則は違反位置と直し方を出すlint/CIチェックにし、機械判定不能または費用超過の規則だけを理由付きでADRへ残す。
+   ADRは`agent-basics:writing-standards/references/artifact-writing.md`「ADRの書き方」「設計の記録」に従って書く。
 7. `AGENTS.md`等の開始文書から完成条件・一覧・コマンド・ADRの所在を指し、機械チェック化した規則は文書から外す。
 
 ## 終了の判定
