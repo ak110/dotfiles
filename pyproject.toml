@@ -268,6 +268,7 @@ cargo-fmt-fast = false
 cargo-clippy-fast = false
 lychee-exclude = [
     # ベースパスを実行時に埋めるプレースホルダーを含むため、静的なリンク解決の対象にしない。
+    "agent-toolkit/agent_toolkit/_atk/serve/static/app_nav.html",
     "agent-toolkit/agent_toolkit/_atk/serve/static/index.html",
     "agent-toolkit/agent_toolkit/_atk/serve/static/login.html",
 ]
