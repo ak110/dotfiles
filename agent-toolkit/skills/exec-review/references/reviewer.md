@@ -68,17 +68,17 @@ WIの表は最初の指摘と一緒に作る。
 指摘は1件からJSON配列で渡せる（例: `[{"location":"a.py:1","issue":"空の表で失敗する。0件と1件の表示を確かめる"}]`）。
 
 ```sh
-atk review-table add --new-wi <開始時のHEAD> <先頭WIのファイル名> --round=1 --track=exec-review --items-file=<指摘のJSON>
+atk review-table add --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名> --round=1 --track=exec-review --items-file=<指摘のJSON>
 ```
 
-次の場合は`--new-wi <開始時のHEAD> <先頭WIのファイル名>`を表の絶対パスに替える。
+次の場合は`--new-wi <開始時のHEADの完全OID> <先頭WIのファイル名>`を表の絶対パスに替える。
 
 - 評価: 初回も再試行も`評価用レビュー指摘管理表`の指定だけを使う。
 - 追記と再レビュー: 成功時に出たパスを使う（`atk review-table list <先頭WIのファイル名>`で探せる）。
 - CI対応と旧い計画: 新規なら先に`atk review-table init <絶対パス>`で作る。
   CI対応は作業先（既定は`~/.claude/plans`）の`ci-<修正系列の開始時のHEAD>.exec-review.tsv`、計画は計画と同じ場所の`<計画の拡張子を除いた名前>.exec-review.tsv`を使う。
 
-全項目の確認後に指摘が0件で表がなければ、`atk review-table init --new-wi <開始時のHEAD> <先頭WIのファイル名>`か`atk review-table init <指定の絶対パス>`で空表を作る（評価用の指定がない単一AWIでは省ける）。
+全項目の確認後に指摘が0件で表がなければ、`atk review-table init --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名>`か`atk review-table init <指定の絶対パス>`で空表を作る（評価用の指定がない単一AWIでは省ける）。
 
 本文には問題と、直した後に全発生条件を確かめる手順を書く。
 2回目からは`--round`を今回の番号に替え、本文の`区分:`に、修正が生んだ`修正に起因`、既存の`前回の見落とし`、別の差分の`新しい変更`、後から加わった`要求追加`のいずれかだけを書く。

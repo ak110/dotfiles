@@ -37,7 +37,7 @@ from agent_toolkit._review.review_table_format import (
     decision_body,
     mark_issue,
 )
-from agent_toolkit._review.table_inputs import is_wi_review_name, require_repair_decisions
+from agent_toolkit._review.table_inputs import new_wi_review_path, require_repair_decisions
 
 _ActionableError = _next_action.ActionableError
 
@@ -160,7 +160,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
             "--new-wi",
             nargs=2,
             metavar=("OID", "WI"),
-            help="開始時のHEADと先頭WIのファイル名から作業先に新しい表を作る。同名の表があれば変更せずに止まる。",
+            help="開始時のHEADの完全OIDと先頭WIのファイル名から新しい表を作る。短縮OIDの表を含め、既存なら止まる。",
         )
     add_command_parser.add_argument(
         "--round",
@@ -300,14 +300,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
 def _write_target(args: argparse.Namespace) -> str:
     path = args.path
     if path is None:
-        oid, wi = args.new_wi
-        name = f"wi-{oid}-{wi.removesuffix('.md')}.exec-review.tsv"
-        if not is_wi_review_name(name):
-            raise _ActionableError(
-                Check.MISTAKE.explain(f"--new-wiの開始時のHEADか先頭WIの名前が不正: {oid} {wi}"),
-                next_action="--new-wi <開始時のHEADの7文字以上のOID> <先頭WIのファイル名> を指定してください",
-            )
-        path = str(_plan_locations.working_plans_root() / name)
+        path = str(new_wi_review_path(*args.new_wi))
     _require_writable_exec_review(path)
     return path
 

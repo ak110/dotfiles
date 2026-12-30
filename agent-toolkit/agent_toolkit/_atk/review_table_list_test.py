@@ -58,12 +58,13 @@ def test_list_without_tables_shows_where_to_create_one(capsys: pytest.CaptureFix
 
 def test_first_finding_creates_a_named_table_only_once(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     wi = "20261225-000000-001.md"
-    new = ["--new-wi", "0123456789", wi]
+    oid = "0123456789" * 4
+    new = ["--new-wi", oid, wi]
     data = tmp_path / "items.json"
     options = ["--round=1", "--track=exec-review", f"--items-file={data}"]
     data.write_text('[{"location":"a:1","issue":"説明が古い。変更後に表示を確かめる"}]', encoding="utf-8")
     _run("add", *new, *options)
-    table = locations.working_plans_root() / "wi-0123456789-20261225-000000-001.exec-review.tsv"
+    table = locations.working_plans_root() / f"wi-{oid}-20261225-000000-001.exec-review.tsv"
     assert str(table) in capsys.readouterr().out
     assert _listed(capsys, wi) == [str(table)]
     original = table.read_bytes()
@@ -78,3 +79,34 @@ def test_first_finding_creates_a_named_table_only_once(tmp_path: pathlib.Path, c
     capsys.readouterr()
     _run("show", str(table), "--format=summary", "--round=2")
     assert json.loads(capsys.readouterr().out)["recheck_pending_count"] == 2
+
+    for args in (["init"], ["add", *options]):
+        with pytest.raises(SystemExit) as failed:
+            atk.main(["review-table", *args, "--new-wi", oid[:12], wi])
+        assert failed.value.code == 1
+        assert "完全OID" in capsys.readouterr().err
+        assert _listed(capsys, wi) == [str(table)]
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_new_table_protects_short_oid_tables(
+    saved: bool, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
+    oid = "0123456789" * 4
+    wi = "20261225-000000-001.md"
+    root = locations.working_plans_root()
+    if saved:
+        root = tmp_path / "notes/plans/2026/12"
+    root.mkdir(parents=True, exist_ok=True)
+    table = root / f"wi-{oid[:12]}-{wi[:-3]}.exec-review.tsv"
+    table.write_bytes(b"")
+    with pytest.raises(SystemExit) as failed:
+        atk.main(["review-table", "init", "--new-wi", oid, wi])
+    assert failed.value.code == 1
+    error = capsys.readouterr().err
+    assert str(table) in error
+    assert ("review-records checkout" in error) == saved
+    assert table.read_bytes() == b""
+    assert not (locations.working_plans_root() / f"wi-{oid}-{wi[:-3]}.exec-review.tsv").exists()
+    _run("init", "--new-wi", oid[:11] + "a" * 29, wi)

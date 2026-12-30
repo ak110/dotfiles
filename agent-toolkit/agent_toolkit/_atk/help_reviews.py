@@ -101,7 +101,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "以前のバージョンで作った処理対象WI一覧がある場合は、一覧と同じディレクトリの`<stem>.exec-review.tsv`で指定する。\n"
             "復元・後始末: 誤って作成した表は、そのファイルを削除して取り除く。"
         ),
-        "epilog": "実行例:\n\n  atk review-table init --new-wi <開始時のHEAD> <先頭WIのファイル名>\n  atk review-table init <レビュー指摘管理表の絶対パス>",
+        "epilog": "実行例:\n\n  atk review-table init --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名>\n  atk review-table init <レビュー指摘管理表の絶対パス>",
     },
     "atk review-table list": {
         "summary": "作業先にあるレビュー指摘管理表のパスを表示する",
@@ -146,7 +146,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
         ),
         "epilog": (
             "実行例:\n\n"
-            "  atk review-table add --new-wi <開始時のHEAD> <先頭WIのファイル名> --round=1 --track=exec-review --items-file=<指摘のJSON>\n"
+            "  atk review-table add --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名> --round=1 --track=exec-review --items-file=<指摘のJSON>\n"
             "  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<箇所を書いたファイル> --issue-file=<指摘原稿の絶対パス>"
         ),
     },
