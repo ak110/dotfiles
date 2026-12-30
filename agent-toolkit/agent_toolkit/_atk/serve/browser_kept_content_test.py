@@ -344,9 +344,9 @@ async def test_changed_hosts_do_not_reload_the_whole_page(browser, tmp_path, mon
         await _expect(row).to_have_attribute("open", "")
 
 
-@pytest.mark.parametrize("tool", [False, True])
+@pytest.mark.parametrize(("tool", "search"), [(False, False), (True, False), (True, True)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_new_link_in_kept_session(browser, tmp_path, monkeypatch, tool):
+async def test_new_link_in_kept_session(browser, tmp_path, monkeypatch, tool, search):
     _write_session_records(tmp_path)
     app = _app(tmp_path, monkeypatch)
     answers = _Answers(app)
@@ -380,9 +380,16 @@ async def test_new_link_in_kept_session(browser, tmp_path, monkeypatch, tool):
             )
             await _reload(page)
             await _expect(page.locator("#detail .event")).to_have_count(2)
+            if search:
+                await page.get_by_label("記録内検索").fill("質問 1")
+                await _expect(page.locator("#detail .event-search-match")).to_be_in_viewport()
         finally:
             answers.arriving.set()
         await _expect(page.locator("#detail .event").nth(50)).to_be_attached()
+        if search:
+            await _expect(page.locator("#session-conversation")).to_be_checked()
+            await _expect(page.locator("#detail .event-search-match")).to_be_in_viewport()
+            return
         await _expect(page.locator("#session-conversation")).to_be_checked(checked=not tool)
         target = page.locator("#detail .kind-tool_call[open]" if tool else "#detail [data-event-index='30']")
         await _expect(target).to_be_in_viewport()

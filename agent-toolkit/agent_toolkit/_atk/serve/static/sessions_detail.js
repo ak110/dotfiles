@@ -11,7 +11,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   let renderLimit = 0;
   const DETAIL_PAGE_SIZE = 100;
   let currentDetail = null;
-  let pendingLink = false;
+  let keptNavigation = null;
   let costDeferred = false;
   let waitingForList = true;
   const FOLLOW_TAIL_PX = 48;
@@ -287,6 +287,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     for (let node = target; node && node !== detailEl; node = node.parentElement) {
       if (node.tagName === "DETAILS") node.open = true;
     }
+    if (keptNavigation === "pending") keptNavigation = "positioned";
     scrollToEvent(target);
     return target;
   }
@@ -514,7 +515,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     identity: text => text,
     show: showDetail,
     unchanged: () => {
-      pendingLink = false;
+      keptNavigation = null;
       renderHeading(currentDetail);
       loadDeferredCost();
     },
@@ -527,7 +528,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const detail = JSON.parse(text);
     if (context.kept) {
       renderDetail(detail);
-      pendingLink = Boolean(linkTargetFromUrl()) && !moveToUrlEvent();
+      if (linkTargetFromUrl()) keptNavigation = moveToUrlEvent() ? "positioned" : "pending";
       return;
     }
     followPath(detail.path);
@@ -540,19 +541,18 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     // 先頭が省略される記録では、追記で先頭が外れ、件数が増えないことがある。 pyfltr: allow-comment(外部制約)
     const added = detail.events.length > currentDetail.events.length || detail.omitted_bytes > currentDetail.omitted_bytes;
-    const readingTail = isReadingTail();
+    const navigation = keptNavigation;
+    keptNavigation = null;
+    const readingTail = navigation !== "positioned" && isReadingTail();
     if (detail.cost_pending && currentDetail.cost && currentDetail.path === detail.path && currentDetail.host === detail.host) {
       detail.cost = currentDetail.cost;
     }
     const movedDistance = holdReadingBlock();
     renderDetail(detail, {...captureDetailState(), renderLimit: readingTail ? detail.events.length : renderLimit});
     loadDeferredCost();
-    if (pendingLink) {
-      pendingLink = false;
-      if (moveToUrlEvent()) {
-        context.positioned = true;
-        return;
-      }
+    if (navigation === "pending" && moveToUrlEvent()) {
+      context.positioned = true;
+      return;
     }
     if (readingTail && added) {
       const scroller = detailScroller();
@@ -579,7 +579,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       history.pushState({atkSession: true}, "", url);
     }
     parentTrail = trail;
-    pendingLink = false;
+    keptNavigation = null;
     currentDetail = null;
     conversationOnly = new URLSearchParams(location.search).get("view") !== "all";
     document.getElementById("session-conversation").checked = conversationOnly;
