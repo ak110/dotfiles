@@ -351,8 +351,10 @@ def _main(
             flags = {argument.split("=", 1)[0] for argument in args.script_args}
             if flags & {"--grep", "--tool-calls"} and not flags & {"--summary-only", "--fixed-string"}:
                 after_save = _user_events_summary.summarize_saved_matches
+        save_when = None
         if args.command == "wi" and args.wi_subcommand == "grep" and args.summary_only:
             after_save = _wi_grep.report_saved_summary
+            save_when = _wi_grep.closed_summary_over_limit
         show_fields: list[str] | None = None
         if args.command == "wi" and args.wi_subcommand == "show" and not args.summary_only and args.section is None:
             show_fields = []
@@ -366,6 +368,7 @@ def _main(
             lambda: _managed_temp.create_output_temp("atk-output"),
             after_save=after_save,
             force_stdout=output_as_file is not None,
+            save_when=save_when,
             direct_stdout=_writes_stdout_directly(args),
             discard_directory=_managed_temp.cleanup_managed_temp,
         ):

@@ -224,6 +224,7 @@ def auto_save(
     *,
     after_save: Callable[[pathlib.Path, int], None] | None = None,
     force_stdout: bool = False,
+    save_when: Callable[[str], bool] | None = None,
     direct_stdout: bool = False,
     discard_directory: Callable[[pathlib.Path], None] | None = None,
 ) -> Generator[None]:
@@ -296,6 +297,8 @@ def auto_save(
         else:
             stdout_text = stdout_buffer.getvalue()
             save_stdout, save_stderr = _streams_to_save(0 if stdout_in_full else _utf8_size(stdout_text), stderr_size, limit)
+            if not (save_stdout or stdout_in_full or failed) and save_when is not None:
+                save_stdout = save_when(stdout_text)
             stdout_size = _emit(
                 stdout_text,
                 create_directory,
