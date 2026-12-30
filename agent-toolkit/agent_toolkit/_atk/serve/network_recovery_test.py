@@ -274,7 +274,8 @@ async def test_unknown_helper_diagnostic_reaches_only_server_log(tmp_path, caplo
             return {"ok": True, "entries": [], "data": "e30="} if recovering else {"ok": False, **failure}
 
         state.clients["peer"] = typing.cast(
-            sessions_remote.RemoteSessionClient, types.SimpleNamespace(is_connected=lambda: True, request=request)
+            sessions_remote.RemoteSessionClient,
+            types.SimpleNamespace(is_connected=lambda: True, watching=True, request=request),
         )
     ctx = sessions_models.SessionsContext("local", tmp_path, tmp_path, ("peer",), runner, state)
     app = quart.Quart(__name__)
