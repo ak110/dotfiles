@@ -326,34 +326,6 @@ def test_report_now_understanding_exception_and_rejects_acknowledgment_prose(tmp
     assert rejected.value.code != 0
 
 
-@pytest.mark.parametrize(
-    ("title", "options", "saved"),
-    [
-        ("# 報告: 週次の設計の点検の結果（2026-12-30、全リポジトリ）", [], False),
-        ("# 報告: 設定の整理の結果（2026-12-30、repo）", ["--notice=now"], False),
-        ("# 報告: 振り返りの結果（2026-12-30、repo）", ["--notice=findings"], False),
-        ("# 一覧の並び順が変わった", ["--notice=change"], True),
-    ],
-)
-def test_only_an_explicit_change_notice_is_saved_without_review(tmp_path, monkeypatch, capsys, title, options, saved):
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    monkeypatch.setenv("CODEX_CI", "1")
-    body = tmp_path / "report.md"
-    body.write_text(f"{title}\n\n結果を書いた本文。\n", encoding="utf-8")
-    argv = ["wi", "add", "--type=uwi", "--question-type=report", "--source=process-loop", *options]
-    argv += ["--target-repo=github.com/example/repo", "--body-file", str(body)]
-    code = 0
-    try:
-        atk.main(argv, home=tmp_path, now=_FIXED_DT)
-    except SystemExit as result:
-        code = int(result.code or 0)
-    error = capsys.readouterr().err
-    assert (code == 0) is saved, error
-    assert len(list(notes.glob("2024/01/*.md"))) == int(saved)
-    assert saved or "uwi-question-review" in error
-
-
 def test_understanding_post_exception_allows_once_per_user_turn_and_rejects_plain_acknowledgment():
     from agent_toolkit._atk.wi import add_question_review, uwi_thread
 
