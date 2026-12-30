@@ -727,6 +727,31 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     assert [launch["api"] for launch in agy.launches()] == expected
 
 
+@pytest.mark.parametrize("default", ["claude:opus/medium", "agy:gemini-4-neon/medium"])
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_depleted_credits_are_recorded_as_recovered_only_when_the_default_candidates_start(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, default: str
+) -> None:
+    caplog.set_level("INFO")
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "user", "agy:gemini-4-neon/medium")
+    _use_candidates(monkeypatch, "decision", default)
+    usage_materials.synchronize(usage_control.local_store())
+    agy.deplete_credits()
+    agy.mark("unknown")
+    async with _manager() as manager:
+        if default.startswith("claude"):
+            assert (await manager.start("execute", "作業", str(tmp_path)))["engine"] == "claude"
+        else:
+            with pytest.raises(RuntimeError, match="no available model candidates"):
+                await manager.start("execute", "作業", str(tmp_path))
+    failed = re.findall(r"cli_session_failure session_id=(\S+) .*message=Gemini API: HTTP 402 ", caplog.text)
+    recovered = re.findall(r"agy_credits_recovered session_id=(\S+)", caplog.text)
+    assert len(failed) == 1 and recovered == (failed if default.startswith("claude") else [])
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_model_rejected_after_the_switch_to_subscription_is_recorded_on_subscription(
