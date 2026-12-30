@@ -36,15 +36,26 @@ def _decision(repository: str, base: str, branch: str, head: str) -> tuple[str, 
     return f"kept-branches/{digest}.json", {**key, "head": head}
 
 
-def _save(notes: pathlib.Path, pending: dict[str, dict[str, str]]) -> None:
+def _check_clean(notes: pathlib.Path, relative: str) -> None:
+    if git_command.output(["status", "--porcelain", "--ignored=matching", "--", relative], notes):
+        raise ActionableError(
+            Check.DATA.explain(f"{relative}に未保存の変更がある"),
+            next_action=interrupted_save.edited_next_action(notes, relative),
+        )
+
+
+def _save(work: pathlib.Path, notes: pathlib.Path, pending: dict[str, dict[str, str]]) -> None:
     message = "chore: 公開後に残すブランチと先端を記録する"
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes) as mutation:
         for relative, decision in pending.items():
-            if git_command.output(["status", "--porcelain", "--ignored=matching", "--", relative], notes):
+            _check_clean(notes, relative)
+            ref = "refs/heads/" + decision["branch"]
+            if lane_records.git(work, "ls-remote", "--refs", "origin", ref) != f"{decision['head']}\t{ref}":
                 raise ActionableError(
-                    Check.DATA.explain(f"{relative}に未保存の変更がある"),
-                    next_action=interrupted_save.edited_next_action(notes, relative),
+                    Check.DATA.explain(f"保存前に先端が変わった: {ref}"),
+                    next_action="--keepを外して実行し、今の先端を確かめる",
                 )
+        for relative, decision in pending.items():
             interrupted_save.save(notes, notes / relative, json.dumps(decision, ensure_ascii=False) + "\n", message)
         mutation.commit(message, [])
         if git_sync.push_was_deferred(notes):
@@ -77,6 +88,7 @@ def _temporary(
             relative, expected = _decision(repository, base, branch, head)
             path = notes / relative
             if path.is_file() and json.loads(path.read_text(encoding="utf-8")) == expected:
+                _check_clean(notes, relative)
                 kept.add(branch)
     active: dict[str, str] = {}
     settled: set[str] = set()
@@ -132,7 +144,7 @@ def _temporary(
             relative, content = _decision(repository, base, branch, head)
             pending[relative] = content
         if pending:
-            _save(notes, pending)
+            _save(work, notes, pending)
         kept.update(dict(keep))
     for branch, head in unknown.items():
         if branch not in kept:

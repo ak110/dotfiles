@@ -251,3 +251,37 @@ def test_listing_keeps_fetch_head(site: _Site) -> None:
     fetched.write_text("ほかの担当が取得した結果\n", encoding="utf-8")
     assert site.run()[0] == 0
     assert fetched.read_text(encoding="utf-8") == "ほかの担当が取得した結果\n"
+
+
+def test_keep_rejects_a_local_only_record(site: _Site) -> None:
+    site.push(site.base, "topic")
+    relative, content = lane_published_branches._decision(_REPOSITORY, "main", "topic", site.base)
+    path = site.flow.notes / relative
+    path.parent.mkdir()
+    path.write_text(json.dumps(content), encoding="utf-8")
+    code, _, err = site.run("--keep", f"topic={site.base}")
+    assert code == 1 and "未保存" in err
+    assert path.read_text(encoding="utf-8") == json.dumps(content)
+
+
+def test_keep_preserves_a_newer_decision_after_listing(site: _Site) -> None:
+    site.push(site.base, "topic")
+    git = lane_records.git
+
+    def advance(tree: pathlib.Path, *argv: str) -> str:
+        result = git(tree, *argv)
+        if argv[:2] == ("ls-remote", "--symref"):
+            site.push(site.published, "topic")
+            relative, content = lane_published_branches._decision(_REPOSITORY, "main", "topic", site.published)
+            path = site.flow.notes / relative
+            path.parent.mkdir()
+            path.write_text(json.dumps(content), encoding="utf-8")
+            git_repository.commit_all(site.flow.notes, "別の担当が新しい先端を記録")
+            git_repository.run_git(site.flow.notes, "push", "--quiet")
+        return result
+
+    with site.monkeypatch.context() as patch:
+        patch.setattr(lane_records, "git", advance)
+        code, _, err = site.run("--keep", f"topic={site.base}")
+        assert code == 1 and "先端" in err
+    assert site.run()[:2] == (0, {"retained": {}, "candidates": {}})
