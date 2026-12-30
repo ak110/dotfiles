@@ -676,3 +676,19 @@ def test_failed_user_events_query_shows_error_instead_of_zero_count(
     code, output, error = run_atk(["run-script", "session-review-evidence", "--", str(trace), "--user-events"], capsys)
     assert code == 0, error
     assert output.splitlines()[2:] == ["発話: 0件"]
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_antigravity_preserves_result_when_preview_alone_exceeds_host_limit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], force: bool
+) -> None:
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "conversation")
+    text = "結果" * 2000
+    with output_file.auto_save(
+        lambda: tmp_path, force_stdout=force, after_save=lambda path, _: print(path.read_text(encoding="utf-8"))
+    ):
+        sys.stdout.write(text)
+    captured = capsys.readouterr()
+    assert len(captured.out.encode()) < 10240
+    saved = pathlib.Path(captured.out.splitlines()[0].removeprefix("保存先: "))
+    assert saved.read_text(encoding="utf-8") == text

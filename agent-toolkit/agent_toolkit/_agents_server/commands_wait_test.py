@@ -286,15 +286,14 @@ def test_wait_summary_budget_covers_whole_output(tmp_path: pathlib.Path, excess:
     terminal_line = f"終了行: session_id=session-1 label=なし status=completed agent_message_path={body_path}"
 
     fixed = f"終了: 1件\n{terminal_line}\n本文開始: session_id=session-1\n\n本文終了: session_id=session-1\n"
-    body = "x" * (wait_summary.BODY_BUDGET_BYTES - len(fixed.encode("utf-8")) + excess)
+    body = "x" * (output_file.AUTO_SAVE_THRESHOLD_BYTES - len(fixed.encode("utf-8")) + excess)
     body_path.write_text(body, encoding="utf-8")
 
     output = wait_summary.render([{"session_id": "session-1", "status": "completed", "agent_message_path": str(body_path)}])
 
     assert output.splitlines()[:2] == ["終了: 1件", terminal_line]
     assert (body in output) is shown
-    assert len(output.encode("utf-8")) <= wait_summary.BODY_BUDGET_BYTES
-    assert wait_summary.BODY_BUDGET_BYTES == output_file.AUTO_SAVE_THRESHOLD_BYTES
+    assert len(output.encode("utf-8")) <= output_file.AUTO_SAVE_THRESHOLD_BYTES
 
 
 def test_wait_public_output_reserves_running_rows_within_limit(
@@ -309,15 +308,15 @@ def test_wait_public_output_reserves_running_rows_within_limit(
     ]
     body_path.write_text("", encoding="utf-8")
     fixed_size = len(wait_summary.render(rows).encode("utf-8")) + 1
-    body_path.write_text("x" * (wait_summary.BODY_BUDGET_BYTES - fixed_size), encoding="utf-8")
-    assert len(wait_summary.render(rows).encode("utf-8")) == wait_summary.BODY_BUDGET_BYTES
+    body_path.write_text("x" * (output_file.AUTO_SAVE_THRESHOLD_BYTES - fixed_size), encoding="utf-8")
+    assert len(wait_summary.render(rows).encode("utf-8")) == output_file.AUTO_SAVE_THRESHOLD_BYTES
 
     wait_output.print_rows(rows)
 
     output = capsys.readouterr().out
     assert terminal_line in output.splitlines()
     assert '"session_id":"session-2"' in output
-    assert len(output.encode("utf-8")) <= wait_summary.BODY_BUDGET_BYTES
+    assert len(output.encode("utf-8")) <= output_file.AUTO_SAVE_THRESHOLD_BYTES
 
 
 @pytest.mark.usefixtures("session_environment")
@@ -345,7 +344,7 @@ def test_agents_wait_is_not_resaved_with_stderr(
 
 def test_wait_summary_shows_notice_file_and_bodies_within_limit(tmp_path: pathlib.Path) -> None:
     notices_path = tmp_path / "notices.md"
-    long_body = "通" * wait_summary.BODY_BUDGET_BYTES
+    long_body = "通" * output_file.AUTO_SAVE_THRESHOLD_BYTES
     rows: list[dict[str, Any]] = [
         {
             "session_id": "session-1",
@@ -376,11 +375,11 @@ def test_wait_summary_required_lines_do_not_grow_with_notices(tmp_path: pathlib.
     without_body = len(
         wait_summary.render(rows, notices_reference=f"通知本文ファイル: {tmp_path / 'notices.md'}").encode("utf-8")
     )
-    body_path.write_text("x" * (wait_summary.BODY_BUDGET_BYTES - without_body - 1), encoding="utf-8")
+    body_path.write_text("x" * (output_file.AUTO_SAVE_THRESHOLD_BYTES - without_body - 1), encoding="utf-8")
 
     output = wait_summary.render(rows, notices_reference=f"通知本文ファイル: {tmp_path / 'notices.md'}")
 
-    assert len(output.encode("utf-8")) <= wait_summary.BODY_BUDGET_BYTES
+    assert len(output.encode("utf-8")) <= output_file.AUTO_SAVE_THRESHOLD_BYTES
     assert f"終了行: session_id=session-1 label=なし status=completed agent_message_path={body_path}" in output
     assert output.count("通知本文ファイル: ") == (1 if count else 0)
 
@@ -394,7 +393,7 @@ def test_wait_public_output_when_notice_file_cannot_be_written(
         raise OSError("容量不足")
 
     monkeypatch.setattr(wait_output.BodyFileWriter, "write", fail_write)
-    long_body = "通" * wait_summary.BODY_BUDGET_BYTES
+    long_body = "通" * output_file.AUTO_SAVE_THRESHOLD_BYTES
     rows = [
         {"session_id": "session-1", "status": "completed", "agent_message_path": str(tmp_path / "missing.md")},
         {"session_id": "session-2", "status": "running", "notices": [{"body": long_body}]},
@@ -411,7 +410,7 @@ def test_wait_public_output_when_notice_file_cannot_be_written(
 
 def test_wait_summary_keeps_earlier_bodies_and_skips_oversized_or_unreadable(tmp_path: pathlib.Path) -> None:
     long_body = tmp_path / "long.md"
-    long_body.write_text("長" * wait_summary.BODY_BUDGET_BYTES, encoding="utf-8")
+    long_body.write_text("長" * output_file.AUTO_SAVE_THRESHOLD_BYTES, encoding="utf-8")
     short_body = tmp_path / "short.md"
     short_body.write_text("短い本文\n", encoding="utf-8")
     missing_body = tmp_path / "missing.md"
@@ -484,7 +483,7 @@ def test_wait_frontloads_recovery_without_changing_saved_and_terminal_results(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     body = tmp_path / "body.md"
-    body.write_text("長い本文" * wait_summary.BODY_BUDGET_BYTES, encoding="utf-8")
+    body.write_text("長い本文" * output_file.AUTO_SAVE_THRESHOLD_BYTES, encoding="utf-8")
     rows: list[dict[str, Any]] = [
         {
             "session_id": session_id,
@@ -600,7 +599,7 @@ def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     body = tmp_path / "body.md"
-    body.write_text("長い本文" * wait_summary.BODY_BUDGET_BYTES, encoding="utf-8")
+    body.write_text("長い本文" * output_file.AUTO_SAVE_THRESHOLD_BYTES, encoding="utf-8")
     rows: list[dict[str, Any]] = []
     for index in range(17):
         session_id = f"lane-{index:02d}-id"

@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import (
     turn_state,
     wait_summary,
 )
+from agent_toolkit._atk import output_file
 from agent_toolkit._common import agents_db, codex_usage_limit
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
@@ -105,7 +106,7 @@ async def test_long_result_is_saved_for_the_successor(tmp_path: pathlib.Path, mo
     add_child("a2-child", "a2-parent", status="completed", label="調査", received=True)
     session = state.SessionState("parent-session", str(tmp_path), engine="codex")
     resume_waits.begin_auto_resume_wait(session, {"status": "completed", "agent_message": "待機中: a2-child", "error": None})
-    body = "長い調査結果" * (wait_summary.BODY_BUDGET_BYTES // 6)
+    body = "長い調査結果" * (output_file.AUTO_SAVE_THRESHOLD_BYTES // 6)
     with agents_db.connect() as connection:
         agents_db.add_result(
             connection, "a2-child", 2, {"status": "completed", "turn_seq": 2, "finalized_at": "t2", "agent_message": body}
