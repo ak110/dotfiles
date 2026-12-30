@@ -347,9 +347,7 @@ def _decide_gh_commands(command: str, cwd: str, *, powershell: bool = False) -> 
         return Decision()
     if "watch" in command and gh_content.frequent_run_watch(command, cwd, powershell=powershell):
         return Decision(
-            block=_block_notice(
-                FREQUENT_RUN_WATCH, check=Check.OWNER, details=gh_content.post_not_executed(command, powershell=powershell)
-            ),
+            block=_block_notice(FREQUENT_RUN_WATCH, details=gh_content.post_not_executed(command, powershell=powershell)),
             shell_context_in_block=True,
         )
     refusal, notice = gh_content.check_posts(command, cwd, powershell=powershell)

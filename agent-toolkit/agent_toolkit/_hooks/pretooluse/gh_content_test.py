@@ -440,3 +440,4 @@ def test_watch_interval(tool: str, command: str, blocked: bool, capsys: pytest.C
     if blocked:
         reason = output["permissionDecisionReason"]
         assert "atk run-script wait-ci" in reason and "--interval" in reason
+        assert "迂回" in reason and "対象を変える" not in reason

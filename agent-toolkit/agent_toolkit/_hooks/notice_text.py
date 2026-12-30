@@ -154,8 +154,8 @@ CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。",
 )
 FREQUENT_RUN_WATCH = NoticeText(
-    "`gh run watch`の照会間隔が短いと、GitHubのAPI利用枠を使い切り、ほかのリポジトリの操作も止まります。",
-    "CIは`atk run-script wait-ci`で待ってください。単一の実行を追う時は`gh run watch`に`--interval 15`以上を指定してください。",
+    "`gh run watch`の照会間隔が短いと、GitHubの共有API枠が尽きてほかのリポジトリの操作も止まります。迂回しないでください。",
+    "CIは`atk run-script wait-ci`で待ってください。単一の実行を監視する時は`gh run watch`に`--interval 15`以上を指定してください。",
 )
 PRIVATE_TERMS_UNAVAILABLE = NoticeText(
     "非公開の語の一覧が空か読めないため、投稿内容を照合していません。",
