@@ -119,7 +119,7 @@ def _build_managed_settings(*, hostname: str | None = None, is_user_scope: bool)
 
 
 def _apply(managed: dict, settings_path: Path, *, legacy_keys: tuple[str, ...] = ()) -> bool | None:
-    _, data = common.read_settings(settings_path)
+    source, data = common.read_settings(settings_path)
     original = copy.deepcopy(data)
 
     for key in legacy_keys:
@@ -132,11 +132,11 @@ def _apply(managed: dict, settings_path: Path, *, legacy_keys: tuple[str, ...] =
             data[key] = value
 
     short = log_format.home_short(settings_path)
-    if data == original:
+    if common.json_values_equal(data, original):
         logger.info(log_format.format_status(short, "変更なし"))
         return False
     settings_path.parent.mkdir(parents=True, exist_ok=True)
-    if not common.write_settings_hybrid(settings_path, original, data, tag=short):
+    if not common.write_settings_hybrid(settings_path, original, data, source=source, preserve_bom=True, tag=short):
         return None
     logger.info(log_format.format_status(short, "更新しました"))
     return True

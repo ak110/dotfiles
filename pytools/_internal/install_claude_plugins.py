@@ -122,7 +122,7 @@ def _install_plugins(
         if _needs_newer_cli(plugins, target_versions):
             cli_problem = setup_claude_cli.install_latest()
             plugins = _list_installed()
-        changed, failed_installs = _sync_plugins(target_versions, deprecated_names, plugins, expected)
+        changed, failed_commands = _sync_plugins(target_versions, deprecated_names, plugins, expected)
         if changed:
             plugins = _list_installed()
         enabled_map = claude_plugin_settings.read_enabled_plugins()
@@ -130,22 +130,25 @@ def _install_plugins(
         recommendations = compute_recommended_commands(plugins, enabled_map)
     finally:
         claude_plugin_settings.restore_disabled_plugins(disabled_ids)
-    _verify_target_plugins(plugins, target_versions, failed_installs, expected, cli_problem)
+    _verify_target_plugins(plugins, target_versions, failed_commands, expected, cli_problem)
     return external_changed or changed or disabled_count > 0, recommendations, disable_failed_count
 
 
 def _sync_plugins(
     target_versions: dict[str, str], deprecated_names: set[str], plugins: list[object], expected: dict[str, bool]
-) -> tuple[bool, list[str]]:
+) -> tuple[bool, set[str]]:
     """`directory`型のマーケットプレイスでは、Claude Codeは配布元のフォルダーから直接読み込む。
     `source`の切り替えだけで次の会話から新しいバージョンになるため、導入済みのプラグインには何もしない。
     `claude plugin update`は、読まれない写しを作る（2.1.358で観測）。 pyfltr: allow-comment(外部制約)
     """
     changed = False
-    for name in deprecated_names:
-        changed = _uninstall_deprecated(name, plugins) or changed
+    failed: set[str] = set()
     installed = _installed_versions(plugins)
-    failed: list[str] = []
+    for name in sorted(deprecated_names.intersection(installed)):
+        if _uninstall_deprecated(name):
+            changed = True
+        else:
+            failed.add(name)
     for name in target_versions:
         if name in installed:
             logger.info(log_format.format_status(name, f"導入済み ({installed[name] or '不明'})"))
@@ -153,7 +156,7 @@ def _sync_plugins(
             expected.setdefault(name, True)
             changed = True
         else:
-            failed.append(name)
+            failed.add(name)
     return changed, failed
 
 
@@ -332,18 +335,12 @@ def _read_target_info(dotfiles_root: Path) -> tuple[dict[str, str], set[str]]:
     return targets, deprecated
 
 
-def _is_installed(name: str, plugins: list[object]) -> bool:
-    return any(isinstance(item, dict) and _name_from_entry(cast("dict[str, object]", item)) == name for item in plugins)
-
-
-def _uninstall_deprecated(name: str, plugins: list[object]) -> bool:
+def _uninstall_deprecated(name: str) -> bool:
     """`claude plugin uninstall`は導入先の実体を削除せず孤立として残し、永続データ領域（`plugins/data/<id>/`）を削除する
     （Claude Code 2.1.303の隔離環境での観測）。
     稼働中のセッションのフック・MCPが使い続けるデータ領域を削除しないよう、`--keep-data`で残す。
     pyfltr: allow-comment(外部制約)
     """
-    if not _is_installed(name, plugins):
-        return False
     result = claude_common.run_claude(
         ["plugin", "uninstall", f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user", "--keep-data"]
     )
@@ -354,7 +351,7 @@ def _uninstall_deprecated(name: str, plugins: list[object]) -> bool:
         log_format.format_status(
             name,
             f"アンインストールに失敗: {common.format_cli_error(result)}。"
-            f"`claude plugin uninstall {name}@{claude_common.MARKETPLACE_NAME} --scope=user --keep-data`を実行する",
+            f"手動で再試行する場合は `claude plugin uninstall {name}@{claude_common.MARKETPLACE_NAME} --scope=user --keep-data`",
         ),
         extra=log_format.SHOW,
     )
@@ -368,7 +365,7 @@ def _install_plugin(name: str) -> bool:
         logger.warning(
             log_format.format_status(
                 name,
-                f"インストールに失敗: {common.format_cli_error(result)}。`claude {' '.join(command)}`を実行する",
+                f"インストールに失敗: {common.format_cli_error(result)}。手動で再試行する場合は `claude {' '.join(command)}`",
             ),
             extra=log_format.SHOW,
         )
@@ -380,7 +377,7 @@ def _install_plugin(name: str) -> bool:
 def _verify_target_plugins(
     plugins: list[object],
     target_versions: dict[str, str],
-    failed_installs: list[str],
+    failed_commands: set[str],
     expected_enabled: dict[str, bool],
     cli_problem: setup_claude_cli.Problem | None,
 ) -> None:
@@ -392,10 +389,11 @@ def _verify_target_plugins(
     setting_mismatches: list[str] = []
     for name, target in sorted(target_versions.items()):
         if name not in installed:
-            missing.append(name)
+            if name not in failed_commands:
+                missing.append(name)
         elif target and installed[name] != target:
             mismatched.append(f"{name} (今: {installed[name] or '不明'}、期待: {target})")
-        elif name not in failed_installs:
+        elif name not in failed_commands:
             plugin_id = f"{name}@{claude_common.MARKETPLACE_NAME}"
 
             if name in expected_enabled or plugin_id in enabled:
@@ -403,15 +401,15 @@ def _verify_target_plugins(
                 if enabled.get(plugin_id) is not expected:
                     setting_mismatches.append(f"{plugin_id} (期待値: {str(expected).lower()})")
     failures: list[str] = []
-    next_action = "表示された原因を解消して`update-dotfiles`を再実行する"
+    next_action = post_apply_outcome.CHECK_UPDATE_LOG
     if old_cli:
         problem = cli_problem or setup_claude_cli.Problem(
             "`claude update`の後も古いまま", "`claude install latest`を実行してから`update-dotfiles`を再実行する"
         )
         failures.append(f"Claude Codeが古いため、プラグインの更新を確かめられない（{problem.reason}）")
         next_action = problem.next_action
-    if failed_installs:
-        failures.append(f"CLI失敗: {', '.join(f'{name} (install)' for name in failed_installs)}")
+    if failed_commands:
+        failures.append(f"CLIエラー {len(failed_commands)} 件")
     if missing:
         failures.append(f"未インストール: {', '.join(missing)}")
     if mismatched and not old_cli:

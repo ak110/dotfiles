@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import threading
 import types
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
@@ -35,6 +36,7 @@ from agent_toolkit._atk.serve import (
 )
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
@@ -478,10 +480,17 @@ async def _browser_fixture(
     if os.name != "posix":
         pytest.skip("ブラウザー試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
+    monkeypatch.setattr(config_access, "run_posix", _offline_ssh)
     fixed_responses.empty_refresh(monkeypatch)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     async with browser_evidence.recorded(request, shared_serve_browser, browser_evidence_root, monkeypatch) as browser:
         yield browser
+
+
+def _offline_ssh(
+    host: str, operation: str, payload: dict[str, Any] | None = None, *, timeout: int | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.CompletedProcess(["ssh", "--", host, operation], 255, b"", b"")
 
 
 @contextlib.asynccontextmanager

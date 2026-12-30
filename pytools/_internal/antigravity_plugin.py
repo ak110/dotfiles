@@ -20,6 +20,7 @@ from pytools._internal import (
 
 PLUGIN_DIRECTORY = "agent-toolkit-agy"
 PLUGIN_NAMES = plugin_registrations.PLUGIN_NAMES
+type _Files = dict[Path, tuple[bytes, int]]
 
 # Antigravityはスキル本文を24,000バイトまでしか読み込まない。
 # 超えるSKILL.mdは本文を`references/`へ分ける。
@@ -105,47 +106,69 @@ def _split_skills(result: dict[Path, tuple[bytes, int]], target: Path) -> None:
         result[full_path] = (body.encode("utf-8"), 0o644)
 
 
-def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[bytes, int]]:
+def release_outputs(root: Path, files: _Files) -> _Files:
+    return {
+        Path(plugin_directory(name)) / relative: item
+        for name in PLUGIN_NAMES
+        for relative, item in outputs(root, name, files=files).items()
+    }
+
+
+def outputs(root: Path, plugin_name: str = "agent-toolkit", *, files: _Files | None = None) -> _Files:
     source = root / plugin_name
-    target = (root / plugin_directory(plugin_name)).resolve()
-    summary = {key: plugin_manifest.required_text(source, key) for key in ("name", "version", "description")}
-    result: dict[Path, tuple[bytes, int]] = {}
+    target = root.resolve() / plugin_directory(plugin_name)
+
+    def read(relative: Path) -> bytes:
+        return (source / relative).read_bytes() if files is None else files[plugin_name / relative][0]
+
+    manifest_path = Path(".claude-plugin/plugin.json")
+    manifest = plugin_manifest.read(source) if files is None else json.loads(read(manifest_path))
+    summary = {}
+    for key in ("name", "version", "description"):
+        if not (value := plugin_manifest.text(manifest, key)):
+            raise plugin_manifest.PluginManifestError(f"プラグインマニフェストの{key}がありません: {source / manifest_path}")
+        summary[key] = value
     directories = _SOURCE_DIRECTORIES if plugin_name == "agent-toolkit" else ("skills",)
-    for directory in directories:
-        for path in sorted((source / directory).rglob("*")):
-            relative = path.relative_to(source)
-            if (
-                not path.is_file()
-                or common.RUNTIME_CACHE_DIRECTORIES.intersection(relative.parts)
-                or not published_distribution.is_distributed(relative)
-            ):
-                continue
-            data = path.read_bytes()
-            if path.suffix == ".md":
-                data = data.decode("utf-8").replace("\r\n", "\n").replace("${CLAUDE_PLUGIN_ROOT}", str(target)).encode("utf-8")
-            result[relative] = (data, stat.S_IMODE(path.stat().st_mode))
+    if files is None:
+        paths = [
+            path.relative_to(source) for directory in directories for path in (source / directory).rglob("*") if path.is_file()
+        ]
+    else:
+        paths = [
+            path.relative_to(plugin_name) for path in files if path.parts[0] == plugin_name and path.parts[1] in directories
+        ]
+    result: _Files = {}
+    for relative in sorted(paths):
+        if common.RUNTIME_CACHE_DIRECTORIES.intersection(relative.parts) or not published_distribution.is_distributed(relative):
+            continue
+        data = read(relative)
+        if relative.suffix == ".md":
+            data = data.decode("utf-8").replace("\r\n", "\n").replace("${CLAUDE_PLUGIN_ROOT}", str(target)).encode("utf-8")
+        mode = stat.S_IMODE((source / relative).stat().st_mode) if files is None else files[plugin_name / relative][1]
+        result[relative] = (data, mode)
     for name in ("README.md", "LICENSE"):
-        result[Path(name)] = ((source / name).read_bytes(), 0o644)
+        result[Path(name)] = (read(Path(name)), 0o644)
     _split_skills(result, target)
     result[Path("plugin.json")] = (_json(summary), 0o644)
-    manifest = json.loads((source / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
     manifest.pop("types", None)
-    result[Path(".claude-plugin/plugin.json")] = (_json(manifest), 0o644)
+    result[manifest_path] = (_json(manifest), 0o644)
     if plugin_name == "agent-basics":
         result[PROJECTION_MANIFEST] = projection_manifest(target.name, result)
         return result
     codex_hooks = Path("hooks/hooks.codex.json")
-    result[codex_hooks] = ((source / codex_hooks).read_bytes(), 0o644)
-    for role in sorted((source / ROLE_DOCUMENT_DIRECTORY).glob("*.subagent.md"), key=lambda path: path.name):
+    result[codex_hooks] = (read(codex_hooks), 0o644)
+    for role in paths:
+        if role.parent != Path(ROLE_DOCUMENT_DIRECTORY) or not role.name.endswith(".subagent.md"):
+            continue
         name = role.name.removesuffix(".subagent.md")
         definition = (
             f"---\nname: {name}\ndescription: agent-toolkitの{name}担当を実行する\n{_AGENT_CAPABILITIES}---\n\n"
-            f"最初に`{target / role.relative_to(source)}`を全文読み、担当の入力契約と手順に従う。\n"
+            f"最初に`{target / role}`を全文読み、担当の入力契約と手順に従う。\n"
             "必要な入力を委譲元から受け取ってから担当作業を実行する。\n"
         )
         result[Path("agents") / f"{name}.md"] = (definition.encode("utf-8"), 0o644)
     handlers = {}
-    mcp = json.loads((source / ".mcp.json").read_text(encoding="utf-8"))
+    mcp = json.loads(read(Path(".mcp.json")))
     servers = {"agents_server": mcp["mcpServers"]["agents_server"]}
     native = str(setup_atk_launcher.BINARY.install_path)
     for event in EVENTS:
@@ -240,10 +263,6 @@ def run(plugins: tuple[str, ...] = PLUGIN_NAMES) -> post_apply_outcome.PostApply
 
 
 def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Path) -> post_apply_outcome.PostApplyOutcome:
-    changed = False
-    for plugin_name in plugins:
-        if sync(root, plugin_name):
-            changed = True
     source, value = common.read_settings(registry)
     original = copy.deepcopy(value)
     if not isinstance(value.get("entries", []), list):
@@ -266,17 +285,20 @@ def _install(checkout: Path, root: Path, plugins: tuple[str, ...], registry: Pat
         None,
     )
     names = set(selected) | (set(previous["include_only"]) if previous is not None else set())
+    for name in names:
+        if not (root / name / "plugin.json").is_file():
+            raise FileNotFoundError(f"Antigravityプラグインの配布物が未完成です: {root / name}")
     entry = plugin_registrations.antigravity_entry(
         root, [plugin_directory(name) for name in PLUGIN_NAMES if plugin_directory(name) in names]
     )
     local_plugin_release.record_registration_target(root, registry)
-    if previous != entry:
+    changed = previous != entry
+    if changed:
         if previous is None:
             entries.append(entry)
         else:
             entries[entries.index(previous)] = entry
         if not common.write_settings_hybrid(registry, original, value, tag="Antigravity plugins", source=source):
             raise OSError(f"Antigravityプラグイン登録の書き込みに失敗: {registry}")
-        changed = True
     notices = (post_apply_outcome.PostApplyNotice(message=UPDATED_NOTICE, warning=False),) if changed else ()
     return post_apply_outcome.PostApplyOutcome(changed=changed, notices=notices)

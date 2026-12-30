@@ -3,6 +3,7 @@
 """
 
 import logging
+import os
 import re
 import shutil
 from pathlib import Path
@@ -49,9 +50,9 @@ class _PnpmConfigError(Exception):
 
 def _update_npmrc(path: Path) -> bool:
     short = log_format.home_short(path)
-    source = common.read_settings_text(path)
+    source = common.read_settings_text(path, newline="")
     existed = source is not None
-    content = source or ""
+    content = common.normalized_settings_text(source)
     # npmはBOMを先頭のキーの一部として読むため、残さない。 pyfltr: allow-comment(外部制約)
     new_content = _LEGACY_NPMRC_PATTERN.sub("", content.removeprefix("\ufeff"))
     if _NPM_PATTERN.search(new_content):
@@ -62,7 +63,7 @@ def _update_npmrc(path: Path) -> bool:
     if new_content == content:
         logger.info(log_format.format_status(short, f"{_NPM_LINE} は既に設定済み"))
         return False
-    if not common.write_settings_text(path, new_content, tag=short):
+    if not common.write_settings_text(path, new_content.replace("\n", os.linesep), source=source, tag=short):
         raise OSError(f"{short} の書き込みに失敗")
     if existed:
         logger.info(log_format.format_status(short, f"{_NPM_LINE} を設定しました"))

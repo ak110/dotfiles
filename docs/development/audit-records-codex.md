@@ -37,8 +37,5 @@ WI原本の2026年10月22日の観測（Codex CLI 0.163.0）では、起動直�
 3. 上限は、`codex`の実体から`empty polls`を検索して読む。
 4. 追送は、`~/.local/state/agent-toolkit/agents-runner/state.db`の`messages`を、`conversations`の`conv_id`（記録のファイル名の末尾のID）で会話へ対応付け、2つの時刻の間に`created_at`があるものを数える。
 
-## agent-toolkit/skills/host-codex/SKILL.md：agents_serverの二層待機：2026年11月15日
-
-2026年11月15日、Codex CLI 0.169.0で、外側の`functions.exec`のpragma・`functions.wait`・空入力の`write_stdin`が180,000msを受理し、先に終わったコマンドは指定時間を待たずに回収できた。
-同じ待機を直接行う方法と`shell`の担当に任せる方法を190秒の検体で比べ、担当に任せる方が安いとは確かめられなかった。
-再検証は、有限の190秒・210秒のコマンドを1回ずつ起動し、同じ識別子で終了まで回収する。
+2026年11月15日にCodex CLI 0.169.0で190秒の処理を直接待つ方法と`shell`の担当に任せる方法を比べた時は、任せる方が安いとは確かめられなかった。
+再検証では両方の方法で同じ処理の終了まで待ち、委譲を含む費用を比べる。
