@@ -260,7 +260,6 @@ def _notify_integrated(report: str, continued: typing.Sequence[str], notify: typ
     body = (
         f"取り込み完了\n報告: {report}\n"
         f"途中の取り込みである。{'、'.join(continued)}の残りを同じ担当が同じレーンで続けるため、このレーンは回収しない。"
-        "公開は、担当の終了を待たずに始める。"
     )
     try:
         notify(body)
