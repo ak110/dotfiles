@@ -11,8 +11,10 @@ from pytools import post_apply
 from pytools._internal import (
     claude_common,
     claude_marketplace,
+    codex_hook_trust,
     common,
     install_claude_plugins,
+    install_codex_plugins,
     release_binary,
     setup_atk_serve,
     setup_claude_cli,
@@ -179,3 +181,23 @@ def test_in_process_cleanup_warning(monkeypatch: pytest.MonkeyPatch, capsys: pyt
         post_apply.main(runner=post_apply.run)
     assert exit_info.value.code == 0
     assert capsys.readouterr().err.count(_summary("不要ツールとキャッシュの削除")) == 1
+
+
+@pytest.mark.parametrize("other_warning", [False, True])
+def test_manual_hook_check_needs_no_update_retry(monkeypatch, capsys, other_warning):
+    def unavailable(*_args, **_kwargs):
+        raise FileNotFoundError("missing-codex")
+
+    def check():
+        assert install_codex_plugins._hooks_list() is None
+        if other_warning:
+            logging.getLogger(__name__).warning("別の警告")
+        return PostApplyOutcome(notices=(codex_hook_trust.UNKNOWN_TRUST_NOTICE,))
+
+    monkeypatch.setattr(subprocess, "Popen", unavailable)
+    with pytest.raises(SystemExit) as result:
+        post_apply.main(runner=lambda: post_apply.run(steps=[("Codex", check)]))
+    assert result.value.code == 0
+    screen = capsys.readouterr().err
+    assert screen.count("/hooks") == 1
+    assert screen.count(_summary("Codex")) == int(other_warning)

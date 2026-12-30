@@ -702,7 +702,10 @@ _step_log_state = threading.local()
 
 
 def _step_warned() -> bool:
-    return any(record.levelno >= logging.WARNING for record in getattr(_step_log_state, "records", ()))
+    return any(
+        record.levelno >= logging.WARNING and not getattr(record, "post_apply_manual_action", False)
+        for record in getattr(_step_log_state, "records", ())
+    )
 
 
 class _StepLogFilter(logging.Filter):

@@ -117,7 +117,11 @@ def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[st
         ):
             listing = codex_hook_trust.query_hooks(process, timeout=_TIMEOUT, known=known, pins=pins, registration=registration)
     except (OSError, codex_hook_trust.HookQueryError) as error:
-        logger.warning("codex app-server --stdio: フックの信頼状態の確認に失敗: %s", error, extra=log_format.LOG_ONLY)
+        logger.warning(
+            "codex app-server --stdio: フックの信頼状態の確認に失敗: %s",
+            error,
+            extra={**log_format.LOG_ONLY, "post_apply_manual_action": True},
+        )
         return None
     except process_tree.ReclaimError as error:
         if listing is None or not error.only_waits_in_kernel():
