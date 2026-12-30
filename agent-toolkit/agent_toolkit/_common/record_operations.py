@@ -94,6 +94,14 @@ def tool_results(entry: Mapping[str, typing.Any]) -> list[ToolResult]:
     return results if result is None else [*results, result]
 
 
+def virtual_output(entry: Mapping[str, typing.Any]) -> str:
+    if entry.get("isVirtual") is not True:
+        return ""
+    result = entry.get("toolUseResult")
+    value = result.get("stdout") if isinstance(result, dict) else result
+    return value if isinstance(value, str) else ""
+
+
 def completed_item(event: object) -> Entry | None:
     if not isinstance(event, dict) or event.get("type") != _COMPLETED:
         return None
