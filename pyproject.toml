@@ -125,7 +125,7 @@ head-check = ["uv", "run", "--no-project", "python", "scripts/review_ready.py"]
 # この設定があると、developへ取り込むのはマージキュー担当だけになる。設計は docs/development/design-release.md「マージキュー」。
 # verificationの末尾には、候補の完全OIDが付く。
 verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py"]
-# atk lane submitがブランチを渡す前は、上の代わりにこれを動かす。変更に関わらないジョブを、候補のCIから省く。
+# atk lane submitがブランチを渡す前は、上の代わりにこれを動かす。マージキューが結果を使えない見込みの時は、変更に関わらないジョブを候補のCIから省く。
 lane-verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--lane"]
 # atk lane submitが、何も変える前に（--check-onlyでも）、同じ前提のうち短い時間で決まる分だけを確かめる。
 precheck = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--precheck"]

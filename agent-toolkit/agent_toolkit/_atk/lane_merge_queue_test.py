@@ -656,6 +656,7 @@ def test_other_waits_still_hold_a_branch_with_an_inside_dependency(queue: _Queue
         _edit_elsewhere(queue.flow, lower, lambda data, body: data.update(cooldown_until="2099-01-01T00:00:00+09:00") or body)
     else:
         _depend(queue, lower, upper)
+    assert lane_merge_queue.unfinished_branches("github.com/test/repo", "main") == sorted([branch, *ready])
     listed = queue.listed()
     assert [item["branch"] for item in listed["waiting"]] == [branch]
     assert [item["branch"] for item in listed["entries"]] == ready

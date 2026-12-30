@@ -64,6 +64,42 @@ def test_only_lanes_that_do_not_touch_a_platform_skip_its_jobs(
     assert calls == ["local base", prefix, "--integration base"]
 
 
+@pytest.mark.parametrize(
+    ("queued", "develop", "started", "prefix"),
+    [
+        ([], "base", None, "ci-candidate/"),
+        (["handoff/a"], "base", None, "ci-lane/"),
+        ([], "ほかの変更が入った後", None, "ci-lane/"),
+        ([], "base", "ci-lane/", "ci-lane/"),
+        (["handoff/a"], "base", "ci-candidate/", "ci-candidate/"),
+        (None, "base", None, "ci-lane/"),
+    ],
+)
+def test_lane_runs_every_job_only_when_the_queue_can_reuse_them(
+    calls: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    queued: list[str] | None,
+    develop: str,
+    started: str | None,
+    prefix: str,
+) -> None:
+    outputs = {"HEAD": "head", "origin/develop": develop, "merge-base": "base", "diff": "a.py\0"}
+    monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[1] if argv[0] == "rev-parse" else argv[0]])
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, asked="ci-candidate/": asked == started)
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+
+    def branches(repository: str, base_branch: str) -> list[str]:
+        assert (repository, base_branch) == ("github.com/example/dotfiles", "develop")
+        if queued is None:
+            raise ValueError("読めないWI")
+        return queued
+
+    monkeypatch.setattr(verify.lane_merge_queue, "unfinished_branches", branches)
+    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **kw: calls.append(kw["prefix"]) or 0)
+    assert verify.main(["head", "--lane"]) == verify.PASSED
+    assert calls == ["local base", prefix, "--integration base"]
+
+
 @pytest.mark.parametrize("name", ["設定.ps1", ".github/設定.yaml"])
 def test_non_ascii_name_needs_ci(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     origin = tmp_path / "origin.git"
