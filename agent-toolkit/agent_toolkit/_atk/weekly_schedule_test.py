@@ -443,13 +443,9 @@ def test_research_failure_is_reported_once_after_consecutive_failures(weekly, mo
     assert "run_skill_report: true" in reports[0]["messages"][0]
     message = reports[0]["messages"][0]
     assert "## " not in message, "報告の本文は枠の見出しを持たない"
-    summary = message.split("\n\n")[2]
-    assert "週次の予定で`atk run-skill`が起動した外部情報の調査" in summary
-    assert "この回は完了していません" in summary
-    assert "1日1回だけ同じ回を再実行" in summary
-    assert "手動での確認は任意" in summary
+    assert "1日1回、自動で再実行" in message
+    assert "最新回を手動で実行する場合: `atk run-skill --args research review-session`" in message
     assert reports[0]["question_type"] == "report"
-    assert "この通知に返信" in summary
     assert weekly_schedule.read_record("research")["failures"] == 3
     weekly["save"] = True
     weekly["code"] = 0

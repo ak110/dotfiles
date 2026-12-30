@@ -296,13 +296,10 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
                 messages=[
                     "---\nrun_skill_report: true\n---\n\n"
                     f"# 報告: {definition.title}（{record['slot']}）が{failures}回続けて失敗した\n\n"
-                    f"{datetime.date.today().strftime('%Y-%m-%d')}の週次の予定で`atk run-skill`が起動した{definition.title}"
-                    f"（{run_skill_batch_failures.plugin_repository().rsplit('/', 1)[-1]}）が失敗し、この回は完了していません。"
-                    "以後は1日1回だけ同じ回を再実行します。手動での確認は任意です。"
-                    "修正の指示はこの通知に返信してください。\n\n"
-                    f"最後の失敗は段階 `{stage}`、終了コードは{code}です。同じ回の失敗は1回だけ報告します。"
-                    "起票元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。"
-                    f"手動での確認には `atk run-skill --args {definition.mode} review-session` を使えます。\n"
+                    "同じ回を1日1回、自動で再実行します。\n\n"
+                    f"最後に失敗した段階は `{stage}`、終了コードは{code}です。"
+                    "実行元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。\n\n"
+                    f"最新回を手動で実行する場合: `atk run-skill --args {definition.mode} review-session`\n"
                 ],
                 target_repo=run_skill_batch_failures.plugin_repository(),
                 source="run-skill",
