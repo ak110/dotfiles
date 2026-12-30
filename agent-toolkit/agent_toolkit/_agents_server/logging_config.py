@@ -19,7 +19,6 @@ from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common import storage_locations
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.log_files import LogFileHandler
@@ -132,6 +131,11 @@ def instance_path(instance_id: str, state_root: pathlib.Path | None = None) -> p
     return instance_directory(state_root) / f"{instance_id}.jsonl"
 
 
+def new_instance_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    return instance_path(f"{stamp}-{os.getpid()}-{secrets.token_hex(4)}", state_root)
+
+
 def end_server_instance() -> None:
     global _CURRENT_INSTANCE
     _CURRENT_INSTANCE = None
@@ -201,12 +205,11 @@ def start_server_instance(
 ) -> ServerInstance:
     global _CURRENT_INSTANCE
     env = os.environ if environment is None else environment
-    stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
-    instance_id = f"{stamp}-{os.getpid()}-{secrets.token_hex(4)}"
-    instance = ServerInstance(instance_id, instance_path(instance_id, state_root))
+    launch_record = env.get(LAUNCH_RECORD_ENV)
+    path = pathlib.Path(launch_record) if launch_record else new_instance_path(state_root)
+    instance = ServerInstance(path.stem, path)
     _CURRENT_INSTANCE = instance
     working_directory = pathlib.Path.cwd() if cwd is None else cwd
-    launch_record = env.get(LAUNCH_RECORD_ENV)
     append_instance_event(
         instance.path,
         writer="server",
@@ -218,8 +221,6 @@ def start_server_instance(
         launcher=bool(launch_record),
         parent_connection_log=parent_connection_log(env, working_directory),
     )
-    if launch_record:
-        _write_launch_record(pathlib.Path(launch_record), instance)
     return instance
 
 
@@ -232,31 +233,6 @@ def _process_create_time() -> float | None:
         return psutil.Process(os.getpid()).create_time()
     except psutil.Error:
         return None
-
-
-def _write_launch_record(path: pathlib.Path, instance: ServerInstance) -> None:
-    payload = json.dumps({"server_instance": instance.instance_id, "diagnostics_path": str(instance.path)}) + "\n"
-    try:
-        atomic_write(path, payload)
-    except OSError as exc:
-        logging.getLogger("agent-toolkit.agents-server").warning(
-            _warning_text(
-                "ランチャーへ診断の所在を渡せませんでした: path=%s error=%s",
-                "ランチャーが終了状態を診断へ追記できず、この起動単位の終了診断はサーバー自身の記録だけになる",
-                "合流ファイルのあるディレクトリ（一時領域）の書込権限と空き容量を確認してください。",
-            ),
-            path,
-            exc,
-        )
-
-
-def read_launch_record(path: pathlib.Path) -> pathlib.Path | None:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
-        return None
-    value = payload.get("diagnostics_path") if isinstance(payload, dict) else None
-    return pathlib.Path(value) if isinstance(value, str) and pathlib.Path(value).is_absolute() else None
 
 
 def claude_cache_root(environment: Mapping[str, str], *, os_name: str | None = None) -> pathlib.Path | None:

@@ -35,6 +35,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_process import (
     _check_bash_self_matching_pgrep,
     _check_bash_waits_on_newest_output,
 )
+lazy from agent_toolkit._hooks.pretooluse.shell_checks_scan import _check_bash_whole_scan
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
     _GIT_GREP_VALUED_OPTIONS,
     _check_bash_option_after_terminator,
@@ -50,6 +51,7 @@ __all__ = [
     "_check_bash_process_kill_by_pattern",
     "_check_bash_self_matching_pgrep",
     "_check_bash_waits_on_newest_output",
+    "_check_bash_whole_scan",
     "_git_commit_warning",
     "_git_commit_messages",
     "_warn_container_root_bind_mount",

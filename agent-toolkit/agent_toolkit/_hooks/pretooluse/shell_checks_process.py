@@ -15,14 +15,13 @@ lazy from agent_toolkit._common.bash_invocations import (
     is_upstream,
 )
 lazy from agent_toolkit._common.bash_tokens import BASH_REDIRECTION, STATIC_UNKNOWN, BashToken, bash_tokens
-lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._hooks.notice_text import (
     ERREXIT_IGNORED,
     NEWEST_OUTPUT_IS_OWN,
     PROCESS_OWNER_NOT_CONFIRMED,
     PROCESS_SEARCH_MATCHES_SELF,
 )
-lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _first_for_actor, _llm_notice
 
 _KILL_NAMES = frozenset({"pkill", "killall"})
 _USAGE_ARGUMENTS = frozenset({("--help",), ("-h",), ("--version",), ("-V",)})
@@ -97,7 +96,6 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
     return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER) if _kills_by_pattern(command) else None
 
 
-_ERREXIT_STATE = "errexit_guided_actors"
 _CLOSING_WORDS = frozenset({"do", "done", "then", "elif", "else", "fi", "esac"})
 
 
@@ -153,12 +151,9 @@ def _check_bash_ignored_errexit(command: str, session_id: str, actor: str) -> st
             return None
     except ValueError:
         return None
-
-    def claim(state: dict) -> dict | None:
-        actors = state.get(_ERREXIT_STATE, [])
-        return None if actor in actors else {**state, _ERREXIT_STATE: [*actors, actor]}
-
-    return _block_notice(ERREXIT_IGNORED, check=Check.MISTAKE) if update_state(session_id, claim) else None
+    if not _first_for_actor(session_id, "errexit_guided_actors", actor):
+        return None
+    return _block_notice(ERREXIT_IGNORED, check=Check.MISTAKE)
 
 
 _PGREP_VALUE_OPTIONS = frozenset(
