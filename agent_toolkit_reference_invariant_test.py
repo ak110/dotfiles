@@ -213,10 +213,9 @@ def test_entry_work_names_resolve_only_outside_documents(tmp_path: pathlib.Path)
     ]
 
 
-@pytest.mark.parametrize("name", ["test_durations.json", "test_file_seconds.json", "test_long_seconds.json"])
-def test_duration_node_ids_are_not_current_skill_invocations(tmp_path: pathlib.Path, name: str) -> None:
+def test_duration_node_ids_are_not_current_skill_invocations(tmp_path: pathlib.Path) -> None:
     reference = f"{_PLUGIN_PREFIX}:fixture-only"
-    record = pathlib.Path("agent-toolkit/agent_toolkit/_testing") / name
+    record = pathlib.Path("agent-toolkit/agent_toolkit/_testing/test_durations.json")
     (tmp_path / record).parent.mkdir(parents=True)
     (tmp_path / record).write_text(json.dumps({f"example_test.py::test_legacy[{reference}]": 1.0}), encoding="utf-8")
     current = pathlib.Path("current.md")
@@ -279,11 +278,7 @@ _ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7]")
 def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list[tuple[str, pathlib.Path]]:
     references: list[tuple[str, pathlib.Path]] = []
     for relative in sources:
-        if relative.parent == pathlib.Path("agent-toolkit/agent_toolkit/_testing") and relative.name in {
-            "test_durations.json",
-            "test_file_seconds.json",
-            "test_long_seconds.json",
-        }:
+        if relative == pathlib.Path("agent-toolkit/agent_toolkit/_testing/test_durations.json"):
             continue
         content = (root / relative).read_text(encoding="utf-8")
         if _is_test_code(relative):
