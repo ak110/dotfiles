@@ -30,6 +30,7 @@ def _read_static_text(filename: str) -> str:
 HTML = (
     _read_static_text("index.html")
     .removesuffix("\n")
+    .replace("__APP_NAV__", _read_static_text("app_nav.html").removesuffix("\n"))
     .replace("__ICON_SPRITE__", _read_static_text("icons.svg").removesuffix("\n"))
 )
 

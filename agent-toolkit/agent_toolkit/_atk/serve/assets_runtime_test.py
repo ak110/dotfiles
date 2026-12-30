@@ -2,6 +2,7 @@ import asyncio
 import io
 import logging
 import pathlib
+import re
 import threading
 
 import pytest
@@ -21,6 +22,8 @@ async def test_navigation_serves_all_screens(tmp_path: pathlib.Path) -> None:
     for path, screen in (
         ("/", "wi"),
         ("/plans", "plans"),
+        ("/wi-processing-lists", "plans"),
+        ("/process-loop", "process-loop"),
         ("/agents", "agents"),
         ("/sessions", "sessions"),
         ("/settings", "settings"),
@@ -34,6 +37,11 @@ async def test_navigation_serves_all_screens(tmp_path: pathlib.Path) -> None:
         assert html.count('<symbol id="icon-copy"') == 1
         assert 'href="#icon-search"' in html
         assert "__ICON_SPRITE__" not in html
+        navigation = re.findall(r'<nav class="app-nav".*?</nav>', html, re.DOTALL)
+        assert len(navigation) == 7
+        assert len(set(navigation)) == 1
+        assert navigation[0].count("<a ") == 7
+        assert "__APP_NAV__" not in html
 
 
 @pytest.mark.asyncio
