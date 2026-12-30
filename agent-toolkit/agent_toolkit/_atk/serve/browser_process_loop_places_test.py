@@ -122,7 +122,6 @@ async def test_switching_places_shows_prepared_content_without_waiting(
                 await expect(notice).to_be_visible(visible=not recover)
                 if directory_name := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                     await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-recovered-{recover}.png")
-                await page.unroute_all(behavior="wait")
 
         await round_trip(recover=False)
         failing = False

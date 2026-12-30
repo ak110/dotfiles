@@ -87,23 +87,36 @@ async def _hold_route(
 ) -> AsyncGenerator[_RouteEvents]:
     started, release = asyncio.Event(), asyncio.Event()
 
+    active: set[playwright.async_api.Route] = set()
+    drained = asyncio.Event()
+
     async def hold(route: playwright.async_api.Route) -> None:
-        if (method is None or route.request.method == method) and not (first_only and started.is_set()):
-            started.set()
-            await release.wait()
-        if fallback:
-            await route.fallback()
-        else:
-            await route.continue_()
+        active.add(route)
+        try:
+            if (method is None or route.request.method == method) and not (first_only and started.is_set()):
+                started.set()
+                await release.wait()
+            if fallback:
+                await route.fallback()
+            else:
+                await route.continue_()
+        finally:
+            active.remove(route)
+            if not active:
+                drained.set()
 
     async with contextlib.AsyncExitStack() as stack:
         try:
             for url in (pattern, *others):
-                await page.route(url, hold, times=1 if first_only and method is None else None)
                 stack.push_async_callback(page.unroute, url, hold)
+                await page.route(url, hold, times=1 if first_only and method is None else None)
             yield started, release
         finally:
             release.set()
+            # 通過より先に最後のルートを外すと、Playwrightが要求を処理済みにする。 pyfltr: allow-comment(外部制約)
+            while active:
+                drained.clear()
+                await drained.wait()
 
 
 @contextlib.asynccontextmanager

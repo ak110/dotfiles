@@ -255,17 +255,8 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
     screen_harness: _ScreenHarness,
 ) -> None:
     harness = screen_harness
-    sessions_release = asyncio.Event()
-    sessions_handled = asyncio.Event()
     sync_requested = asyncio.Event()
     plans_requested = asyncio.Event()
-
-    async def delay_sessions(route: playwright.async_api.Route) -> None:
-        try:
-            await sessions_release.wait()
-            await route.continue_()
-        finally:
-            sessions_handled.set()
 
     def record_requests(request: playwright.async_api.Request) -> None:
         if request.url.endswith("/api/sync"):
@@ -274,16 +265,13 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
             plans_requested.set()
 
     harness.page.on("request", record_requests)
-    await harness.page.route("**/api/sessions/list", delay_sessions)
-    try:
+    async with _hold_route(harness.page, "**/api/sessions/list") as (started, release):
         await harness.page.goto(harness.base_url + "/sessions")
         await playwright.async_api.expect(harness.page.locator("#screen-sessions")).to_be_visible()
         await plans_requested.wait()
         assert not sync_requested.is_set()
-    finally:
-        sessions_release.set()
-        await sessions_handled.wait()
-        await harness.page.unroute("**/api/sessions/list", delay_sessions)
+        release.set()
+        await started.wait()
 
 
 @pytest.mark.cpu_limit(
