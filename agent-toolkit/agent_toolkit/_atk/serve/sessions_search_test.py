@@ -6,6 +6,7 @@ import typing
 
 import pytest
 
+from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import sessions, sessions_models
 from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper
 
@@ -186,3 +187,52 @@ async def test_search_skips_a_host_whose_list_could_not_be_read(
     assert not found
     assert unavailable == ([] if retryable else ["peer"])
     assert retry == ({"peer": [path] if retrying else None} if retryable else {})
+
+
+def test_search_skips_unrelated_lines_without_changing_matches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    parsed: list[bytes] = []
+    parse_records = session_record_format.parse_records
+
+    def counted(raw: bytes) -> typing.Any:
+        parsed.append(raw)
+        return parse_records(raw)
+
+    monkeypatch.setattr(session_record_format, "parse_records", counted)
+    path = tmp_path / "record.jsonl"
+
+    def search(engine: str, row: dict[str, typing.Any], query: str, *, escaped: bool) -> bool:
+        unrelated = json.dumps({"type": "user", "message": {"content": "unrelated かな"}}, ensure_ascii=False) + "\n"
+        path.write_text(unrelated * 50 + json.dumps(row, ensure_ascii=escaped) + "\n", encoding="utf-8")
+        parsed.clear()
+        return sessions_models.record_matches(path, engine, query.casefold(), deadline=float("inf"))
+
+    text = 'Straße \u212aelvin 検索の語\n次の行 "引用" C:\\temp/Path é'
+    call = {"command": "Grep", "limit": 1e3, "nested": ["検索の語", None]}
+    claude_call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": call}]}}
+    queued = {
+        "type": "queued_command",
+        "origin": {"kind": "human"},
+        "prompt": [{"type": "text", "text": t} for t in ("前半", "後半")],
+    }
+    cases = (
+        (
+            "claude",
+            {"type": "user", "message": {"content": text}},
+            ("STRASSE", "kelvin", "検索の語", "の語\n次", '"引用"', "\\temp/p", "É"),
+        ),
+        ("claude", claude_call, ("bash", '"input": {', "grep", "1000.0", "検索の語", '[\n      "検索', "null")),
+        ("claude", {"type": "attachment", "attachment": queued}, ("前半後半",)),
+        ("codex", {"type": "response_item", "payload": {"type": "function_call", "name": "x", "arguments": "{}"}}, ("input",)),
+        (
+            "codex",
+            {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "exit_code": 1}}},
+            ("commandexecution", "is_error", "true"),
+        ),
+    )
+    for engine, row, queries in cases:
+        for query in queries:
+            for escaped in (False, True):
+                assert search(engine, row, query, escaped=escaped), (query, escaped)
+    for query in ("無い語", "absent", "É無"):
+        assert not search("claude", {"type": "user", "message": {"content": text}}, query, escaped=False)
+        assert not parsed

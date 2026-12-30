@@ -13,7 +13,7 @@ import filelock
 import quart
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
-from agent_toolkit._atk.serve import assets
+from agent_toolkit._atk.serve import assets, read_thread
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
@@ -281,6 +281,11 @@ def no_store(body: str | bytes, content_type: str, *, status: int = 200) -> quar
     return quart.Response(body, status=status, content_type=content_type, headers={"Cache-Control": "no-store"})
 
 
+@functools.lru_cache(maxsize=4096)
+def _assistant_html(text: str) -> str:
+    return _wi_operations.MARKDOWN.render(text)
+
+
 def with_assistant_html(detail: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """`sessions.py`の表示モデルは`agents_server`のログ出力も使うため、HTMLはこの応答にだけ加える。
     対象をアシスタントの発言に限るのは、他の種別がツールの入出力や挿入本文など記号をそのまま読む本文だからである。
@@ -290,7 +295,7 @@ def with_assistant_html(detail: dict[str, typing.Any]) -> dict[str, typing.Any]:
     for event in detail.get("events", []):
         text = event.get("text") if isinstance(event, dict) else None
         if isinstance(event, dict) and event.get("kind") in {"assistant", "user_report"} and isinstance(text, str) and text:
-            event = {**event, "html": _wi_operations.MARKDOWN.render(text)}
+            event = {**event, "html": _assistant_html(text)}
         events.append(event)
     return {**detail, "events": events}
 
@@ -518,11 +523,12 @@ def register_session_routes(
         host, engine, path = session_target()
         try:
             detail = await serve_sessions.session_detail(context, engine, host, path)
+            detail = await read_thread.run(with_assistant_html, detail)
         except serve_sessions.SessionNotFoundError as error:
             raise FileNotFoundError(str(error)) from error
         except Exception as error:  # noqa: BLE001  # 失敗を読取エラーの応答へ変換する
             return read_error_response(error)
-        return json_no_store(with_assistant_html(detail))
+        return json_no_store(detail)
 
     @app.get("/api/sessions/cost")
     async def sessions_cost() -> quart.Response:
