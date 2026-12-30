@@ -12,9 +12,10 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import peer_sessions, service_state
+from agent_toolkit._agents_server import peer_sessions, service_state, session_listing
 from agent_toolkit._atk import lane_records
-from agent_toolkit._common import agents_db
+from agent_toolkit._atk.loop import lane_review_rounds
+from agent_toolkit._common import agents_db, state_paths
 from agent_toolkit._testing import work_entries, work_probe
 
 _TREE = pathlib.Path(__file__).resolve().parents[1]
@@ -54,7 +55,7 @@ def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathl
         )
 
 
-def _add_reviewed_lanes(*lanes: str) -> None:
+def _add_reviewed_lanes(*lanes: str, cwd: str = "/work") -> None:
     head = "a" * 40
     returned = f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: 0\n再レビュー: 不要"
     row = {"status": "completed", "turn_seq": 1}
@@ -62,14 +63,21 @@ def _add_reviewed_lanes(*lanes: str) -> None:
 
     def saved(name: str, role: str, field: str) -> Mapping[str, Any]:
         resume = peer_sessions.SessionResumeState(
-            name, "/work", None, None, "claude", task_role=role, prompt=f"実行せよ。\n入力:\n{field}\n"
+            name,
+            cwd,
+            None,
+            None,
+            "claude",
+            created_at="2026-12-01T00:00:00Z",
+            task_role=role,
+            prompt=f"実行せよ。\n入力:\n{field}\n",
         )
         return codec.encode(dataclasses.replace(resume, turn_seq=1, status="completed", final_responses=((1, returned),)))
 
     with agents_db.connect() as connection:
 
         def adopt(name: str, launcher: str, resume: Mapping[str, Any]) -> str:
-            columns = {"owner_root": "root", "owner_writer": "writer", "cwd": "/work", "plugin_root": ""}
+            columns = {"owner_root": "root", "owner_writer": "writer", "cwd": cwd, "plugin_root": ""}
             return agents_db.adopt(connection, name, caller={}, resume=resume, row=row, launcher=launcher, **columns)
 
         for lane in lanes:
@@ -77,7 +85,8 @@ def _add_reviewed_lanes(*lanes: str) -> None:
                 saved(f"{lane}-{part}", "exec.subagent.md", f"レーン識別子: {lane}") for part in ("first", "next")
             )
             agent = adopt(f"{lane}-first", "root", first)
-            agents_db.insert_message(connection, agent, "replace", {"previous": {"resume": first, "row": row}})
+            message = agents_db.insert_message(connection, agent, "replace", {"previous": {"resume": first, "row": row}})
+            agents_db.consume(connection, [message])
             agents_db.update(connection, agent, conv_id=f"{lane}-next", resume=following)
             for part in ("first", "next"):
                 name = f"{lane}-{part}-review"
@@ -308,3 +317,71 @@ def test_archived_dependency_needs_no_history(tmp_path: pathlib.Path) -> None:
     assert readiness.calculate_readiness(tmp_path, None, snapshot=snapshot).ready == (active.name,)
     assert [entry.path for entry in EntryIndex(tmp_path).scan(WI_STATES)[0]] == [active]
     assert add_drafts.registered_filename(tmp_path, "old") == name
+
+
+@pytest.mark.parametrize("entry", ["reviewed_heads", "agents_list"])
+def test_past_agents_do_not_add_queries(tmp_path: pathlib.Path, entry: str) -> None:
+    _add_reviewed_lanes("lane-current", cwd=str(tmp_path))
+    with agents_db.connect() as connection:
+        agent = agents_db.adopt(
+            connection,
+            "unread",
+            caller={},
+            resume={},
+            row={"status": "completed", "turn_seq": 1},
+            launcher="root",
+            owner_root="root",
+            owner_writer="writer",
+            cwd="/work",
+            plugin_root="",
+        )
+        agents_db.insert_message(connection, agent, "result", {"status": "completed"}, turn_seq=1)
+    series = {}
+    past = 0
+    for size in (5, 30):
+        _add_reviewed_lanes(*(f"lane-past-{index}" for index in range(past, size)))
+        past = size
+        with work_probe.counting_queries() as counts:
+            if entry == "reviewed_heads":
+                assert (
+                    lane_review_rounds.reviewed_heads(state_paths.state_dir(), "lane-current", tmp_path, None) == ["a" * 40] * 2
+                )
+            else:
+                groups = session_listing.list_groups(human=False, root_session_id="root", include_terminated=False)
+                assert [(root, row["session_id"]) for root, rows in groups for row in rows] == [("root", agent)]
+        assert counts["sql_rows"] > 0
+        series[size] = counts
+    verdict = work_probe.judge_constant(series)
+    assert verdict.ok, verdict.detail
+
+
+def test_review_selection_preserves_other_parents_and_previous_conversations(tmp_path: pathlib.Path) -> None:
+    _add_reviewed_lanes("lane-other", cwd=str(tmp_path / "sub"))
+    with agents_db.connect() as connection:
+        source = connection.execute("SELECT resume,row FROM agents WHERE conv_id='lane-other-next-review'").fetchone()
+        codec = service_state._StateCodec()
+        original = codec.decode(json.loads(source["resume"]))
+        assert isinstance(original, peer_sessions.SessionResumeState)
+        row = json.loads(source["row"])
+        for name, launcher in (("orphan", None), ("replaced", "outside")):
+            resume = codec.encode(
+                dataclasses.replace(original, session_id=name, cwd="/outside" if launcher is None else str(tmp_path))
+            )
+            ident = agents_db.adopt(
+                connection,
+                name,
+                caller={},
+                resume=resume,
+                row=row,
+                launcher=launcher,
+                owner_root="root",
+                owner_writer="writer",
+                cwd="/outside",
+                plugin_root="",
+            )
+            agents_db.insert_message(connection, ident, "replace", {"previous": {"resume": resume, "row": row}})
+            resume = codec.encode(
+                dataclasses.replace(original, session_id=name + "-next", cwd="/outside", task_role="exec.subagent.md")
+            )
+            agents_db.update(connection, ident, conv_id=name + "-next", resume=resume)
+    assert lane_review_rounds.reviewed_heads(state_paths.state_dir(), "other-name", tmp_path, None) == ["a" * 40] * 4

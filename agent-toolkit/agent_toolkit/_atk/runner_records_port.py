@@ -7,10 +7,14 @@ from typing import Any
 
 
 def launch_records(
-    state_root: pathlib.Path, *, lanes: set[str] | None = None, legacy: set[str] | None = None
+    state_root: pathlib.Path,
+    *,
+    lanes: set[str] | None = None,
+    legacy: set[str] | None = None,
+    worktree: pathlib.Path | None = None,
 ) -> dict[str, dict[str, Any]]:
     return importlib.import_module("agent_toolkit._agents_server.peer_sessions").launch_records(
-        state_root, lanes=lanes, legacy=legacy
+        state_root, lanes=lanes, legacy=legacy, worktree=worktree
     )
 
 

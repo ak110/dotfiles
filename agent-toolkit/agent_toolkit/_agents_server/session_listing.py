@@ -153,7 +153,8 @@ def list_groups(
         groups = [(root_id, load_sessions(root_id, agent_rows=agent_rows.get(root_id, ()))) for root_id in root_ids]
     else:
         root_ids = [root_session_id] if root_session_id else []
-        groups = [(root_id, load_sessions(root_id)) for root_id in root_ids]
+        agent_rows = agents_db.rows_by_owner(unsettled=not include_terminated, owner_root=root_session_id) if root_ids else {}
+        groups = [(root_id, load_sessions(root_id, agent_rows=agent_rows.get(root_id, ()))) for root_id in root_ids]
     groups = _with_running_registry_sessions(groups, root_session_id=root_session_id, logical_owner=logical_owner, human=human)
     if not human and logical_owner is not None:
         groups = _list_logical_children(logical_owner, root_session_id, groups)
