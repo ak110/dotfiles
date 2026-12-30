@@ -597,10 +597,9 @@ def main(
         notices = _pytools_install_notices() + [notice for result in results for notice in result.notices]
         warned = list(dict.fromkeys(result.name for result in results if result.ok and result.warned))
         if warned:
+            action = "原因を解消する" if failed else "原因を解消し、`update-dotfiles`を再実行する"
             notices.append(
-                post_apply_outcome.PostApplyNotice(
-                    f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある原因を解消し、`update-dotfiles`を再実行する"
-                )
+                post_apply_outcome.PostApplyNotice(f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある{action}")
             )
         if postponed := [result.postponed for result in results if result.postponed is not None]:
             notices.append(

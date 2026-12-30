@@ -58,10 +58,11 @@ def test_warning_steps_in_order_once(fail: bool, sync_report_path: Path, capsys:
     assert exit_info.value.code == int(fail)
     report = json.loads(sync_report_path.read_text(encoding="utf-8"))["post_apply"]
     assert (report["updated"], report["skipped"], report["failed"]) == (1, 2 - int(fail), int(fail))
-    expected = _summary("更新工程、保留工程")
+    expected = f"{_PREFIX}更新工程、保留工程。各工程の警告にある原因を解消する" if fail else _summary("更新工程、保留工程")
     assert report["notices"] == [expected]
     lines = capsys.readouterr().err.splitlines()
     assert lines[-1].endswith(expected)
+    assert sum("再実行" in line for line in lines) == 1
     assert sum(_PREFIX in line for line in lines) == 1
 
 
