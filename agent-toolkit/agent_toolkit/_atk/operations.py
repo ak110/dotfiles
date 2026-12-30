@@ -39,6 +39,8 @@ _EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exi
 _UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
 _LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
+_CREDITS_FAILURE = re.compile(r"cli_session_failure session_id=(\S+) .*message=Gemini API: HTTP 402 ")
+_CREDITS_RECOVERED = re.compile(r"agy_credits_recovered session_id=(\S+)")
 _REPEATED_WARNINGS = 3
 _VARIABLE = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{8,}(?:-[0-9a-f]{4,})*|\d{8}T\d+|\d+)(?![0-9A-Za-z])")
 
@@ -148,8 +150,14 @@ def _local(path: Path, previous: _Cursor, cursor: _LogPosition) -> list[tuple[fl
                 if file_times.maybe_written_after(rotated.stat(), previous["at"]):
                     events.extend(_read_log(rotated, previous, {}))
         events.extend(_read_log(path, previous, cursor))
-        return events
+        return _without_recovered_credits(events)
     return _update_events(path, previous)
+
+
+def _without_recovered_credits(events: list[tuple[float, int, str]]) -> list[tuple[float, int, str]]:
+    """失敗を記録する時点では、ほかの接続で始め直せるかが決まっていない。 pyfltr: allow-comment(判断の理由)"""
+    recovered = {match[1] for _, _, text in events if (match := _CREDITS_RECOVERED.search(text))}
+    return [event for event in events if not ((match := _CREDITS_FAILURE.search(event[2])) and match[1] in recovered)]
 
 
 def _read_log(path: Path, previous: _Cursor, cursor: _LogPosition) -> list[tuple[float, int, str]]:

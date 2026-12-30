@@ -524,8 +524,10 @@ def build_parser(config: argparse.ArgumentParser) -> None:
             parser.add_argument("--wallet-rpc", action="store_true", help=argparse.SUPPRESS)
         if name == "snapshot":
             parser.add_argument("--read-only", action="store_true", help="設定を変更または保存せずに読み取る。")
-            parser.add_argument("--observe-model-catalog", action="store_true", help="実行系が返すモデル候補を取得する。")
-            parser.add_argument("--observe-usage", action="store_true", help="読み取り専用で利用枠の観測も更新する。")
+            parser.add_argument(
+                "--observe-model-catalog", action="store_true", help="実行系が返すモデル候補を取得する（`--read-only`が必須）。"
+            )
+            parser.add_argument("--observe-usage", action="store_true", help="利用枠の観測も更新する（`--read-only`が必須）。")
     for name in ("add", "remove"):
         array = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk config {name}"])
         array.add_argument("key", metavar="KEY", help="JSON配列型の設定キー。")

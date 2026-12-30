@@ -73,7 +73,7 @@ def build_parser(sub: Any) -> None:
         **help_text.HELP["atk config usage"],
     )
     usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
-    usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
+    usage.add_argument("--refresh", action="store_true", help="Claude・Codex・agy（Antigravity）の利用枠を更新してから表示する")
     usage.add_argument(
         "--allocation",
         "--work-revision",

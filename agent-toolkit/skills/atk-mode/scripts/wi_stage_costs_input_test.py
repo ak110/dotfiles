@@ -249,3 +249,13 @@ def test_period_preserves_old_samples_and_checks_late_and_untimed_responses(tmp_
     for stamp in ("2026-12-18T18:00:00Z", None):
         path.write_text(old + json.dumps(dict(row, timestamp=stamp)) + "\n" + old, encoding="utf-8")
         assert historical_records(path, runtime, since, lane=False) is None
+
+
+@pytest.mark.parametrize("options", [["--remote", "costs.json"], ["--exclude", "host", "停止中"]])
+def test_period_places_require_the_table_as_the_help_says(tmp_path, capsys, options):
+    assert main(["period", "--state-dir", str(tmp_path), "--since", _SINCE, "--until", _UNTIL, *options]) == 2
+    assert "--table" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="0"):
+        main(["period", "--help"])
+    described = capsys.readouterr().out.rpartition(f"  {options[0]} ")[2].partition("\n  --")[0]
+    assert "table" in described and "必須" in described

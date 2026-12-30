@@ -27,8 +27,8 @@ WRITE_USE_POLICY = (
 
 HANDOFF_MODEL_INPUTS = (
     "前任の役割設定内の候補列と記録済みのユーザー指定は、変更しない限り引き継ぐ。"
-    "工程が不明な自由本文の直接指定から続ける場合などは、工程名か設定内の候補を`step`へ書く。"
-    "新たなユーザー指定には`model_override=user_instruction`を添える。" + WRITE_USE_POLICY
+    "工程が不明な自由本文の直接指定から続ける場合などは、工程名か設定内の候補を`--step`へ書く。"
+    "新たなユーザー指定には`--model-override=user_instruction`を添える。" + WRITE_USE_POLICY
 )
 
 

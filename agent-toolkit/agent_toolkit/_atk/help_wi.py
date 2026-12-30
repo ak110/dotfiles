@@ -406,7 +406,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "エージェントがAWIを置き換える時は、投入か前回の置き換えの後に届いた追記が原稿に無ければ、保存せずにその追記を示す。\n"
             "追記: AWIでは、足す要件を「## 追記: <主題>」、試行の経緯を「## 経緯: <主題>」で始める（経緯は添付に移る）。"
             "UWIのやりとりには追記できない（ユーザーへの返事は`atk wi reply`で投稿する）。\n"
-            "前提: 非対話の編集ではFILENAMEと--body-fileを指定する（省くと$EDITORで開く）。\n"
+            "前提: 非対話の編集ではFILENAMEと、--body-fileか待ちの指定（--cooldown-until・--recheck・--wait-release）を渡す（どちらも省くと$EDITORで開く）。\n"
             "復元・後始末: 編集前の内容はprivate-notesのGit履歴に残る。"
             f"{_ATTACHMENT_REFERENCE_HELP}"
             "そのWIに保存済みの添付も参照できる。"
