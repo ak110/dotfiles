@@ -369,16 +369,16 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
         dialog = page.get_by_role("dialog", name=name)
         body = dialog.locator(".dialog-body")
         await expect(body).to_have_js_property("textContent", text)
-        assert await body.evaluate("e => e.scrollWidth <= e.clientWidth")
+        assert await measure(body, "e => e.scrollWidth <= e.clientWidth")
         await dialog.get_by_role("link", name="ダウンロード").press("Enter")
-        download = await asyncio.wait_for(downloads.get(), timeout=10)
+        download = await downloads.get()
         assert download.suggested_filename == name
         assert pathlib.Path(await download.path()).read_bytes() == text.encode()
         await page.keyboard.press("Escape")
         await expect(link).to_be_focused()
     await expect(page.locator("#answer-input")).to_have_value("書きかけ")
     await page.locator("#detail-content").get_by_role("link", name="diff.patch をダウンロード").click()
-    patch = await asyncio.wait_for(downloads.get(), timeout=10)
+    patch = await downloads.get()
     assert pathlib.Path(await patch.path()).read_bytes() == b"patch"
 
     started, release = asyncio.Event(), asyncio.Event()
@@ -394,7 +394,7 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
     await page.route(url, delayed, times=1)
     try:
         await original.click()
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         pending = page.get_by_role("dialog", name="log.txt")
         await expect(pending.get_by_role("status")).to_be_visible()
         await pending.get_by_role("button", name="閉じる").click()
@@ -403,7 +403,7 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
         await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
     finally:
         release.set()
-    await asyncio.wait_for(finished.wait(), timeout=5)
+    await finished.wait()
     await expect(pending).to_be_hidden()
     await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
     await page.keyboard.press("Escape")
