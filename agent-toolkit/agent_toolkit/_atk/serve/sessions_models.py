@@ -355,8 +355,8 @@ class RemoteList:
     overdue: bool = False
     changed: bool = False
     appended: bool = False
-    late: HostSessions | None = None
-    late_until: float = -math.inf
+    connected_read: bool = False
+    received_at: float = -math.inf
 
 
 @dataclasses.dataclass(slots=True)
