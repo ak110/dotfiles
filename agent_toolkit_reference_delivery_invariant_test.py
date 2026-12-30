@@ -6,6 +6,19 @@ import re
 from _test_helpers import _PLUGIN_PREFIX, _tracked_source_paths
 
 
+def test_ui_review_startup_points_to_project_browser_and_user_guides() -> None:
+    root = pathlib.Path(__file__).resolve().parent
+    instructions = (root / "AGENTS.md").read_text(encoding="utf-8")
+    guides = {
+        ".claude/skills/develop-dotfiles/references/browser.md",
+        "docs/development/concepts-user-entrypoints.md",
+    }
+    rows = [line.split("|") for line in instructions.splitlines() if line.startswith("|")]
+    assert any("`ui-ux-review`" in row[1] and guides <= set(re.findall(r"`([^`]+)`", row[2])) for row in rows)
+    for guide in guides:
+        assert (root / guide).is_file()
+
+
 def _plugin_documents(root: pathlib.Path) -> list[pathlib.Path]:
     return [
         root / path

@@ -28,6 +28,7 @@ from agent_toolkit._testing.serve_browser_transport import (
     lose_answers,
     routed_responses,
     server_started_long_ago,
+    wait_for_resend,
     wait_out_resends,
 )
 from agent_toolkit._testing.serve_browser_wi_support import (
@@ -629,7 +630,9 @@ async def _verify_detail_save_response_lost(
     alert = detail.locator("#detail-alert")
     result = page.locator("#detail-announcement" if operation == "answer" else "#operation-notice-message")
     done = "回答しました" if operation == "answer" else "保存しました"
-    if not resent:
+    if resent:
+        await wait_for_resend(sent)
+    else:
         await playwright.async_api.expect(detail.locator("#detail-status")).to_have_attribute("data-tone", "warning")
     if recovery == "watch-after":
         await _wait_for_asked_answer(harness, result, done)
