@@ -513,6 +513,9 @@ class State:
     audit_places: dict[str, str] = dataclasses.field(default_factory=dict)
     audit_deferred_to: str | None = None
     audit_retry_at: float = 0
+    audit_remote_next_at: float | None = None
+    audit_running_hosts: list[str] = dataclasses.field(default_factory=list)
+    audit_rechecking: list[str] = dataclasses.field(default_factory=list)
     audit_attempt: int = 0
     audit_started_at: float | None = None
     audit_succeeded_at: float | None = None
