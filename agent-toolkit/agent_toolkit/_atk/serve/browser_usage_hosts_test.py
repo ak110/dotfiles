@@ -1,7 +1,5 @@
 import hashlib
 import itertools
-import os
-import pathlib
 import re
 import subprocess
 import time
@@ -14,16 +12,9 @@ from agent_toolkit._atk.serve import usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import fixed_responses
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    assert_screen_layout,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, assert_screen_layout
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -108,9 +99,8 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
     monkeypatch.setattr(config_access, "remote_snapshot", remote_snapshot)
     page = screen_harness.page
     expect = playwright.async_api.expect
-    destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
     for width in (1280, 360):
-        await page.set_viewport_size({"width": width, "height": 3200 if destination else 900})
+        await page.set_viewport_size({"width": width, "height": 900})
         await screen_harness.prepare_values()
         await page.goto(screen_harness.base_url + "/usage")
         headings = page.locator("#usage-content .metric-section h3")
@@ -145,11 +135,6 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(content).not_to_contain_text(re.compile("プラン(?!ごとの値)"))
         await expect(content).not_to_contain_text("週次リセット権")
         assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
-        if destination:
-            await page.screenshot(path=pathlib.Path(destination) / f"usage-hosts-{width}.png")
-            await page.get_by_role("region", name="従量課金", exact=True).screenshot(
-                path=pathlib.Path(destination) / f"usage-hosts-{width}-payg.png"
-            )
 
 
 @pytest.mark.parametrize("latest", ["local", "remote", "remote-failed"])
@@ -204,11 +189,6 @@ def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed_responses.current_display(monkeypatch, include_settings=True)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ())
-
-
-async def _shot(page: playwright.async_api.Page, name: str) -> None:
-    if destination := os.environ.get("ATK_USAGE_SCREENSHOTS"):
-        await page.screenshot(path=pathlib.Path(destination) / f"{name}.png")
 
 
 @routed_responses
@@ -277,7 +257,6 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
                     links: [...toolbar.querySelectorAll("a")].map(box)};
                 }""",
             )
-            await _shot(page, f"usage-toolbar-{width}")
             assert abs(boxes["refresh"]["right"] - boxes["toolbar"]["right"]) <= 1
             if width >= 1024:
                 assert all(abs(link["top"] - boxes["links"][0]["top"]) <= 1 for link in boxes["links"])
@@ -372,7 +351,6 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
     section = page.locator('section[aria-labelledby="usage-claude"]')
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
     await expect(row).to_have_count(1)
-    await _shot(page, f"usage-five-hour-{newer}")
     if newer == "none":
         await expect(row.locator(".metric-percent")).to_have_text("不明")
         await expect(row.get_by_role("progressbar")).to_have_count(0)

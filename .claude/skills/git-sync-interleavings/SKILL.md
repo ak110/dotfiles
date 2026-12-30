@@ -2,7 +2,7 @@
 name: git-sync-interleavings
 user-invocable: false
 description: >
-  private-notesのGit同期（排他、取得、送信、コミット、分岐の合成）、WIの適用直前の照合と保存順序、退避と再開、添付、旧形式の移行、連番の決定、伝言の配送を変える時と、
+  private-notesのGit同期（排他、取得、送信、コミット、分岐の合成）、WIの適用直前の照合と保存順序、完了したWIのGitの履歴への移動と、履歴からの再開、添付、旧形式の移行、連番の決定、伝言の配送を変える時と、
   対象ファイルの変更を検査せずに取り込んだ後に、並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
   `scripts/interleaving_checks.py select`か`レビュー前チェック`の出力が`git-sync`を示した時も起動する。
 ---
@@ -69,7 +69,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
     ロックを最初に取った時の復旧、ファイルの書き込み前と`git add`前の控えの作成は、同じクローンの排他区間に含める。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
-  - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
+  - `wi/archive_merge.py`の`merge_month`（完了したWIのGitの履歴への移動か、履歴からの再開と重なった、WIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（履歴へ移したWIの再開）。
   - `wi/entry_merge.py`の`merge`（両側で変わったWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
   - `sync_record.py`の`fetched`・`sent`・`failed`（同期の記録。裏の失敗が前景の成功を上書きしない順序は`sync_record_test.py`が固定した停止位置で確かめる）。
   - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の取り込み、確定したOIDの送信。
@@ -146,10 +146,10 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 - 反例の各行は、主体と、その主体が実行したGitのコマンドである。
   起こらない手順がある時に見直す試験の枠組みは、`_git_op`の分類、`atk_update`の流れ、前提である。
-- 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のインデックスで月単位のコミットを作り、通常のプッシュで先着を優先する。
+- 完了したWIをGitの履歴へ移す処理は`wi/archive_writer.py`で共有済みの先端から別のインデックスで月単位のコミットを作り、通常のプッシュで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
-  退避と再開の重なりは上のシナリオで列挙する。
-  返信・追記・削除・再退避と重なる形、退避のプッシュの前後の割り込み、途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は、対象の関数の試験が確かめる。
+  履歴への移動と再開の重なりは上のシナリオで列挙する。
+  返信・追記・削除・再び移す処理と重なる形、履歴へ移すコミットをプッシュする前後の割り込み、途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は、対象の関数の試験が確かめる。
 - 一括操作の取得・適用直前の受信、排他、候補が変わっていないことの確認は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。

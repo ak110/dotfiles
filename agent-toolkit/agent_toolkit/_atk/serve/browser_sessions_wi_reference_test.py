@@ -6,17 +6,10 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._testing import wi_entry_files
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
-    _isolate_screen_server,
-    assert_screen_layout,
-)
+from agent_toolkit._testing.serve_browser_support import assert_screen_layout
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]

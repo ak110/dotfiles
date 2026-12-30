@@ -8,21 +8,10 @@ import pytest
 
 from agent_toolkit._atk import config_usage
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
-from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.wi import attachments, uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
-    _BrowserHarness,
-    _hold_route,
-    _wait_connected,
-    expect_saved,
-)
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _hold_route, _wait_connected, expect_saved
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -82,7 +71,7 @@ def _thread(path: pathlib.Path, *posts: uwi_thread.Post) -> None:
 
 @pytest.mark.cpu_limit(2.0, reason="新規追加の書きかけと添付を、再読み込みと登録の前後で実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_creation_comes_back_after_reload_until_it_is_added(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     prompts = _prompts(page)
@@ -516,7 +505,7 @@ async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _Browser
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_attachment_kept_after_adding_does_not_revive_the_draft(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")

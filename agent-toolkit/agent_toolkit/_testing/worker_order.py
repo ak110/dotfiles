@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-_RECORD = pathlib.Path(__file__).with_name("test_long_seconds.json")
+_RECORD = pathlib.Path(__file__).with_name("test_durations.json")
 _WORKER_INPUT = "test_long_seconds"
 
 
@@ -33,8 +33,13 @@ def long_first(nodeids: Sequence[str], seconds: Mapping[str, float], workers: in
 def pytest_configure_node(node: Any) -> None:
     # ワーカーごとに読むと、収集の間に記録が変わった時に並びが食い違い、xdistが全部の試験を止める。
     # pyfltr: allow-comment(外部制約)
-    platform = "windows" if sys.platform == "win32" else "linux"
-    node.workerinput[_WORKER_INPUT] = json.loads(_RECORD.read_text(encoding="utf-8"))[platform]
+    record = json.loads(_RECORD.read_text(encoding="utf-8"))
+    if sys.platform == "win32":
+        seconds = record["windows"]
+    else:
+        seconds = {key: value for key, value in record["short"].items() if value >= 5.0}
+        seconds.update(record["linux_extra"])
+    node.workerinput[_WORKER_INPUT] = seconds
 
 
 @pytest.hookimpl(trylast=True)

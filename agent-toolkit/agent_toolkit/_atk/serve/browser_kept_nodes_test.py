@@ -11,17 +11,11 @@ import pytest
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_models, usage_routes
 from agent_toolkit._atk.wi import uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _valid_diagram_markdown,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _valid_diagram_markdown
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
 from agent_toolkit._testing.serve_browser_sessions_support import _append_jsonl, _wait_record_notification
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _BrowserHarness,
     _hold_route,
     _observe_screen_requests,

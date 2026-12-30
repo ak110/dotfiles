@@ -5,17 +5,8 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import shell_routes
-from agent_toolkit._atk.serve.browser_settings_test import _screenshot
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    _BrowserHarness,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _BrowserHarness
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _FREE_FORM_UWI, _entry_path
 
@@ -173,7 +164,6 @@ async def test_save_failure_notice_wraps_at_body_width_without_scroll(browser_ha
             assert metrics["inside"], metrics
             assert metrics["widest"] >= metrics["content"] * 0.9, metrics
             await playwright.async_api.expect(alert.get_by_role("button", name="操作通知を閉じる")).to_be_visible()
-            await _screenshot(page, f"wi-save-failure-{width}x{height}")
             cover = await measure(
                 alert,
                 """alert => {

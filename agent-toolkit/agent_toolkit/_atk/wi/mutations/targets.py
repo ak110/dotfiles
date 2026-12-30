@@ -245,7 +245,7 @@ def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
             restore.resolve_duplicates(private_notes)
         except ActionableError as error:
             _outcome.report_warning(
-                f"退避台帳とWIの重複を解消できないため、外部編集の保存をそのまま続けます: {error}",
+                f"Gitの履歴へ移したWIの台帳と現物の重複を解消できないため、外部編集の保存をそのまま続けます: {error}",
                 next_action=error.next_action,
             )
         changed = _atk_git_sync.unsaved_paths(private_notes)

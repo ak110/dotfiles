@@ -4,10 +4,10 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
-from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _screenshot
+from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes
 from agent_toolkit._common import usage_settings
-from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import expect_saved
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -20,7 +20,6 @@ async def test_repair_settings(screen_harness: _ScreenHarness):
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings?group=usage")
     await expect(page.locator("#settings-loading")).to_be_hidden()
-    await _screenshot(page, "opening")
     for key, old, new in (
         (budget, "1,000", "100"),
         ("account_settings", "{", '{"codex-payg:team":{"codex_payg_weekly_budget_usd":"12"}}'),
@@ -31,7 +30,6 @@ async def test_repair_settings(screen_harness: _ScreenHarness):
         await expect(field).to_have_value(old)
         await expect(row.locator(".settings-row-note")).to_contain_text(key)
         await field.focus()
-        await _screenshot(page, key)
         await field.fill(new)
         await row.get_by_role("button", name="保存").press("Enter")
         await expect_saved(row)
@@ -59,12 +57,10 @@ async def test_repair_deadline(screen_harness: _ScreenHarness):
     row = page.locator('[data-temporary-host=""]')
     await row.locator("summary").press("Enter")
     await expect(row).to_contain_text("bad")
-    await _screenshot(page, "deadline")
     await page.set_viewport_size({"width": 320, "height": 640})
     await page.emulate_media(color_scheme="dark")
     await expect(row).to_contain_text("bad")
     assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    await _screenshot(page, "deadline-small")
     await row.get_by_role("button", name="claude_weekly_reserveを解除").press("Enter")
     await expect(row).not_to_contain_text("invalid")
     await row.get_by_label("until", exact=True).fill("2099-01-01T12:00")

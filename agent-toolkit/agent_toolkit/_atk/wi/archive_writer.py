@@ -100,15 +100,15 @@ def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -
             return None
         existing = {k: v for k, v in wi_archive.records(notes).items() if k.startswith(month)}
         if additions.keys() & existing.keys():
-            raise ValueError(f"退避台帳と現物に同じWIがあります: {month}")
+            raise ValueError(f"Gitの履歴へ移したWIの台帳と現物に同じWIがあります: {month}")
         changes = {item.path: None for item in additions.values()} | {ledger: wi_archive.encode(existing | additions)}
-        commit = detached_commit.create(notes, head, changes, f"完了WIを退避: {ledger}（{len(additions)}件）")
+        commit = detached_commit.create(notes, head, changes, f"完了したWIをGitの履歴へ移す: {ledger}（{len(additions)}件）")
         if _shared(notes) != head or changes.keys() & _dirty(notes):
             return None
         try:
             detached_commit.send(notes, commit, target)
         except subprocess.CalledProcessError:
-            logger.warning("完了WIの退避を送信できませんでした。次の同期後に判定し直します: %s", month)
+            logger.warning("完了したWIをGitの履歴へ移すコミットを送信できませんでした。次の同期後に判定し直します: %s", month)
             commit = None
     return commit if background_sync.run(notes) else None
 
@@ -118,7 +118,7 @@ def _previous_before_cutoff(notes: Path, head: str, cutoff: datetime.datetime) -
     if not previous and archive.is_shallow(notes):
         if not archive.unshallow(notes):
             raise ActionableError(
-                "浅い複製のprivate-notesで退避判定に必要な履歴を取得できません",
+                "private-notesが浅い複製のため、Gitの履歴へ移すWIを決めるのに必要な履歴を取得できません",
                 next_action=archive.UNSHALLOW_NEXT_ACTION,
             )
         if _shared(notes) != head:
@@ -193,6 +193,6 @@ def run_recorded(notes: Path) -> None:
     try:
         if not run(notes, now):
             return
-    except Exception as error:  # noqa: BLE001  # 退避の失敗は同期の成否と分ける
+    except Exception as error:  # noqa: BLE001  # 履歴へ移す処理の失敗は同期の成否と分ける
         reason = f"{type(error).__name__}: {error}"
     atomic_write(_record_path(notes), json.dumps({"day": now.date().isoformat(), "reason": reason}, ensure_ascii=False))

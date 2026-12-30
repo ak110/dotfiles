@@ -52,6 +52,7 @@ logger = logging.getLogger(__name__)
 current_run_id: str | None = None
 
 published_head: str | None = None
+force_prune = False
 
 persistent_log: update_log.ProcessSafeRotatingFileHandler | None = None
 
@@ -249,6 +250,9 @@ def child_env() -> dict[str, str]:
     env["PYTHONIOENCODING"] = "utf-8:replace"
     if current_run_id is not None:
         env[_RUN_ID_ENV] = current_run_id
+    env.pop("UPDATE_DOTFILES_FORCE_PRUNE", None)
+    if force_prune:
+        env["UPDATE_DOTFILES_FORCE_PRUNE"] = "1"
     env.pop(_PUBLISHED_HEAD_ENV, None)
     if published_head is not None:
         env[_PUBLISHED_HEAD_ENV] = published_head

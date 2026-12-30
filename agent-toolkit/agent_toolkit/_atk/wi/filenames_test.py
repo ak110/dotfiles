@@ -5,7 +5,6 @@ import time
 import pytest
 
 from agent_toolkit._atk.wi import filenames as _wi_filenames
-from agent_toolkit._testing.session_evidence_support import local_time_jst  # noqa: F401
 
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="時刻帯の変更はtime.tzsetがある環境だけを対象にする")

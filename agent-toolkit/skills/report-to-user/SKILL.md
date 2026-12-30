@@ -125,7 +125,7 @@ description: >
 
 ### ユーザー向け発話ルール
 
-対話の返答や報告は、書く時と送信前に`agent-basics:writing-standards/SKILL.md`「人が読む部分」で補足の要否を確かめる。
+対話の返答や報告は、書く時と送信前に`agent-basics:writing-standards/SKILL.md`「人が読む部分」に照らす。
 「ユーザー確認（判断依頼）」と「ユーザーへの報告（確定事実）」を混同しない。
 
 ### 利用上限の猶予通知を受けたときの続行と再開

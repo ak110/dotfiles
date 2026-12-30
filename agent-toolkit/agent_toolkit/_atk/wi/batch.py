@@ -611,7 +611,7 @@ def _save_batch_entries(
         existing = paths.keys() | archived.keys()
         if duplicates := paths.keys() & archived.keys():
             raise WebInputError(
-                Check.DATA.explain(f"退避台帳と元のパスに同じWIがあります: {', '.join(sorted(duplicates))}"),
+                Check.DATA.explain(f"Gitの履歴へ移したWIの台帳と元のパスに同じWIがあります: {', '.join(sorted(duplicates))}"),
                 next_action="private-notesの履歴と照合して重複を解消してから取り込む",
             )
         skipped = _skipped_original_names(

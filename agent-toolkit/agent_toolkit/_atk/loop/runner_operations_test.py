@@ -17,6 +17,7 @@ from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._common import (
     agents_db,
     display_time,
+    process_tree,
     session_registry,
     storage_locations,
 )
@@ -191,6 +192,30 @@ def test_stop_waits_for_the_kill_longer_than_the_service_does(tmp_path: pathlib.
     kill = next((args, timeout) for args, timeout in calls if args[1] == "kill")
     waited = json.loads(kill[0][kill[0].index("--arguments") + 1])["timeout"]
     assert waited > 0 and kill[1] > waited
+
+
+@pytest.mark.parametrize("operation", ["info", "stop", "take-over"])
+def test_an_operation_whose_children_cannot_be_reclaimed_is_reported_as_failed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], operation: str
+) -> None:
+    calls: list[str] = []
+
+    def atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args[1])
+        raise process_tree.ReclaimError(["1234: 回収未確認"], [], context="atk")
+
+    monkeypatch.setattr(runner.children, "atk", atk)
+    operations = runner.AgentsOperations(tmp_path)
+    if operation == "info":
+        info = operations.info("orchestrator")
+        assert info.status == runner.sv.UNREACHABLE and "回収未確認" in info.error
+    elif operation == "stop":
+        operations.stop("orchestrator")
+        assert calls == ["kill", "stop"]
+    else:
+        operations._take_over_children("orchestrator")
+        assert len(calls) > 1 and set(calls) == {"transfer-ownership"}
+    assert "回収未確認" in capsys.readouterr().out
 
 
 def test_supervisor_projects_usage_limit_wait_from_show(

@@ -184,3 +184,30 @@ def test_invalid_deleted_count_reports_unreadable_record(tmp_path, monkeypatch, 
     outcome = prune_codex_sessions.run()
     assert len(outcome.notices) == 1
     assert outcome.notices[0].log == path
+
+
+def test_session_prune_skips_recent_success_only_on_automatic_updates(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    started = []
+    monkeypatch.setattr(prune_installation, "start_detached_post_apply", _recorder(started))
+    monkeypatch.delenv("UPDATE_DOTFILES_PUBLISHED_HEAD", raising=False)
+    monkeypatch.delenv("UPDATE_DOTFILES_FORCE_PRUNE", raising=False)
+    prune_codex_sessions.maintain()
+    prune_codex_sessions.run()
+    assert started == [prune_codex_sessions.INTERNAL_OPTION]
+    monkeypatch.setenv("UPDATE_DOTFILES_PUBLISHED_HEAD", "a" * 40)
+    prune_codex_sessions.run()
+    assert len(started) == 1
+    monkeypatch.setenv("UPDATE_DOTFILES_FORCE_PRUNE", "1")
+    prune_codex_sessions.run()
+    assert len(started) == 2
+    monkeypatch.delenv("UPDATE_DOTFILES_FORCE_PRUNE")
+    path = prune_codex_sessions.record_path()
+    record = json.loads(path.read_text(encoding="utf-8"))
+    for index, change in enumerate(
+        [{"result": "deferred"}, {"result": "failed"}, {"finished_at": "bad"}, {"finished_at": "2001-01-01T00:00:00+00:00"}],
+        start=3,
+    ):
+        path.write_text(json.dumps(record | change), encoding="utf-8")
+        prune_codex_sessions.run()
+        assert len(started) == index

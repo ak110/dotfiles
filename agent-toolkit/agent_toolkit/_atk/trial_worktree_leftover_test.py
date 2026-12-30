@@ -13,7 +13,6 @@ from agent_toolkit._atk import trial_git, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import process_identity
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401
 from agent_toolkit._testing.trial_worktree_support import assert_removed, one_retry, target, wait_gone
 from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture
 from agent_toolkit._testing.trial_worktree_support import scan_processes_fixture as scan_processes_fixture

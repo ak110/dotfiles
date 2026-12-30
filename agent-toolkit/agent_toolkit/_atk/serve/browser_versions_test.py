@@ -5,11 +5,7 @@ import pytest
 
 from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _serve
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = pytest.mark.browser

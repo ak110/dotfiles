@@ -19,15 +19,10 @@ from agent_toolkit._testing.agents_server_commands_support import (
     _write_completed_child_result,
     _write_root_sessions,
 )
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _write_session_records,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _write_session_records
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
-    _browser_fixture,
     _CountedRoute,
     _serve,
     _wait_read_retry,
@@ -839,8 +834,6 @@ async def test_unresolved_allocation(screen_harness: _ScreenHarness) -> None:
     await page.keyboard.press("Tab")
     for width in (1280, 390):
         await page.set_viewport_size({"width": width, "height": 800})
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / f"allocation-{width}.png")
     await expect(panel.get_by_role("status").filter(has_text=issues[0][1]).first).to_be_visible()
     issues.clear()
     await page.reload()

@@ -8,15 +8,8 @@ import pytest
 from agent_toolkit._atk import antigravity_usage, config_settings, usage_failures, usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import fixed_responses, isolation
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    press_usage_refresh,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import _at_viewport, press_usage_refresh
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]

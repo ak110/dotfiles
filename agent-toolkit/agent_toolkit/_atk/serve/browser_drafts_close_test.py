@@ -9,12 +9,8 @@ from agent_toolkit._atk.serve.browser_drafts_test import _AWI, _offer, _open_tar
 from agent_toolkit._atk.serve.browser_settings_repositories_test import _seed_shared_repository
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
 from agent_toolkit._atk.serve.browser_wi_order_test import _Held
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _restore_draft
 
