@@ -4,6 +4,7 @@
 進行中の公開があれば重複させず、その公開の結果を確認する。
 
 前回の記録先が渡されたときは、そこのprogress.jsonと引き継ぎを読み、済んだ工程の再実行を避ける。
+始める時に、本書と`.claude/skills/release-dotfiles/SKILL.md`のほか、下節「毎便の書式と参照先」のコマンドで毎便使う節をまとめて読む。
 公開操作の前に、工程1の候補を、今回の記録先の名前に応じて次のように決める。
 
 - `release-`で始まる（常駐が起動した便）: 再開時も必ず、candidateに `--receipt <今回の記録先>/candidate.json` を加えて実行する。
@@ -20,6 +21,37 @@
 工程4のリリースブランチCI失敗で候補を外して作り直す時はprogress.jsonやwait_forを残さず、下節「結末の記録」の`ci_failed`をresult.jsonへ書いて便を終える。
 候補があれば既知の退行を調べる。
 他作業の未了や未公開分を待たず、退行がなければ公開を進める。
+
+## 毎便の書式と参照先
+
+統合先（ツールのチェックアウト）のルートで次を実行すると、採番の基準、PRのマージ、一時ブランチの片付け、反映の手順を1回で読める。
+後の工程でこれらを読み直さない。
+
+```sh
+sed -n '/^## 配布時の採番/,/^## worktreeでの/p' .claude/skills/agent-toolkit-edit/references/distribution.md
+cat .claude/skills/merge-pr/SKILL.md
+sed -n '/^## 一時ブランチの片付け/,/^## 公開した変更で/p' .claude/skills/develop-dotfiles/references/verification-publishing.md
+sed -n '/^### 公開単位ごとの反映/,/^### 端末で稼働中/p' docs/development/operations-services.md
+```
+
+次は工程ごとの書式で、引数はこのとおりで足りる（`--help`は、断られた時だけ読む）。
+`<記録先>`は今回の記録先とする。
+
+```sh
+# 工程1
+uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切> --receipt <記録先>/candidate.json
+atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles
+# 工程3
+atk trial-worktree create <managed-temp>/release-wt --base <候補のOID>
+(cd <managed-temp>/release-wt && mise trust "$PWD/mise.toml" && make sync)
+uv run --frozen python scripts/release_dotfiles.py prepare --worktree <managed-temp>/release-wt --candidate <候補のOID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別>
+atk trial-worktree finish <ID> --expected-path <managed-temp>/release-wt --discard
+# 工程4（終わらなければ同じ引数で続ける）
+atk run-script wait-ci -- --wait-sha <head> --timeout 540 --failure-record <記録先>/ci-release-failure.json --repo ak110/dotfiles --forge github --ref refs/heads/release/<名前>
+uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>
+# 工程6（--accepted-headは、下節で許可を受けたOIDがある時だけ付ける）
+atk run-script merge-release -- --target-worktree <統合先> --release-head <マージ後のorigin/master> --upstream-head <origin/develop> --accepted-head <統合先HEAD>
+```
 
 ## developへの取り込みの許可
 

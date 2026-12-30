@@ -72,6 +72,55 @@ def test_candidate_is_newest_commit_whose_ci_succeeded_by_cutoff(repo):
     assert isinstance(bumps, list) and len(bumps) == 1 and "demo" in bumps[0]
 
 
+def test_candidate_shows_what_the_bump_and_regression_checks_read(repo):
+    marketplace = {"plugins": [{"name": name, "source": f"./{name}"} for name in ("demo", "other", "same")]}
+    (repo / ".claude-plugin/marketplace.json").write_text(json.dumps(marketplace), encoding="utf-8")
+    _git(repo, "commit", "--quiet", "-am", "plugins")
+    for name in ("other", "same"):
+        _commit(repo, f"{name}/old.md")
+        (repo / name / ".claude-plugin").mkdir()
+        (repo / name / ".claude-plugin/plugin.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+        _commit(repo, f"{name}/README.md")
+    _git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+    for name in ("demo/new.md", "demo/new_test.py", "outside", "same/only_test.py"):
+        _commit(repo, name)
+    _git(repo, "rm", "--quiet", "other/old.md")
+    (repo / "other/README.md").write_text("---\ndescription: 用途\n---\n\n## 新しい節\n\n本文\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", "fix(other): 候補に入った修正")
+    candidate = _git(repo, "rev-parse", "HEAD")
+    for subject in (
+        "fix(demo): 後の修正",
+        "fix: 範囲のない修正",
+        "fix!: 互換のない修正",
+        "feat: 機能\n\nfix the rest",
+        "fixture",
+    ):
+        _git(repo, "commit", "--quiet", "--allow-empty", "-m", subject)
+    _git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    cutoff = datetime.datetime(2026, 12, 5, 7, 0, tzinfo=_JST)
+
+    result = release_dotfiles.select_candidate(repo, cutoff, [_run(repo, candidate, "2026-12-04T21:00:00Z")])
+
+    changes = typing.cast(list[dict[str, typing.Any]], result["plugin_changes"])
+    bumps = typing.cast(list[str], result["plugins_to_bump"])
+    assert [change["plugin"] for change in changes] == ["demo", "other"]
+    assert len(bumps) == 2 and all(text.startswith(change["plugin"]) for text, change in zip(bumps, changes, strict=True))
+    assert [change["added_deleted_renamed"] for change in changes] == [["A\tdemo/new.md"], ["D\tother/old.md"]]
+    assert [[line.split(" ", 1)[1] for line in change["commits"]] for change in changes] == [
+        ["demo/new.md"],
+        ["fix(other): 候補に入った修正"],
+    ]
+    assert [change["sections"] for change in changes] == [[], ["+description: 用途", "+## 新しい節"]]
+    assert "1 file changed" in changes[0]["size"]
+    fixes = typing.cast(list[str], result["fixes_after_candidate"])
+    assert [line.split(" ", 1)[1] for line in fixes] == [
+        "fix!: 互換のない修正",
+        "fix: 範囲のない修正",
+        "fix(demo): 後の修正",
+    ]
+
+
 def test_candidate_ignores_runs_outside_develop_and_already_released(repo):
     cutoff = datetime.datetime(2026, 12, 5, 7, 0, tzinfo=_JST)
     _git(repo, "switch", "--quiet", "-c", "feature", "HEAD~3")
