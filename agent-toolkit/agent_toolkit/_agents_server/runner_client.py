@@ -64,6 +64,17 @@ REQUESTED: contextvars.ContextVar[Mapping[str, Any] | None] = contextvars.Contex
 """満員で断った起動を後任が頼み直せるよう、組み立てた依頼文でなく、頼んだ側が書いた引数を残す。
 pyfltr: allow-comment(判断の理由)
 """
+_RETRY_CHOICES = frozenset(
+    {
+        "claude_quota_override",
+        "step",
+        "model_type",
+        "model_override",
+        "model_override_evidence",
+        "subscription_only",
+    }
+)
+"""断られた後に変えて頼み直しても、仕事は同じままの引数。 pyfltr: allow-comment(判断の理由)"""
 POLL_SECONDS = 0.2
 STEWARD_CHECK_SECONDS = 2.0
 SEND_TIMEOUT_SECONDS = 60.0
@@ -249,7 +260,7 @@ async def start(
         "started_at": moment,
         "updated_at": moment,
     }
-    requested = None if place.orchestrator is None else _requested(cwd, label)
+    requested = None if place.orchestrator is None else _requested(cwd, label, agent_id)
     root = await asyncio.to_thread(_own_root)
     creation = asyncio.ensure_future(
         asyncio.to_thread(
@@ -457,7 +468,7 @@ def _taken(message_id: int) -> bool:
         return agents_db.message(connection, message_id)["taken_by"] is not None
 
 
-def _requested(cwd: str, label: str | None) -> admission.Requested | None:
+def _requested(cwd: str, label: str | None, agent_id: str) -> admission.Requested | None:
     if (given := REQUESTED.get()) is None:
         return None
     # `lane`は作業ディレクトリに直してあり、残すと、番号を使い回した別のレーンで始まる。
@@ -465,9 +476,9 @@ def _requested(cwd: str, label: str | None) -> admission.Requested | None:
     arguments = {name: value for name, value in given.items() if value and name != "lane"} | {"cwd": cwd}
     identity = {"cwd": cwd, "label": label}
     if not given.get("label") and not lane_naming.numbered(label):
-        identity = {**arguments, **identity}
+        identity = {name: value for name, value in arguments.items() if name not in _RETRY_CHOICES} | identity
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    return admission.Requested(digest, arguments)
+    return admission.Requested(digest, arguments, agent_id)
 
 
 def _create(

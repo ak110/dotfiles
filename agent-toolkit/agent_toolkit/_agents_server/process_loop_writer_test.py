@@ -401,7 +401,7 @@ def test_refused_starts_reach_the_successor_until_the_told_turn_ends(
     monkeypatch.setattr(ops, "vacancy", lambda: admission.vacancy(root))
     monkeypatch.setattr(ops, "forget_declined_starts", lambda: admission.forget_declined_starts(root))
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(0, "試験"))
-    asker, requested = admission.Asker(root, root, "root.json"), admission.Requested("work", {"prompt": "survey"})
+    asker, requested = admission.Asker(root, root, "root.json"), admission.Requested("work", {"prompt": "survey"}, "a2-survey")
     with pytest.raises(admission.Full), admission.seat(asker, model_type="execute", new_work=True, requested=requested):
         pass
 

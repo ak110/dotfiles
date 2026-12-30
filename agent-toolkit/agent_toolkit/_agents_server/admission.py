@@ -175,6 +175,7 @@ class Requested:
 
     name: str
     arguments: Mapping[str, Any]
+    agent_id: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -302,7 +303,7 @@ def seat(
                 if requested is not None and block is not None:
                     agents_capacity.remember_refused_start(connection, asker.key, requested.name, requested.arguments)
                 elif requested is not None:
-                    agents_capacity.forget_refused_starts(connection, asker.key, requested.name)
+                    agents_capacity.retry_refused_start(connection, asker.key, requested.name, requested.agent_id)
         if block is not None:
             raise Full(block)
         yield

@@ -77,20 +77,36 @@ def forget_refusal(connection: sqlite3.Connection, asker: str) -> None:
 class RefusedStart(TypedDict):
     arguments: dict[str, Any]
     at: str
+    agent_id: str | None
 
 
 def refused_starts(connection: sqlite3.Connection, asker: str) -> list[RefusedStart]:
     rows = connection.execute("SELECT value FROM settings WHERE key GLOB ?", (_refused_start_key(asker, "*"),))
-    return sorted((json.loads(row["value"]) for row in rows), key=lambda start: start["at"])
+    starts: list[RefusedStart] = [json.loads(row["value"]) for row in rows]
+    return sorted((start for start in starts if not _opened(connection, start["agent_id"])), key=lambda start: start["at"])
+
+
+def _opened(connection: sqlite3.Connection, agent_id: str | None) -> bool:
+    """枠を通った後に、保存の失敗や全候補の拒否で始まらないことがあるため、起動の結果で決める。
+    pyfltr: allow-comment(判断の理由)
+    """
+    opening = connection.execute("SELECT response FROM messages WHERE agent_id=? AND kind='start'", (agent_id,)).fetchone()
+    return opening is not None and "error" not in json.loads(opening["response"] or "{}")
 
 
 def remember_refused_start(connection: sqlite3.Connection, asker: str, name: str, arguments: Mapping[str, Any]) -> None:
-    value: RefusedStart = {"arguments": dict(arguments), "at": agents_db.now()}
+    value: RefusedStart = {"arguments": dict(arguments), "at": agents_db.now(), "agent_id": None}
     agents_db.set_setting(connection, _refused_start_key(asker, name), json.dumps(value, ensure_ascii=False))
 
 
-def forget_refused_starts(connection: sqlite3.Connection, asker: str, name: str = "*") -> None:
-    connection.execute("DELETE FROM settings WHERE key GLOB ?", (_refused_start_key(asker, name),))
+def retry_refused_start(connection: sqlite3.Connection, asker: str, name: str, agent_id: str) -> None:
+    connection.execute(
+        "UPDATE settings SET value=json_set(value, '$.agent_id', ?) WHERE key=?", (agent_id, _refused_start_key(asker, name))
+    )
+
+
+def forget_refused_starts(connection: sqlite3.Connection, asker: str) -> None:
+    connection.execute("DELETE FROM settings WHERE key GLOB ?", (_refused_start_key(asker, "*"),))
 
 
 def _refused_start_key(asker: str, name: str) -> str:

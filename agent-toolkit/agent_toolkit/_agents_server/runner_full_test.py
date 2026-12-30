@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     admission,
     agent_operations,
     agents_wait,
+    codex_protocol,
     runner,
     service_start_requests,
     service_transport,
@@ -32,6 +33,10 @@ from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, en
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+def _raise_disk_full(*_args: Any, **_options: Any) -> None:
+    raise OSError("容量不足")
 
 
 def _limit(monkeypatch: pytest.MonkeyPatch, value: int) -> None:
@@ -217,8 +222,17 @@ async def test_a_successor_can_repeat_the_starts_refused_to_its_predecessor(
 
         _limit(monkeypatch, 9)
         await agent_operations.start(str(caller), **{**works[0], "prompt": "言い直した依頼"})
-        await agent_operations.start(str(caller), **works[1])
-        assert waiting() == [expected[2]]
+        place.start_error = codex_protocol.StartCandidateUnavailable("候補を使えない")
+        with pytest.raises(ActionableError, match="no available model candidates"):
+            await agent_operations.start(str(caller), **works[1])
+        place.start_error = None
+        assert waiting() == expected[1:], "全候補が断られた仕事の控えを外した"
+        with monkeypatch.context() as patch, pytest.raises(OSError):
+            patch.setattr(agents_db, "create", _raise_disk_full)
+            await agent_operations.start(str(caller), **works[1])
+        assert waiting() == expected[1:], "保存できなかった仕事の控えを外した"
+        await agent_operations.start(str(caller), **works[1], claude_quota_override="仕上げ", step="chores")
+        assert waiting() == [expected[2]], "条件を変えて始めた仕事の控えが残った"
         with admission.vacancy("root-session") as vacant:
             assert vacant
         assert waiting() == [expected[2]], "知らせただけで控えを外した"
