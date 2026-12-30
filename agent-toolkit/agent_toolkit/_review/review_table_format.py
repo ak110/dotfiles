@@ -389,7 +389,21 @@ def uses_versioned_response(row: list[str]) -> bool:
 
 
 def carried_issue(issue: str, origin_row_id: int) -> str:
-    return f"{CLASSIFICATION_LABEL} {REREGISTERED_CLASSIFICATION}\n{ORIGIN_LABEL} 行{origin_row_id}\n{issue}"
+    labels = {CLASSIFICATION_LABEL: REREGISTERED_CLASSIFICATION, ORIGIN_LABEL: f"行{origin_row_id}"}
+    body = []
+    for line in issue.splitlines(keepends=True):
+        name, separator, value = line.strip().partition(":")
+        label = name + separator
+        if label not in labels:
+            body.append(line)
+        elif value.strip() != labels[label]:
+            raise _ActionableError(
+                f"再確認の引き継ぎ行では「{label} {labels[label]}」を使う",
+                next_action=f"--issue-fileから「{label}」の行を外し、残る問題を書いて再実行する",
+            )
+    remaining = "".join(body)
+    _require_issue_text(remaining, "--issue-fileの残る問題")
+    return "".join(f"{key} {value}\n" for key, value in labels.items()) + remaining
 
 
 def withdrawn_reason(origin_row_id: int, round_value: int) -> str:
