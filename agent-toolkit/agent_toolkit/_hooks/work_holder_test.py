@@ -201,7 +201,7 @@ def _compare(  # noqa: PLR0913
 
     if launchers is not None and (launcher := launchers.get("w")) is not None:
         agent = agents_db.Launched(
-            "w", None, (), launcher, str(tmp_path), "active", phase in session_registry.ACTIVE_PHASES, False
+            "w", None, (), launcher, None, str(tmp_path), "active", phase in session_registry.ACTIVE_PHASES, False
         )
         monkeypatch.setattr(agents_db, "launched", lambda: [agent])
         monkeypatch.setattr(agents_db, "launch_text", lambda _name, ids: dict.fromkeys(ids, ""))

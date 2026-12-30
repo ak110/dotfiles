@@ -22,8 +22,10 @@ lazy from agent_toolkit._atk.managed_temp.paths import (
 lazy from agent_toolkit._atk.managed_temp.removal import (
     PLUGIN_ROOT_PREFIX,
     cleanup_managed_temp,
+    expired_plugin_copies,
     list_managed_temp,
     plugin_root_in_use,
+    remove_expired_plugin_copies,
     top_level_area,
     validate_managed_temp,
 )
@@ -52,10 +54,12 @@ __all__ = [
     "create_managed_temp",
     "create_output_temp",
     "create_session_temp",
+    "expired_plugin_copies",
     "find_session_temp",
     "list_managed_temp",
     "owner_token",
     "plugin_root_in_use",
+    "remove_expired_plugin_copies",
     "resolve_session_temp",
     "session_temp_path",
     "sweep_managed_temp",

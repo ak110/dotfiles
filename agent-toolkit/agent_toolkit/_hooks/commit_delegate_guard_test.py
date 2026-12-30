@@ -77,11 +77,11 @@ def test_blocks_running_runner_agents_of_the_own_conversation(tmp_path: pathlib.
         agents_db,
         "launched",
         lambda: [
-            agents_db.Launched("a2-running", None, (), _OWN, str(tree), "active", True, False),
-            agents_db.Launched("a2-ended", None, (), _OWN, str(tree), "done", False, False),
-            agents_db.Launched("a2-elsewhere", None, (), _OWN, str(other), "active", True, False),
-            agents_db.Launched("a2-grandchild", None, (), "a2-elsewhere", str(tree), "active", True, False),
-            agents_db.Launched("a2-foreign", None, (), _OTHER, str(tree), "active", True, False),
+            agents_db.Launched("a2-running", None, (), _OWN, None, str(tree), "active", True, False),
+            agents_db.Launched("a2-ended", None, (), _OWN, None, str(tree), "done", False, False),
+            agents_db.Launched("a2-elsewhere", None, (), _OWN, None, str(other), "active", True, False),
+            agents_db.Launched("a2-grandchild", None, (), "a2-elsewhere", None, str(tree), "active", True, False),
+            agents_db.Launched("a2-foreign", None, (), _OTHER, None, str(tree), "active", True, False),
         ],
     )
     launchers = {agent.agent_id: agent.launcher for agent in agents_db.launched()}
