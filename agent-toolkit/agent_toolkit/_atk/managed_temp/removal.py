@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import contextlib
+import logging
 import os
 import pathlib
 import shutil
 import stat
 import typing
+from collections.abc import Iterable
 
 from agent_toolkit._atk.managed_temp import paths, permissions
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import plugin_root_leases
 from agent_toolkit._common.rejection import Check
+
+_LOG = logging.getLogger("agent-toolkit.agents-server.managed-temp")
 
 PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
 
@@ -43,6 +48,33 @@ def list_managed_temp(prefix: str | None = None) -> list[pathlib.Path]:
         and child.is_dir(follow_symlinks=False)
         and not paths.is_link(child.stat(follow_symlinks=False))
     )
+
+
+def expired_plugin_copies(areas: Iterable[pathlib.Path], now: float) -> list[pathlib.Path]:
+    cutoff = now - paths.PLUGIN_ROOT_MAX_AGE_SECONDS
+    expired: list[pathlib.Path] = []
+    for area in areas:
+        with contextlib.suppress(OSError):
+            if (area / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).lstat().st_mtime < cutoff:
+                expired.append(area)
+    return expired
+
+
+@plugin_root_leases.reuse_process_observation()
+def remove_expired_plugin_copies(now: float) -> list[pathlib.Path]:
+    """使用中の複製と、ほかのプロセスが消している複製は残し、日次の掃引に任せる。 pyfltr: allow-comment(判断の理由)"""
+    removed: list[pathlib.Path] = []
+    for area in expired_plugin_copies(list_managed_temp(plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX), now):
+        # 先の複製を消す間に使われうるため、消す直前に調べ直す。 pyfltr: allow-comment(判断の理由)
+        if not expired_plugin_copies([area], now) or plugin_root_in_use(area):
+            continue
+        try:
+            remove_tree(area)
+        except (OSError, ManagedTempError) as error:
+            _LOG.warning("plugin_copy_not_removed area=%s error=%s", area, error)
+        else:
+            removed.append(area)
+    return removed
 
 
 def top_level_area(path: pathlib.Path) -> pathlib.Path:

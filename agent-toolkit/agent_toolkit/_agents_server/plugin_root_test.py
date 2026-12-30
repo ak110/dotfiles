@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import plugin_root
+from agent_toolkit._agents_server import plugin_copy_sweep, plugin_root
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_root_leases, state_paths
 from agent_toolkit._testing.plugin_root_support import forget_own_use
@@ -138,6 +138,36 @@ def test_cli_launch_from_copy_counts_as_last_use(tmp_path, monkeypatch, used):
     deleted = managed_temp.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True).deleted
     assert (copy.parent in deleted) is not used
     assert copy.is_dir() is used
+
+
+def test_a_new_copy_removes_the_expired_copies_nobody_uses(tmp_path, monkeypatch):
+    source = _source(tmp_path)
+    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
+    spawned = []
+    monkeypatch.setattr(plugin_root.steward, "spawn", lambda module, **_options: spawned.append(module))
+    hours = {"expired": 25, "recent": 23, "in-use": 25}
+    copies: dict[str, pathlib.Path] = {}
+    for name in hours:
+        (source / "content.py").write_text(name, encoding="utf-8")
+        copies[name] = plugin_root.resolve_stable_plugin_root(source, independent=True)
+        if name != "in-use":
+            forget_own_use(copies[name])
+        assert not spawned, "期限を過ぎた複製がないのに削除を始めた"
+    for name, copy in copies.items():
+        _age_tree(copy.parent, hours[name] * 60 * 60)
+
+    (source / "content.py").write_text("recent", encoding="utf-8")
+    assert plugin_root.resolve_stable_plugin_root(source, independent=True) == copies["recent"]
+    assert not spawned, "既にある複製を使っただけで削除を始めた"
+    _age_tree(copies["recent"].parent, 23 * 60 * 60)
+
+    (source / "content.py").write_text("new", encoding="utf-8")
+    new = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    assert spawned == ["plugin_copy_sweep"]
+    assert copies["expired"].is_dir(), "起動の中で削除を待った"
+    assert plugin_copy_sweep.main() == 0
+    assert not copies["expired"].parent.exists()
+    assert all(root.is_dir() for root in (copies["recent"], copies["in-use"], new))
 
 
 def test_cli_entry_marks_the_copy_it_runs_from(tmp_path, monkeypatch):
