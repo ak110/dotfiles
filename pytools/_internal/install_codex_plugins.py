@@ -32,6 +32,7 @@ from pytools._internal import (
 )
 
 logger = logging.getLogger(__name__)
+# ウォームアップの承認先は環境変数にかかわらず既定のホームに限る。 pyfltr: allow-comment(判断の理由)
 CODEX_HOME = Path.home() / ".codex"
 _TIMEOUT = 60.0
 _FAILURE_OUTPUT_LIMIT = 2000
@@ -492,7 +493,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome()
     with log_format.timed(logger, "Web品質ガイドの同期"):
         changed = external_web_guidance.run("codex")
-    codex = common.resolve_executable("codex")
+    codex = codex_runtime.find_runtime_launcher()
     if codex is None:
         logger.info(
             log_format.format_status(

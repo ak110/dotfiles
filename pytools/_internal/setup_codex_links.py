@@ -8,11 +8,9 @@ import os
 import sys
 from pathlib import Path
 
-from pytools._internal import common, log_format, post_apply_outcome
+from pytools._internal import codex_runtime, common, log_format, post_apply_outcome
 
 logger = logging.getLogger(__name__)
-
-CODEX_HOME = Path.home() / ".codex"
 
 _LINKS: dict[str, str] = {
     "docs": ".chezmoi-source/dot_claude/docs",
@@ -35,7 +33,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     changed = False
     failures: list[str] = []
     for dest_rel, src_rel in _LINKS.items():
-        dest = CODEX_HOME / dest_rel
+        dest = codex_runtime.codex_home() / dest_rel
         target = dotfiles_root / src_rel
         try:
             if _process_link(dest, target):

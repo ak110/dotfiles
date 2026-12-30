@@ -24,11 +24,15 @@ import typing
 
 import psutil
 
-from pytools._internal import codex_daemon_turns, codex_processes, codex_runtime, common
+from pytools._internal import codex_arguments, codex_daemon_turns, codex_processes, codex_runtime, common
 
 _MANAGED_DAEMON_FLAG = "--managed-daemon"
 _REMOTE_CONTROL_FLAG = "--remote-control"
-_NON_CLIENT_SUBCOMMANDS = frozenset({"exec", "e", "mcp-server", "exec-server", "completion", "login", "logout"})
+_NON_CLIENT_SUBCOMMANDS = (codex_arguments.NONINTERACTIVE_COMMANDS | codex_arguments.MANAGEMENT_COMMANDS | {"mcp-server"}) - {
+    "agents",
+    "queue",
+    "remote-control",
+}
 _CLIENT_EXECUTABLES = frozenset({"codex", "node", "nodejs"})
 _PROC_NET_UNIX = pathlib.Path("/proc/net/unix")
 _UNIX_LISTEN = "01"
@@ -225,17 +229,16 @@ def _may_connect(arguments: list[str]) -> bool:
     rest = arguments[1:]
     if rest and "@openai/codex" in rest[0].replace("\\", "/").lower():
         rest = rest[1:]
-    if "--no-daemon" in rest:
+    options, positionals = codex_arguments.options_and_positionals(rest)
+    if "--no-daemon" in options or options.keys() & codex_arguments.HELP_OPTIONS:
         return False
     # dotfilesの起動管理のTUIは中継（ws://127.0.0.1）へ接続し、中継が起動する`app-server proxy`が
     # デーモンへ接続するため、unix以外への`--remote`を数えるとプロキシと二重になる。 pyfltr: allow-comment(判断の理由)
-    for index, value in enumerate(rest):
-        target = rest[index + 1] if value == "--remote" and index + 1 < len(rest) else value.removeprefix("--remote=")
-        if (value == "--remote" or value.startswith("--remote=")) and not target.startswith("unix:"):
-            return False
-    subcommand = next((value for value in rest if not value.startswith("-")), None)
+    if target := options.get("--remote"):
+        return target.startswith("unix:")
+    subcommand = next(iter(positionals), None)
     if subcommand == "app-server":
-        return "proxy" in rest
+        return "proxy" in positionals[1:]
     return subcommand not in _NON_CLIENT_SUBCOMMANDS
 
 

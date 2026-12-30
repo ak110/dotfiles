@@ -51,7 +51,7 @@ def test_windows_inspection_failure_is_not_a_missing_launcher(
 
     monkeypatch.setattr(Path, operation, inspect)
     with pytest.raises(OSError) as caught:
-        codex_runtime.find_runtime_launcher(windows=True)
+        codex_runtime.find_runtime_launcher()
     assert caught.value.errno == error_number
 
 
@@ -80,7 +80,7 @@ def test_windows_runtime_selects_only_owned_current(monkeypatch, tmp_path: Path,
         visible = codex_runtime.visible_bin_dir()
         visible.mkdir(parents=True)
         (visible / "codex.cmd").write_text("node missing.js", encoding="utf-8")
-    assert codex_runtime.find_runtime_launcher(windows=True) == (executable if kind == "owned" else None)
+    assert codex_runtime.find_runtime_launcher() == (executable if kind == "owned" else None)
 
 
 def _isolate(monkeypatch, tmp_path: Path, platform: str) -> None:
@@ -697,9 +697,9 @@ def test_runtime_uses_path_native_and_excludes_wrapper(monkeypatch: pytest.Monke
     native.parent.mkdir()
     native.write_bytes(b"native")
     monkeypatch.setenv("PATH", (";" if windows else os.pathsep).join(map(str, (root / "bin", alias, native.parent))))
-    assert codex_runtime.find_runtime_launcher(windows=windows) == (None if windows else native)
+    assert codex_runtime.find_runtime_launcher() == (None if windows else native)
     native.unlink()
-    assert codex_runtime.find_runtime_launcher(windows=windows) is None
+    assert codex_runtime.find_runtime_launcher() is None
 
 
 @pytest.mark.skipif(os.name == "nt", reason="process-loopのサービスはsystemdのあるLinuxだけで動く")

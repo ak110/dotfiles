@@ -346,7 +346,7 @@ def test_untrusted_codex_hook_explains_user_operations(tmp_path: Path, monkeypat
     wrapper.write_bytes(b"# wrapper")
     (wrapper.parent / "atk-hook.cmd").write_bytes(b"rem wrapper")
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
-    monkeypatch.setattr(common, "resolve_executable", lambda *args, **kwargs: Path("codex"))
+    monkeypatch.setattr(install_codex_plugins.codex_runtime, "find_runtime_launcher", lambda: Path("codex"))
 
     def codex(args):
         if args[:3] == ["plugin", "marketplace", "list"]:

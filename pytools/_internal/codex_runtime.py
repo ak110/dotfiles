@@ -132,22 +132,25 @@ def _find_visible_windows_launcher() -> Path | None:
     return None
 
 
-def find_runtime_launcher(*, windows: bool) -> Path | None:
-    if windows:
+def find_runtime_launcher() -> Path | None:
+    if sys.platform == "win32":
         return find_standalone_launcher() or _find_visible_windows_launcher()
     wrappers = wrapper_launchers()
+    shims = common.mise_shim_directories()
     directories = [
         visible_bin_dir(),
         *(Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry),
     ]
     for directory in dict.fromkeys(directories):
+        if common.safe_resolve(directory) in shims:
+            continue
         reference = directory / ".dotfiles-codex-native"
         for candidate in (reference, directory / "codex"):
             if candidate == reference and not reference.is_symlink():
                 continue
             if candidate.is_file() and not any(candidate.samefile(wrapper) for wrapper in wrappers if wrapper.is_file()):
-                return candidate
+                return candidate.absolute()
     candidate = find_standalone_launcher()
     if candidate is not None and not any(candidate.samefile(wrapper) for wrapper in wrappers if wrapper.is_file()):
-        return candidate
+        return candidate.absolute()
     return None

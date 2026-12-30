@@ -90,7 +90,7 @@ def _codex_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> p
 
     monkeypatch.setattr(common, "run_subprocess", launch_fake_cli)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
-    monkeypatch.setattr(common, "resolve_executable", lambda _name: executable)
+    monkeypatch.setattr(install_codex_plugins.codex_runtime, "find_runtime_launcher", lambda: executable)
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ())
     monkeypatch.setattr(install_codex_plugins, "_hooks_list", lambda: None)
     monkeypatch.setattr(install_codex_plugins, "_hook_bin", lambda: tmp_path / "bin")

@@ -47,7 +47,7 @@ def enabled_version(installed: list[object], plugin_id: str) -> str | None:
 
 def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path, tag: str) -> Path | None:
     marketplace = plugin_id.rpartition("@")[2]
-    codex = common.resolve_executable("codex")
+    codex = codex_runtime.find_runtime_launcher()
     if codex is None:
         logger.info(
             log_format.format_status(tag, "codex CLI が見つからないためCodex分を除外。未導入のため対応不要"),

@@ -162,9 +162,7 @@ def can_retain_claude_output(argv: list[str], isatty: TerminalChecker) -> bool:
 def _values_end(command_name: str, arguments: list[str], index: int) -> int:
     if command_name == "claude":
         return _claude_values_end(arguments, index)
-    end = index + 1
-    takes_value = arguments[index] in codex_arguments.VALUE_OPTIONS and end < len(arguments) and arguments[end] != "--"
-    return end + takes_value
+    return codex_arguments.values_end(arguments, index)
 
 
 def connection_arguments(command_name: str, arguments: list[str]) -> tuple[connection_limit.ConnectionLimit | None, list[str]]:
@@ -189,24 +187,14 @@ def connection_arguments(command_name: str, arguments: list[str]) -> tuple[conne
 
 
 def require_codex_connection_arguments(arguments: list[str]) -> None:
-    tokens = iter(arguments)
-    for token in tokens:
-        name, equals, value = token.partition("=")
-        if name in {"--remote", "--profile", "--oss", "--local-provider", "-p"} or token.startswith("-p"):
+    for group in codex_arguments.groups(arguments):
+        name, value = codex_arguments.option_value(group)
+        if name in {"--remote", "--profile", "--oss", "--local-provider", "-p"}:
             raise ValueError("Codexの接続指定と、別の接続を選ぶ引数は併用できません。")
-        if name in {"-c", "--config"} or token.startswith("-c"):
-            setting = (
-                value
-                if equals and name in {"-c", "--config"}
-                else token[2:]
-                if name not in {"-c", "--config"}
-                else next(tokens, "")
-            )
-            key, sep, _ = setting.partition("=")
+        if name in {"-c", "--config"}:
+            key, sep, _ = (value or "").partition("=")
             if not sep or key.strip() not in {"model", "model_reasoning_effort"}:
                 raise ValueError("Codexの接続指定と併用できる -c の項目は model と model_reasoning_effort です。")
-        elif name in codex_arguments.VALUE_OPTIONS and not equals:
-            next(tokens, None)
 
 
 _CODEX_CATALOG_SWITCHES = frozenset({"--ignore-user-config", "--strict-config"})
@@ -298,14 +286,9 @@ def codex_model_args(
     provider = None
     exec_subcommand = False
     first_positional = True
-    index = 0
-    while index < len(argv):
-        token = argv[index]
-        if token == "--":
-            break
-        option, equal, value = token.partition("=")
-        if len(option) > 2 and option[:2] in {"-m", "-p", "-c", "-C", "-i", "-s", "-a", "-o"}:
-            option, value, equal = option[:2], token[2:], "="
+    for group in codex_arguments.groups(argv):
+        token = group[0]
+        option, value = codex_arguments.option_value(group)
         if option in {"-m", "--model", "-p", "--profile", "--oss", "--local-provider", "--help", "-h", "--version", "-V"}:
             return ()
         if option == "--remote":
@@ -313,11 +296,8 @@ def codex_model_args(
         if token in _CODEX_CATALOG_SWITCHES:
             settings.append(token)
         if option in codex_arguments.VALUE_OPTIONS:
-            if not equal:
-                index += 1
-                if index == len(argv) or argv[index].startswith("-"):
-                    return ()
-                value = argv[index]
+            if value is None or (len(group) == 2 and value.startswith("-")):
+                return ()
             if option in codex_arguments.CONFIG_OPTIONS:
                 settings.extend((option, value))
                 if option in {"-c", "--config"}:
@@ -329,15 +309,14 @@ def codex_model_args(
             elif option in codex_arguments.CWD_OPTIONS:
                 cwd = value
         elif exec_subcommand and not option.startswith("-"):
-            if option == "help":
+            if token == "help":
                 return ()
             exec_subcommand = False
         elif first_positional and not option.startswith("-"):
-            if option in codex_arguments.MANAGEMENT_COMMANDS:
+            if token in codex_arguments.MANAGEMENT_COMMANDS:
                 return ()
-            exec_subcommand = option in {"exec", "e"}
+            exec_subcommand = token in {"exec", "e"}
             first_positional = False
-        index += 1
     if provider not in (None, "openai") and environment is None:
         return ()
     if remote:

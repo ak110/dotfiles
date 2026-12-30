@@ -24,27 +24,10 @@ _INTERRUPTED = frozenset({130, 143, -2, -15, 0xC000013A, -1073741510})
 _TOKEN_ENV = "DOTFILES_CODEX_RECOVERY_TOKEN"
 
 
-def _options_and_positionals(arguments: Sequence[str]) -> tuple[set[str], list[str]]:
-    options: set[str] = set()
-    positionals: list[str] = []
-    tokens = iter(arguments)
-    for token in tokens:
-        if token == "--":
-            break
-        if not token.startswith("-"):
-            positionals.append(token)
-            continue
-        name, equal, _value = token.partition("=")
-        options.add(name)
-        if name in codex_arguments.VALUE_OPTIONS and not equal:
-            next(tokens, None)
-    return options, positionals
-
-
 def is_interactive(arguments: Sequence[str]) -> bool:
-    options, positionals = _options_and_positionals(arguments)
+    options, positionals = codex_arguments.options_and_positionals(arguments)
     # Codexは`--worktree`・`--cloud`と`--remote`の併用を拒む（0.180.0で確認）。 pyfltr: allow-comment(外部制約)
-    if options & (codex_arguments.HELP_OPTIONS | {"--remote", "--no-daemon", "--worktree", "--cloud"}):
+    if options.keys() & (codex_arguments.HELP_OPTIONS | {"--remote", "--no-daemon", "--worktree", "--cloud"}):
         return False
     return (
         not positionals or positionals[0] not in codex_arguments.NONINTERACTIVE_COMMANDS | codex_arguments.MANAGEMENT_COMMANDS
@@ -52,14 +35,14 @@ def is_interactive(arguments: Sequence[str]) -> bool:
 
 
 def uses_startup_features(arguments: Sequence[str]) -> bool:
-    options, positionals = _options_and_positionals(arguments)
+    options, positionals = codex_arguments.options_and_positionals(arguments)
     # `--cloud`は`features`の上書きを拒む（0.180.0で確認）。 pyfltr: allow-comment(外部制約)
-    if options & (codex_arguments.HELP_OPTIONS | {"--cloud"}):
+    if options.keys() & (codex_arguments.HELP_OPTIONS | {"--cloud"}):
         return False
     if not positionals:
         return True
     command, *rest = positionals
-    return command not in codex_arguments.MANAGEMENT_COMMANDS and not (command in {"exec", "e"} and "help" in rest)
+    return command not in codex_arguments.MANAGEMENT_COMMANDS and not (command in {"exec", "e"} and rest[:1] == ["help"])
 
 
 def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
@@ -69,8 +52,8 @@ def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
     pyfltr: allow-comment(判断の理由)
     """
 
-    options = arguments[: arguments.index("--")] if "--" in arguments else arguments
-    if any(token in {"-C", "--cd"} or token.startswith(("-C", "--cd=")) for token in options):
+    options, _ = codex_arguments.options_and_positionals(arguments)
+    if options.keys() & codex_arguments.CWD_OPTIONS:
         return list(arguments)
     return ["--cd", cwd, *arguments]
 
@@ -78,24 +61,10 @@ def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
 def _resume_arguments(arguments: Sequence[str], identifier: str, cwd: str) -> list[str]:
 
     result: list[str] = []
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        if token == "--":
-            break
-        if token.startswith(("-C", "-i")) and len(token) > 2:
-            index += 1
-            continue
-        name = token.split("=", 1)[0]
-        if name in codex_arguments.VALUE_OPTIONS:
-            pair = [token] if "=" in token else list(arguments[index : index + 2])
-            if name not in {"-i", "--image", "-C", "--cd"}:
-                result.extend(pair)
-            index += len(pair)
-            continue
-        if token.startswith("-") and name not in {"--last", "--all"}:
-            result.append(token)
-        index += 1
+    for group in codex_arguments.groups(arguments):
+        name, _ = codex_arguments.option_value(group)
+        if name.startswith("-") and name not in {"--last", "--all", "-i", "--image", "-C", "--cd"}:
+            result.extend(group)
     return [*result, "--cd", cwd, "resume", identifier]
 
 
@@ -171,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     full = arguments[full_index : full_index + 1] == ["--full"]
     if full:
         arguments.pop(full_index)
-    binary = codex_runtime.find_runtime_launcher(windows=sys.platform == "win32")
+    binary = codex_runtime.find_runtime_launcher()
     if binary is None:
         print("管理対象のCodexが見つからない。update-dotfilesでCodexを導入して再実行する", file=sys.stderr)
         return 1
