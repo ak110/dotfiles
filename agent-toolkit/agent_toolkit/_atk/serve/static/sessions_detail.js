@@ -11,6 +11,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   let renderLimit = 0;
   const DETAIL_PAGE_SIZE = 100;
   let currentDetail = null;
+  let pendingLink = false;
   let costDeferred = false;
   let waitingForList = true;
   const FOLLOW_TAIL_PX = 48;
@@ -513,6 +514,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     identity: text => text,
     show: showDetail,
     unchanged: () => {
+      pendingLink = false;
       renderHeading(currentDetail);
       loadDeferredCost();
     },
@@ -525,7 +527,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const detail = JSON.parse(text);
     if (context.kept) {
       renderDetail(detail);
-      moveToUrlEvent();
+      pendingLink = Boolean(linkTargetFromUrl()) && !moveToUrlEvent();
       return;
     }
     followPath(detail.path);
@@ -545,6 +547,13 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const movedDistance = holdReadingBlock();
     renderDetail(detail, {...captureDetailState(), renderLimit: readingTail ? detail.events.length : renderLimit});
     loadDeferredCost();
+    if (pendingLink) {
+      pendingLink = false;
+      if (moveToUrlEvent()) {
+        context.positioned = true;
+        return;
+      }
+    }
     if (readingTail && added) {
       const scroller = detailScroller();
       scroller.scrollTop = scroller.scrollHeight;
@@ -570,6 +579,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       history.pushState({atkSession: true}, "", url);
     }
     parentTrail = trail;
+    pendingLink = false;
     currentDetail = null;
     conversationOnly = new URLSearchParams(location.search).get("view") !== "all";
     document.getElementById("session-conversation").checked = conversationOnly;
