@@ -478,7 +478,8 @@ class EntryIndex:
             saved = None
         text = None
         digest = None
-        change_ns = _change_ns(path, file_stat) if self._cache_path is not None else None
+        needs_change = self._use_saved_text or (not reusable and saved is None)
+        change_ns = _change_ns(path, file_stat) if self._cache_path is not None and needs_change else None
         verify = self._use_saved_text and (saved is None or change_ns is None or saved[9] != change_ns or saved[8] is None)
         if verify:
             reusable = False
