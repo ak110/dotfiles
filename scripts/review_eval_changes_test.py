@@ -140,13 +140,17 @@ def test_claude_isolation_without_subdirectories(tmp_path) -> None:
     home, case = tmp_path / "home", tmp_path / "case"
     (home / ".claude").mkdir(parents=True)
     (case / "repo").mkdir(parents=True)
+    program = tmp_path / "claude"
+    program.write_text('#!/bin/sh\ntest -d "$1/.claude" && echo started\n', encoding="utf-8")
+    program.chmod(0o755)
     result = subprocess.run(
         ["unshare", "-Urm", "bash", "-c", review_eval_changes._ISOLATE, "isolate", str(home), str(case)]
-        + ["/bin/echo", "/bin/true", "claude", "started"],
+        + [str(program), "/bin/true", "claude", str(home)],
         env={"PATH": f"{home}/bin:/usr/bin:/bin"},
         capture_output=True,
-        check=True,
+        check=False,
     )
+    assert result.returncode == 0, result.stderr
     assert result.stdout == b"started\n"
 
 
