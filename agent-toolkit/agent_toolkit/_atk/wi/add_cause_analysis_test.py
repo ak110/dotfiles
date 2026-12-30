@@ -216,7 +216,7 @@ def test_defect_origin_is_asked_when_saving_starting_and_adopting(
     assert not asked("start-processing", path.name)
 
 
-@pytest.mark.parametrize("kind", ["bug", "feature"])
+@pytest.mark.parametrize(("kind", "heading"), [("bug", "### 原因分析"), ("feature", "### 原因分析"), ("bug", "")])
 @pytest.mark.parametrize(
     ("lines", "missing"),
     [
@@ -231,15 +231,16 @@ def test_save_checks_each_problem(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     kind: str,
+    heading: str,
     lines: str,
     missing: str,
 ) -> None:
     notes = _setup_notes(tmp_path)
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     analysis = (
-        "### 原因分析\n\n#### 一覧\n\n- 期待: 件数が合う\n- 再発防止: 件数を検査する\n"
+        f"- 期待: 記入漏れを警告する。\n\n{heading}\n\n下の2件を調べた。\n\n#### 一覧\n\n- 期待: 件数が合う\n- 再発防止: 件数を検査する\n"
         "- 持ち込んだAWI: 不明\n- 見つかり方: 点検\n\n#### 詳細\n\n- 期待: 内容が合う\n- 再発防止: 内容を検査する\n"
-        f"{lines}\n"
+        f"{lines}\n\n### 補足\n\n- 期待: 保存できる。\n"
     )
     body = f"{_AGENT_AWI_BODY}\n\n## 追記: 表示\n\n{analysis}"
 

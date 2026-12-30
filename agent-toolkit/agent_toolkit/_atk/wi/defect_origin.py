@@ -85,15 +85,24 @@ def _draft_gap(data: Mapping[str, object], body: str) -> str | None:
     # pyfltr: allow-comment(判断の理由)
     sections = re.split(r"(?=^ {0,3}#{1,6}[ \t]+)", body, flags=re.MULTILINE)
     problems: list[str] = []
+    cause_level = 0
+    introduction = False
     for section in sections:
-        if (
-            _CAUSE.match(section)
-            or prevention.has_prevention(section)
-            or re.search(r"^[ \t*+`-]*期待[*`]*[:：]", section, re.MULTILINE)
-        ):
-            if problems and _CAUSE.fullmatch(problems[-1].strip()):
+        heading = re.match(r"^ {0,3}(#{1,6})[ \t]+", section)
+        level = len(heading[1]) if heading else 0
+        if level <= cause_level:
+            cause_level = 0
+        cause = _CAUSE.match(section)
+        if cause:
+            cause_level = level
+        analysis = prevention.has_prevention(section) or (
+            cause_level and re.search(r"^[ \t*+`-]*(?:期待|原因)[*`]*[:：]", section, re.MULTILINE)
+        )
+        if cause or analysis:
+            if introduction and cause_level and not cause:
                 problems.pop()
             problems.append(section)
+            introduction = bool(cause and not analysis and not _LINE.search(section))
         elif problems:
             problems[-1] += section
     origins = [read(problem) for problem in problems]
