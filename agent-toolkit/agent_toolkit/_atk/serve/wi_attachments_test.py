@@ -57,7 +57,7 @@ async def test_markdown_attachment_is_rendered_for_reading_and_saved_as_written(
     _write_detail_entry(tmp_path, "---\nstate: inbox\ntype: awi\n---\n\nattachment:notes.md\n")
     folder = tmp_path / "attachments/entry"
     folder.mkdir(parents=True)
-    source = "\ufeff---\nname: 例\n---\n\n# 見出し\n\n<script>alert(1)</script>\n".encode() + b"\xff\n"
+    source = "\ufeff---\r\nname: 例\r\n---\r\n\r\n# 見出し\r\n\r\n<script>alert(1)</script>\r\n".encode() + b"\xff\n"
     (folder / "notes.md").write_bytes(source)
     client = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path)).test_client()
 

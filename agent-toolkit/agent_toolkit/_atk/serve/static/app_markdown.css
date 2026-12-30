@@ -149,6 +149,7 @@
   font-weight: var(--weight-strong);
   text-align: start;
 }
+.markdown-body .frontmatter th { overflow-wrap: break-word; }
 
 /* 印は`agent-toolkit/agent_toolkit/_atk/serve/markdown_tables.py`が付ける。--space-4はセルの左右の余白の合計。
    pyfltr: allow-comment(連動先) */
