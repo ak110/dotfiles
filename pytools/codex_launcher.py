@@ -123,7 +123,7 @@ async def _run(binary: pathlib.Path, arguments: list[str], *, timeout: float, fu
             conversation = bridge.state.conversation
             if not isinstance(conversation, RunningTurn):
                 return code if code >= 0 else 128 - code
-            current = bridge.daemon_generation()
+            current = await bridge.daemon_generation()
             generation = bridge.connected_generation
             if current is None or generation is None or current == generation:
                 return code if code >= 0 else 128 - code

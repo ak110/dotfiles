@@ -10,7 +10,8 @@ from pytools import codex_launcher
 from pytools._internal import codex_bridge, codex_recovery, codex_transport
 
 
-def test_daemon_generation_retries_until_deadline_and_resets_after_success(
+@pytest.mark.asyncio
+async def test_daemon_generation_retries_until_deadline_and_resets_after_success(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path, timeout=5)
@@ -19,13 +20,10 @@ def test_daemon_generation_retries_until_deadline_and_resets_after_success(
     monkeypatch.setattr(pathlib.Path, "read_text", reads)
     monkeypatch.setattr(codex_bridge, "time", Mock(monotonic=Mock(side_effect=[0, 3, 6, 9, 11])))
 
-    assert bridge.daemon_generation() is None
-    assert bridge.daemon_generation() is None
-    assert bridge.daemon_generation() == (42, '"start"')
-    assert bridge.daemon_generation() is None
-    assert bridge.daemon_generation() is None
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    assert await bridge.daemon_generation() == (42, '"start"')
     with pytest.raises(json.JSONDecodeError):
-        bridge.daemon_generation()
+        await bridge.daemon_generation()
 
 
 @pytest.mark.parametrize(

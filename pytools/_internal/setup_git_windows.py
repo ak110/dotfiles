@@ -76,13 +76,22 @@ def _is_in_use() -> bool:
     for process in psutil.process_iter():
         try:
             try:
-                executable = process.exe() if root is not None else None
+                executable = process.exe()
             except psutil.AccessDenied:
                 executable = None
-            if root is not None and executable:
-                if common.windows_comparison_path(Path(executable)).is_relative_to(root):
+            if executable:
+                path = common.windows_comparison_path(Path(executable))
+                if root is not None:
+                    if path.is_relative_to(root):
+                        return True
+                    continue
+                if any(
+                    parent.name.lower() == "git"
+                    and path.relative_to(parent).parts[0].lower() in {"usr", "mingw64", "mingw32", "cmd", "bin"}
+                    for parent in path.parents
+                ):
                     return True
-            elif process.name().lower() in _PROCESS_NAMES:
+            if process.name().lower() in _PROCESS_NAMES:
                 return True
         except psutil.Error:
             continue

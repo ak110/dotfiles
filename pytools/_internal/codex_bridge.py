@@ -103,8 +103,12 @@ class RecoveryBridge:
         self._server_requests.clear()
         self._deferred_mcp.clear()
 
-    def daemon_generation(self) -> tuple[int, str] | None:
-        return self._generation()
+    async def daemon_generation(self) -> tuple[int, str] | None:
+        while True:
+            generation = self._generation()
+            if self._generation_error_since is None:
+                return generation
+            await asyncio.sleep(0.1)
 
     async def wait_tui_closed(self) -> None:
         try:
@@ -403,7 +407,7 @@ class RecoveryBridge:
         async with asyncio.TaskGroup() as readers, contextlib.AsyncExitStack() as resources:
             back = await resources.enter_async_context(native_proxy(self.binary, self.environment, timeout=self.timeout))
             pump = readers.create_task(receive_front())
-            generation = self._generation()
+            generation = await self.daemon_generation()
             self.connected_generation = generation
             from_front = asyncio.create_task(incoming.get())
             from_back = asyncio.create_task(back.receive())
@@ -465,7 +469,8 @@ class RecoveryBridge:
                     if tick in done:
                         current = self._generation()
                         restart = restart or generation is not None and current is not None and current != generation
-                        generation = current or generation
+                        if generation is None:
+                            self.connected_generation = generation = current
                         tick = asyncio.create_task(asyncio.sleep(1))
                     if not restart:
                         continue
@@ -506,7 +511,7 @@ class RecoveryBridge:
                                 delay = min(1, delay * 2)
                         await self._recover(front, back)
                     self.phase = RecoveryPhase.RELAYING
-                    generation = self._generation()
+                    generation = await self.daemon_generation()
                     self.connected_generation = generation
                     from_back = asyncio.create_task(back.receive())
             finally:

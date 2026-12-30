@@ -111,6 +111,8 @@ def test_unattended_run_only_reports_command(host: _Host, monkeypatch: pytest.Mo
         (_INSTALL, windows_process(r"\\?\C:\Program Files\Git\usr\bin\ssh.exe")),
         (r"\\server\share\Git", windows_process(r"\\?\UNC\Server\Share\Git\cmd\git.exe")),
         (None, windows_process(r"D:\Tools\Git\cmd\GIT.EXE")),
+        (None, windows_process(r"C:\Program Files\Git\usr\bin\ssh.exe")),
+        (None, windows_process(r"\\?\D:\Tools\Git\mingw64\libexec\git-core\git-remote-https.exe")),
     ],
 )
 def test_running_git_defers_upgrade(
@@ -123,3 +125,10 @@ def test_running_git_defers_upgrade(
 
     assert "見送" in notice.message
     assert not host.upgrades()
+
+
+def test_system_ssh_does_not_defer_upgrade(host: _Host, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(winutils, "read_git_install_path", lambda: None)
+    host.processes.append(windows_process(r"C:\Windows\System32\OpenSSH\ssh.exe"))
+    assert setup_git_windows.run().changed
+    assert host.upgrades() == [_UPGRADE]
