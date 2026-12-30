@@ -310,4 +310,5 @@ def test_keep_reports_a_decision_displaced_during_push(site: _Site) -> None:
         code, _, err = site.run("--keep", f"topic={site.published}")
         assert code == 1 and "共有先で成立していない" in err
     assert site.run("--keep", f"topic={site.published}")[0] == 0
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
     assert site.run()[:2] == (0, {"retained": {}, "candidates": {}})
