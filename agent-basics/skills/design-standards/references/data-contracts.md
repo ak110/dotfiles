@@ -28,7 +28,10 @@
   `excludeCredentials`とサーバー側ID一意性で別アカウント鍵の上書きを防ぎ、RP IDの最小化と別個のorigin許可リストで検証する。
 - サーバー受理条件: [WebAuthn仕様](https://www.w3.org/TR/webauthn-3/#sctn-rp-operations)対応の保守中ライブラリを使い、予測不能なchallengeを試行・セッション・目的別に有効期限内1回限りで検証する。
   [登録時](https://developers.google.com/identity/passkeys/developer-guides/server-registration)は公開鍵アルゴリズムを許可リストで制限してSHA-1等の弱い方式を拒否する。
-  認証時は所有者・`userHandle`・再認証中ユーザーの一致と鍵操作の所有者限定を検証する（カウンター非増加は同期もあるため複製疑いとして扱い、単体MFA利用時は`userVerification: "required"`とサーバーUV必須を課す）。
+  認証時は、資格情報の所有者が認証する相手（再認証ではログイン中のユーザー）と一致することと、鍵操作の所有者限定を必ず検証する。
+  再認証など相手のアカウントが分かっている認証では、[`allowCredentials`](https://www.w3.org/TR/webauthn-3/#dom-publickeycredentialrequestoptions-allowcredentials)でその人の登録済みの資格情報だけを`transports`も添えて渡し、`userHandle`は返った時だけ、その人のものかを確かめる。
+  ユーザーIDを入れずに始めるログインでは`allowCredentials`を空のままにし、`userHandle`を必須にし、所有者と一致するかを確かめる。
+  カウンター非増加は同期もあるため複製疑いとして扱い、単体MFA利用時は`userVerification: "required"`とサーバーUV必須を課す。
 - 移行と運用: UP・UVなしの条件付き自動作成はクライアント申告ではなく直前パスワード認証にサーバーで結んだ単回許可の消費時だけに限定する。
   提供元・登録日時・最終利用日時の表示とサーバー側失効（必要に応じSignal API併用）、端末紛失・非同期時の同等強度以上の復旧手段と所有者通知を用意する。
 
