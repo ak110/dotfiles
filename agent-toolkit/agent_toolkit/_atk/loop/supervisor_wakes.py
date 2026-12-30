@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import re
 import sqlite3
 import uuid
@@ -94,6 +95,13 @@ def _cutoff_line(cutoff: float, slot: float, plans: list[scheduled_release.Relea
         f"{prefix}自動便の対象リポジトリは重ねて起動せず、自分で判断するリポジトリはそれぞれ未リリース分とCI成功を確かめて"
         "リリースするか見送りかを決め、リポジトリごとの結果か見送りの理由を記録へ残す。"
     )
+
+
+_VACANCY_ID = "vacancy-"
+
+
+def _is_vacancy(ident: str) -> bool:
+    return ident.startswith(_VACANCY_ID)
 
 
 class Wakes(Inbox):
@@ -275,12 +283,20 @@ class Wakes(Inbox):
         try:
             with self.ops.vacancy() as vacant:
                 if vacant:
-                    self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
+                    self.state.pending.append({"id": f"{_VACANCY_ID}{int(now)}", "vacancy": True, "queued_at": now})
                     self._save()
         except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
             self._failure_continues(now, VACANCY, type(error).__name__, str(error))
         else:
             self._failure_ended(VACANCY)
+
+    def _forget_declined_starts(self) -> None:
+        """空きの知らせを受けたターンが正常に終わり、交代を始める前に呼ぶ。 pyfltr: allow-comment(判断の理由)"""
+        if any("vacancy" in item or any(map(_is_vacancy, item.get("unconfirmed", ()))) for item in self.state.pending):
+            return
+        # 残っても後任に余分な控えが載るだけなので、失敗しても次の点検でやり直す。 pyfltr: allow-comment(判断の理由)
+        with contextlib.suppress(OSError, ValueError, RuntimeError, sqlite3.Error):
+            self.ops.forget_declined_starts()
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
         st = self.state

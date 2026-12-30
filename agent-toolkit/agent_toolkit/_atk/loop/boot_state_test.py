@@ -66,7 +66,8 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
 
     parts = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))
 
-    assert list(parts) == ["処理量とキュー", "保留の見直し", "レーン", "担当", "完了していない公開"]
+    assert list(parts) == ["処理量とキュー", "保留の見直し", "レーン", "担当", "満員で断られた起動", "完了していない公開"]
+    assert parts["満員で断られた起動"] == "なし"
     assert parts["処理量とキュー"].startswith("- 処理量(3時間): ")
     lanes = parts["レーン"]
     assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes

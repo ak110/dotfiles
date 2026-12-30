@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
 import pathlib
+import shlex
 import uuid
 from typing import Any
 
@@ -17,9 +19,12 @@ from agent_toolkit._agents_server import (
     service_start_requests,
     service_transport,
     session_handoff,
+    tool_arguments,
 )
 from agent_toolkit._agents_server.operation_results import OperationRequest, OperationResult
-from agent_toolkit._common import agents_db
+from agent_toolkit._atk import runner_records_port
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
+from agent_toolkit._common import agents_db, delegated_session
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -170,3 +175,52 @@ async def test_full_limit_never_holds_sends_resumes_and_replacements(
         assert (await agent_operations.start(handoff_from=agent_id))["session_id"] == agent_id
         await ended(agent_id)
     assert len(place.prompts) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_successor_can_repeat_the_starts_refused_to_its_predecessor(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = orchestrator_identity.supervisor_directory()
+    directory.mkdir(parents=True)
+    (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "root-session"}), encoding="utf-8")
+    place.release.set()
+    body = "- 1件目の'題材'を調べる\n- $HOMEは展開しない"
+    params = {"対象": "a b", "一覧": ["1", "2"]}
+    works: list[dict[str, Any]] = [
+        {"prompt": body, "role": "explore", "label": "survey-a", "params": params, "claude_quota_override": "返事を待つ"},
+        {"prompt": _REQUEST, "role": "explore"},
+        {"prompt": f"{_REQUEST}の続き", "role": "explore"},
+    ]
+
+    def waiting() -> list[dict[str, Any]]:
+        parser = argparse.ArgumentParser()
+        tool_arguments.add_flags(parser, tool_arguments.START)
+        commands = [shlex.split(command) for _at, command in runner_records_port.refused_starts("root-session")]
+        assert all(command[:3] == ["atk", "agents", "start"] for command in commands)
+        return [tool_arguments.given(parser.parse_args(command[3:]), tool_arguments.START) for command in commands]
+
+    async with conversation(tmp_path, monkeypatch):
+        _limit(monkeypatch, 0)
+        with pytest.raises(ActionableError):
+            await agent_operations.start(str(caller), **works[0])
+        assert waiting() == [], "オーケストレーターでない会話の断りを、後任へ渡した"
+    async with conversation(tmp_path, monkeypatch, **{delegated_session.RERUN_CALLER: "a2-orchestrator"}):
+        for work in [*works, works[0]]:
+            with pytest.raises(ActionableError, match="満員のため") as refused:
+                await agent_operations.start(str(caller), **work)
+            assert "段取りへ書き写さない" in (refused.value.next_action or "")
+        expected = [{**work, "cwd": str(caller)} for work in works]
+        assert sorted(waiting(), key=str) == sorted(expected, key=str), "頼み直しで控えが重なったか、引数が欠けた"
+        admission.forget_declined_starts("root-session")
+        assert len(waiting()) == 3, "空きを知らせる前に控えを外した"
+
+        _limit(monkeypatch, 9)
+        await agent_operations.start(str(caller), **{**works[0], "prompt": "言い直した依頼"})
+        await agent_operations.start(str(caller), **works[1])
+        assert waiting() == [expected[2]]
+        with admission.vacancy("root-session") as vacant:
+            assert vacant
+        assert waiting() == [expected[2]], "知らせただけで控えを外した"
+        admission.forget_declined_starts("root-session")
+        assert waiting() == []

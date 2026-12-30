@@ -18,8 +18,9 @@ import sqlite3
 import sys
 import time
 from collections.abc import Generator, Mapping
+from typing import Any
 
-from agent_toolkit._agents_server import session_errors, shared_layout
+from agent_toolkit._agents_server import session_errors, shared_layout, tool_arguments
 from agent_toolkit._atk import config_settings, status_resources
 from agent_toolkit._common import agents_capacity, agents_db, delivery_class, file_lock, status_reader, storage_locations
 from agent_toolkit._common import state_paths as _state_paths
@@ -54,7 +55,8 @@ _WORKING_STATUSES = frozenset({"starting", "running"})
 EXEMPT_MODEL_TYPE = "orchestrate"
 _WAIT_NEXT_ACTION = (
     "担当は作られていない。`atk agents wait`で空きを待ち（process-loopのオーケストレーターは待たずにターンを終えれば、"
-    "空いた時に起こされる）、空いたら、その時に始めたい順に、断られるまで続けて頼む"
+    "空いた時に起こされる。頼んだ内容は残り、後任の起動の依頼に載るので、段取りへ書き写さない）、"
+    "空いたら、その時に始めたい順に、断られるまで続けて頼む"
 )
 _LOAD_NEXT_ACTION = (
     "公開・統合・実行レビューなどの仕上げか`high`の仕事なら、"
@@ -168,6 +170,14 @@ class Asker:
 
 
 @dataclasses.dataclass(frozen=True)
+class Requested:
+    """`name`が同じ起動は、同じ仕事の頼み直しとみなす。 pyfltr: allow-comment(判断の理由)"""
+
+    name: str
+    arguments: Mapping[str, Any]
+
+
+@dataclasses.dataclass(frozen=True)
 class Observation:
     working_sessions: tuple[str, ...] = ()
     failures: tuple[str, ...] = ()
@@ -273,7 +283,14 @@ def _locked(state_root: pathlib.Path | None) -> Generator[None]:
 
 
 @contextlib.contextmanager
-def seat(asker: Asker, *, model_type: str | None, new_work: bool, state_root: pathlib.Path | None = None) -> Generator[None]:
+def seat(
+    asker: Asker,
+    *,
+    model_type: str | None,
+    new_work: bool,
+    requested: Requested | None = None,
+    state_root: pathlib.Path | None = None,
+) -> Generator[None]:
     if exempt(model_type):
         yield
         return
@@ -282,6 +299,10 @@ def seat(asker: Asker, *, model_type: str | None, new_work: bool, state_root: pa
         if asker.key is not None:
             with agents_db.connect(state_root) as connection:
                 _remember(connection, asker, refused=block is not None, new_work=new_work)
+                if requested is not None and block is not None:
+                    agents_capacity.remember_refused_start(connection, asker.key, requested.name, requested.arguments)
+                elif requested is not None:
+                    agents_capacity.forget_refused_starts(connection, asker.key, requested.name)
         if block is not None:
             raise Full(block)
         yield
@@ -333,3 +354,23 @@ def vacancy(key: str, state_root: pathlib.Path | None = None) -> Generator[bool]
         if block is None:
             with agents_db.connect(state_root) as connection:
                 agents_capacity.remember_refusal(connection, key, {**found, "claimed_at": now})
+
+
+def refused_starts(key: str, state_root: pathlib.Path | None = None) -> list[tuple[str, str]]:
+    if not agents_db.exists(state_root):
+        return []
+    with agents_db.connect(state_root) as connection:
+        starts = agents_capacity.refused_starts(connection, key)
+    return [(start["at"], tool_arguments.start_command(start["arguments"])) for start in starts]
+
+
+def forget_declined_starts(key: str, state_root: pathlib.Path | None = None) -> None:
+    """空きを知らせた後に頼み直さなかった仕事は、始めないと決めたものとして外す。
+    まだ知らせていない断りがあれば、どれも始められるのを待っているため残す。 pyfltr: allow-comment(判断の理由)
+    """
+    if refused(key, state_root) or not refused_starts(key, state_root):
+        return
+    with _locked(state_root):
+        if not refused(key, state_root):
+            with agents_db.connect(state_root) as connection:
+                agents_capacity.forget_refused_starts(connection, key)

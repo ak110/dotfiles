@@ -137,7 +137,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 次はモデルが起こさないか固定するか、モデルの外にあるため、対象の関数の試験が直接確かめる。
 
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない。
-- 満員で断られた担当の空きの知らせは起こさない。
+- 満員で断られた担当の空きの知らせと、断られた起動の控えの片付けは起こさず、`agent-toolkit/agent_toolkit/_agents_server/process_loop_writer_test.py`で確かめる。
 - 回復を観測できない種類のClaudeの枠（`seven_day_overage_included`など）は起こさず、枠は5時間枠に固定する。
 - 実装候補の枯渇、週予算の変更の提案、配布物の更新（最小稼働時間、認証失敗の分類を含む）は起こさない。
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（受付の順序は`git-sync-interleavings`「tellの共有の受付」）。

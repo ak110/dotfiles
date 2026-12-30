@@ -423,6 +423,9 @@ class AgentsOperations:
     def vacancy(self) -> AbstractContextManager[bool]:
         return runner_records_port.vacancy(self.supervisor_id)
 
+    def forget_declined_starts(self) -> None:
+        runner_records_port.forget_declined_starts(self.supervisor_id)
+
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()
 

@@ -4,6 +4,7 @@ import datetime
 import json
 import pathlib
 import sqlite3
+from collections.abc import Mapping
 from typing import Any, TypedDict
 
 from agent_toolkit._common import agents_db
@@ -71,3 +72,26 @@ def remember_refusal(connection: sqlite3.Connection, asker: str, refusal: Refusa
 
 def forget_refusal(connection: sqlite3.Connection, asker: str) -> None:
     connection.execute("DELETE FROM settings WHERE key=?", (agents_db.REFUSAL_PREFIX + asker,))
+
+
+class RefusedStart(TypedDict):
+    arguments: dict[str, Any]
+    at: str
+
+
+def refused_starts(connection: sqlite3.Connection, asker: str) -> list[RefusedStart]:
+    rows = connection.execute("SELECT value FROM settings WHERE key GLOB ?", (_refused_start_key(asker, "*"),))
+    return sorted((json.loads(row["value"]) for row in rows), key=lambda start: start["at"])
+
+
+def remember_refused_start(connection: sqlite3.Connection, asker: str, name: str, arguments: Mapping[str, Any]) -> None:
+    value: RefusedStart = {"arguments": dict(arguments), "at": agents_db.now()}
+    agents_db.set_setting(connection, _refused_start_key(asker, name), json.dumps(value, ensure_ascii=False))
+
+
+def forget_refused_starts(connection: sqlite3.Connection, asker: str, name: str = "*") -> None:
+    connection.execute("DELETE FROM settings WHERE key GLOB ?", (_refused_start_key(asker, name),))
+
+
+def _refused_start_key(asker: str, name: str) -> str:
+    return f"{agents_db.REFUSED_START_PREFIX}{asker}:{name}"

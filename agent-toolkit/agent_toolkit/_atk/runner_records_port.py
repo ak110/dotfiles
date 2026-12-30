@@ -22,3 +22,11 @@ def launch_records(
 
 def vacancy(asker: str) -> AbstractContextManager[bool]:
     return importlib.import_module("agent_toolkit._agents_server.admission").vacancy(asker)
+
+
+def refused_starts(asker: str) -> list[tuple[str, str]]:
+    return importlib.import_module("agent_toolkit._agents_server.admission").refused_starts(asker)
+
+
+def forget_declined_starts(asker: str) -> None:
+    importlib.import_module("agent_toolkit._agents_server.admission").forget_declined_starts(asker)
