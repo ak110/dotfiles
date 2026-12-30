@@ -37,6 +37,7 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redac
 
 AUDIT_MODEL_TYPE = "review"
 _REMOTE_START_MARGIN = 120
+_REMOTE_RECHECK_SECONDS = 300
 
 _REPORT_FIELD = re.compile(r"(?![-|\s])([^:：（(]+)(?:（[^）]*）|\([^)]*\))?[:：]")
 _NEXT_AUDIT_FIELDS = frozenset({"点検できた場所", "次回比べる値", "前回の指摘の処置", "点検できなかった範囲"})
@@ -57,6 +58,23 @@ def _execution_exhausted(now: float) -> bool:
 def local_key() -> str:
     here = place.current()
     return f"{here}[{here.system}]"
+
+
+def _silenced(previous: list[str], remotes: list[place_status.RemoteState], failed: bool) -> list[str]:
+    if failed:
+        return list(previous)
+    unanswered = {remote.host for remote in remotes if remote.state == place_status.UNANSWERED}
+    return [host for host in previous if host in unanswered]
+
+
+def _remote_text(remote: place_status.RemoteState) -> str:
+    text = str(remote)
+    audit = remote.audit
+    if remote.state == place_status.RUNNING and audit:
+        age = audit.get("age")
+        age_text = f"{int(age)}秒前" if isinstance(age, (int, float)) else "開始時刻不明"
+        text += f"（監査 {audit.get('status')} {age_text}、対象 {','.join(map(str, audit.get('places') or [])) or 'なし'}）"
+    return text
 
 
 def _paced(now: float) -> bool:
@@ -105,10 +123,14 @@ class Audits(FailureStreaks):
             return False
         local = local_key()
         places = {local: ""}
+        failure = ""
         try:
             remotes = self.ops.audit_remotes()
-        except OSError, ValueError, RuntimeError, subprocess.SubprocessError:
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             remotes = []
+            failure = type(error).__name__
+        running: list[str] = []
+        deferred: tuple[str, float] | None = None
         for remote in remotes:
             if remote.state != place_status.RUNNING or not remote.system:
                 continue
@@ -116,25 +138,49 @@ class Audits(FailureStreaks):
             if key == local:
                 continue
             places[key] = remote.host
+            running.append(remote.host)
             audit = remote.audit or {}
             age = audit.get("age")
             if (
-                audit.get("status") in ("running", "success")
+                deferred is None
+                and audit.get("status") in ("running", "success")
                 and isinstance(age, (int, float))
                 and 0 <= age < AUDIT_INTERVAL_SECONDS
                 and isinstance(audit.get("places"), list)
                 and local in audit["places"]
             ):
-                st.audit_deferred_to = key
-                remaining = AUDIT_INTERVAL_SECONDS - age
-                delay = remaining + _REMOTE_START_MARGIN
-                if delay > 600:
-                    delay = min(600, remaining - _REMOTE_START_MARGIN)
-                st.audit_retry_at = now + delay
-                self._save()
-                return False
+                deferred = (key, age)
+        observed = "、".join(map(_remote_text, remotes)) or (f"照会できない（{failure}）" if failure else "別の場所なし")
+        if deferred is not None:
+            key, age = deferred
+            st.audit_deferred_to = key
+            remaining = AUDIT_INTERVAL_SECONDS - age
+            delay = remaining + _REMOTE_START_MARGIN
+            if delay > 600:
+                delay = min(600, remaining - _REMOTE_START_MARGIN)
+            st.audit_retry_at = now + delay
+            st.audit_running_hosts = running
+            st.audit_rechecking = []
+            print(f"process-loop: 監査役の起動の判断: {observed}。{key}の監査に任せて見送る", flush=True)
+            self._save()
+            return False
+        # 稼働中だった相手の一時的な無応答で監査が重なるため、1回だけ照会し直す。 pyfltr: allow-comment(判断の理由)
+        if (silent := _silenced(st.audit_running_hosts, remotes, bool(failure))) and not st.audit_rechecking:
+            st.audit_deferred_to = None
+            st.audit_retry_at = now + _REMOTE_RECHECK_SECONDS
+            st.audit_rechecking = silent
+            print(
+                f"process-loop: 監査役の起動の判断: {observed}。"
+                f"直前に稼働中だった{'、'.join(silent)}が答えないため、{_REMOTE_RECHECK_SECONDS}秒後に照会し直す",
+                flush=True,
+            )
+            self._save()
+            return False
+        print(f"process-loop: 監査役の起動の判断: {observed}。監査役を起動する（点検する場所 {', '.join(places)}）", flush=True)
         st.audit_deferred_to = None
         st.audit_retry_at = 0
+        st.audit_running_hosts = running
+        st.audit_rechecking = []
         st.audit_places = places
         return True
 
