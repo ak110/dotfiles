@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import NamedTuple
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, prevention
 from agent_toolkit._common import markdown_headings
 from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
 
@@ -24,6 +24,7 @@ FOUND_CHOICES = (USER, IN_USE, INSPECTION)
 GUIDE = "agent-toolkit:draft-wi/SKILL.md「通常AWIの本文」"
 
 _LINE = re.compile(rf"^[ \t*+`-]*({INTRODUCED_BY}|{FOUND_BY})[*`]*[:：](.*)$", re.MULTILINE)
+_CAUSE = re.compile(rf"^ {{0,3}}#{{1,6}}[ \t]+{REQUEST_H2_CAUSE}(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
 _NAME = re.compile(r"(?<!\d)(\d{8}-\d{6}-\d{3})(?!\d)")
 
 
@@ -73,8 +74,14 @@ def gap(data: Mapping[str, object], body: str) -> str | None:
 
 def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = False) -> None:
     """原因を確かめる前の原稿には求めない。 pyfltr: allow-comment(判断の理由)"""
-    if not settling and REQUEST_H2_CAUSE not in dict(markdown_headings.h2_section_bodies(body)):
-        return
+    if not settling:
+        body = markdown_headings.without_literal_blocks(body)
+        if _CAUSE.search(body):
+            # 機能のAWIへの是正も原稿では検査し、週集計では元の種別を保つ。 pyfltr: allow-comment(判断の理由)
+            if data.get("kind") == "feature":
+                data = {**data, "kind": "bug"}
+        elif not prevention.has_prevention(body):
+            return
     if settling and expected(data, body) and read(body).unknown:
         outcome.report_warning(
             f"{name}: `{INTRODUCED_BY}`が`{UNKNOWN}`のまま",

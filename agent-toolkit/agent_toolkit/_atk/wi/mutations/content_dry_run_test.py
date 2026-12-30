@@ -298,3 +298,21 @@ def test_append_dry_run_rejects_like_save(
         assert _git_output(notes, "status", "--porcelain=v1") == ""
 
     assert results == [expected_code, expected_code]
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_append_checks_origin_separately_from_the_existing_analysis(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes, _ = _setup_append_queue(tmp_path, monkeypatch)
+    path = _fixed_path(notes, "append.md")
+    original = path.read_text(encoding="utf-8").replace("type: awi", "type: awi\nkind: bug")
+    origin = "## 原因分析\n\n- 持ち込んだAWI: 不明\n- 見つかり方: 点検\n- 再発防止: 一覧の件数を検査する。"
+    path.write_text(original.replace("## 処理結果", f"{origin}\n\n## 処理結果"), encoding="utf-8")
+    draft = "## 追記: 表示の欠落\n\n### 原因分析\n\n- 見つかり方: 使用中に発生\n"
+    argv = _edit_body_args(tmp_path, path.name, draft, append=True)
+    with pytest.raises(SystemExit) as result:
+        atk.main([*argv, "--target-repo=github.com/example/foo", "--dry-run"], home=tmp_path)
+    error = capsys.readouterr().err
+    assert result.value.code == 0, error
+    assert "不具合のAWIに記入がない: 持ち込んだAWI" in error
