@@ -312,3 +312,23 @@ def test_another_user_on_the_same_host_is_a_foreign_place(monkeypatch: pytest.Mo
     assert local.startswith(_WI_A)
     everyone = lane_records.foreign_leases_for_wis([_WI_A, _WI_B], frozenset({"caller"}), local_only=False)
     assert len(everyone) == 2 and f"another-user@{here.host}" in everyone[1]
+
+
+@pytest.mark.parametrize("flags", [(), ("--discard",), ("--force",), ("--suspend",)])
+def test_cleanup_ignores_a_returned_wi_taken_by_another_session(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
+) -> None:
+    _, record = _setup_two_wi_lane(tmp_path, monkeypatch, capsys)
+    path = pathlib.Path(record["record_path"])
+    saved = json.loads(path.read_bytes())
+    treatments = {_WI_A: "return"}
+    if not flags:
+        treatments[_WI_B] = "adopt"
+    lane_records.save(path, saved | {"integration": {"phase": "finalized"}, "treatments": treatments})
+    _mock_leases(monkeypatch, {_WI_A: ("other-session", wi_lease.host_name())})
+
+    code, result, stderr = _invoke(capsys, "delete", "--lane", _LANE, *flags)
+
+    assert code == 0 and not result["retained"], (result, stderr)
+    assert not pathlib.Path(record["worktree"]).exists()
+    assert path.exists() == ("--suspend" in flags)

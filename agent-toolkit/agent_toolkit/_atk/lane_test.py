@@ -336,7 +336,6 @@ def test_interrupted_lane_can_transfer_to_new_session_without_losing_uncommitted
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, original = _create(tmp_path, monkeypatch, capsys)
-    settle(original)
     unfinished = pathlib.Path(original["worktree"]) / "unfinished.txt"
     unfinished.write_text("再開する成果", encoding="utf-8")
     monkeypatch.setenv(lane.SESSION_ENV, "resumed-session")
@@ -352,6 +351,7 @@ def test_interrupted_lane_can_transfer_to_new_session_without_losing_uncommitted
     leases.clear()
     git_repository.commit_all(pathlib.Path(resumed["worktree"]), "再開した成果")
     git_repository.run_git(repo, "merge", "--ff-only", resumed["branch"])
+    settle(resumed)
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]

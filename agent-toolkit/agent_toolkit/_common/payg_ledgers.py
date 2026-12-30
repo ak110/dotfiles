@@ -62,6 +62,7 @@ def _record_charges(
 ) -> dict[pathlib.Path, Charges]:
     """週の判定は記録の中身の時刻で行い、ファイルの更新時刻を使わない（移動・複製した記録の週内の課金を数えない
     誤りを防ぐ）。
+    週をまたぐ仕事の見込みを保つため、単価や使用量が不明な応答は前週以前の時刻も残す。
     索引はコードのバージョンごとに分ける。
     1つにすると、更新をまたいで2つのバージョンが動く間、交互に相手の索引を無効にし、毎回全件を読み直す。
     pyfltr: allow-comment(判断の理由)
@@ -88,11 +89,12 @@ def _record_charges(
         for price in session_cost.response_prices(engine, entries):
             if price.moment is None:
                 complete = False
-            elif start <= price.moment < end:
+            elif price.moment < end:
                 if price.usd is None or not valid_usage(engine, entries[price.index]):
-                    complete = False
                     unpriced.append(price.moment.timestamp())
-                if price.usd is not None:
+                    if start <= price.moment:
+                        complete = False
+                if start <= price.moment and price.usd is not None:
                     amounts[repr(price.identity)] = (price.moment.timestamp(), price.usd)
                     if price.tier_recorded:
                         tiers.append(repr(price.identity))
