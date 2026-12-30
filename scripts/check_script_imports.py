@@ -12,28 +12,18 @@ from __future__ import annotations
 
 import ast
 import dataclasses
-import functools
 import gc
 import pathlib
 import re
 import sys
 import tomllib
-from collections.abc import Iterator
 
+import _script_import_syntax as syntax
 from check_rejection import Check
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _PYPROJECT_PATH = _REPO_ROOT / "pyproject.toml"
 
-_SHEBANG = "#!/usr/bin/env -S uv run --script"
-_DEPENDENCY_IMPORT_NAMES = {
-    "libarchive-c": "libarchive",
-    "markdown-it-py": "markdown_it",
-    "pillow": "PIL",
-    "pyfltr2": "pyfltr",
-    "pytilpack2": "pytilpack",
-    "pyyaml": "yaml",
-}
 _LAYER_ORDER = ("_common", "_git", "_plan", "_review", "_atk", "_agents_server", "_hooks")
 # `importlib.import_module`で後の層を読み込んでよい箇所。新しく足す前に、双方が使う処理を前の層へ移せないかを確かめる。
 # pyfltr: allow-comment(判断の理由)
@@ -50,6 +40,7 @@ _DYNAMIC_LAYER_EDGES: dict[tuple[str, str], str] = {
 }
 _ATK_UPPER = r"(?:lane(?:_\w+)?|loop|serve)"
 _ATK_UPPER_MODULE_RE = re.compile(rf"agent_toolkit\._atk\.({_ATK_UPPER})(?:\.|$)")
+_ATK_UPPER_NAME_RE = re.compile(rf"\b{_ATK_UPPER}\b", re.ASCII)
 _ATK_UPPER_STRING_RE = re.compile(rf"[\"']agent_toolkit\._atk\.({_ATK_UPPER})(?=[.:\"'])")
 # 公開スクリプトの集合は`.claude/skills/agent-toolkit-edit/references/implementation.md`
 # 「agent_toolkitパッケージの配置と層」が定める。 pyfltr: allow-comment(連動先)
@@ -101,15 +92,6 @@ _IMPORT_BOUNDARIES: tuple[_ImportBoundary, ...] = (
     ),
 )
 
-_PEP723_BLOCK_RE = re.compile(r"(?m)^# /// (?P<type>[A-Za-z0-9-]+)$\s(?P<content>(?:^#(?:| .*)$\s)+)^# ///$")
-
-
-@dataclasses.dataclass(frozen=True)
-class _ImportReference:
-    name: str
-    fallback: str | None = None
-    lineno: int = 0
-
 
 def _script_directories() -> tuple[pathlib.Path, ...]:
     directories = [
@@ -118,239 +100,6 @@ def _script_directories() -> tuple[pathlib.Path, ...]:
         _REPO_ROOT / "agent-toolkit/scripts",
     ]
     return tuple(path for path in directories if path.is_dir())
-
-
-def _is_pep723_script(text: str) -> bool:
-    first_line = text.splitlines()[0] if text else ""
-    return first_line.startswith(_SHEBANG)
-
-
-def _dependency_import_name(requirement: str) -> str:
-    distribution = re.split(r"[<>=!~\[; ]", requirement, maxsplit=1)[0].strip().lower()
-    return _DEPENDENCY_IMPORT_NAMES.get(distribution, distribution.replace("-", "_"))
-
-
-def _read_pep723_dependencies(text: str) -> set[str]:
-    for match in _PEP723_BLOCK_RE.finditer(text):
-        if match.group("type") != "script":
-            continue
-        content = "".join(
-            line[2:] if line.startswith("# ") else line[1:] for line in match.group("content").splitlines(keepends=True)
-        )
-        metadata = tomllib.loads(content)
-        deps = metadata.get("dependencies", [])
-        return {_dependency_import_name(dep) for dep in deps if isinstance(dep, str)}
-    return set()
-
-
-def _catches_optional_import(handler: ast.ExceptHandler) -> bool:
-    exception = handler.type
-    if isinstance(exception, ast.Tuple):
-        names = tuple(exception.elts)
-    elif exception is not None:
-        names = (exception,)
-    else:
-        names = ()
-    return any(isinstance(name, ast.Name) and name.id in {"ImportError", "ModuleNotFoundError"} for name in names)
-
-
-_STATEMENT_FIELDS = ("body", "handlers", "orelse", "finalbody", "cases")
-
-
-def _statements(tree: ast.Module) -> Iterator[ast.AST]:
-    queued: list[ast.AST] = [tree]
-    for node in queued:
-        yield node
-        for field in _STATEMENT_FIELDS:
-            queued.extend(getattr(node, field, ()))
-
-
-@functools.cache
-def _parse(path: pathlib.Path, source: str) -> ast.Module:
-    return ast.parse(source, filename=str(path))
-
-
-class _StatementVisitor(ast.NodeVisitor):
-    def generic_visit(self, node: ast.AST) -> None:
-        for field in _STATEMENT_FIELDS:
-            for child in getattr(node, field, ()):
-                self.visit(child)
-
-
-class _ImportVisitor(_StatementVisitor):
-    def __init__(self, *, include_optional: bool = False) -> None:
-        self.include_optional = include_optional
-        self.references: list[_ImportReference] = []
-
-    def visit_Import(self, node: ast.Import) -> None:  # noqa: N802
-        self.references.extend(_ImportReference(alias.name, lineno=node.lineno) for alias in node.names)
-
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:  # noqa: N802
-        if not node.level and node.module:
-            self.references.append(_ImportReference(node.module, lineno=node.lineno))
-            self.references.extend(
-                _ImportReference(f"{node.module}.{alias.name}", fallback=node.module, lineno=node.lineno)
-                for alias in node.names
-                if alias.name != "*"
-            )
-
-    def visit_Try(self, node: ast.Try) -> None:  # noqa: N802
-        if self.include_optional or not any(_catches_optional_import(handler) for handler in node.handlers):
-            for statement in node.body:
-                self.visit(statement)
-        for handler in node.handlers:
-            self.visit(handler)
-        for statement in (*node.orelse, *node.finalbody):
-            self.visit(statement)
-
-
-def _extract_imports(tree: ast.Module, *, include_optional: bool = False) -> tuple[_ImportReference, ...]:
-    visitor = _ImportVisitor(include_optional=include_optional)
-    visitor.visit(tree)
-    return tuple(visitor.references)
-
-
-def _dynamic_import_names(tree: ast.Module, text: str) -> tuple[str, ...]:
-    if "import_module" not in text:
-        return ()
-    names: list[str] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
-        arguments = [*node.args[:1], *(keyword.value for keyword in node.keywords if keyword.arg == "name")]
-        if called != "import_module" or not arguments:
-            continue
-        value = arguments[0].values[0] if isinstance(arguments[0], ast.JoinedStr) and arguments[0].values else arguments[0]
-        if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            names.append(value.value.rstrip("."))
-    return tuple(names)
-
-
-def _top_level_assignments(tree: ast.Module) -> dict[str, ast.expr]:
-    assignments: dict[str, ast.expr] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    assignments[target.id] = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
-            assignments[node.target.id] = node.value
-    return assignments
-
-
-def _evaluate_path(
-    expression: ast.expr,
-    *,
-    source_path: pathlib.Path,
-    assignments: dict[str, ast.expr],
-    evaluating: frozenset[str] = frozenset(),
-) -> pathlib.Path | None:
-    if isinstance(expression, ast.Name) and expression.id in assignments and expression.id not in evaluating:
-        return _evaluate_path(
-            assignments[expression.id],
-            source_path=source_path,
-            assignments=assignments,
-            evaluating=evaluating | {expression.id},
-        )
-    if isinstance(expression, ast.Call) and len(expression.args) == 1 and not expression.keywords:
-        if isinstance(expression.func, ast.Name) and expression.func.id == "str":
-            return _evaluate_path(expression.args[0], source_path=source_path, assignments=assignments, evaluating=evaluating)
-        is_path = isinstance(expression.func, ast.Name) and expression.func.id == "Path"
-        is_pathlib_path = (
-            isinstance(expression.func, ast.Attribute)
-            and isinstance(expression.func.value, ast.Name)
-            and expression.func.value.id == "pathlib"
-            and expression.func.attr == "Path"
-        )
-        if (is_path or is_pathlib_path) and isinstance(expression.args[0], ast.Name) and expression.args[0].id == "__file__":
-            return source_path
-    if (
-        isinstance(expression, ast.Call)
-        and not expression.args
-        and not expression.keywords
-        and isinstance(expression.func, ast.Attribute)
-        and expression.func.attr == "resolve"
-    ):
-        value = _evaluate_path(expression.func.value, source_path=source_path, assignments=assignments, evaluating=evaluating)
-        return value.resolve() if value is not None else None
-    if isinstance(expression, ast.Attribute) and expression.attr == "parent":
-        value = _evaluate_path(expression.value, source_path=source_path, assignments=assignments, evaluating=evaluating)
-        return value.parent if value is not None else None
-    if (
-        isinstance(expression, ast.Subscript)
-        and isinstance(expression.value, ast.Attribute)
-        and expression.value.attr == "parents"
-        and isinstance(expression.slice, ast.Constant)
-        and isinstance(expression.slice.value, int)
-    ):
-        value = _evaluate_path(expression.value.value, source_path=source_path, assignments=assignments, evaluating=evaluating)
-        if value is None or expression.slice.value < 0:
-            return None
-        try:
-            return value.parents[expression.slice.value]
-        except IndexError:
-            return None
-    if (
-        isinstance(expression, ast.BinOp)
-        and isinstance(expression.op, ast.Div)
-        and isinstance(expression.right, ast.Constant)
-        and isinstance(expression.right.value, str)
-    ):
-        value = _evaluate_path(expression.left, source_path=source_path, assignments=assignments, evaluating=evaluating)
-        return value / expression.right.value if value is not None else None
-    return None
-
-
-def _inserted_search_paths(tree: ast.Module, source_path: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    assignments = _top_level_assignments(tree)
-    paths: list[pathlib.Path] = []
-    for node in ast.walk(tree):
-        if not (
-            isinstance(node, ast.Call)
-            and len(node.args) >= 2
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "insert"
-            and isinstance(node.func.value, ast.Attribute)
-            and node.func.value.attr == "path"
-            and isinstance(node.func.value.value, ast.Name)
-            and node.func.value.value.id == "sys"
-        ):
-            continue
-        path = _evaluate_path(node.args[1], source_path=source_path, assignments=assignments)
-        if path is not None and path not in paths:
-            paths.append(path)
-    return tuple(paths)
-
-
-@functools.cache
-def _script_imports(source_path: pathlib.Path, source: str) -> tuple[tuple[_ImportReference, ...], tuple[pathlib.Path, ...]]:
-    tree = _parse(source_path, source)
-    return _extract_imports(tree), _inserted_search_paths(tree, source_path)
-
-
-def _resolve_internal_module(name: str, search_paths: list[pathlib.Path]) -> tuple[pathlib.Path, ...] | None:
-    parts = name.split(".")
-    for search_path in search_paths:
-        base = search_path.joinpath(*parts)
-        candidates = (base.with_suffix(".py"), base / "__init__.py")
-        module_path = next((candidate for candidate in candidates if candidate.is_file()), None)
-        if module_path is None:
-            continue
-        package_initializers = tuple(
-            initializer
-            for index in range(1, len(parts) + 1)
-            if (initializer := search_path.joinpath(*parts[:index], "__init__.py")).is_file()
-        )
-        return tuple(dict.fromkeys((*package_initializers, module_path)))
-    return None
-
-
-def _resolved_files(reference: _ImportReference, search_paths: list[pathlib.Path]) -> tuple[pathlib.Path, ...] | None:
-    resolved = _resolve_internal_module(reference.name, search_paths)
-    if resolved is None and reference.fallback is not None:
-        resolved = _resolve_internal_module(reference.fallback, search_paths)
-    return resolved
 
 
 def _display_path(path: pathlib.Path) -> pathlib.Path:
@@ -368,10 +117,10 @@ def _problem(entry_path: pathlib.Path, source_path: pathlib.Path, detail: str) -
 
 
 def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathlib.Path | None = None) -> list[str]:
-    dependencies = _read_pep723_dependencies(text)
+    dependencies = syntax.read_pep723_dependencies(text)
     search_paths = list(dict.fromkeys((entry_path.parent, scripts_root))) if scripts_root is not None else [entry_path.parent]
     sources = {entry_path: text}
-    imports: dict[pathlib.Path, tuple[_ImportReference, ...]] = {}
+    imports: dict[pathlib.Path, tuple[syntax.ImportReference, ...]] = {}
     queued = [entry_path]
     scheduled = {entry_path}
     problems: list[str] = []
@@ -380,9 +129,9 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
         source_path = queued.pop(0)
         source = sources.pop(source_path, None)
         if source is None:
-            source = source_path.read_text(encoding="utf-8")
+            source = syntax.read(source_path)
         try:
-            references, inserted_paths = _script_imports(source_path, source)
+            references, inserted_paths = syntax.script_imports(source_path, source)
         except SyntaxError as exc:
             problems.append(
                 _problem(
@@ -402,7 +151,7 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
                 top_level = reference.name.partition(".")[0]
                 if top_level in sys.stdlib_module_names or top_level in dependencies:
                     continue
-                resolved = _resolved_files(reference, search_paths)
+                resolved = syntax.resolved_files(reference, search_paths)
                 if resolved is None:
                     continue
                 for module_path in resolved:
@@ -416,7 +165,7 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
             top_level = reference.name.partition(".")[0]
             if top_level in sys.stdlib_module_names or top_level in dependencies:
                 continue
-            if _resolved_files(reference, search_paths) is None:
+            if syntax.resolved_files(reference, search_paths) is None:
                 unresolved.add((source_path, top_level))
     problems.extend(
         _problem(
@@ -434,31 +183,19 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
 def _check_script_directories() -> list[str]:
     problems: list[str] = []
     for directory in _script_directories():
-        for script_path in sorted(directory.rglob("*.py")):
-            if "__pycache__" in script_path.parts:
-                continue
+        for script_path in syntax.python_files(directory):
             if script_path.name.endswith("_test.py"):
                 continue
-            text = script_path.read_text(encoding="utf-8")
-            if _is_pep723_script(text):
+            text = syntax.read(script_path)
+            if syntax.is_pep723_script(text):
                 problems.extend(_check_entry_script(script_path, text, directory))
     return problems
-
-
-_RELATIVE_IMPORT_RE = re.compile(r"\bfrom[\s\\]*\.", re.ASCII)
-
-
-def _may_break_layers(text: str, higher_layers: tuple[str, ...]) -> bool:
-    """試験の構文解析は対象の行数の半分を超えるため、違反しえないファイルを本文の照合だけで除く。
-    インポートする層の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
-    """
-    return _RELATIVE_IMPORT_RE.search(text) is not None or any(layer in text for layer in higher_layers)
 
 
 def _check_agent_toolkit_layers() -> list[str]:
     scripts_root = _REPO_ROOT / "agent-toolkit/agent_toolkit"
     order = {name: index for index, name in enumerate(_LAYER_ORDER)}
-    packages = {path.name for path in scripts_root.glob("_*") if path.name != "__pycache__" and any(path.rglob("*.py"))}
+    packages = {path.name for path in scripts_root.glob("_*") if path.name != "__pycache__" and syntax.python_files(path)}
     problems = [
         f"{_display_path(scripts_root / name)}: 層の順序に登録されていない内部サブパッケージ。"
         "次の操作: 依存の順の位置を決めて、`scripts/check_script_imports.py`の`_LAYER_ORDER`と"
@@ -471,20 +208,19 @@ def _check_agent_toolkit_layers() -> list[str]:
         if not layer_root.is_dir():
             continue
         higher = _LAYER_ORDER[order[layer] + 1 :] if layer in order else ()
-        for source_path in sorted(layer_root.rglob("*.py")):
-            if "__pycache__" in source_path.parts:
+        for source_path in syntax.python_files(layer_root):
+            text = syntax.read(source_path)
+            names = higher if _is_test_support_module(source_path, scripts_root) else (*higher, "_testing")
+            if syntax.RELATIVE_IMPORT_RE.search(text) is None and not syntax.may_import(text, names):
                 continue
-            text = source_path.read_text(encoding="utf-8")
-            if source_path.name.endswith("_test.py") and not _may_break_layers(text, higher):
-                continue
-            tree = _parse(source_path, text)
-            for node in _statements(tree):
+            tree = syntax.parse(source_path, text)
+            for node in syntax.statements(tree):
                 if isinstance(node, ast.ImportFrom) and node.level:
                     problems.append(
                         f"{_display_path(source_path)}:{node.lineno}: 相対インポートを使っている。"
                         "次の操作: agent_toolkitから始まる絶対インポートに置き換える。",
                     )
-            for reference in _extract_imports(tree, include_optional=True):
+            for reference in syntax.extract_imports(tree, include_optional=True):
                 components = reference.name.split(".")
                 imported_layer = components[1] if components[0] == "agent_toolkit" and len(components) > 1 else components[0]
                 if imported_layer == "_testing" and not _is_test_support_module(source_path, scripts_root):
@@ -497,8 +233,8 @@ def _check_agent_toolkit_layers() -> list[str]:
                         f"{_display_path(source_path)}: 層の順序に反して`{imported_layer}`をインポートしている。"
                         "双方が使う部品を前の層へ移し、呼出側のインポートを移動先へそろえる。",
                     )
-            for name in _dynamic_import_names(tree, text):
-                if _within(name, tuple(f"agent_toolkit.{later}" for later in higher)) is not None:
+            for name in syntax.dynamic_import_names(tree, text):
+                if syntax.within(name, tuple(f"agent_toolkit.{later}" for later in higher)) is not None:
                     dynamic_edges.add((_display_path(source_path).as_posix(), name))
     problems.extend(
         f"{path}: 層の順序に反して`{name}`を`import_module`で読み込んでいる。"
@@ -517,18 +253,20 @@ def _check_agent_toolkit_layers() -> list[str]:
 def _check_atk_foundation() -> list[str]:
     atk_root = _REPO_ROOT / "agent-toolkit/agent_toolkit/_atk"
     problems: list[str] = []
-    for path in sorted(atk_root.rglob("*.py")):
-        if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
+    for path in syntax.python_files(atk_root):
+        if path.name.endswith("_test.py") or path.name == "conftest.py":
             continue
-        module = _module_of(path, atk_root.parent)
+        module = syntax.module_of(path, atk_root.parent)
         if _ATK_UPPER_MODULE_RE.match(module):
             continue
-        text = path.read_text(encoding="utf-8")
-        found = {
-            (reference.lineno, match.group(1))
-            for reference in _extract_imports(_parse(path, text), include_optional=True)
-            if (match := _ATK_UPPER_MODULE_RE.match(reference.name))
-        }
+        text = syntax.read(path)
+        found: set[tuple[int, str]] = set()
+        if _ATK_UPPER_NAME_RE.search(syntax.import_text(text)) is not None:
+            found |= {
+                (reference.lineno, match.group(1))
+                for reference in syntax.extract_imports(syntax.parse(path, text), include_optional=True)
+                if (match := _ATK_UPPER_MODULE_RE.match(reference.name))
+            }
         found |= {
             (lineno, match.group(1))
             for lineno, line in enumerate(text.splitlines(), start=1)
@@ -550,17 +288,26 @@ def _is_test_support_module(source_path: pathlib.Path, scripts_root: pathlib.Pat
 
 
 _RUFF_FILE_NOQA_RE = re.compile(r"^\s*#\s*ruff\s*:\s*noqa(?:\s*:\s*(?P<codes>[^#]*))?\s*$")
-_NAMESPACE_WRITE_METHODS = frozenset({"setdefault", "update", "__setitem__"})
+_GIT_LITERAL_RE = re.compile(r"[\"']git[\"']")
+_NAMESPACE_NAMES = ("vars", "globals", "__class__")
 
 
 @dataclasses.dataclass(frozen=True)
 class _AgentToolkitSource:
     path: pathlib.Path
     text: str
-    tree: ast.Module
+    tree: ast.Module | None
 
 
-def _agent_toolkit_sources() -> tuple[list[_AgentToolkitSource], list[str]]:
+def _may_run_git(text: str) -> bool:
+    return "subprocess" in text and _GIT_LITERAL_RE.search(text) is not None
+
+
+def _may_break_source_rules(path: pathlib.Path, text: str, unavailable: frozenset[str]) -> bool:
+    return _is_entry_source(path) or _may_run_git(text) or syntax.names_word(text, (*_NAMESPACE_NAMES, *unavailable))
+
+
+def _agent_toolkit_sources(unavailable: frozenset[str]) -> tuple[list[_AgentToolkitSource], list[str]]:
     roots = (
         _REPO_ROOT / "agent-toolkit/agent_toolkit",
         *sorted((_REPO_ROOT / "agent-toolkit/skills").glob("*/scripts")),
@@ -570,12 +317,16 @@ def _agent_toolkit_sources() -> tuple[list[_AgentToolkitSource], list[str]]:
     for root in roots:
         if not root.is_dir():
             continue
-        for path in sorted(root.rglob("*.py")):
-            if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
+        for path in syntax.python_files(root):
+            if path.name.endswith("_test.py") or path.name == "conftest.py":
                 continue
-            text = path.read_text(encoding="utf-8")
+            text = syntax.read(path)
             try:
-                tree = _parse(path, text)
+                if _may_break_source_rules(path, text, unavailable):
+                    tree = syntax.parse(path, text)
+                else:
+                    syntax.check_syntax(path, text)
+                    tree = None
             except SyntaxError as exc:
                 problems.append(
                     f"{_display_path(path)}: 構文解析に失敗: {exc}。Python構文を修正し、"
@@ -587,6 +338,8 @@ def _agent_toolkit_sources() -> tuple[list[_AgentToolkitSource], list[str]]:
 
 
 def _file_level_f821_noqa_problems(source: _AgentToolkitSource) -> list[str]:
+    if "noqa" not in source.text or "ruff" not in source.text:
+        return []
     problems: list[str] = []
     for lineno, line in enumerate(source.text.splitlines(), start=1):
         match = _RUFF_FILE_NOQA_RE.match(line)
@@ -601,59 +354,12 @@ def _file_level_f821_noqa_problems(source: _AgentToolkitSource) -> list[str]:
     return problems
 
 
-def _is_namespace_call(node: ast.expr) -> bool:
-    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"vars", "globals"}
-
-
-def _is_sys_modules_subscript(node: ast.expr) -> bool:
-    return (
-        isinstance(node, ast.Subscript)
-        and isinstance(node.value, ast.Attribute)
-        and node.value.attr == "modules"
-        and isinstance(node.value.value, ast.Name)
-        and node.value.value.id == "sys"
-    )
-
-
-def _namespace_write_description(node: ast.AST) -> str | None:
-    for inner in ast.walk(node):
-        if isinstance(inner, ast.Assign | ast.AugAssign | ast.AnnAssign):
-            targets = inner.targets if isinstance(inner, ast.Assign) else [inner.target]
-            for target in targets:
-                if isinstance(target, ast.Subscript) and _is_namespace_call(target.value):
-                    return f"`{ast.unparse(target.value)}[...]`への代入"
-                if isinstance(target, ast.Attribute) and target.attr == "__class__" and _is_sys_modules_subscript(target.value):
-                    return "`sys.modules[...].__class__`の置換"
-        if (
-            isinstance(inner, ast.Call)
-            and isinstance(inner.func, ast.Attribute)
-            and inner.func.attr in _NAMESPACE_WRITE_METHODS
-            and _is_namespace_call(inner.func.value)
-        ):
-            return f"`{ast.unparse(inner.func.value)}.{inner.func.attr}(...)`"
-    return None
-
-
-def _top_level_statements(body: list[ast.stmt]) -> list[ast.stmt]:
-    statements: list[ast.stmt] = []
-    for node in body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            continue
-        if isinstance(node, ast.If | ast.For | ast.AsyncFor | ast.While | ast.With | ast.AsyncWith):
-            statements.extend(_top_level_statements([*node.body, *getattr(node, "orelse", [])]))
-            continue
-        if isinstance(node, ast.Try):
-            handlers = [statement for handler in node.handlers for statement in handler.body]
-            statements.extend(_top_level_statements([*node.body, *handlers, *node.orelse, *node.finalbody]))
-            continue
-        statements.append(node)
-    return statements
-
-
-def _namespace_write_problems(source: _AgentToolkitSource) -> list[str]:
+def _namespace_write_problems(source: _AgentToolkitSource, tree: ast.Module) -> list[str]:
+    if not syntax.names_word(source.text, _NAMESPACE_NAMES):
+        return []
     problems: list[str] = []
-    for statement in _top_level_statements(source.tree.body):
-        description = _namespace_write_description(statement)
+    for statement in syntax.top_level_statements(tree.body):
+        description = syntax.namespace_write_description(statement)
         if description is not None:
             problems.append(
                 f"{_display_path(source.path)}:{statement.lineno}: "
@@ -669,11 +375,11 @@ def _is_entry_source(path: pathlib.Path) -> bool:
     return path.is_relative_to(_REPO_ROOT / "agent-toolkit/skills")
 
 
-def _entry_layer_problems(source: _AgentToolkitSource) -> list[str]:
+def _entry_layer_problems(source: _AgentToolkitSource, tree: ast.Module) -> list[str]:
     if not _is_entry_source(source.path):
         return []
     problems: list[str] = []
-    for reference in _extract_imports(source.tree, include_optional=True):
+    for reference in syntax.extract_imports(tree, include_optional=True):
         components = reference.name.split(".")
         if components[0] != "agent_toolkit" or len(components) < 2:
             continue
@@ -691,41 +397,23 @@ def _entry_layer_problems(source: _AgentToolkitSource) -> list[str]:
     return sorted(set(problems))
 
 
-_SUBPROCESS_LAUNCHERS = frozenset({"run", "Popen", "call", "check_call", "check_output"})
-
-
-def _git_subprocess_problems(source: _AgentToolkitSource) -> list[str]:
+def _git_subprocess_problems(source: _AgentToolkitSource, tree: ast.Module) -> list[str]:
     relative = source.path.relative_to(_REPO_ROOT / "agent-toolkit").parts
     if relative[:2] in {("agent_toolkit", "_git"), ("agent_toolkit", "_testing")}:
         return []
-    if "subprocess" not in source.text or "git" not in source.text:
+    if not _may_run_git(source.text):
         return []
-    problems: list[str] = []
-    for node in ast.walk(source.tree):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in _SUBPROCESS_LAUNCHERS
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "subprocess"
-            and node.args
-            and isinstance(node.args[0], ast.List | ast.Tuple)
-            and node.args[0].elts
-            and isinstance(node.args[0].elts[0], ast.Constant)
-            and node.args[0].elts[0].value == "git"
-        ):
-            continue
-        problems.append(
-            f"{_display_path(source.path)}:{node.lineno}: `git`を`subprocess`で直接起動している。"
-            "次の操作: `agent_toolkit._git.command`の共通関数（`run`など）で起動する"
-        )
-    return problems
+    return [
+        f"{_display_path(source.path)}:{lineno}: `git`を`subprocess`で直接起動している。"
+        "次の操作: `agent_toolkit._git.command`の共通関数（`run`など）で起動する"
+        for lineno in syntax.git_subprocess_lines(tree)
+    ]
 
 
 def _agent_toolkit_unavailable_imports() -> frozenset[str]:
     data = tomllib.loads(_PYPROJECT_PATH.read_text(encoding="utf-8"))
     declared = {
-        _dependency_import_name(dep)
+        syntax.dependency_import_name(dep)
         for dep in [
             *data.get("project", {}).get("dependencies", []),
             *(dep for group in data.get("dependency-groups", {}).values() for dep in group),
@@ -736,15 +424,15 @@ def _agent_toolkit_unavailable_imports() -> frozenset[str]:
     if not lock_path.is_file():
         return frozenset()
     lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
-    runtime = {_dependency_import_name(package["name"]) for package in lock.get("package", [])}
+    runtime = {syntax.dependency_import_name(package["name"]) for package in lock.get("package", [])}
     return frozenset(declared - runtime)
 
 
-def _dev_dependency_import_problems(source: _AgentToolkitSource, unavailable: frozenset[str]) -> list[str]:
+def _dev_dependency_import_problems(source: _AgentToolkitSource, tree: ast.Module, unavailable: frozenset[str]) -> list[str]:
     if source.path.is_relative_to(_REPO_ROOT / "agent-toolkit/agent_toolkit/_testing"):
         return []
     problems: list[str] = []
-    for reference in _extract_imports(source.tree):
+    for reference in syntax.extract_imports(tree):
         top_level = reference.name.partition(".")[0]
         if top_level in unavailable and reference.fallback is None:
             problems.append(
@@ -758,14 +446,16 @@ def _dev_dependency_import_problems(source: _AgentToolkitSource, unavailable: fr
 
 
 def _check_agent_toolkit_sources() -> list[str]:
-    sources, problems = _agent_toolkit_sources()
     unavailable = _agent_toolkit_unavailable_imports()
+    sources, problems = _agent_toolkit_sources(unavailable)
     for source in sources:
         problems.extend(_file_level_f821_noqa_problems(source))
-        problems.extend(_namespace_write_problems(source))
-        problems.extend(_entry_layer_problems(source))
-        problems.extend(_git_subprocess_problems(source))
-        problems.extend(_dev_dependency_import_problems(source, unavailable))
+        if source.tree is None:
+            continue
+        problems.extend(_namespace_write_problems(source, source.tree))
+        problems.extend(_entry_layer_problems(source, source.tree))
+        problems.extend(_git_subprocess_problems(source, source.tree))
+        problems.extend(_dev_dependency_import_problems(source, source.tree, unavailable))
     return problems
 
 
@@ -787,8 +477,8 @@ def _check_project_modules_have_no_pep723() -> list[str]:
     for root in roots:
         if not root.is_dir():
             continue
-        for path in sorted(root.rglob("*.py")):
-            text = path.read_text(encoding="utf-8")
+        for path in syntax.python_files(root):
+            text = syntax.read(path)
             if "# /// script" in text:
                 problems.append(
                     f"{_display_path(path)}: uvプロジェクト配下にPEP 723宣言が残っている。"
@@ -804,22 +494,6 @@ def _resolve_module_file(module: str) -> pathlib.Path | None:
         if candidate.is_file():
             return candidate
     return None
-
-
-def _top_level_bound_names(tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            names.add(node.name)
-        elif isinstance(node, ast.Assign):
-            names.update(target.id for target in node.targets if isinstance(target, ast.Name))
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.add(node.target.id)
-        elif isinstance(node, ast.Import):
-            names.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            names.update(alias.asname or alias.name for alias in node.names)
-    return names
 
 
 def _check_project_scripts() -> list[str]:
@@ -848,7 +522,7 @@ def _check_project_scripts() -> list[str]:
                 "uv run --frozen python scripts/check_script_imports.pyを再実行する。"
             )
             continue
-        if function not in _top_level_bound_names(tree):
+        if function not in syntax.top_level_bound_names(tree):
             problems.append(
                 f"[project.scripts] {name}: {module_file}に`{function}`の定義が見当たらない。"
                 "pyproject.tomlの[project.scripts]で参照するfunctionを、定義または再exportされた関数へ修正して再検査する。"
@@ -856,49 +530,27 @@ def _check_project_scripts() -> list[str]:
     return problems
 
 
-def _static_import_names(tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    for node in _statements(tree):
-        if isinstance(node, ast.Import):
-            names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
-            names.add(node.module)
-            names.update(f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*")
-    return names
-
-
-def _module_of(path: pathlib.Path, package_root: pathlib.Path) -> str:
-    parts = path.relative_to(package_root.parent).with_suffix("").parts
-    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
-
-
-def _within(name: str, prefixes: tuple[str, ...]) -> str | None:
-    return next((prefix for prefix in prefixes if name == prefix or name.startswith(f"{prefix}.")), None)
-
-
 def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = None) -> list[str]:
     package_root = _REPO_ROOT / "agent-toolkit/agent_toolkit"
     problems: list[str] = []
     for boundary in _IMPORT_BOUNDARIES if boundaries is None else boundaries:
         observed: set[tuple[str, str]] = set()
-        # 全ファイルの構文解析はCPUを約7秒使う。
-        # インポートする対象の末尾の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
-        named = re.compile(rf"\b(?:{'|'.join(re.escape(name.rpartition('.')[2]) for name in boundary.internals)})\b", re.ASCII)
+        named = tuple(name.rpartition(".")[2] for name in boundary.internals)
         inside = [
             path
-            for path in package_root.rglob("*.py")
-            if _within(module := _module_of(path, package_root), boundary.importers) is not None
-            and _within(module, boundary.exempt) is None
+            for path in syntax.python_files(package_root)
+            if syntax.within(module := syntax.module_of(path, package_root), boundary.importers) is not None
+            and syntax.within(module, boundary.exempt) is None
         ]
-        for path in sorted([*inside, *(path for root in boundary.outside for path in (_REPO_ROOT / root).rglob("*.py"))]):
-            if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
+        for path in sorted([*inside, *(path for root in boundary.outside for path in syntax.python_files(_REPO_ROOT / root))]):
+            if path.name.endswith("_test.py") or path.name == "conftest.py":
                 continue
-            text = path.read_text(encoding="utf-8")
-            if named.search(text) is None:
+            text = syntax.read(path)
+            if not syntax.may_import(text, named):
                 continue
-            tree = _parse(path, text)
-            for name in (*_static_import_names(tree), *_dynamic_import_names(tree, text)):
-                internal = _within(name, boundary.internals)
+            tree = syntax.parse(path, text)
+            for name in (*syntax.static_import_names(tree), *syntax.dynamic_import_names(tree, text)):
+                internal = syntax.within(name, boundary.internals)
                 if internal is not None:
                     observed.add((_display_path(path).as_posix(), internal))
         allowed = set(boundary.allowed_edges)
@@ -917,6 +569,8 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
 
 
 def main() -> int:
+    syntax.python_files.cache_clear()
+    syntax.read.cache_clear()
     problems = (
         _check_script_directories()
         + _check_project_scripts()

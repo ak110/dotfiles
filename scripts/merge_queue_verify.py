@@ -4,7 +4,8 @@
 終了コードは、0が合格、1が不合格、75がまだ終わっていない、4が候補の作り直し（検証の間にリリースが入った）、
 3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
-`--lane`は、`atk lane submit`がブランチを渡す前に呼ぶ。変更がWindows・更新・導入に関わらなければ、それらのジョブを省いたCIで確かめる。
+`--lane`は、`atk lane submit`がブランチを渡す前に呼ぶ。変更がWindows・更新・導入に関わらず、マージキューがこのCIの結果を使えない見込みなら、
+それらのジョブを省いたCIで確かめる。
 `--precheck`は、`atk lane submit --check-only`が呼ぶ。短い時間で決まる前提だけを確かめ、検査もCIも動かさない。
 `--carry`は、`atk lane land`が検証の前後に呼び、今の`develop`へ候補を入れられるかを返す。
 """
@@ -23,9 +24,10 @@ import ci_candidate
 import ci_owner
 import pyfltr_precommit
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_records, managed_temp
+from agent_toolkit._atk import lane_merge_queue, lane_records, managed_temp
 from agent_toolkit._common import short_pytest
 from agent_toolkit._git import command as git
+from pyfltr.config import config as pyfltr_config
 
 PASSED, FAILED, UNKNOWN, REBUILD, PENDING = 0, 1, 3, 4, 75
 _PREFIX = "ci-candidate/"
@@ -66,7 +68,18 @@ pyfltr: allow-comment(判断の理由)
 """
 
 
-def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
+def _tests_before_integration(root: pathlib.Path, changed: list[str]) -> tuple[str, ...]:
+    """統合時の検証（`scripts/pyfltr_precommit.py`）が直後に動かす試験を外す。
+    ファイルを消しただけの候補では、統合時の検証は試験を動かさない。 pyfltr: allow-comment(連動先)
+    """
+    if not any((root / path).is_file() for path in changed):
+        return _CROSS_FILE_TESTS
+    patterns = pyfltr_config.load_config(config_dir=root).values.get("pytest-always-targets", [])
+    always = {pathlib.Path(path).relative_to(root).as_posix() for path in pyfltr_precommit._always_tests(root, patterns)}
+    return tuple(test for test in _CROSS_FILE_TESTS if test not in always)
+
+
+def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> list[list[str]]:
     """共有の実行枠は優先しても実行中の検証の終わりを待つため、短い検査はpyfltrとxdistを使わずに枠の外で動かす。
     枠を待った検査で、マージキューの全員が最長20分止まった（2026年12月25日）。 pyfltr: allow-comment(判断の理由)
     """
@@ -80,7 +93,7 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
         [*python, "scripts/removed_names_check.py", base],
         *(
             [sys.executable, "-m", "pytest", "-q", "-rfE", *batch]
-            for batch in itertools.batched(_CROSS_FILE_TESTS, short_pytest.MAX_TARGETS, strict=False)
+            for batch in itertools.batched(tests, short_pytest.MAX_TARGETS, strict=False)
         ),
         ["bash", _PLUGIN_CHECK, *manifests],
         ["claude", "plugin", "test", "agent-toolkit"],
@@ -144,8 +157,8 @@ def _check_generated_files(argv: list[str], root: pathlib.Path) -> int:
         return _run_check(argv, copy)
 
 
-def _failed_local_check(root: pathlib.Path, base: str) -> bool:
-    for argv in _local_checks(root, base):
+def _failed_local_check(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> bool:
+    for argv in _local_checks(root, base, tests):
         code = _check_generated_files(argv, root) if _SYNC in argv else _run_check(argv, root)
         if code:
             if _PLUGIN_CHECK in argv:
@@ -172,6 +185,21 @@ def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
     if candidate in ci_candidate._remote_heads(f"{prefix}*").values():
         return True
     return ci_candidate._succeeded(ci_candidate._repository(), prefix, candidate) is not None
+
+
+def _queue_can_reuse_lane_ci(root: pathlib.Path, base: str) -> bool:
+    """マージキューは、最新の`develop`を含むレーン1本だけの候補で、レーンのCI全体の成功を使う（`_passed_as_lane`）。
+    先に入るブランチがあるか、レーンが`develop`より遅れていれば、省けるジョブを動かしても使われない。
+    pyfltr: allow-comment(連動先)
+    """
+    if base != git.output(["rev-parse", "origin/develop"], root):
+        return False
+    try:
+        return not lane_merge_queue.unfinished_branches(f"github.com/{ci_candidate._repository()}", "develop")
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        detail = ci_candidate._error_detail(error)
+        print(f"merge-queue: マージキューの待ちを読めないため、省けるジョブを省いたCIで確かめる: {detail}", flush=True)
+        return False
 
 
 def _passed_as_lane(candidate: str, base: str) -> bool:
@@ -223,12 +251,19 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     if platform:
         print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(platform)}", flush=True)
     needs_ci = bool(platform or ci_candidate.required_reasons(changed))
-    reduced = lane and needs_ci and not platform and not _ci_usable(candidate)
+    reduced = (
+        lane
+        and needs_ci
+        and not platform
+        and not _ci_usable(candidate)
+        # 時間切れの後の再実行では、始めたCIの続きを待つ。 pyfltr: allow-comment(判断の理由)
+        and (_ci_usable(candidate, ci_candidate.LANE_PREFIX) or not _queue_can_reuse_lane_ci(root, base))
+    )
     prefix = ci_candidate.LANE_PREFIX if reduced else _PREFIX
     lane_passed = needs_ci and not lane and _passed_as_lane(candidate, base)
     if needs_ci and not lane_passed and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
         return REBUILD
-    if _failed_local_check(root, base):
+    if _failed_local_check(root, base, _CROSS_FILE_TESTS if needs_ci else _tests_before_integration(root, changed)):
         return FAILED
     if result := _function_hooks_result(root, changed):
         return result
@@ -252,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--lane",
         action="store_true",
-        help="レーンのブランチを渡す前の検証。変更がWindows・更新・導入に関わらなければ、それらのCIのジョブを省く。",
+        help="レーンのブランチを渡す前の検証。変更がWindows・更新・導入に関わらず、マージキューが結果を使えない見込みなら、それらのCIのジョブを省く。",
     )
     parser.add_argument("--precheck", action="store_true", help="短い時間で決まる前提だけを確かめる。")
     parser.add_argument(

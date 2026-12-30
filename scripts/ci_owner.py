@@ -182,6 +182,17 @@ def reusable_lane_run(repository: str, sha: str, base: str) -> dict[str, typing.
     return found[0] if found is not None and found[1] else None
 
 
+def _reusable_returned_release_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
+    """リリースブランチの内容のまま`develop`へ戻したなら、取り込む前の`develop`のCIの種類は結果に関わらない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if (parents := _merge_parents(sha)) is None:
+        return None
+    if _git("rev-parse", f"{sha}^{{tree}}") != _git("rev-parse", f"{parents[1]}^{{tree}}"):
+        return None
+    return _reusable_release_run(repository, parents[1])
+
+
 def _reusable_release_merge_runs(repository: str, sha: str) -> tuple[dict[str, typing.Any], dict[str, typing.Any]] | None:
     """取り込みの結果そのものは検証していないため、検証済みの2つの内容の違いがバージョンの値だけの時に限定する。
     pyfltr: allow-comment(判断の理由)
@@ -266,6 +277,9 @@ def main() -> None:
                     if not same_base:
                         lint_base = base
                         reason += f"候補の比較元が違うため、比較元に依存する検査だけを{base}と比べてやり直す。"
+                elif (run := _reusable_returned_release_run(repository, sha)) is not None:
+                    owns = False
+                    reason = f"同じ内容を全体検証済み: リリースブランチのCI {run['html_url']} を再利用する。"
                 elif (merged := _reusable_release_merge_runs(repository, sha)) is not None:
                     owns = False
                     reason = (

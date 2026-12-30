@@ -1,4 +1,7 @@
+import json
 import pathlib
+import subprocess
+from typing import Any
 
 import pyfltr_precommit
 import pytest
@@ -52,11 +55,6 @@ def test_after_a_success_only_the_fixed_files_are_checked(
     (repo / "first_test.py").write_text(_TEST.format(value=2), encoding="utf-8")
     run_git(repo, "add", "--all")
     run_git(repo, "commit", "--quiet", *(["--amend", "--no-edit"] if amend else ["-m", "指摘の修正"]))
-    run_git(repo, "checkout", "--quiet", "develop")
-    (repo / "upstream_test.py").write_text(_TEST.format(value=1), encoding="utf-8")
-    commit_all(repo, "ほかのレーンの変更")
-    run_git(repo, "checkout", "--quiet", "lane")
-    run_git(repo, "merge", "--quiet", "--no-edit", "develop")
     whole: list[list[str]] = []
     launched = _record_pyfltr(monkeypatch, whole=whole)
     slot_events.clear()
@@ -82,6 +80,143 @@ def test_after_a_success_only_the_fixed_files_are_checked(
     assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, launched[-1])
     assert slot_events == ["acquire", "release"]
     assert not verification_records.needs_review_static(repo, head)
+
+
+@pytest.mark.parametrize("change", ["added", "deleted", "merged"])
+def test_after_a_success_a_change_that_can_break_other_files_is_checked_with_everything(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    if change == "added":
+        (repo / "src" / "new.py").write_text("x = 1\n", encoding="utf-8")
+        commit_all(repo, "ファイルの追加")
+    elif change == "deleted":
+        (repo / "second_test.py").unlink()
+        commit_all(repo, "ファイルの削除")
+    else:
+        run_git(repo, "checkout", "--quiet", "develop")
+        (repo / "src" / "upstream.py").write_text("x = 1\n", encoding="utf-8")
+        commit_all(repo, "ほかのレーンの変更")
+        run_git(repo, "checkout", "--quiet", "lane")
+        run_git(repo, "merge", "--quiet", "--no-edit", "develop")
+    whole: list[list[str]] = []
+    launched = _record_pyfltr(monkeypatch, whole=whole)
+
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+
+    assert len(whole) == 1 and "scan_invariant_test.py" in _targets(repo, launched[-1])
+    checked = git_output(repo, "rev-parse", "HEAD")
+    assert verification_records.matching_review_static_bases(repo, checked) == [base]
+
+    whole.clear()
+    launched.clear()
+    (repo / "first_test.py").write_text(_TEST.format(value=2), encoding="utf-8")
+    commit_all(repo, "手直し")
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+    assert not whole
+    assert _targets(repo, launched[-1]) == ["first_test.py"]
+
+
+def _reporting_pyfltr(monkeypatch: pytest.MonkeyPatch, *, lint: int = 0, failed: tuple[str, ...] = ()) -> list[list[str]]:
+    """実物のpyfltrと同じ形の記録を、渡された出力先へ書く。 pyfltr: allow-comment(外部制約)"""
+    launched: list[list[str]] = []
+    actual = subprocess.run
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if args[0] != "test-pyfltr":
+            return actual(args, check=kwargs.pop("check", False), **kwargs)
+        launched.append(args)
+        tests = "pytest" not in args[args.index("--disable") + 1].split(",")
+        code = int(bool(failed)) if tests else lint
+        rows: list[dict[str, Any]] = [{"kind": "header", "commands": ["pytest"] if tests else ["ruff-check"], "run_id": "RUN"}]
+        if tests:
+            rows += [{"kind": "diagnostic", "command": "pytest", "file": name, "messages": [{"line": 1}]} for name in failed]
+            rows.append({"kind": "command", "command": "pytest", "status": "failed" if failed else "succeeded", "rc": code})
+        rows.append({"kind": "summary", "exit": code, "completion": "completed"})
+        kwargs["stdout"].write("".join(json.dumps(row) + "\n" for row in rows).encode())
+        kwargs["stdout"].flush()
+        return subprocess.CompletedProcess(args, code)
+
+    which = pyfltr_precommit.shutil.which
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else which(name, **kw)
+    )
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    monkeypatch.setattr(pyfltr_precommit.short_pytest, "targets_are_short", lambda *_args: False)
+    return launched
+
+
+@pytest.mark.parametrize(
+    "case", ["fixed", "amended", "same-head", "whole", "premise", "deleted", "added", "maxfail", "lint", "other-base"]
+)
+def test_after_only_tests_failed_the_rest_is_not_repeated(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    directory = verification_records.records_dir(repo)
+    assert directory is not None
+    (directory / "review-static.json").unlink()
+    many = tuple(f"n{number}_test.py" for number in range(5))
+    with monkeypatch.context() as patch:
+        _reporting_pyfltr(patch, lint=int(case == "lint"), failed=many if case == "maxfail" else ("scan_invariant_test.py",))
+        if case == "maxfail":
+            patch.setattr("_pyfltr_precommit_rerun._maxfail", lambda _root: 5)
+        assert pyfltr_precommit.main(["--review-static", base]) == 1
+        if case == "maxfail":
+            assert not verification_records.needs_review_static(repo, base)
+    if case != "same-head":
+        (repo / "src" / "a.py").write_text("x = 3\n", encoding="utf-8")
+    if case == "premise":
+        (repo / "pyproject.toml").write_text(
+            '[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n# 変更\n', encoding="utf-8"
+        )
+    elif case == "deleted":
+        (repo / "second_test.py").unlink()
+    elif case == "added":
+        (repo / "src" / "new.py").write_text("x = 1\n", encoding="utf-8")
+    if case == "amended":
+        run_git(repo, "commit", "--quiet", "--all", "--amend", "--no-edit")
+    elif case != "same-head":
+        commit_all(repo, "修正")
+    if case == "other-base":
+        base = git_output(repo, "rev-parse", "HEAD^")
+    launched = _reporting_pyfltr(monkeypatch)
+
+    assert pyfltr_precommit.main(["--review-static", base, *(["--whole"] if case == "whole" else [])]) == 0
+
+    targets = [_targets(repo, argv) for argv in launched]
+    if case in {"fixed", "amended"}:
+        assert targets == [["src/a.py"], ["scan_invariant_test.py"]]
+    elif case == "same-head":
+        assert targets == [["scan_invariant_test.py"]]
+    else:
+        assert [] in targets, "リポジトリ全体の型検査と重複検査を動かす"
+        assert "scan_invariant_test.py" in targets[-1]
+        if case != "other-base":
+            assert "first_test.py" in targets[-1]
+    head = git_output(repo, "rev-parse", "HEAD")
+    assert verification_records.matching_review_static_bases(repo, head) == [base]
+    assert not verification_records.review_static_unfinished(repo, head)
+
+
+def test_failures_that_remain_after_a_fix_stay_in_the_next_run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    directory = verification_records.records_dir(repo)
+    assert directory is not None
+    (directory / "review-static.json").unlink()
+
+    def check(value: int, **report: Any) -> tuple[int, list[str]]:
+        (repo / "src" / "a.py").write_text(f"x = {value}\n", encoding="utf-8")
+        commit_all(repo, f"修正{value}")
+        with monkeypatch.context() as patch:
+            launched = _reporting_pyfltr(patch, **report)
+            return pyfltr_precommit.main(["--review-static", base]), _targets(repo, launched[-1])
+
+    assert check(3, failed=("scan_invariant_test.py", "first_test.py"))[0] == 1
+    assert check(4, lint=1) == (1, ["src/a.py"])
+    assert check(5, failed=("first_test.py",)) == (1, ["first_test.py", "scan_invariant_test.py"])
+    assert check(6) == (0, ["first_test.py"])
+    assert not verification_records.needs_review_static(repo, git_output(repo, "rev-parse", "HEAD"))
 
 
 @pytest.mark.parametrize("name", ["a.md", "a.py", "a_test.py"])

@@ -60,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
             "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
             "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
             "リポジトリ全体の型検査、変わった試験と横断の不変条件の試験を初回実行レビューの前に実行する。"
-            "同じブランチで成功した後の再レビューには、その後に変えたファイルのlintと変わった試験だけを実行する。"
+            "同じブランチで成功した後か、試験だけが失敗した後は、その後に変えたファイルのlintと、変わった試験と失敗した試験だけを"
+            "実行する（ファイルを足した・消した時と、統合先を取り込んだ時は全部を実行する）。"
         ),
     )
     parser.add_argument(
@@ -251,6 +252,8 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         return _run_tests_outside_ci(root, executable, paths, label=label)
     deleted = False
     previous = None
+    failure = None
+    narrowed = None
     lint_paths = paths
     if tests:
         selected = selection.importing_tests(root, commit)
@@ -263,33 +266,42 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             print(text)
         if removed.blocking:
             return summary.failed(root, label, "removed_names_check", text)
+        failure = verification_records.review_static_failure_path(root)
         if not whole:
-            previous = verification_records.previous_review_static_head(root, commit)
+            narrowed = _narrowed_after_failure(root, failure, commit, label=label)
+            if narrowed is None:
+                previous = verification_records.previous_review_static_head(root, commit)
+        if previous is not None and (reason := verification_records.whole_review_static_reason(root, previous)):
+            print(f"{label}: {previous}で全部に成功した後に{reason}ため、全部を調べ直す。", flush=True)
+            previous = None
         deleted = bool(
             git_command.run(
-                ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", previous or commit, "HEAD", "--"],
+                ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", commit, "HEAD", "--"],
                 root,
                 capture_output=True,
                 check=True,
                 timeout=_QUERY_TIMEOUT_SECONDS,
             ).stdout
         )
-        if deleted:
-            previous = None
-        if previous is not None:
-            since = verification_records.own_files_changed_since(root, previous)
+        if (start := previous if narrowed is None else narrowed.head) is not None:
+            since = verification_records.own_files_changed_since(root, start)
             paths = [path for path in paths if pathlib.Path(path).relative_to(root).as_posix() in since]
+            scope = f"{start}で全部に成功しているため、その後に変えた{len(paths)}件だけ"
+            enough = "再レビューにはこのチェックの成功で足りる。一時ブランチを自分でプッシュする時だけ`--whole`を足す"
+            if narrowed is not None:
+                scope = f"{start}で試験だけが失敗したため、その後に変えた{len(paths)}件と、失敗した試験だけ"
+                enough = "成功すれば、全部の成功として記録する"
             print(
-                f"{label}: {previous}で全部に成功しているため、その後に変えた{len(paths)}件だけを調べる。"
+                f"{label}: {scope}を調べる。"
                 "リポジトリ全体の型検査とほかの横断の試験は動かさない。直しが壊しうる時は、"
                 "`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」に従って自分で動かす"
-                "。再レビューにはこのチェックの成功で足りる。一時ブランチを自分でプッシュする時だけ`--whole`を足す",
+                f"。{enough}",
                 flush=True,
             )
-            if not paths:
+            if not paths and narrowed is None:
                 verification_records.finish_review_static(root)
                 return 0
-    if not paths and not deleted:
+    if not paths and not deleted and narrowed is None:
         print(f"{label}: 検査対象の変更ファイルなし")
         if not tests:
             verification_records.record_review_static_for_head(root, commit)
@@ -301,12 +313,25 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if name in _STAGED_LINTERS or (tool.type != "linter" and not (tests and name == "pytest"))
     ]
     if not tests:
-        code = summary.run(
-            root,
-            label,
-            paths,
-            lambda: _run_review_static(root, executable, excluded, paths, config, label=label, whole=previous is None),
-        )
+        whole = previous is None and narrowed is None
+        if whole:
+            tests_to_add = _always_tests(root, config.values.get("pytest-always-targets", []))
+        else:
+            tests_to_add = [] if narrowed is None else narrowed.targets
+
+        def check() -> int:
+            log = summary.log_path()
+            log.write_text(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}\n", encoding="utf-8")
+            code = _run_review_static(root, executable, excluded, paths, config, tests_to_add, label=label, whole=whole)
+            if failure is None or previous is not None:
+                return code
+            if code and rerun.failed_only_in_tests(root, log):
+                verification_records.record_review_static_failure(failure, rerun.head(root), commit, log)
+            elif whole or not code:
+                failure.unlink(missing_ok=True)
+            return code
+
+        code = summary.run(root, label, [*paths, *([] if narrowed is None else narrowed.targets)], check)
         if code == 0:
             if previous is None:
                 verification_records.record_review_static_for_head(root, commit)
@@ -335,6 +360,20 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         return _run_marked_tests(root, executable, others, changed_tests, label=label)
 
 
+def _narrowed_after_failure(
+    root: pathlib.Path, failure: pathlib.Path | None, base: str, *, label: str
+) -> rerun.Narrowed | None:
+    if failure is None or not failure.is_file():
+        return None
+    record = json.loads(failure.read_text(encoding="utf-8"))
+    if record["base"] != base:
+        return None
+    if reason := verification_records.whole_review_static_reason(root, record["git_head"]):
+        print(f"{label}: 前に試験だけが失敗した後に{reason}ため、全部を調べ直す。", flush=True)
+        return None
+    return rerun.narrowed_tests(root, str(failure), label=label, rewritten_head=True)
+
+
 def _integration_slot(label: str) -> contextlib.AbstractContextManager[object]:
     if listing.active():
         return contextlib.nullcontext()
@@ -352,13 +391,20 @@ def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str],
 
 
 def _run_review_static(
-    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str, whole: bool
+    root: pathlib.Path,
+    executable: str,
+    excluded: list[str],
+    paths: list[str],
+    config: Config,
+    added_tests: list[str],
+    *,
+    label: str,
+    whole: bool,
 ) -> int:
     """変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更
     名から選ばれないため、プッシュ後のCIで初めて落ちていた。 pyfltr: allow-comment(判断の理由)
     """
-    always = _always_tests(root, config.values.get("pytest-always-targets", [])) if whole else []
-    tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *always]))
+    tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *added_tests]))
     # 短くない静的検査は、pyfltrが自分で共有実行枠を取る。 pyfltr: allow-comment(外部制約)
     short = not whole and (not tests or short_pytest.targets_are_short(tests, root, root))
     slot = (
@@ -374,7 +420,7 @@ def _run_review_static(
         if whole and (failed := _run_whole_tree_linters(root, executable, config)):
             return failed
         # 横断の試験と一緒なら、既定の印で変更分が全部外れてもpytestは終了5にならない。 pyfltr: allow-comment(外部制約)
-        selected = _collected_files(root, tests, []) if tests and not always else None
+        selected = _collected_files(root, tests, []) if tests and not (whole and added_tests) else None
         targets = tests if selected is None else [path for path in tests if path in selected]
         if not targets:
             return 0
