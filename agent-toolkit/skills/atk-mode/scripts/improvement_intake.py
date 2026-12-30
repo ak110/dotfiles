@@ -123,7 +123,7 @@ def _record_event(args: argparse.Namespace, row: dict[str, Any]) -> dict[str, An
     return {"id": args.id, "reconsideration": condition}
 
 
-def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos: dict[str, str | None]) -> object:
+def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos: dict[str, str | None]) -> dict[str, Any]:
     if args.operation == "capture":
         report = _read_report(args.body_file)
         if "target_repo" in report:
@@ -208,7 +208,10 @@ def main(argv: list[str] | None = None) -> int:
     capture.add_argument(
         "--body-file", required=True, type=Path, metavar="PATH", help="観測の原稿（UTF-8のJSON。項目は下に示す）"
     )
-    listing = operations.add_parser("list", help="観測と処置を照会する")
+    listing = operations.add_parser(
+        "list", help="観測と処置を1件1行のJSONLで返す", description="受付1件につきJSONを1行出力する。"
+    )
+    listing.add_argument("--contains", metavar="TEXT", help="JSON行に指定した固定文字列を含む受付だけを返す")
     listing.add_argument(
         "--target-repo",
         help="照会するリポジトリの識別子（URLか作業ツリーのパス。表記によらず同じリポジトリの受付を返す）。省略すると全リポジトリ",
@@ -257,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"見直し前の保留{omitted}件を省略。保留をすべて含めるには list --open", file=sys.stderr)
                     result = actionable
             else:
-                result = _change(args, records, repos)
+                result = [_change(args, records, repos)]
                 atomic_write(path, json.dumps(records, ensure_ascii=False), fsync=True)
     except _IntakeError as error:
         print(f"受付または処置を完了できない: {error}", file=sys.stderr)
@@ -271,7 +274,10 @@ def main(argv: list[str] | None = None) -> int:
             next_action=for_error(error, hint="入力と状態ディレクトリも確かめる"),
         )
         return 2
-    print(json.dumps(result, ensure_ascii=False))
+    for item in result:
+        line = json.dumps(item, ensure_ascii=False)
+        if args.operation != "list" or args.contains is None or args.contains in line:
+            print(line)
     return 0
 
 

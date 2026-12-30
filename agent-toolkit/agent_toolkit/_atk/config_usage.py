@@ -93,7 +93,7 @@ def build_parser(sub: Any) -> None:
     allocation.add_argument(
         "--save-claim",
         action="store_true",
-        help="claim用。材料（materials）と、decisionの原稿を入れた提出用（submission）のファイルを作り、パスだけを返す",
+        help="claim用。材料と原稿（materials）、提出用（submission）のパスを返す。materialsだけを読み、保存が済むまで両方を残す",
     )
     allocation.add_argument(
         "--work-revision",
@@ -108,7 +108,7 @@ def build_parser(sub: Any) -> None:
         "--decision-file",
         type=pathlib.Path,
         help=(
-            "commit用。claimが返したreadとdecisionの組のJSON。readは受け取ったまま変えず、理由はdecisionのreasonか--decision-jsonで必ず指定する。"
+            "commit用。submissionをそのまま渡すか、claimが返したreadとdecisionの組のJSONを渡す。理由はdecisionのreasonか--decision-jsonで必ず指定する。"
             "使えない候補は外して保存し、理由をdroppedで返す"
         ),
     )

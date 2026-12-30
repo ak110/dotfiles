@@ -8,6 +8,7 @@ import json
 import logging
 import pathlib
 import sqlite3
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -146,29 +147,66 @@ def of_agents(launcher: str | None, state_root: pathlib.Path | None = None, *, e
     return found
 
 
-def launch_records(state_root: pathlib.Path | None = None) -> dict[str, dict[str, Any]]:
+def _lane_agents(connection: sqlite3.Connection, lanes: set[str], legacy: set[str]) -> list[sqlite3.Row]:
+    return connection.execute(
+        """
+        WITH legacy AS (SELECT value FROM json_each(:legacy)), workers AS (
+          SELECT id FROM agents WHERE instr(resume, 'exec.subagent.md')
+            AND EXISTS (SELECT 1 FROM json_each(:lanes) WHERE instr(agents.resume, value))
+          UNION ALL
+          SELECT agent_id FROM messages WHERE kind='replace' AND instr(body, 'exec.subagent.md')
+            AND EXISTS (SELECT 1 FROM json_each(:lanes) WHERE instr(messages.body, value))
+        ), parents AS (
+          SELECT conv_id FROM conversations WHERE agent_id IN workers
+          UNION ALL SELECT conv_id FROM agents WHERE id IN workers
+          UNION ALL SELECT value FROM legacy
+        )
+        SELECT id, launcher, owner_root, resume, row FROM agents
+        WHERE resume IS NOT NULL AND (
+          id IN workers OR launcher IN parents
+          OR conv_id IN legacy OR id IN (SELECT agent_id FROM conversations WHERE conv_id IN legacy)
+        ) ORDER BY created_at
+        """,
+        {"lanes": json.dumps(sorted(lanes)), "legacy": json.dumps(sorted(legacy))},
+    ).fetchall()
+
+
+def launch_records(
+    state_root: pathlib.Path | None = None, *, lanes: set[str] | None = None, legacy: set[str] | None = None
+) -> dict[str, dict[str, Any]]:
     if not agents_db.exists(state_root):
         return {}
     found: dict[str, dict[str, Any]] = {}
-    with agents_db.connect(state_root) as connection:
-        for agent in connection.execute("SELECT * FROM agents WHERE resume IS NOT NULL ORDER BY created_at").fetchall():
-            replaced = connection.execute(
-                "SELECT body FROM messages WHERE agent_id=? AND kind='replace' ORDER BY id", (agent["id"],)
+    with agents_db.connect(state_root) as connection, agents_db.snapshot(connection):
+        agents = (
+            _lane_agents(connection, lanes, legacy or set())
+            if lanes is not None
+            else connection.execute(
+                "SELECT id, launcher, owner_root, resume, row FROM agents WHERE resume IS NOT NULL ORDER BY created_at"
             ).fetchall()
-            previous = [json.loads(replacement["body"])["previous"] for replacement in replaced]
-            try:
-                versions = [
-                    *((saved["resume"], saved["row"]) for saved in previous),
-                    (agent["resume"], json.loads(agent["row"])),
-                ]
-                chain = {resume.session_id: resume for resume in (_decode(agent["id"], *version) for version in versions)}
-            except ValueError, KeyError, TypeError:
-                continue
-            for (conversation, resume), successor in zip(chain.items(), [*list(chain)[1:], None], strict=True):
-                found[conversation] = {
-                    **dataclasses.asdict(resume),
-                    "launcher_session_id": agent["launcher"],
-                    "owner_root_session_id": agent["owner_root"],
-                    "handoff_successor": successor,
-                }
+        )
+        replaced: dict[str, list[str]] = defaultdict(list)
+        for item in connection.execute(
+            "SELECT agent_id, body FROM messages WHERE kind='replace'"
+            " AND agent_id IN (SELECT value FROM json_each(?)) ORDER BY id",
+            (json.dumps([agent["id"] for agent in agents]),),
+        ):
+            replaced[item["agent_id"]].append(item["body"])
+    for agent in agents:
+        previous = [json.loads(body)["previous"] for body in replaced.get(agent["id"], ())]
+        try:
+            versions = [
+                *((saved["resume"], saved["row"]) for saved in previous),
+                (agent["resume"], json.loads(agent["row"])),
+            ]
+            chain = {resume.session_id: resume for resume in (_decode(agent["id"], *version) for version in versions)}
+        except ValueError, KeyError, TypeError:
+            continue
+        for (conversation, resume), successor in zip(chain.items(), [*list(chain)[1:], None], strict=True):
+            found[conversation] = {
+                **dataclasses.asdict(resume),
+                "launcher_session_id": agent["launcher"],
+                "owner_root_session_id": agent["owner_root"],
+                "handoff_successor": successor,
+            }
     return found

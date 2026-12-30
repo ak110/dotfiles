@@ -707,3 +707,26 @@ class TestGrepSummaryPerPattern:
 
         assert output.count('["middle"]') == 30
         assert '語ごとの省略数: {"common":90}' in output
+
+    def test_antigravity_saves_and_limits_closed_groups(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        for i in range(90):
+            word = "middle" if i < 40 else "common"
+            path = _write_awi_file(notes, f"20261219-100000-{i:03d}.md", body=f"# {word} {i} " + "題" * 25)
+            state = "adopted" if i < 40 else "rejected"
+            path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
+        _write_awi_file(notes, "20261219-100001-001.md", body="# common active")
+        args = ["grep", "--summary-only", "--state=all", "-e", "common", "-e", "middle"]
+        monkeypatch.setenv("CLAUDECODE", "1")
+        code, original, _ = _run_wi(args, tmp_path, capsys)
+        assert code == 0 and 10240 < len(original.encode()) < 49152
+        monkeypatch.delenv("CLAUDECODE")
+        monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "conversation")
+        code, output, counts = _run_wi(args, tmp_path, capsys)
+        assert code == 0 and len((output + counts).encode()) <= 10240
+        assert pathlib.Path(output.splitlines()[0].removeprefix("保存先: ")).read_text(encoding="utf-8") == original
+        assert '{"common":51,"middle":40}' in counts
+        assert "[inbox] # common active" in output
+        assert '語ごとの省略数: {"middle":40,"common":50}' in output

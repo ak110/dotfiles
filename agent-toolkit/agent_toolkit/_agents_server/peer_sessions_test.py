@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import agent_operations, peer_sessions, service_state
-from agent_toolkit._common import agents_db
+from agent_toolkit._atk.loop import lane_review_rounds
+from agent_toolkit._common import agents_db, state_paths
 from agent_toolkit._testing import runner_review_support
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import Place, conversation, ended, start_explore
@@ -87,6 +88,46 @@ def test_only_non_default_fields_are_saved() -> None:
     assert codec.decode(saved) == resume
     changed = dataclasses.replace(resume, claude_blocks={"接続": {"until": 1.0}})
     assert codec.decode(codec.encode(changed)) == changed
+
+
+def test_lane_reviews_follow_replaced_workers_and_legacy_launchers() -> None:
+    codec = service_state._StateCodec()
+    row = {"status": "completed", "turn_seq": 1}
+    worker = peer_sessions.SessionResumeState(
+        "first", "/work", None, None, "claude", task_role="exec.subagent.md", prompt="開始\n入力:\nレーン識別子: lane-a"
+    )
+    with agents_db.connect() as connection:
+
+        def save(resume: peer_sessions.SessionResumeState, launcher: str) -> str:
+            return agents_db.adopt(
+                connection,
+                resume.session_id,
+                caller={},
+                resume=codec.encode(resume),
+                row=row,
+                owner_root="root",
+                owner_writer="writer",
+                launcher=launcher,
+                cwd="/work",
+                plugin_root="",
+            )
+
+        agent = save(worker, "root")
+        agents_db.insert_message(connection, agent, "replace", {"previous": {"resume": codec.encode(worker), "row": row}})
+        successor = dataclasses.replace(worker, session_id="next", prompt="引き継ぎ")
+        agents_db.update(connection, agent, conv_id="next", resume=codec.encode(successor))
+        save(dataclasses.replace(worker, session_id="other", prompt="開始\n入力:\nレーン識別子: lane-b"), "root")
+        for parent in ("first", "legacy", "other"):
+            save(
+                dataclasses.replace(worker, session_id=f"review-{parent}", task_role="exec-review.subagent.md", prompt="確認"),
+                parent,
+            )
+    records = peer_sessions.launch_records(lanes={"lane-a"}, legacy={"legacy"})
+    assert set(records) == {"first", "next", "review-first", "review-legacy"}
+    assert records["first"]["handoff_successor"] == "next"
+    sessions = lane_review_rounds.collect_sessions(state_paths.state_dir(), {"lane-a"}, "root")
+    assert sessions.supervisor_lanes == {"lane-a"}
+    assert [name for name, _ in sessions.reviews["lane-a"]] == ["review-first"]
 
 
 @pytest.mark.parametrize("saved_by", ["previous", "current"])

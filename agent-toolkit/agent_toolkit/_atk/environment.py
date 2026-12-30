@@ -6,6 +6,10 @@ from typing import TextIO
 AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
 
 
+def is_antigravity_shell() -> bool:
+    return bool(os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
+
+
 def is_agent_environment(environment: Mapping[str, str] | None = None) -> bool:
     values = os.environ if environment is None else environment
     return any(name in values for name in AGENT_ENVIRONMENT_VARIABLES)

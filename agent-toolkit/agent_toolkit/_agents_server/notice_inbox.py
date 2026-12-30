@@ -66,9 +66,13 @@ def pending_names(
     if not grouped:
         return {}
     sessions = status_reader.load_root(root, state_root, reconcile_registry=False, agents=grouped).sessions
+    transfers = delegation_ownership.lookup_many(grouped, state_root)
     result = {}
     for sender, names in grouped.items():
-        if recipient_matches(root, sender, recipient, writer, state_root, observed_writer=sessions) is True:
+        if (
+            recipient_matches(root, sender, recipient, writer, state_root, observed_writer=sessions, transfers=transfers)
+            is True
+        ):
             label = sessions.get(sender, {}).get("label")
             result[sender] = names, label if isinstance(label, str) else None
     return result

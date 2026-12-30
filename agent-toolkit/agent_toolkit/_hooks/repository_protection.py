@@ -25,32 +25,49 @@ def path_restriction(
     git_options: tuple[str, ...] = (),
     git_commit: bool = False,
 ) -> NoticeText | None:
-    original = pathlib.Path(path).expanduser().absolute()
+    return _Inspection(git_options).restriction(path, git_commit=git_commit)
 
-    candidates = [original, original.resolve()]
-    candidates.extend(parent.parent for parent in original.parents if parent.is_symlink())
-    exempt_roots = (private_notes.default_private_notes().resolve(), managed_temp.temp_root_path().resolve())
-    repositories = None
-    for candidate in dict.fromkeys(candidates):
-        if not git_options and not git_commit and any(candidate.is_relative_to(root) for root in exempt_roots):
-            continue
-        parent = candidate
-        while not parent.is_dir() and parent != parent.parent:
-            parent = parent.parent
-        storage = config_repositories.git_storage(parent, git_options=git_options)
-        if storage is None:
-            continue
-        if (git_options or git_commit) and any(_isolated_within(storage, root) for root in exempt_roots):
-            continue
-        location = config_repositories.location_of(storage)
-        if repositories is None:
-            repositories = config_settings.repository_settings(check_paths=False)
-        item = repositories.get(location.repo_id)
-        edit = item["edit"] if item else None
-        if edit == "allow":
-            continue
-        return repository_edit_restriction(repo_id=location.repo_id, edit=edit)
-    return None
+
+class _Inspection:
+    def __init__(self, git_options: tuple[str, ...] = ()) -> None:
+        self.git_options = git_options
+        self.storages: dict[pathlib.Path, config_repositories.GitStorage | None] = {}
+        self.repositories: config_repositories.Repositories | None = None
+
+    def storage(self, path: pathlib.Path) -> config_repositories.GitStorage | None:
+        if path not in self.storages:
+            self.storages[path] = config_repositories.git_storage(path, git_options=self.git_options)
+        return self.storages[path]
+
+    def item(self, repo_id: str) -> config_repositories.RepositoryEntry | None:
+        if self.repositories is None:
+            self.repositories = config_settings.repository_settings(check_paths=False)
+        return self.repositories.get(repo_id)
+
+    def restriction(self, path: str, *, git_commit: bool = False) -> NoticeText | None:
+        original = pathlib.Path(path).expanduser().absolute()
+
+        candidates = [original, original.resolve()]
+        candidates.extend(parent.parent for parent in original.parents if parent.is_symlink())
+        exempt_roots = (private_notes.default_private_notes().resolve(), managed_temp.temp_root_path().resolve())
+        for candidate in dict.fromkeys(candidates):
+            if not self.git_options and not git_commit and any(candidate.is_relative_to(root) for root in exempt_roots):
+                continue
+            parent = candidate
+            while not parent.is_dir() and parent != parent.parent:
+                parent = parent.parent
+            storage = self.storage(parent)
+            if storage is None:
+                continue
+            if (self.git_options or git_commit) and any(_isolated_within(storage, root) for root in exempt_roots):
+                continue
+            location = config_repositories.location_of(storage)
+            item = self.item(location.repo_id)
+            edit = item["edit"] if item else None
+            if edit == "allow":
+                continue
+            return repository_edit_restriction(repo_id=location.repo_id, edit=edit)
+        return None
 
 
 def _isolated_within(storage: config_repositories.GitStorage, root: pathlib.Path) -> bool:
@@ -149,15 +166,17 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
 def start_notice(cwd: str) -> str | None:
     if not cwd:
         return None
-    restriction = path_restriction(cwd)
+    inspection = _Inspection()
+    restriction = inspection.restriction(cwd)
     if restriction:
         return f"{restriction.body}\n次の操作: {restriction.fix}"
     # 編集の可否は上で決まっている。ここから先の失敗は、検証OSを示せないだけである。 pyfltr: allow-comment(判断の理由)
     try:
-        location = config_repositories.locate(pathlib.Path(cwd))
-        if location is None:
+        storage = inspection.storage(pathlib.Path(cwd).absolute())
+        if storage is None:
             return None
-        item = config_settings.repository_settings(check_paths=False).get(location.repo_id)
+        location = config_repositories.location_of(storage)
+        item = inspection.item(location.repo_id)
     except OSError, ValueError, subprocess.SubprocessError:
         return None
     if not item:
