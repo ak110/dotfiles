@@ -296,10 +296,15 @@ def register_usage_routes(app: quart.Quart) -> None:
     async def usage_view() -> quart.Response:
         await store.hold_hidden_screen()
         local = store.get("local-usage")
-        display: dict[str, Any] = dict(local.value or await read_thread.run(_display_data))
+        failed = local.error is not None
+        try:
+            display: dict[str, Any] = dict(local.value or await read_thread.run(_display_data))
+        except OSError, ValueError:
+            display = {}
+            failed = True
         display["refreshing"] = refreshing
         display["antigravity_refreshing"] = agy_refreshing
-        if local.error:
+        if failed:
             failures: list[usage_failures.Failure] = [{"engine": None, "kind": "other", "message": "利用枠を取得できません。"}]
         else:
             # 取り直しに成功した後も、前の`local-usage`の値には古い失敗が残る。 pyfltr: allow-comment(判断の理由)
