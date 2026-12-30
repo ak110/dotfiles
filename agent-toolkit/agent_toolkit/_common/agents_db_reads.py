@@ -659,6 +659,7 @@ class Launched(NamedTuple):
     conversation_id: str | None
     conversations: tuple[str, ...]
     launcher: str | None
+    parent_id: str | None
     cwd: str
     state: State
     working: bool
@@ -680,6 +681,7 @@ def launched(state_root: pathlib.Path | None = None) -> list[Launched]:
                 row["conv_id"],
                 tuple(sorted(held.get(row["id"], set()) | ({row["conv_id"]} - {None}))),
                 row["launcher"],
+                row["parent_id"],
                 row["cwd"],
                 row["state"],
                 is_working(row["state"], unread.get(row["id"], ())),

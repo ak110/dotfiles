@@ -10,7 +10,15 @@ import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from agent_toolkit._common import derived_index, file_times, session_launchers, session_layout, session_registry
+from agent_toolkit._common import (
+    derived_index,
+    file_times,
+    json_file,
+    session_activity,
+    session_launchers,
+    session_layout,
+    session_registry,
+)
 from agent_toolkit._common import state_paths as _state_paths
 lazy from agent_toolkit._common import agents_db
 
@@ -68,17 +76,49 @@ def conversation_entries(state_root: pathlib.Path | None = None) -> dict[str, En
 
 
 def pending_conversations(state_root: pathlib.Path | None = None) -> set[str]:
-    pending = pending_session_ids(state_root)
-    known = conversation_entries(state_root)
-    waiting = [name for name, agent in runner_conversations(state_root).items() if agent.awaited]
-    while waiting:
-        name = waiting.pop()
-        if name in pending:
+    """動いている担当とその起動元、および、受け取る側がまだいる未受領の結果を持つ担当の会話を返す。
+
+    受け取る側は、動いている担当、自身も結果の受け取りを待たれていて後任へ替わりうる担当、開いている会話、
+    止まっていても再開後に受け取るスーパーバイザーである。
+    どれもいない結果で守ると、受け取られないまま一時領域が残り続ける。本文は担当のDBに残る。
+    破棄した担当と旧い登録は、結果を待つ側がいないため含めない。 pyfltr: allow-comment(判断の理由)
+    """
+    state_root = _state_paths.state_dir() if state_root is None else state_root
+    launched = agents_db.launched(state_root)
+    known = {name: agent for agent in launched for name in (agent.agent_id, *agent.conversations)}
+    pending: set[str] = set()
+    names = [agent.agent_id for agent in launched if agent.working]
+    seen: set[str] = set()
+    while names:
+        if (name := names.pop()) in seen:
             continue
-        pending.add(name)
-        if (entry := known.get(name)) is not None and entry.launcher is not None:
-            waiting.append(entry.launcher)
+        seen.add(name)
+        agent = known.get(name)
+        pending.update({name} if agent is None else agent.conversations)
+        if agent is not None and (starter := _starter(agent)) is not None:
+            names.append(starter)
+
+    supervisor = (json_file.read_object(state_root / "process-loop" / "supervisor" / "state.json") or {}).get("supervisor_id")
+    kept: set[str] = set()
+
+    def receives(name: str | None) -> bool:
+        if name is None:
+            return False
+        if (agent := known.get(name)) is not None:
+            return agent.working or agent.agent_id in kept
+        process = session_activity.recorded_root_process(name, state_root=state_root)
+        return name == supervisor or process is not None and process.exists()
+
+    reported = [agent for agent in launched if agent.awaited and not agent.working and agent.state != "closed"]
+    while found := [agent for agent in reported if agent.agent_id not in kept and receives(_starter(agent))]:
+        for agent in found:
+            kept.add(agent.agent_id)
+            pending.update(agent.conversations)
     return pending
+
+
+def _starter(agent: agents_db.Launched) -> str | None:
+    return agent.parent_id or session_launchers.valid_launcher(agent.launcher)
 
 
 def delegation_children(*, state_root: pathlib.Path | None = None) -> dict[str, list[str]]:

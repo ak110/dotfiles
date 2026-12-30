@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import expiry_sweep
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import agents_db, session_state
 from agent_toolkit._hooks import session_end_cleanup
+from agent_toolkit._testing import runner_support
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _STALE_AGE_SECONDS = 15 * 24 * 60 * 60
@@ -260,14 +261,15 @@ def test_runner_agent_keeps_its_regenerable_files_until_its_result_is_collected(
     )
     monkeypatch.setattr(session_end_cleanup.sweep, "has_live_owner", lambda _area: False)
     area = managed_temp.resolve_session_temp("worker")
+    runner_support.add_child("a2-parent", None, status="running", label="親")
     with agents_db.connect() as connection:
         request = agents_db.create(
             connection,
             agent_id="a2-worker",
             owner_root="root",
             owner_writer="root.json",
-            launcher=None,
-            parent_id=None,
+            launcher="parent",
+            parent_id="a2-parent",
             cwd=str(area),
             caller={},
             plugin_root="",
