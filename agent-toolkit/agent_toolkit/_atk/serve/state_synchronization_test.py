@@ -36,7 +36,7 @@ async def test_state_publishes_at_max_wait_deadline_and_restarts_debounce(
     current._loop = asyncio.get_running_loop()
     published: list[str] = []
     monkeypatch.setattr(current, "publish", lambda: published.append("changed"))
-    event = watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md"))
+    event = watchdog.events.FileModifiedEvent(str(tmp_path / "inbox/entry.md"))
 
     deadline = clock[0] + max_wait
     while clock[0] < deadline:
@@ -153,7 +153,7 @@ def test_sync_ignores_rate_limit(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
 def test_markdown_change_marks_index_before_debounced_publish(tmp_path: pathlib.Path) -> None:
     current = state.ServeState(tmp_path, debounce_seconds=60, timer_factory=_FakeTimer)
     calls: list[str] = []
-    current.change_listener = lambda: calls.append("changed")
+    current.change_listener = lambda paths: calls.append("changed")
 
     current.on_created(watchdog.events.FileCreatedEvent(str(tmp_path / "2026" / "10" / "a.md")))
     current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "note.txt")))
@@ -167,7 +167,7 @@ async def test_lost_events_invalidate_index_before_publish_and_stop_with_watcher
     current = state.ServeState(tmp_path, debounce_seconds=0)
     current._loop = asyncio.get_running_loop()
     calls: list[str] = []
-    current.change_listener = lambda: calls.append("index")
+    current.change_listener = lambda paths: calls.append("index")
     current.publish_listener = calls.append
     lost = watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True)
     current.dispatch(lost)

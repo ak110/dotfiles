@@ -124,7 +124,7 @@ def test_web_and_cli_agree_on_readiness_from_one_index(
     assert before["wait-uwi.md"]["waiting_for_answer"] is True
     write_awi(tmp_path, "prerequisite.md", state="adopted")
     write_uwi(tmp_path, "question.md", state="adopted", answer="回答済み")
-    mark_changed()
+    mark_changed(())
     after = web_rows()
     compare(after)
     assert set(after) == {"completed-dependency.md", "plain.md", "wait-awi.md", "wait-uwi.md"}

@@ -52,6 +52,7 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
             connect_failure="セッション記録の常駐接続に失敗",
         )
         self.state = state
+        self.watching = False
 
     async def request(self, op: str, args: dict[str, typing.Any] | None = None) -> dict[str, typing.Any]:
         return await self._request(op, args or {}, timeout=OPERATION_TIMEOUT_SEC[op])
@@ -69,6 +70,7 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
             if not isinstance(event, dict):
                 continue
             if event.get("type") == "ready":
+                self.watching = event.get("watching") is True
                 self._mark_connected()
                 await self._set_status("connected")
                 if self.state.host_connected is not None:

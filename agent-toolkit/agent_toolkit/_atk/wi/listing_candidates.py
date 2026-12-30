@@ -37,6 +37,7 @@ from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common.next_action import ActionableError, exception_guidance
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
+from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan import selection as _plan_selection
 lazy from agent_toolkit._atk import place as _place
 lazy from agent_toolkit._atk.loop_state import publication_scope as _publication_scope
@@ -298,14 +299,30 @@ def configured_repo_snapshot(
     if branch_settings is None:
         branch_settings = _wi_branches.registry() if any(repository.branch is not None for repository in targets) else {}
     results = []
-    without_broken = tuple(entry for entry in snapshot if entry[4] is not None) if len(targets) > 1 else snapshot
+    cache: dict[str, str | None] = {}
+    by_repo: dict[str, list[_wi_entries.EntryRecord]] = {}
+    for entry in snapshot:
+        by_repo.setdefault(_git_remote.canonical_repo(entry[1], cache) or entry[1], []).append(entry)
+    without_broken = tuple(entry for entry in snapshot if entry[4] is not None)
+    prepared: _wi_readiness.PreparedQueue | None = None
     for index, repository in enumerate(targets):
         try:
-            entries_for_target = configured_entries(snapshot, repository, branch_settings, include_broken=index == 0)
+            key = _git_remote.canonical_repo(repository.repo_id, cache) or repository.repo_id
+            entries_for_target = configured_entries(
+                snapshot if not index else tuple(by_repo.get(key, ())), repository, branch_settings, include_broken=index == 0
+            )
+            if prepared is None:
+                prepared = _wi_readiness.prepare_queue(
+                    private_notes, without_broken if index else snapshot, branch_settings, cache, by_repository=True
+                )
+            current = prepared
+            if not index and len(without_broken) != len(snapshot):
+                prepared = None
             readiness = _wi_readiness.calculate_readiness(
                 private_notes,
                 repository.repo_id,
-                snapshot=without_broken if index else snapshot,
+                snapshot=current,
+                resolver_cache=cache,
                 branch_settings=branch_settings,
                 target_branch=repository.branch,
                 now=now,
