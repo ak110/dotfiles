@@ -20,7 +20,7 @@ import traceback
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import config_repositories, status_resources
+from agent_toolkit._atk import config_repositories, run_skill_batch_hook, status_resources
 from agent_toolkit._atk.loop import (
     boot_state,
     children,
@@ -701,6 +701,11 @@ def _upstream(context: Context) -> CommandResult:
     return report.result()
 
 
+def _session_review(_context: Context) -> CommandResult:
+    notice = run_skill_batch_hook.start_periodic_batch()
+    return CommandResult(notice is not None, notice or "")
+
+
 COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "dotfiles-update": _dotfiles_update,
     "alerts": _alerts,
@@ -712,6 +717,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "glatasks": _glatasks,
     "followup": _followup,
     "upstream": _upstream,
+    "session-review": _session_review,
 }
 
 
