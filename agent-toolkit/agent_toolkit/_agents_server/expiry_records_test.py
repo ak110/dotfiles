@@ -4,6 +4,8 @@ import json
 import os
 import pathlib
 import time
+import typing
+from collections.abc import Callable
 from typing import IO
 
 import pytest
@@ -126,6 +128,60 @@ def test_only_unused_checkout_expires(tmp_path: pathlib.Path, directory: str) ->
     assert expiry_sweep.sweep(None)
     assert not record.exists()
     assert (notes / directory / relative).is_file()
+
+
+class _Stopped(BaseException):
+    pass
+
+
+def test_checkout_can_be_repeated_wherever_the_sweep_stops(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = private_notes.default_private_notes()
+    _init_local_notes(notes)
+    relative = pathlib.Path("2026/08/30-再実装.md")
+    _create_saved_plan(notes, relative)
+    record = plans_checkout.checkout_record_root(relative)
+
+    def checkout() -> None:
+        for working in plans_checkout.checkout_plan(notes, str(notes / "plans" / relative), home=tmp_path / "home"):
+            working.unlink()
+
+    def stop_before(position: int) -> bool:
+        remaining = position
+
+        def interrupted(operation: Callable[..., None]) -> Callable[..., None]:
+            def run(*args: typing.Any, **kwargs: typing.Any) -> None:
+                nonlocal remaining
+                if "dir_fd" in kwargs or pathlib.Path(args[0]).is_relative_to(record.parent):
+                    if remaining == 0:
+                        raise _Stopped
+                    remaining -= 1
+                operation(*args, **kwargs)
+
+            return run
+
+        with monkeypatch.context() as patch:
+            for name in ("rename", "unlink", "rmdir"):
+                patch.setattr(os, name, interrupted(getattr(os, name)))
+            try:
+                plans_checkout.sweep_checkouts(time.time() - 7 * _DAY)
+            except _Stopped:
+                return True
+        return False
+
+    checkout()
+    stops = 0
+    while True:
+        for member in [*record.rglob("*"), record]:
+            _age(member)
+        if not stop_before(stops):
+            break
+        stops += 1
+        if record.exists():
+            assert plans_checkout.read_checkout_record(relative) is not None
+        else:
+            checkout()
+    assert stops >= 5
+    assert not list(record.parent.iterdir())
 
 
 @pytest.mark.parametrize("store", ["", _STORE])

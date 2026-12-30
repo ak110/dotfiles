@@ -3,6 +3,9 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
+import re
+import shutil
+import uuid
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import plans_bundle as _plans_bundle
@@ -11,6 +14,8 @@ from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common import host_homes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._plan import locations as _plan_file
+
+_RETIRED = re.compile(r"\.retired-[0-9a-f]{32}")
 
 
 def checkout_record_root(
@@ -66,19 +71,14 @@ def read_checkout_record(
 def remove_checkout_record(
     relative_main: pathlib.Path, *, directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
 ) -> None:
+    """一部だけ消えた記録は再取得も保存もできないため、先に名前を変えて切り離す。消し残しは次の掃引が消す。
+    pyfltr: allow-comment(判断の理由)
+    """
     root = checkout_record_root(relative_main, directory=directory)
     if not root.exists():
         return
-    files_root = root / "files"
-    if files_root.is_dir() and not files_root.is_symlink():
-        for path in files_root.iterdir():
-            if path.is_file() and not path.is_symlink():
-                path.unlink()
-        files_root.rmdir()
-    metadata = root / "meta.json"
-    if metadata.is_file() and not metadata.is_symlink():
-        metadata.unlink()
-    root.rmdir()
+    retired = root.rename(root.with_name(f".retired-{uuid.uuid4().hex}"))
+    shutil.rmtree(retired, ignore_errors=True)
 
 
 def write_checkout_record(
@@ -173,6 +173,9 @@ def sweep_checkouts(cutoff: float) -> None:
                 continue
             for root in parent.iterdir():
                 if root.name == _plan_file.WI_PROCESSING_LISTS_DIRECTORY:
+                    continue
+                if _RETIRED.fullmatch(root.name):
+                    shutil.rmtree(root, ignore_errors=True)
                     continue
                 with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
                     _retire_checkout(root, directory, notes, cutoff)
