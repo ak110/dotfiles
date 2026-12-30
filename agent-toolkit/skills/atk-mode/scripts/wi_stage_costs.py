@@ -85,19 +85,18 @@ def _homes(args: argparse.Namespace, *, indexed: bool = False) -> _RecordSources
 
 
 def period_costs(args: argparse.Namespace) -> dict[str, Any]:
-    if not args.self_reviews:
-        for _ in range(2):
-            homes = _homes(args, indexed=True)
-            homes.index_prefix = getattr(args, "index_prefix", "")
-            layout = homes.record_layout()
-            if layout is None:
-                break
-            result = _period_costs(args, homes)
-            current = homes.record_layout()
-            if current is None:
-                break
-            if homes.same_records(layout, current):
-                return result
+    for _ in range(2):
+        homes = _homes(args, indexed=True)
+        homes.index_prefix = getattr(args, "index_prefix", "")
+        layout = homes.record_layout()
+        if layout is None:
+            break
+        result = _period_costs(args, homes)
+        current = homes.record_layout()
+        if current is None:
+            break
+        if homes.same_records(layout, current):
+            return result
     return _period_costs(args, _homes(args))
 
 
@@ -144,14 +143,13 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         for conversation in names
     ]
     summary_only = (args.table or args.summary) and not args.self_reviews and args.private_notes is None
-    if not args.self_reviews:
-        homes.table_since = args.since
-        homes.detailed = not summary_only
-        if homes.detailed:
-            homes.index_prefix += "detail-"
-            homes.reviews = {sid for sid, item in sessions.items() if item.role in _REVIEW_ROLES}
-        homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
-        homes.orchestrators = {sid for sid, _ in orchestrator_rows}
+    homes.table_since = args.since
+    homes.detailed = not summary_only
+    if homes.detailed:
+        homes.index_prefix += "detail-"
+        homes.reviews = {sid for sid, item in sessions.items() if item.role in _REVIEW_ROLES}
+    homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
+    homes.orchestrators = {sid for sid, _ in orchestrator_rows}
     load_records(homes, cache, {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}, name="lanes")
     adoptions: Adoptions = {}
     processed = processed_wis(args.wi_dir, *period, adoptions) if args.wi_dir else []
