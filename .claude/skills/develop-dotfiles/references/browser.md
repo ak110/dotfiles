@@ -68,6 +68,18 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
   要求の応答や画像の表示が遅れた時は、`*-requests.json`で、サーバーが本文を送り終えた時刻、要求の開始時に応答中だった要求、画像の状態と受信の時刻を比べる。
   サーバーが応答を返し始めていない要求（`head_sent`がない）が待っていた箇所は、`*-server.txt`のタスクとスレッドの呼び出し履歴で調べる。
 
+CIの画面試験（`browser-e2e`）の失敗は、認可済みの使い捨てVMで再現する。
+失敗したジョブと同じバージョンのUbuntuで、一般ユーザーとして動かす。
+`.github/workflows/common-checks.yaml`の共通の環境変数と`browser-e2e-shards`の環境変数を設定する。
+`.github/actions/ci-browser-e2e/action.yml`に合わせてuvを導入し、`uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`の順に準備する。
+
+- 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
+  `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。
+- 試験単位の時間切れや分割に関わる失敗は、`PYTEST_TIMEOUT=90`と`PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加えて再現する。
+  失敗したコミットで`agent-toolkit/agent_toolkit/_atk/serve`全体を対象にし、`-n 4 --dist=worksteal`を付ける。
+  `--test-shard=<番号>/<分割数>`には失敗したジョブ名の括弧内の値をそのまま使う（例: `browser-e2e (4/4)`なら`--test-shard=4/4`）。
+  CIのジョブのログの、準備の各段と試験の所要、最後に動いていた試験を、手元の同じ分割と比べる。
+
 ### レーンのブラウザー受入
 
 手元では、直している操作の試験だけを、pytestのnode ID（5件まで）、`-k`、試験が5件以下のファイルのどれかで指定して動かす。
@@ -143,14 +155,3 @@ uv run --frozen python -m agent_toolkit._testing.network_isolation bash -c '
 手動の起動は`timeout <秒> uv run ...`で背景に置き、直後の`$!`のPIDを控える。
 止める時はそのPIDだけへ`kill`を送り、先に`ps`で控えた子孫（`uv`、`python`、`--isolated-child`付きの`python`）も終わったことを確かめてから一時領域を回収する（名前の一致では止めない）。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
-
-CIの画面試験（`browser-e2e`）の失敗は、認可済みの使い捨てVMで再現する。
-失敗したジョブと同じバージョンのUbuntuで、一般ユーザーとして動かす。
-`.github/workflows/common-checks.yaml`の共通の環境変数と`browser-e2e-shards`の環境変数を設定する。
-`.github/actions/ci-browser-e2e/action.yml`に合わせてuvを導入し、`uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`の順に準備する。
-
-- 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
-  `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。
-- 試験単位の時間切れや分割に関わる失敗は、`PYTEST_TIMEOUT=90`と`PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加えて再現する。
-  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したジョブの`--test-shard=<番号>/3`と、CIと同じ並列数の`-n 4 --dist=worksteal`を付ける。
-  CIのジョブのログの、準備の各段と試験の所要、最後に動いていた試験を、手元の同じ分割と比べる。
