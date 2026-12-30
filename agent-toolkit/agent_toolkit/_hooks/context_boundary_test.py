@@ -3,9 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk.loop_state import orchestrator_identity
-from agent_toolkit._common import context_policy
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
+from agent_toolkit._common import agents_db, context_policy
 from agent_toolkit._hooks.context_boundary import boundary_notice
+from agent_toolkit._testing import agent_rows
 
 _SESSION = "dcb8d198-f0ed-4558-a1a6-1e6533542bc6"
 _CHILD = "01a24427-4a89-70d1-bd7d-d4ad2b8f70b9"
@@ -15,6 +16,15 @@ def _append(path: Path, *entries: dict) -> None:
     with path.open("a", encoding="utf-8") as stream:
         for entry in entries:
             stream.write(json.dumps(entry) + "\n")
+
+
+def _orchestrate(session: str) -> str:
+    directory = orchestrator_identity.supervisor_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / state_file.NAME).write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrator": session}), encoding="utf-8"
+    )
+    return str(orchestrator_identity.orchestrator_cwd())
 
 
 def _usage(tokens: int) -> dict:
@@ -66,7 +76,7 @@ def test_notifies_after_compaction_leaves_tail_without_rechecking_history(tmp_pa
     )
     env: dict[str, str] = {}
     if engine == "codex":
-        payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
+        payload["cwd"] = _orchestrate(_SESSION)
         env["AGENT_TOOLKIT_OWNER_SESSION"] = "supervisor"
     sample(boundary + 1)
     assert boundary_notice(_SESSION, payload, env)
@@ -110,7 +120,7 @@ def test_only_codex_orchestrator_is_notified_at_codex_boundary(tmp_path: Path, e
 
     other = "5b0c7d0e-3f4a-4b7c-9d2e-1a2b3c4d5e6f"
     _trace_path, payload = _trace(tmp_path, engine, other, tokens)
-    payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
+    payload["cwd"] = _orchestrate(other)
     orchestrator = boundary_notice(other, payload, {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"})
     assert (orchestrator is not None and "process-loop handoff" in orchestrator and "単価が2倍" in orchestrator) is (
         engine == "codex"
@@ -132,7 +142,7 @@ def test_delegated_session_is_told_to_hand_off_unfinished_work(tmp_path: Path, e
 @pytest.mark.parametrize("orchestrator", [True, False])
 def test_orchestrator_is_told_only_to_request_rotation(tmp_path: Path, orchestrator: bool) -> None:
     trace = tmp_path / f"{_SESSION}.jsonl"
-    cwd = orchestrator_identity.orchestrator_cwd() if orchestrator else tmp_path
+    cwd = _orchestrate(_SESSION) if orchestrator else tmp_path
     payload = {"transcript_path": str(trace), "cwd": str(cwd)}
     environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"}
     boundary = context_policy.ORCHESTRATOR_BOUNDARY_TOKENS if orchestrator else context_policy.BOUNDARY_TOKENS
@@ -143,6 +153,34 @@ def test_orchestrator_is_told_only_to_request_rotation(tmp_path: Path, orchestra
     assert notice is not None
     assert ("process-loop handoff" in notice) is orchestrator
     assert ("context_handoff" in notice) is not orchestrator
+
+
+def test_agent_sharing_the_orchestrator_directory_is_told_to_hand_off_as_an_agent(tmp_path: Path) -> None:
+    payload = {"cwd": _orchestrate("orchestrator")}
+    agent_rows.start("a2-worker", "supervisor")
+    environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor", agents_db.AGENT_ENV: "a2-worker"}
+    codex = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+    _record, codex_payload = _trace(tmp_path, "codex", codex, context_policy.CODEX_BOUNDARY_TOKENS + 1)
+    assert boundary_notice(codex, payload | codex_payload, environ) is None
+
+    trace = tmp_path / f"{_SESSION}.jsonl"
+    payload["transcript_path"] = str(trace)
+    _append(trace, _usage(context_policy.BOUNDARY_TOKENS))
+    assert boundary_notice(_SESSION, payload, environ) is None
+    for tokens in (context_policy.BOUNDARY_TOKENS + 1, context_policy.ROTATION_CEILING_TOKENS + 1):
+        _append(trace, _usage(tokens))
+        notice = boundary_notice(_SESSION, payload, environ)
+        assert notice is not None and "context_handoff" in notice and "process-loop handoff" not in notice
+
+
+def test_successor_not_yet_recorded_is_told_to_request_rotation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    trace = tmp_path / f"{_SESSION}.jsonl"
+    payload = {"cwd": _orchestrate("predecessor"), "transcript_path": str(trace)}
+    monkeypatch.setattr(orchestrator_identity, "supervisor_of_agent", {"a2-next": "supervisor"}.get)
+    environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor", agents_db.AGENT_ENV: "a2-next"}
+    _append(trace, _usage(context_policy.ORCHESTRATOR_BOUNDARY_TOKENS + 1))
+    notice = boundary_notice(_SESSION, payload, environ)
+    assert notice is not None and "process-loop handoff" in notice
 
 
 @pytest.mark.parametrize("environ", [{}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}])
@@ -210,7 +248,7 @@ def test_ceiling_does_not_repeat_notice_for_sessions_that_do_not_hand_off(tmp_pa
     payload = {"transcript_path": str(trace)}
     environ = {}
     if orchestrator:
-        payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
+        payload["cwd"] = _orchestrate(_SESSION)
         environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"}
     _append(trace, _usage(context_policy.BOUNDARY_TOKENS + 1))
     assert boundary_notice(_SESSION, payload, environ)
