@@ -11,7 +11,7 @@ REVIEW_RECEIPT_DOCUMENTS = {
 }
 
 CODEX_BATCH_READING = (
-    "短い資料はまとめてよく、複数の資料かコマンドの出力を1つのセルで読む時は、合計を見積もらず、"
+    "1セルの目安は短い資料・コマンド出力を計2〜3件、長い資料は1区間。複数をまとめる時は、"
     '1行目の`// @exec: {"max_output_tokens":20000}`と各`exec_command`の`max_output_tokens`の両方に20000を指定'
 )
 
