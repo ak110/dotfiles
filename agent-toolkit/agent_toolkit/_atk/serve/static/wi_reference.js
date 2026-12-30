@@ -206,14 +206,16 @@ export async function openTextAttachment(origin) {
   title.textContent = origin.textContent;
   const download = origin.cloneNode(false);
   download.removeAttribute('aria-haspopup');
+  download.className = 'button-secondary';
   download.textContent = 'ダウンロード';
   footer.append(download);
   const controller = new AbortController();
   dialog.addEventListener('close', () => controller.abort());
   dialog.showModal();
   const current = () => dialog.open && document.body.dataset.screen === screen;
+  let response;
   try {
-    const response = await recoverRead(screen, origin.href, {prompt: true, urgent: true, signal: controller.signal});
+    response = await recoverRead(screen, origin.href, {prompt: true, urgent: true, signal: controller.signal});
     if (!response.ok) throw new Error(String(response.status));
     const text = await response.text();
     if (!current()) return;
@@ -227,7 +229,9 @@ export async function openTextAttachment(origin) {
     failure.className = 'ui-notice';
     failure.dataset.tone = 'error';
     failure.setAttribute('role', 'alert');
-    failure.textContent = '添付を読み込めません。閉じてもう一度開いてください。';
+    const reason = response && !response.ok ? readFailure(response.status, response.headers.get('X-Atk-Read-Failure')) : 'temporary';
+    failure.textContent = reason === 'missing' ? '添付が見つかりません。' :
+      reason === 'temporary' ? '読み込み失敗。開き直してください。' : '添付を読み込めません。';
     body.replaceChildren(failure);
   }
 }

@@ -11,6 +11,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
@@ -354,7 +355,7 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
         folder.mkdir(parents=True)
         (folder / "diff.patch").write_bytes(b"patch")
         for name in ("notes.MD", "log.txt"):
-            text = f"# {path.name}\n  <button>{name}</button>\n" + "a" * 300
+            text = f"# {path.name}\n  <button>{name}</button>\n" + ("a" * 300 + "\n") * 16
             (folder / name).write_bytes(text.encode())
             samples[path, name] = (page.locator(selector).get_by_role("link", name=name, exact=True), text)
     git_repository.init_repository(root, commit_message="同名の添付")
@@ -409,5 +410,17 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
     await page.keyboard.press("Escape")
     await page.route(url, lambda route: route.fulfill(status=404, body="not found"), times=1)
     await original.click()
-    await expect(pending.get_by_role("alert")).to_be_visible()
+    await expect(pending.get_by_role("alert")).to_contain_text("見つかりません")
     await expect(pending).not_to_contain_text("not found")
+    await page.keyboard.press("Escape")
+    for width, height in ((844, 390), (320, 256)):
+        async with _at_viewport(page, width, height):
+            await other.press("Enter")
+            await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
+            await current.evaluate("d => d.scrollTop = 900")
+            assert await measure(current, "d => d.scrollTop") == 900
+            close = current.get_by_role("button", name="閉じる")
+            await expect(close).to_be_in_viewport(ratio=1)
+            await expect(current.get_by_role("link", name="ダウンロード")).to_be_in_viewport(ratio=1)
+            await close.click()
+            await expect(other).to_be_focused()
