@@ -37,6 +37,7 @@ from agent_toolkit._atk.wi.add_validation import (
 )
 from agent_toolkit._atk.wi.constants import (
     NOTICE_CHANGE,
+    NOTICE_FINDINGS,
     NOTICE_NOW,
     POST_APPROVAL_CHOICES,
     QUESTION_TYPE_CHOICE,
@@ -191,7 +192,10 @@ def _holds_notice(args: argparse.Namespace) -> bool:
         args.question_type == QUESTION_TYPE_REPORT
         and getattr(args, "notice", None) != NOTICE_NOW
         and is_agent_environment()
-        and not any(os.environ.get(name) for name in (run_skill_state.RUN_ID_ENV, session_review.BATCH_ENV))
+        and (
+            not any(os.environ.get(name) for name in (run_skill_state.RUN_ID_ENV, session_review.BATCH_ENV))
+            or (getattr(args, "notice", None) == NOTICE_FINDINGS and bool(os.environ.get(session_review.BATCH_ENV)))
+        )
         and notices.held_here()
     )
 
@@ -206,7 +210,7 @@ def _hold_notices(
     now: datetime.datetime,
     home: pathlib.Path,
     attachment_changes: _attachments.Changes | None,
-) -> None:
+) -> bool:
     prepared = add.prepare_entries(
         private_notes,
         messages=messages,
@@ -221,20 +225,28 @@ def _hold_notices(
         draft_sources=sources,
         now=now,
     )
-    notices.hold(
-        private_notes,
-        [
-            (str(data.get("target_repo", prepared.target_repo)), parse_entry_message(message, entry_type=args.type)[1])
-            for (data, _), message in zip(prepared.messages, messages, strict=True)
-        ],
-        origin_awi=getattr(args, "origin_awi", None),
-        kind=args.notice or NOTICE_CHANGE,
-        now=now,
-        attachment_changes=attachment_changes,
-    )
+    with add.track_batch_report_save(
+        private_notes, args.type, prepared.source, prepared.messages, args.question_type
+    ) as run_id:
+        if os.environ.get(session_review.BATCH_ENV) and (not run_id or len(messages) != 1):
+            return False
+        if not notices.hold(
+            private_notes,
+            [
+                (str(data.get("target_repo", prepared.target_repo)), parse_entry_message(message, entry_type=args.type)[1])
+                for (data, _), message in zip(prepared.messages, messages, strict=True)
+            ],
+            origin_awi=getattr(args, "origin_awi", None),
+            kind=args.notice or NOTICE_CHANGE,
+            now=now,
+            attachment_changes=attachment_changes,
+            batch_run_id=run_id,
+        ):
+            return False
     _outcome.report_success(
         f"{len(messages)}件を、1日1件の通知に載せる分として保存した（次の{notices.DELIVERY_HOUR}:00の後に届く。それまでWIの一覧には出ない）"
     )
+    return True
 
 
 def _write_classification(args: argparse.Namespace, messages: list[str]) -> None:
@@ -554,8 +566,10 @@ def _cmd_add(
                     _warn_awi_kind(metadata.get("kind"), source, dry_run=True)
                 print_deferral_candidates(messages, sources)
             return
-        if _holds_notice(args) and not any(_uwi_thread.is_thread(body) for body in bodies):
-            _hold_notices(
+        if (
+            _holds_notice(args)
+            and not any(_uwi_thread.is_thread(body) for body in bodies)
+            and _hold_notices(
                 args,
                 prepare_storage() if prepare_storage is not None else private_notes,
                 messages,
@@ -565,6 +579,7 @@ def _cmd_add(
                 home=home,
                 attachment_changes=attachment_changes,
             )
+        ):
             return
         generated = add.add_entries(
             private_notes,

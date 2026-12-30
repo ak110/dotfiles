@@ -367,6 +367,10 @@ class ClaudeStream(ClaudeTurns):
                     else:
                         diagnostic.record_message(message)
                         name = _message_name(message)
+                        if name == "AssistantMessage" and any(
+                            getattr(block, "name", None) == "Skill" for block in message.content
+                        ):
+                            reloader.record_skill()
 
                         if (
                             session is not None

@@ -66,7 +66,8 @@ def _saved(notes):
         (True, "run-skill", "post-approval", True, "---\nsource: other\n---\n", None),
         (True, "other", "post-approval", True, "", None),
         (True, "run-skill", "post-approval", False, "", None),
-        (True, "run-skill", "report", True, "", None),
+        (True, "run-skill", "report", True, "", "true"),
+        (True, "run-skill", "report", True, "---\nrun_skill_report: false\n---\n", "false"),
         (False, "run-skill", "post-approval", True, "", None),
     ],
     ids=[
@@ -76,6 +77,7 @@ def _saved(notes):
         "body-source",
         "other-source",
         "question-not-report",
+        "completion-report",
         "notification",
         "not-running",
     ],
