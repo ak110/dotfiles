@@ -244,8 +244,12 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
             return None
         # 区切りの時刻をファイル名に使い、遅れて同期された通知で同じ日に2件目を届けない。 pyfltr: allow-comment(判断の理由)
         folder = wi_entries.entry_path(private_notes, f"{at:%Y%m%d-%H%M%S}-000.md").parent
-        if not notices or any(folder.glob(f"{at:%Y%m%d-%H%M%S}-*.md")):
+        if not notices:
             return None
+        for path in folder.glob(f"{at:%Y%m%d-%H%M%S}-*.md"):
+            data, _ = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
+            if data.get("type") == WI_TYPE_UWI and data.get("source") == SOURCE:
+                return None
         composed, added, sources = _with_attachments(private_notes, notices)
         changes = attachments.Changes(added=added, reports=False) if added else None
         roots = list(dict.fromkeys(root for notice in notices for root in notice.roots))

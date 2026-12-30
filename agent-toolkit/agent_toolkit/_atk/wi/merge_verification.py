@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import pathlib
@@ -11,7 +12,7 @@ from typing import NamedTuple
 
 import yaml
 
-from agent_toolkit._atk import commit_ci, outcome, wait_ci_forge
+from agent_toolkit._atk import commit_ci, config_repositories, config_settings, outcome, wait_ci_forge
 from agent_toolkit._atk.wait_ci_records import JobRecord, RunRecord
 from agent_toolkit._atk.wi import branches, frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
@@ -149,11 +150,31 @@ def _might_push(on: object, branch: str) -> bool:
     return not (isinstance(ignored, list) and branch in ignored)
 
 
-def _github_workflows(sha: str) -> list[tuple[str, object]] | None:
+def _github_worktree(repository: str) -> pathlib.Path:
+    repo_id = git_remote.normalize_remote_url(repository)
+    with contextlib.suppress(ValueError):
+        current = config_repositories.locate(pathlib.Path.cwd())
+        if current and current.repo_id == repo_id:
+            return current.worktree
+    settings = config_settings.repository_settings(check_paths=False, read_only=True)
+    path = settings.get(repo_id, {}).get("path")
+    if path:
+        location = config_repositories.locate(pathlib.Path(path))
+        if location and location.repo_id == repo_id:
+            return location.worktree
+    raise ActionableError(
+        f"originが対象と一致する作業ツリーがない（登録先: {path or 'なし'}）",
+        next_action="対象の作業ツリーで再実行するか、`atk config repos list`でpathとoriginの対応を確認する",
+    )
+
+
+def _github_workflows(repository: str, sha: str) -> list[tuple[str, object]] | None:
     try:
+        tree = _github_worktree(repository)
         rows = (
             git_command.run(
                 ["ls-tree", "-r", "-z", "--name-only", sha, "--", ".github/workflows"],
+                cwd=tree,
                 check=True,
                 capture_output=True,
                 timeout=_TIMEOUT,
@@ -171,7 +192,7 @@ def _github_workflows(sha: str) -> list[tuple[str, object]] | None:
         workflows: list[tuple[str, object]] = []
         for file in paths:
             source = git_command.run(
-                ["show", f"{sha}:{file.as_posix()}"], check=True, capture_output=True, timeout=_TIMEOUT
+                ["show", f"{sha}:{file.as_posix()}"], cwd=tree, check=True, capture_output=True, timeout=_TIMEOUT
             ).stdout.decode("utf-8")
             workflow = yaml.load(source, Loader=yaml.BaseLoader)  # noqa: S506
             if not isinstance(workflow, dict):
@@ -180,19 +201,17 @@ def _github_workflows(sha: str) -> list[tuple[str, object]] | None:
             if not isinstance(name, str):
                 return None
             workflows.append((name, workflow.get("on")))
-    except OSError, subprocess.SubprocessError, UnicodeError, ValueError, yaml.YAMLError:
+    except (OSError, subprocess.SubprocessError, ValueError, yaml.YAMLError) as error:
+        outcome.report_warning(
+            f"{repository}の作業ツリーで対象OID {sha} のワークフローを確認できない: {error}",
+            next_action=for_error(error, hint="対象の作業ツリーで指定したOIDを取得し、ワークフローの定義を確認する"),
+        )
         return None
     return workflows
 
 
-def _declared_github_exclusion(sha: str, branch: str) -> bool:
-    workflows = _github_workflows(sha)
-    return bool(workflows) and not any(_might_push(on, branch) for _, on in workflows or ())
-
-
-def _github_push_confirmed(sha: str, workflow: str, branch: str) -> bool:
-    workflows = _github_workflows(sha)
-    events = [on for name, on in workflows or () if name == workflow]
+def _github_push_confirmed(workflows: Sequence[tuple[str, object]], workflow: str, branch: str) -> bool:
+    events = [on for name, on in workflows if name == workflow]
     if len(events) != 1:
         return False
     on = events[0]
@@ -246,8 +265,11 @@ def _no_run_verification(
     text: str, repository: str, forge: str, location: str, branch: str, sha: str, workflow: str
 ) -> Verification | None:
     config_missing = False
+    workflows = []
     if forge == "github":
-        absent = _declared_github_exclusion(sha, branch) or wait_ci_forge.github_ci_configured(location, sha, _TIMEOUT) is False
+        workflows = _github_workflows(repository, sha) or []
+        excluded = bool(workflows) and not any(_might_push(on, branch) for _, on in workflows)
+        absent = excluded or wait_ci_forge.github_ci_configured(location, sha, _TIMEOUT) is False
     else:
         errors = wait_ci_forge.gitlab_ci_exclusion(location, sha, branch, _TIMEOUT, include_missing_config=True)
         absent = errors is not None
@@ -258,7 +280,7 @@ def _no_run_verification(
             target_branch = branches.effective(text, repository, branches.registry())
         if not config_missing and target_branch and target_branch != branch:
             if forge == "github":
-                publish_ci = _github_push_confirmed(sha, workflow, target_branch)
+                publish_ci = _github_push_confirmed(workflows, workflow, target_branch)
             else:
                 publish_ci = _gitlab_push_confirmed(location, sha, target_branch)
             if publish_ci:

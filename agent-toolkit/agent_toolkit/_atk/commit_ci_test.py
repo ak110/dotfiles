@@ -48,7 +48,7 @@ def _forge(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return [{"jobs": jobs}]
 
     monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", query)
-    monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
+    monkeypatch.setattr(merge_verification, "_github_workflows", lambda *_args: [])
     return site
 
 
