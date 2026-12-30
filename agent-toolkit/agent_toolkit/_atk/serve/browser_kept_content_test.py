@@ -388,11 +388,13 @@ async def test_new_link_in_kept_session(browser, tmp_path, monkeypatch, tool, se
         await _expect(page.locator("#detail .event").nth(50)).to_be_attached()
         if search:
             await _expect(page.locator("#session-conversation")).to_be_checked()
+            await _expect(page.get_by_label("記録内検索")).to_be_focused()
             await _expect(page.locator("#detail .event-search-match")).to_be_in_viewport()
             return
         await _expect(page.locator("#session-conversation")).to_be_checked(checked=not tool)
         target = page.locator("#detail .kind-tool_call[open]" if tool else "#detail [data-event-index='30']")
         await _expect(target).to_be_in_viewport()
+        await _expect(target.locator(":scope > summary")).to_be_focused()
         assert await measure(
             target,
             "e => e.getBoundingClientRect().top >= document.querySelector('#session-reading').getBoundingClientRect().bottom",

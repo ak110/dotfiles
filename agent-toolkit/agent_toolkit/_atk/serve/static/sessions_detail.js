@@ -305,7 +305,12 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       renderDetail(currentDetail);
     }
     const target = matches.map(moveToEvent).filter(Boolean);
-    if (target[0]) scrollToEvent(target[0]);
+    if (target[0]) {
+      scrollToEvent(target[0]);
+      if (document.activeElement === document.body || document.activeElement === detailTitleEl) {
+        target[0].querySelector(":scope > summary")?.focus({preventScroll: true});
+      }
+    }
     return target.length > 0;
   }
   function currentSearch() { return document.getElementById("session-search").value.trim(); }
