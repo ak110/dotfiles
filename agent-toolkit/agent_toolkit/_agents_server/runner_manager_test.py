@@ -3,6 +3,7 @@ import contextlib
 import contextvars
 import datetime
 import pathlib
+import re
 import sqlite3
 import time
 from collections.abc import AsyncGenerator
@@ -72,7 +73,8 @@ async def test_resume_receives_only_delivered_results(
         sent.assert_awaited_once()
         prompt = sent.call_args.args[1]
         for child in children:
-            assert wait_summary.body_block(child, "結果") in prompt
+            assert wait_summary.body_block(child, "結果") not in prompt
+            assert f"session_id={child}" in prompt
         pending = [(report["agent_id"], report["turn_seq"]) for report in agents_db.pending_reports(connection, children)]
         assert pending == (
             [(children[0], 2)] if delivery == "reply_started" else [(children[0], 1), (children[0], 2), (children[1], 1)]
@@ -95,7 +97,8 @@ async def test_notice_wakes_parent_before_the_child_finishes(tmp_path: pathlib.P
         agents_db.post(connection, "a2-child", "notice", {"body": "途中の確認", "sent_at": agents_db.now()})
         await manager._advance_child_session_wait(session)
         sent.assert_awaited_once()
-        assert "途中の確認" in sent.call_args.args[1]
+        assert "途中の確認" not in sent.call_args.args[1]
+        assert "途中の確認" in _read_results(sent.call_args.args[1])
         assert session.children.working == {"a2-child"}
         assert not agents_db.pending_reports(connection, ["a2-child"])
         await manager.close()
@@ -176,8 +179,8 @@ async def test_notice_and_completion_order(tmp_path: pathlib.Path, monkeypatch: 
             resume_waits.begin_auto_resume_wait(session, pending)
         await manager._advance_child_session_wait(session)
         prompts = [call.args[1] for call in sent.await_args_list]
-        assert "".join(prompts).count("途中の確認") == int(order != "silent")
-        assert all("".join(prompts).count(f"結果{child}") == 1 for child in ("a2-a", "a2-b"))
+        assert "".join(_read_results(p) for p in prompts).count("途中の確認") == int(order != "silent")
+        assert all("".join(_read_results(p) for p in prompts).count(f"結果{child}") == 1 for child in ("a2-a", "a2-b"))
         assert "残りの子を待って" not in prompts[-1]
         assert not session.read_children().working
         assert not agents_db.pending_reports(connection, ["a2-a", "a2-b"])
@@ -235,7 +238,7 @@ async def test_an_early_result_wakes_the_parent_while_another_child_runs(
             return
         sent.assert_awaited_once()
         prompt = sent.call_args.args[1]
-        assert "結果first" in prompt and "結果next" in prompt and "残りの子" in prompt
+        assert "結果first" in _read_results(prompt) and "結果next" in _read_results(prompt) and "残りの子" in prompt
         assert session.children.working == {"a2-long"}
         # 引き継いだ後任は、渡した結果を保存先から、残りの子をDBから受け取る。 pyfltr: allow-comment(判断の理由)
         saved = {child for child, _path in session_handoff._collected_wait_results(session.session_id)}
@@ -248,7 +251,7 @@ async def test_an_early_result_wakes_the_parent_while_another_child_runs(
         await manager._advance_child_session_wait(session)
         await manager._advance_child_session_wait(session)
         assert sent.await_count == 2
-        assert "結果long" in sent.call_args.args[1] and "結果first" not in sent.call_args.args[1]
+        assert "結果long" in _read_results(sent.call_args.args[1]) and "結果first" not in _read_results(sent.call_args.args[1])
 
 
 @pytest.mark.parametrize("running", [False, True], ids=["ended-only", "another-runs"])
@@ -263,7 +266,7 @@ async def test_a_final_result_is_returned_after_the_ended_child_is_received(
         resume_waits.begin_auto_resume_wait(session, final)
         await manager._advance_child_session_wait(session)
         sent.assert_awaited_once()
-        assert "子の結果" in sent.call_args.args[1]
+        assert "子の結果" in _read_results(sent.call_args.args[1])
         assert not session.result_available
         assert not agents_db.pending_reports(connection, children)
 
@@ -368,7 +371,7 @@ async def test_a_child_stopped_without_a_result_is_told_while_something_else_rem
         sent.assert_awaited_once()
         prompt = sent.call_args.args[1]
         assert "終わった子" in prompt and "a2-stopped" in prompt
-        assert ("結果long" in prompt) == (then == "other-ends")
+        assert ("結果long" in _read_results(prompt)) == (then == "other-ends")
         assert session.children.working == ({"a2-long"} if then == "grace" else set())
 
 
@@ -418,7 +421,7 @@ async def test_a_followup_before_the_news_keeps_the_stopped_child(
         end_child("a2-long", "結果long")
         await manager._advance_child_session_wait(session)
         sent.assert_awaited_once()
-        assert "a2-stopped" in sent.call_args.args[1] and "結果long" in sent.call_args.args[1]
+        assert "a2-stopped" in sent.call_args.args[1] and "結果long" in _read_results(sent.call_args.args[1])
 
 
 @pytest.mark.asyncio
@@ -559,7 +562,7 @@ async def test_a_received_child_is_not_a_reason_to_resume(
         await manager._advance_child_session_wait(session)
         sent.assert_awaited_once()
         prompt = sent.call_args.args[1]
-        assert "結果b" in prompt
+        assert "結果b" in _read_results(prompt)
         assert "a2-a" not in prompt
 
 
@@ -595,7 +598,7 @@ async def test_a_stop_after_an_earlier_report_is_told_once(
         sent.assert_awaited_once()
         prompt = sent.call_args.args[1]
         assert prompt.count(_STOPPED) == 1
-        assert ("結果その1" in prompt) == (before == "unread-result")
+        assert ("結果その1" in _read_results(prompt)) == (before == "unread-result")
         marks = connection.execute("SELECT key FROM settings WHERE key LIKE 'announced:silent:%'").fetchall()
         assert [mark["key"] for mark in marks] == ["announced:silent:a2-child:2:t2"]
 
@@ -757,3 +760,15 @@ async def test_a_followup_turn_ending_ahead_of_the_resume_keeps_the_undelivered_
         sent.side_effect = None
         await manager._advance_child_session_wait(session)
         assert sent.await_count == 2 and "a2-child" in sent.call_args.args[1]
+
+
+def _read_results(prompt: str) -> str:
+    assert wait_summary.WAIT_BODY_START_PREFIX not in prompt
+    paths = re.findall(r"(?:agent_message_path=|通知本文ファイル: )([^\n]+?\.md)(?: |$)", prompt, re.MULTILINE)
+    return "".join(pathlib.Path(path).read_text(encoding="utf-8") for path in paths)
+
+
+def test_unsaved_resume_result_keeps_the_whole_body() -> None:
+    body = "未保存" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+    row = {"session_id": "child", "status": "completed", "agent_message": body}
+    assert wait_summary.body_block("child", body) in wait_summary.render([row], for_resume=True, reference_only=True)

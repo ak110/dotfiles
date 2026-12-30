@@ -224,7 +224,9 @@ class RunnerManager(AgentsServerManager):
                 reference, _ = wait_summary.prepare_notices_reference(
                     rows, lambda body: route.body_writer.write("notices", body)
                 )
-                return batch, wait_summary.render(rows, notices_reference=reference, for_resume=True)
+                return batch, wait_summary.render(
+                    rows, notices_reference=reference, for_resume=True, reference_only=session.engine == "codex"
+                )
 
             batch, summary = await run_file_operation(prepare)
             if session.pending_result is not pending or session.interrupt_requested:
