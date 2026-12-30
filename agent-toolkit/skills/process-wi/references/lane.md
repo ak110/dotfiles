@@ -21,6 +21,7 @@
 | WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「WI外の条項を基準にする時」 |
 | 条文を足す・移す・消すか、担当の起動の本文に入る資料を変える | `agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」 |
 | 不具合を直す前（WIの原因分析がない、現物と合わない、同じ失敗が続く、のいずれか） | `agent-basics:bugfix/SKILL.md`で原因を確かめる |
+| 画面・コマンド・自動処理の今の動作を変えるのに、その動作を初めて入れた変更と理由（または「理由は不明」の記載）がWIにない（実装の前） | `agent-toolkit:draft-wi/SKILL.md`「今の動作になった理由の確認」 |
 | 画面・通知を書く・直す前 | `agent-basics:ui-ux-standards/SKILL.md` |
 | テストコードを書く・直す前か、検証方法を選ぶ前 | `agent-basics:testing-standards/SKILL.md` |
 | コード・スクリプト・CI設定を書く・直す前 | `agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は同スキルの表に当たる時だけ） |
