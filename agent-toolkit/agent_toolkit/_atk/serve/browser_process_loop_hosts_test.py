@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import functools
 import json
 import os
@@ -12,7 +13,7 @@ import pytest
 import quart
 
 from agent_toolkit._atk.loop import host_status
-from agent_toolkit._atk.serve import process_loop_remote, retained, wi_operations
+from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, retained, wi_operations
 from agent_toolkit._atk.serve.browser_kept_content_test import KEPT
 from agent_toolkit._atk.serve.browser_process_loop_test import (
     _app,
@@ -49,8 +50,8 @@ def _places(*hosts: str | None) -> tuple[RunningPlace, ...]:
     return tuple(RunningPlace(host, f"user@{host or 'serve'}") for host in hosts if host is not None)
 
 
-async def _open_log(page: playwright.async_api.Page, port: int) -> None:
-    await page.clock.install()
+async def _open_log(page: playwright.async_api.Page, port: int, *, start: datetime.datetime | None = None) -> None:
+    await page.clock.install(time=start)
     await page.goto(f"http://127.0.0.1:{port}/process-loop")
     await page.locator("#process-loop-log-button").click()
 
@@ -730,13 +731,15 @@ async def test_history_warns_when_only_history_reads_fail(
             raise OSError("取得失敗")
         return process_loop_remote.payload(op, args, directory=directory)
 
+    start = datetime.datetime(2026, 12, 30, 5, tzinfo=datetime.UTC)
+    monkeypatch.setattr(process_loop_status, "clock", start.timestamp)
     monkeypatch.setattr(process_loop_remote, "running_places", places)
     monkeypatch.setattr(process_loop_remote, "read", read)
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     expect = playwright.async_api.expect
     async with _serve(app, browser) as (_context, page, port):
-        await _open_log(page, port)
+        await _open_log(page, port, start=start)
         await expect(page.locator("#process-loop-report")).to_contain_text("点検を完了しました")
         await expect(page.locator("#process-loop-lane-reason-list")).to_contain_text("公開を先に進める")
         await expect(page.locator("#process-loop-transcript")).to_contain_text(texts[-1])

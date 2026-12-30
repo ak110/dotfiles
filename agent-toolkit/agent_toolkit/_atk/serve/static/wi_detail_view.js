@@ -8,7 +8,7 @@ import {holdFocus} from "./focus_keeper.js";
 import {renderDestinationOptions} from "./wi_list.js";
 import {entryStateText} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
-import {linkWiReferences} from "./wi_reference.js";
+import {linkWiReferences, openTextAttachment} from "./wi_reference.js";
 import {
   DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, SETTABLE_STATES, TERMINAL_STATES, byId, wiState
 } from "./wi_state.js";
@@ -38,7 +38,15 @@ function renderAttachmentReferences(content, entry) {
         const link = document.createElement('a');
         link.href = href;
         link.target = '_blank';
-        link.textContent = `${item.name} をダウンロード`;
+        if (/\.(txt|md)$/i.test(item.name)) {
+          link.textContent = item.name;
+          link.setAttribute('aria-haspopup', 'dialog');
+          link.addEventListener('click', event => {
+            if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            void openTextAttachment(link);
+          });
+        } else link.textContent = `${item.name} をダウンロード`;
         fragment.append(link);
       }
       offset = match.index + match[0].length;

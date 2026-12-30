@@ -38,6 +38,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 async def test_resume_receives_only_delivered_results(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, delivery: str
 ) -> None:
+    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda _connection: None)
     parent = "a2-parent"
     children = ["a2-a", "a2-b"]
     add_child(parent, None, status="running", label="親")

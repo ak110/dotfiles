@@ -62,7 +62,7 @@ CIはコンテナーに入っているGitだけで試験し、下限のGitでの
 
 ## Python依存環境の共有
 
-agent-toolkitの共有依存環境は、Pythonの実行ファイル、OS・アーキテクチャ、依存の固定内容（`scripts/launch.py.lock`）だけで識別し、配布ルート、プラグインのバージョン、文書・コード・lint設定の差では分けない。
+agent-toolkitの共有依存環境は、Pythonの実行ファイル、OS・アーキテクチャ、依存の固定内容（`agent-toolkit/scripts/launch.py.lock`）だけで識別し、配布ルート、プラグインのバージョン、文書・コード・lint設定の差では分けない。
 別の配布ルートやworktreeでも準備済みの環境を共有し、コードと資源のルートは、起動ごとに引数で渡す（`agent_toolkit/_common/module_launch.py`）。
 この境界でプラグイン専用のuv環境指定を解除し、pyfltrがチェック対象のリポジトリの依存環境を使えるようにする。
 更新後の新規起動は新しい依存キーへ切り替え、稼働中の更新前のプロセスが使う環境は回収しない。

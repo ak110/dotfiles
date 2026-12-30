@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import functools
 import json
 import os
 import pathlib
+import sqlite3
 import subprocess
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from typing import Any
+from unittest import mock
 
 COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_import", "list_proc", "list_entries", "spawn")
 
@@ -188,6 +193,47 @@ def run(
     return Work(**total, processes=len(records), seconds=seconds)
 
 
+@contextlib.contextmanager
+def counting_queries() -> Generator[dict[str, int]]:
+    counts = {"sql": 0, "sql_rows": 0}
+
+    class Cursor(sqlite3.Cursor):
+        def execute(self, *args: Any) -> Cursor:
+            counts["sql"] += 1
+            super().execute(*args)
+            return self
+
+        def __next__(self) -> Any:
+            row = super().__next__()
+            counts["sql_rows"] += 1
+            return row
+
+        def fetchone(self) -> Any:
+            row = super().fetchone()
+            counts["sql_rows"] += row is not None
+            return row
+
+        def fetchmany(self, *args: Any, **kwargs: Any) -> list[Any]:
+            rows = super().fetchmany(*args, **kwargs)
+            counts["sql_rows"] += len(rows)
+            return rows
+
+        def fetchall(self) -> list[Any]:
+            rows = super().fetchall()
+            counts["sql_rows"] += len(rows)
+            return rows
+
+    class Connection(sqlite3.Connection):
+        def cursor(self, factory: Any = None) -> Any:
+            return super().cursor(factory or Cursor)
+
+        def execute(self, *args: Any) -> Any:
+            return self.cursor().execute(*args)
+
+    with mock.patch.object(sqlite3, "connect", functools.partial(sqlite3.connect, factory=Connection)):
+        yield counts
+
+
 @dataclasses.dataclass(frozen=True)
 class Verdict:
     ok: bool
@@ -206,7 +252,8 @@ def _slack(key: str, slack: int) -> float:
 
 
 def _judged(row: Mapping[str, float]) -> list[str]:
-    return [key for key in row if key in COUNT_KEYS or key in ("processes", "read_bytes", "write_bytes")]
+    others = ("processes", "read_bytes", "write_bytes", "sql", "sql_rows")
+    return [key for key in row if key in COUNT_KEYS or key in others]
 
 
 def judge_constant(series: Series, *, slack: int = 2, allow: Sequence[str] = ()) -> Verdict:
