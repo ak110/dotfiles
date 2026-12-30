@@ -92,7 +92,7 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
 `test_two_places_take_turns_auditing`は、2つの`Supervisor`に実際の照会の応答（`process_loop_remote.payload`）を互いに読ませ、8時間分の起動の並びを確かめる。
 
 - 列挙する値は、最初の監査の時刻、点検の時刻のずれ、片方の失敗・無応答・停止・利用上限、片側か両側の照会の切断と、その始まりと長さである。
-  変数がないときは、始まりと長さの組を減らして実行する。
+  変数がないときは、始まりと長さの組を減らし、点検の時刻のずれは15秒だけを実行する。
 - 相手の監査からの経過秒には照会の遅れ（5秒）を含める。
   両方が照会してから保存するまでの間の重なり、満員、新旧のバージョンの混在、3か所以上は範囲の外である。
 
