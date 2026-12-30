@@ -285,7 +285,7 @@ class ServeRuntime:
         archive = archive_writer.due(notes)
         result = self.operations.background_sync(self.state.stop_requested, archive=archive)
         if archive and result and (reason := archive_writer.failure_today(notes)):
-            logger.error("完了WIの退避に失敗しました: %s", reason)
+            logger.error("完了したWIをGitの履歴へ移せませんでした: %s", reason)
         return result
 
     async def warm_index(self, before_texts: typing.Callable[[], typing.Awaitable[None]] | None = None) -> None:

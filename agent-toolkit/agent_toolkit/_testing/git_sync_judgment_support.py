@@ -228,7 +228,7 @@ _ATTACHMENT_KEPT = Property(
 REOPENED_ONCE = Property(
     "再開した項目は元のパスだけにある",
     "後続の同期の後、リモートの先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにある（`archive-reopen`・`reopen-two-archived`・`attach-reopen`）",
-    "再開か返信が退避に戻される、WIが消える、または二重に見えて一覧がエラーになる",
+    "再開か返信がGitの履歴へ戻される、WIが消える、または二重に見えて一覧がエラーになる",
 )
 
 

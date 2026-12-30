@@ -59,7 +59,7 @@ def _local_text(notes: Path, name: str) -> str:
         try:
             return path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            # 探した直後に退避された時も台帳から読む。 pyfltr: allow-comment(判断の理由)
+            # 探した直後にGitの履歴へ移された時も台帳から読む。 pyfltr: allow-comment(判断の理由)
             pass
     records = wi_archive.records(notes, [name])
     if name not in records:

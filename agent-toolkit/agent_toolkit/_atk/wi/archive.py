@@ -59,7 +59,7 @@ def _read_batch(notes: Path, items: dict[str, Record], *, local_only: bool) -> d
     if missing is not None:
         name, item = missing
         raise ActionableError(
-            f"退避済みのWIを復元できません: {name}（{item.commit}:{item.path}）",
+            f"Gitの履歴へ移したWIを読み取れません: {name}（{item.commit}:{item.path}）",
             next_action=UNSHALLOW_NEXT_ACTION,
         )
     return result

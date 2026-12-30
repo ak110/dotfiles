@@ -179,9 +179,9 @@
       "formal_verification": []
     },
     "wi-add-sync": {
-      "summary": "WIを投入・編集し、private-notesへコミットしてリモートへ届ける。完了したWIを月ごとに退避し、再開時に復元する",
-      "entry": "atk wi add / edit / commit、裏同期の自動退避、WIの再開",
-      "state": "private-notesのWIファイル、コミット、リモートへのプッシュ、同期ロック、月別の退避記録と復元先",
+      "summary": "WIを投入・編集し、private-notesへコミットしてリモートへ届ける。完了したWIを月ごとにGitの履歴へ移し、再開時に復元する",
+      "entry": "atk wi add / edit / commit、裏の同期によるGitの履歴への移動、WIの再開",
+      "state": "private-notesのWIファイル、コミット、リモートへのプッシュ、同期ロック、履歴へ移したWIの月別の台帳と復元先",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/wi/add*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/sync*.py",
