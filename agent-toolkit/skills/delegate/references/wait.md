@@ -18,7 +18,7 @@
 
 - Claude Codeの委譲先は、待つ間に進める作業の有無と所要で、前景と裏を選ぶ。
   裏で動かすと、待つだけの応答と出力を読む応答が増えるためである。
-  - 進める作業がなく、途中で切れてもやり直せる待機（`atk run-script wait-ci`、`gh run watch`、自動再開で待てない`atk agents wait`）か、10分以内に終わる見込みの処理: Bashの`timeout: 600000`の前景で動かす。
+  - 進める作業がなく、中断後に再開できる待機（`atk run-script wait-ci`、単体監視の`gh run watch --interval 15`、自動再開で待てない`atk agents wait`）か、10分以内に終わる見込みの処理: Bashの`timeout: 600000`の前景で動かす。
     `wait-ci`には`--timeout 540`、`atk agents wait`には`--foreground`を渡し、上限で返ったら同じ引数で待ち直す。
   - 並行して進める作業があるか、10分を超えうるうえ途中で切れるとやり直しになる処理（`atk lane land`など）: `run_in_background`で動かし、完了の通知で結果を読む。
     待つ間に、出力ファイルの読み直しや`sleep`の繰り返しで進み具合を確かめない。

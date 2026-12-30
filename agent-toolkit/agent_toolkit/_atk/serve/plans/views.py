@@ -71,7 +71,6 @@ class PlansContext:
     roots: tuple[RootSpec, ...]
     hostname: str
     remote_hosts: list[str]
-    allowed_remote_hosts: set[str]
     runner: SshRunner
     search_coordinator: RemoteSearchCoordinator
     renderer: markdown_it.MarkdownIt
@@ -123,7 +122,6 @@ def create_context(
         roots=root_specs,
         hostname=resolved_hostname,
         remote_hosts=remote_host_list,
-        allowed_remote_hosts=set(remote_host_list),
         runner=runner,
         search_coordinator=RemoteSearchCoordinator(remote_search_limit),
         renderer=renderer,

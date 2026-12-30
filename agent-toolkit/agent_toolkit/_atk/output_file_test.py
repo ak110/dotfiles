@@ -349,7 +349,7 @@ def run_atk(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[object
 
 
 @pytest.mark.parametrize("subcommand", ["add", "edit"])
-@pytest.mark.parametrize("agent", [False, True])
+@pytest.mark.parametrize("agent", [None, "AI_AGENT", "ANTIGRAVITY_CONVERSATION_ID"])
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
@@ -358,7 +358,7 @@ def run_atk(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[object
     ),
 )
 def test_main_draft_output_preserves_large_raw_text(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subcommand: str, agent: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subcommand: str, agent: str | None
 ) -> None:
     opening = "# 表題\r\n\r\n" + "原文\r\n単独CR\r末尾空白  \n" * 2000
     body = opening + "## 反映内容と反映先\n対象へ反映する。\n"
@@ -374,7 +374,7 @@ def test_main_draft_output_preserves_large_raw_text(
     original = entry.read_bytes()
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     if agent:
-        monkeypatch.setenv("AI_AGENT", "1")
+        monkeypatch.setenv(agent, "1")
     argv = [
         "wi",
         subcommand,
@@ -395,6 +395,10 @@ def test_main_draft_output_preserves_large_raw_text(
         stream.flush()
         actual = buffer.getvalue()
     assert raised.value.code == 0
+    if agent == "ANTIGRAVITY_CONVERSATION_ID":
+        assert len(actual) < 10240
+        assert actual.startswith("保存先: ".encode())
+        actual = pathlib.Path(actual.decode().splitlines()[0].removeprefix("保存先: ")).read_bytes()
     assert opening.encode("utf-8") in actual
     assert not actual.startswith("保存先: ".encode())
     saved = next(
@@ -676,3 +680,19 @@ def test_failed_user_events_query_shows_error_instead_of_zero_count(
     code, output, error = run_atk(["run-script", "session-review-evidence", "--", str(trace), "--user-events"], capsys)
     assert code == 0, error
     assert output.splitlines()[2:] == ["発話: 0件"]
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_antigravity_preserves_result_when_preview_alone_exceeds_host_limit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], force: bool
+) -> None:
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "conversation")
+    text = "結果" * 2000
+    with output_file.auto_save(
+        lambda: tmp_path, force_stdout=force, after_save=lambda path, _: print(path.read_text(encoding="utf-8"))
+    ):
+        sys.stdout.write(text)
+    captured = capsys.readouterr()
+    assert len(captured.out.encode()) < 10240
+    saved = pathlib.Path(captured.out.splitlines()[0].removeprefix("保存先: "))
+    assert saved.read_text(encoding="utf-8") == text

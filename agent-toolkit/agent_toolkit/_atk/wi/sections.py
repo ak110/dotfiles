@@ -66,7 +66,12 @@ def summary_record(filename: str, text: str, state: str, entry_type: str | None)
     return record
 
 
-_COMMIT_LINE = re.compile(r"^- 対応commit: ([0-9a-f]{7,64})$", re.MULTILINE)
+_COMMIT_CANDIDATE = re.compile(r"- 対応commit: ([0-9a-f]{7,64})")
+_COMMIT_LINE = re.compile(rf"^{_COMMIT_CANDIDATE.pattern}$", re.MULTILINE)
+
+
+def commit_candidates(body: str) -> list[str]:
+    return _COMMIT_CANDIDATE.findall(body)
 
 
 def adopted_commits(text: str) -> tuple[str, ...]:

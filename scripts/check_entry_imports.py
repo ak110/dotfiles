@@ -28,7 +28,7 @@ import check_script_imports
 from check_rejection import Check
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-_WORKERS = min(4, os.cpu_count() or 1)
+_WORKERS = min(2, os.cpu_count() or 1)
 
 
 def _display_path(path: pathlib.Path) -> pathlib.Path:

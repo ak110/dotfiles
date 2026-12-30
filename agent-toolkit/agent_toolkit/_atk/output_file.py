@@ -13,7 +13,7 @@ import typing
 from collections.abc import Callable, Generator
 from typing import TextIO
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import environment, outcome
 from agent_toolkit._common import delegated_session, next_action
 from agent_toolkit._common.next_action import for_error
 
@@ -21,6 +21,10 @@ AUTO_SAVE_THRESHOLD_BYTES = 48 * 1024
 _PREVIEW_REASON_CHARS = 160
 _CLAUDE_OUTPUT_FILE = re.compile(r"/tasks/[^/]+\.output$")
 _PROGRESS_STREAM: contextvars.ContextVar[TextIO | None] = contextvars.ContextVar("progress_stream", default=None)
+
+
+def auto_save_threshold_bytes() -> int:
+    return 8 * 1024 if environment.is_antigravity_shell() else AUTO_SAVE_THRESHOLD_BYTES
 
 
 def write_progress(text: str) -> None:
@@ -54,7 +58,7 @@ def saved_report_text(path: pathlib.Path, *, stderr: bool = False) -> str:
         lines = sum(1 for _line in stream)
     text = f"{'標準エラー保存先' if stderr else '保存先'}: {path}\n{'標準エラー行数' if stderr else '行数'}: {lines}\n"
     size = path.stat().st_size
-    if size > AUTO_SAVE_THRESHOLD_BYTES:
+    if size > auto_save_threshold_bytes():
         text += (
             f"注意: 約{estimated_tokens(size)}トークン（{size}バイト）あり、全文の読取はコンテキストを大きく消費する。"
             "全文を一度に読まず、rgやjqで必要な箇所を探してから、範囲を指定して読め\n"
@@ -65,7 +69,19 @@ def saved_report_text(path: pathlib.Path, *, stderr: bool = False) -> str:
 def _report_saved(path: pathlib.Path, *, stderr: bool = False) -> int:
     report = saved_report_text(path, stderr=stderr)
     (sys.stderr if stderr else sys.stdout).write(report)
-    return AUTO_SAVE_THRESHOLD_BYTES - _utf8_size(report)
+    return auto_save_threshold_bytes() - _utf8_size(report)
+
+
+@contextlib.contextmanager
+def _preview(remaining: int) -> Generator[None]:
+    if not environment.is_antigravity_shell():
+        yield
+        return
+    with contextlib.redirect_stdout(io.StringIO()) as buffer:
+        yield
+    text = buffer.getvalue()
+    if _utf8_size(text) <= remaining:
+        sys.stdout.write(text)
 
 
 def _emit(
@@ -74,6 +90,7 @@ def _emit(
     *,
     stderr: bool,
     save: bool,
+    reserved: int = 0,
     after_save: Callable[[pathlib.Path, int], None] | None = None,
 ) -> int:
     stream = sys.stderr if stderr else sys.stdout
@@ -88,13 +105,14 @@ def _emit(
             next_action=for_error(error, hint="表示した全量と終了コードは、そのまま使える"),
         )
         stream.write(text)
-        return AUTO_SAVE_THRESHOLD_BYTES
+        return auto_save_threshold_bytes()
     else:
         remaining = _report_saved(saved, stderr=stderr)
         if after_save is not None:
-            after_save(saved, remaining)
-            return AUTO_SAVE_THRESHOLD_BYTES
-        return AUTO_SAVE_THRESHOLD_BYTES - remaining
+            with _preview(remaining - reserved):
+                after_save(saved, remaining - reserved)
+            return auto_save_threshold_bytes()
+        return auto_save_threshold_bytes() - remaining
 
 
 def _utf8_size(text: str) -> int:
@@ -117,13 +135,12 @@ class _CountingStream(io.TextIOBase):
         return self._target.isatty()
 
 
-def _streams_to_save(stdout_text: str, stderr_text: str) -> tuple[bool, bool]:
-    stdout_size, stderr_size = _utf8_size(stdout_text), _utf8_size(stderr_text)
-    if stdout_size + stderr_size <= AUTO_SAVE_THRESHOLD_BYTES:
+def _streams_to_save(stdout_size: int, stderr_size: int, limit: int) -> tuple[bool, bool]:
+    if stdout_size + stderr_size <= limit:
         return False, False
     if stdout_size >= stderr_size:
-        return True, stderr_size > AUTO_SAVE_THRESHOLD_BYTES
-    return stdout_size > AUTO_SAVE_THRESHOLD_BYTES, True
+        return True, stderr_size > limit
+    return stdout_size > limit, True
 
 
 def _report_error_events(path: pathlib.Path) -> int:
@@ -254,29 +271,39 @@ def auto_save(
     finally:
         stderr_text = stderr_buffer.getvalue()
         stdout_size = 0
+        limit = auto_save_threshold_bytes()
+        stderr_size = 0 if stderr_in_full else _utf8_size(stderr_text)
         if saved is not None:
+            save_stderr = _utf8_size(stderr_text) > limit
             empty = stdout_stream.tell() == 0
             stdout_stream.close()
             if failed and empty:
                 _discard_unused(saved, discard_directory)
             else:
                 remaining = _report_saved(saved)
-                stdout_size = AUTO_SAVE_THRESHOLD_BYTES - remaining
-                if failed:
-                    stdout_size += _report_error_events(saved)
-                elif after_save is not None:
-                    after_save(saved, remaining)
-            save_stderr = _utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES
+                stdout_size = limit - remaining
+                if not save_stderr:
+                    remaining -= stderr_size
+                with _preview(remaining):
+                    if failed:
+                        stdout_size += _report_error_events(saved)
+                    elif after_save is not None:
+                        after_save(saved, remaining)
         elif direct is not None:
             direct.flush()
             stdout_size = direct.size
-            save_stderr = bool(stderr_text) and stdout_size + _utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES
+            save_stderr = bool(stderr_text) and stdout_size + _utf8_size(stderr_text) > limit
         else:
             stdout_text = stdout_buffer.getvalue()
-            save_stdout, save_stderr = _streams_to_save(
-                "" if stdout_in_full else stdout_text, "" if stderr_in_full else stderr_text
+            save_stdout, save_stderr = _streams_to_save(0 if stdout_in_full else _utf8_size(stdout_text), stderr_size, limit)
+            stdout_size = _emit(
+                stdout_text,
+                create_directory,
+                stderr=False,
+                save=save_stdout,
+                after_save=after_save,
+                reserved=0 if save_stderr else stderr_size,
             )
-            stdout_size = _emit(stdout_text, create_directory, stderr=False, save=save_stdout, after_save=after_save)
 
         def report_failure(_path: pathlib.Path, remaining: int) -> None:
             if failed and failure is not None:
