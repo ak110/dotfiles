@@ -69,7 +69,7 @@ def test_agent_shows_every_conversation_in_order(agent_id: str, capsys: pytest.C
 
 def test_since_covers_earlier_conversations(agent_id: str, capsys: pytest.CaptureFixture[str]) -> None:
     _, second, third = _CONVERSATIONS
-    _logs(agent_id, "--since", "2026-12-25T07:10:00Z")
+    _logs(agent_id[:11], "--since", "2026-12-25T07:10:00Z")
     assert _lines(capsys.readouterr().out) == [
         f"{second}-終了",
         _boundary(second, third),

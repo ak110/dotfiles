@@ -69,7 +69,7 @@ def _add_cell_options(parser: argparse.ArgumentParser, option: str, description:
 def _read_cell_file(option: str, raw_path: str) -> str:
     path = Path(raw_path).expanduser()
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8-sig")
     except OSError as error:
         raise _ActionableError(
             f"{option}の読み込みに失敗した: {raw_path}（{error}）",

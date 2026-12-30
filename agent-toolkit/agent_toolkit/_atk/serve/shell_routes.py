@@ -343,7 +343,7 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
     async def plans_retry_host() -> quart.Response:
         host = quart.request.args.get("host", "")
         watcher = context.state.remote_watchers.get(host)
-        if watcher is None or host not in context.allowed_remote_hosts:
+        if watcher is None or host not in context.remote_hosts:
             return no_store("", "text/plain", status=404)
         watcher.retry()
         return no_store("", "text/plain", status=204)
@@ -374,7 +374,7 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
     @app.get("/api/review-records/search")
     async def plans_search() -> quart.Response:
         targets = tuple(dict.fromkeys(quart.request.args.getlist("host")))
-        if any(host not in context.allowed_remote_hosts for host in targets):
+        if any(host not in context.remote_hosts for host in targets):
             return no_store("invalid host", "text/plain; charset=utf-8", status=400)
         failures: dict[str, int] = {}
         matched = await serve_plans.search_entries(context, quart.request.args.get("q", ""), failures=failures, targets=targets)
@@ -442,7 +442,7 @@ async def _plan_request_target(context: serve_plans.PlansContext) -> tuple[str, 
     host = quart.request.args.get("host")
     if host is None:
         host = context.hostname
-    if host != context.hostname and host not in context.allowed_remote_hosts:
+    if host != context.hostname and host not in context.remote_hosts:
         raise _wi_operations.WebApiInputError("未知のhostです")
     requested_source = quart.request.args.get("source") or quart.request.args.get("source_id") or ""
     source_id = await serve_plans.resolve_source_id(context, host, requested_source, rel)

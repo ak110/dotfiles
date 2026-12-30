@@ -1,5 +1,6 @@
 import argparse
 import logging
+import os
 import re
 import shutil
 import sys
@@ -44,8 +45,8 @@ def _generate_ssh_config(ssh_dir: Path) -> bool:
 
     config_path = ssh_dir / "config"
     short = log_format.home_short(config_path)
-    old_content = common.read_settings_text(config_path)
-    if old_content == new_content:
+    source = common.read_settings_text(config_path, newline="")
+    if source is not None and common.normalized_settings_text(source) == new_content:
         logger.info(log_format.format_status(short, "変更なし"))
         return False
 
@@ -53,7 +54,7 @@ def _generate_ssh_config(ssh_dir: Path) -> bool:
     if config_path.exists() and not backup_path.exists():
         shutil.copy2(config_path, backup_path)
         logger.info(log_format.format_status(short, f"バックアップを作成: {log_format.home_short(backup_path)}"))
-    if not common.write_settings_text(config_path, new_content, mode=0o600):
+    if not common.write_settings_text(config_path, new_content.replace("\n", os.linesep), source=source, mode=0o600):
         raise OSError(f"{short} の書き込みに失敗")
     logger.info(log_format.format_status(short, "更新しました"))
     return True
@@ -71,17 +72,17 @@ def _build_ssh_config_content(fragments: Sequence[str]) -> str:
 
 def _generate_authorized_keys(ssh_dir: Path) -> bool:
     ak_path = ssh_dir / "authorized_keys"
-    source = common.read_settings_text(ak_path) or ""
-    existing_text = source.removeprefix("\ufeff")
+    source = common.read_settings_text(ak_path, newline="")
+    existing_text = common.normalized_settings_text(source).removeprefix("\ufeff")
     source_texts = _read_sources([ssh_dir / "conf.d" / "authorized_keys", ssh_dir / "local_authorized_keys"])
     content, added = _merge_authorized_keys(existing_text, source_texts)
-    if content is None and source != existing_text:
+    if content is None and source and source.startswith("\ufeff"):
         content = existing_text
     short = log_format.home_short(ak_path)
     if content is None:
         logger.info(log_format.format_status(short, "変更なし (追加鍵 0 件)"))
         return False
-    if not common.write_settings_text(ak_path, content, mode=0o600):
+    if not common.write_settings_text(ak_path, content.replace("\n", os.linesep), source=source, mode=0o600):
         raise OSError(f"{short} の書き込みに失敗")
     logger.info(log_format.format_status(short, f"{added} 件の鍵を追加しました" if added else "先頭のBOMを外しました"))
     return True

@@ -33,8 +33,11 @@ description: >
      担当しているAWIの本文に`## 実装と検証の結果（<OS観測の時差付き日時>）`を`atk wi edit <WI> --append --body-file <原稿>`で追記する。
      指摘の表があれば、`atk review-records commit <表の絶対パス>`で保存する。
      送った完全OID、検証・レビュー結果、CIの状態（失敗時は今回の変更の外に原因があるかと根拠）を残す。
-   - 対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、追記に`先端: <レビューを通した完全OID>`だけの行を足し、`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
-     マージキュー担当が検証して統合先へ取り込む（先端の行がないか、ブランチの先端と違うと戻される）。
+   - 対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、追記に`先端: <レビューを通した完全OID>`だけの行を足す（行がないか、ブランチの先端と違うと戻される）。
+     `atk wi return-to-inbox`でマージキューへ渡し、隔離worktreeを回収する。
+     分岐の前に`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で公開担当の場所と常駐の稼働を確かめる。
+     公開担当の場所の常駐が動いていれば、取り込みはマージキュー担当に任せる。
+     停止を確かめて自分が公開してよい時は、`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」に沿って、設定の`guide`に従うマージキュー担当を1人起動して取り込みと公開まで終える。
      以下は、マージキューを使わないリポジトリの手順である。
    - 戻す前に`atk wi verify-merge <WI> --head <完全OID>`を実行する。
      CIの未完了・失敗だけなら非0でも戻せる。
@@ -68,7 +71,9 @@ description: >
    質問は`--question-file`で1問ずつ渡し、前の問いが未回答なら、回答を受けてから次を足す（先に足すと、前の問いへの回答が承認として扱われない）。
    完了報告は、会話の文章で書き（`agent-toolkit:report-to-user`の見出しの書式は使わない）、`atk wi adopt <UWI> --reply-file <報告>`で最後の投稿として残して閉じる。
    ユーザーの投稿がある時だけ`--answer-dispositions <JSON>`も要り、`post`に最後の投稿のIDを書く。
-   質問が1度もなかった時は、`atk wi add --from-wi <WI名かnone>`の`--question-type=report --notice=now --body-file`で作る（本文の1行目は`# 報告: <結果>`。閉じるのは読んだユーザーで、`adopt`しない）。
+   質問が1度もなかった時は、`atk wi add --type=uwi --from-wi <WI名かnone> --source=implement --question-type=report --notice=now --body-file <報告>`で作る。
+   本文の1行目は`# 報告: <結果>`とする。
+   閉じるのは読んだユーザーで、`adopt`しない。
    本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」に従って書く。
 2. 端末には、書いたUWIの名前だけを出す（完了報告の`send_to_user`も同じ）。
 3. 質問を書いたら、待つ間にできる作業を進め、`atk wi wait --uwi <UWI> --timeout <秒>`を背景で実行して回答を受ける。
@@ -81,4 +86,5 @@ description: >
 ### 中止と後始末
 
 途中で中止する場合は未取り込みの担当AWIを`atk wi return-to-inbox`へ戻し（新規起票のみで不要になったAWIは`atk wi rm`、ユーザー`hold`は維持）、隔離worktreeとローカル一時ブランチを回収する。
-`--uwi`で始めた時は、中止したことと理由を完了報告と同じ方法で知らせる（UWIがあれば最後の投稿として閉じ、なければ`--question-type=report --notice=now`で作る）。
+`--uwi`で始めた時は、中止したことと理由を本書「`--uwi`で始めた時」の完了報告と同じ方法で知らせる。
+UWIがあれば最後の投稿として閉じ、なければ同節の`atk wi add --type=uwi --from-wi <WI名かnone> --source=implement`に報告用の引数を付けて作る。

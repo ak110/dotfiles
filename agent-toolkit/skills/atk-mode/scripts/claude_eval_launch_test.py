@@ -38,6 +38,7 @@ session_review.record(
     host="claude",
 )
 observed = {key: os.environ.get(key) for key in ("HOME", "CLAUDE_CONFIG_DIR")}
+assert "AGENT_TOOLKIT_RUNNER_AGENT" not in os.environ
 observed["delegated"] = "AGENT_TOOLKIT_DELEGATED_SESSION" in os.environ
 observed.update({key: os.environ[key] for key in ("CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_SIMPLE") if key in os.environ})
 pathlib.Path("child-env.json").write_text(json.dumps(observed), encoding="utf-8")
@@ -52,6 +53,7 @@ def _normal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PYTHONPATH", str(_AGENT_TOOLKIT_ROOT))
+    monkeypatch.setenv("AGENT_TOOLKIT_RUNNER_AGENT", "a2-parent")
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", _SYNTHETIC_SECRET)
     return home

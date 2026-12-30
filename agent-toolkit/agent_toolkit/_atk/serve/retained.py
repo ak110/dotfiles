@@ -179,8 +179,6 @@ class Observations:
                 kept.pop(host, None)
         records.remote_hosts = hosts
         documents.remote_hosts[:] = hosts
-        documents.allowed_remote_hosts.clear()
-        documents.allowed_remote_hosts.update(hosts)
         if self.started and not records.state.stop_requested.is_set():
             sessions.start_remote_clients(records)
             plans.start_remote_watchers(documents)
@@ -189,7 +187,7 @@ class Observations:
     async def _announce_hosts(self, removed: set[str]) -> None:
         self.request("loop-host")
         documents = self.app.config["PLANS_CONTEXT"]
-        for host in sorted(removed - documents.allowed_remote_hosts):
+        for host in sorted(removed.difference(documents.remote_hosts)):
             await plans.deliver_host_removed(documents.state, host)
         await plans.deliver_refresh(documents.state)
         await sessions.deliver_refresh(self.app.config["SESSIONS_CONTEXT"].state)

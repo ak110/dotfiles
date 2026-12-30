@@ -31,9 +31,9 @@ CONFIG_HELP: dict[str, dict[str, str]] = {
             "利用枠の期間配分を扱う（内部用）。\n\n"
             "目的: 工程ごとのモデルの候補と上限での待ち方の判断を保存する。\n"
             "利用場面: 役割allocation-reviewが配分を見直すとき。\n"
-            "対象と出力: snapshotは現状を読み、claimは判断の材料を集め、commitは判断を保存する。"
+            "対象と出力: snapshotは現状を読み、claimは判断の材料を集め、commitは保存の結果を要約する。詳細はatk config usage --jsonで確認する。"
             "snapshotとclaimは、値を書き換えれば保存できる原稿（decision_draft）と、選べる候補（candidate_choices）も返す。\n"
-            "前提: commitには、claimで得たreadと判断の組が要る。"
+            "前提: commitには、claimで得たreadと判断の組が要る。--save-claimでは両ファイルを残し、submissionをそのまま渡す。"
             "材料が変わっていても保存し、次の見直しの契機にする。\n"
             "復元・後始末: 保存した判断は次の見直しで更新する。"
         ),

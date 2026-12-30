@@ -511,6 +511,7 @@ _FAKE_CLAUDE = """#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
 pathlib.Path("argv.json").write_text(json.dumps(args), encoding="utf-8")
+assert not {"AGENT_TOOLKIT_RUNNER_AGENT", "AGENT_TOOLKIT_RUNNER_RUN", "AGENT_TOOLKIT_RUNNER_REPLACES"} & os.environ.keys()
 pathlib.Path("mark.txt").write_text(os.environ.get("AGENT_TOOLKIT_EVALUATION_SUBJECT", ""), encoding="utf-8")
 target = pathlib.Path(sys.argv[-1].strip())
 edit_input = {"file_path": str(target), "old_string": "a", "new_string": "b"}
@@ -536,6 +537,9 @@ def test_run_launches_guarded_subject_and_reports_outside_writes(
     message = tmp_path / "message.md"
     message.write_text(str(target), encoding="utf-8")
     record = tmp_path / "records" / "subject.jsonl"
+    monkeypatch.setenv("AGENT_TOOLKIT_RUNNER_AGENT", "a2-parent")
+    monkeypatch.setenv("AGENT_TOOLKIT_RUNNER_RUN", "parent-run")
+    monkeypatch.setenv("AGENT_TOOLKIT_RUNNER_REPLACES", "a2-old")
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
 
     process = _run(

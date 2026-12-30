@@ -10,7 +10,7 @@ from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import mcp_environment, next_action, plugin_environment, published_distribution
 
-from pytools._internal import common, local_plugin_release, release_binary, setup_atk_launcher
+from pytools._internal import antigravity_plugin, common, local_plugin_release, release_binary, setup_atk_launcher
 from pytools._internal.codex_hook_projection import CODEX_EVENTS as CODEX_EVENTS
 from pytools._internal.codex_hook_projection import CODEX_HOOK_ALLOWLIST as CODEX_HOOK_ALLOWLIST
 from pytools._internal.codex_hook_projection import CODEX_HOOK_FAILURE_POLICY as CODEX_HOOK_FAILURE_POLICY
@@ -544,7 +544,9 @@ def sync_install(root: Path, *, published_head: str | None = None) -> InstallSyn
     held = local_plugin_release.unpublished_commits(root, commit) or 0
     if held:
         return InstallSync(changed=stale, held_commits=held)
-    changed = local_plugin_release.publish(root, _local_marketplace_outputs(root, commit), source_commit=commit)
+    changed = local_plugin_release.publish(
+        root, _local_marketplace_outputs(root, commit), source_commit=commit, project=antigravity_plugin.release_outputs
+    )
     uncommitted = local_plugin_release.uncommitted_files(root, excluded=TRACKED_OUTPUT_TARGETS)
     return InstallSync(changed=changed or stale, held_commits=0, uncommitted_files=uncommitted)
 

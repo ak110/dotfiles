@@ -109,7 +109,8 @@ def test_recheck_registers_carried_finding_and_summary_counts_verdicts(
     assert before.get("recheck_pending_count") == 2
 
     assert _cli_recheck(tmp_path, path, 1, "2", "完了") == 0
-    assert _cli_recheck(tmp_path, path, 2, "2", "対応不十分", review_bodies.issue_body("指摘Bの残り")) == 0
+    issue = review_bodies.issue_body("指摘Bの残り", "前回から残存")
+    assert _cli_recheck(tmp_path, path, 2, "2", "対応不十分", issue) == 0
     output = capsys.readouterr().out
     assert "再確認: ラウンド2 完了）" in output
     rows = table.read_rows(path)
@@ -138,15 +139,19 @@ def test_recheck_correction_appends_and_reuses_or_withdraws_carried_row(tmp_path
     path = tmp_path / "plan.exec-review.tsv"
     _answered_round_one(path)
     assert _cli_recheck(tmp_path, path, 1, "2", "完了") == 0
-    assert _cli_recheck(tmp_path, path, 1, "2", "未対応", review_bodies.issue_body("指摘Aの残り")) == 0
+    issue = "区分: 前回から残存\n元の指摘: 行1\n指摘Aの残り"
+    assert _cli_recheck(tmp_path, path, 1, "2", "未対応", issue) == 0
+    assert table.summary(path, 2).get("recheck_pending_row_ids") == [2]
     first = table.read_rows(path)[0][5]
     assert review_table_format.recheck_entries(first, 1) == [(2, "完了", None), (2, "未対応", 3)]
     assert table.summary(path, 2).get("recheck_counts") == {"完了": 0, "対応不十分": 0, "未対応": 1}
 
-    assert _cli_recheck(tmp_path, path, 1, "2", "対応不十分", review_bodies.issue_body("指摘Aの残りを書き直した")) == 0
+    assert _cli_recheck(tmp_path, path, 1, "2", "対応不十分", issue + "を書き直した") == 0
     rows = table.read_rows(path)
     assert len(rows) == 3
     assert "指摘Aの残りを書き直した" in rows[2][3]
+    assert review_table_format.carried_origin(rows[2][3]) == 1
+    assert review_table_format.classification(rows[2][3]) == "前回から残存"
 
     assert _cli_recheck(tmp_path, path, 1, "2", "完了") == 0
     rows = table.read_rows(path)
@@ -175,6 +180,17 @@ def test_recheck_correction_appends_and_reuses_or_withdraws_carried_row(tmp_path
     )
     saved = path.read_bytes()
     assert _cli_recheck(tmp_path, path, 1, "2", "完了") != 0
+    assert path.read_bytes() == saved
+
+
+@pytest.mark.parametrize("line", ["区分: 修正に起因", "元の指摘: 行1", "元の指摘: 不明"])
+def test_recheck_rejects_conflicting_labels(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], line: str) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    _answered_round_one(path)
+    saved = path.read_bytes()
+    capsys.readouterr()
+    assert _cli_recheck(tmp_path, path, 2, "2", "未対応", f"残る問題\n{line}") != 0
+    assert "--issue-file" in capsys.readouterr().err
     assert path.read_bytes() == saved
 
 

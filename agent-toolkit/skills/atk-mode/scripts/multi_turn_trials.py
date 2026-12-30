@@ -430,14 +430,11 @@ def _not_launched(reason: str) -> int:
 def _run_subject(args: argparse.Namespace) -> int:
     from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415
     from agent_toolkit._common import (  # noqa: PLC0415
-        delegated_session,
-        mcp_environment,
         session_review,
         subject_run,
         subject_sandbox,
         subject_write_guard,  # noqa: PLC0415
     )
-    from agent_toolkit._common.inherited_venv import strip_inherited_venv  # noqa: PLC0415
 
     workspace = args.workspace.resolve()
     if not workspace.is_dir():
@@ -449,9 +446,6 @@ def _run_subject(args: argparse.Namespace) -> int:
         print(f"利用枠の保護により{args.engine}を起動しない: {blocked}", file=sys.stderr)
         return 3
     environment = session_review.evaluation_subject_environment(os.environ)
-    strip_inherited_venv(environment)
-    mcp_environment.strip_conversation_context(environment)
-    environment.pop(delegated_session.HANDOFF_PATH_ENV, None)
     if args.engine == "codex":
         guard_error = _verify_codex_agents_server_guard(environment, workspace)
         if guard_error is not None:

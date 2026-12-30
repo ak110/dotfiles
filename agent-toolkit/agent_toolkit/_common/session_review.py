@@ -12,13 +12,11 @@ import shlex
 import time
 import uuid
 from collections.abc import Generator, Iterable, Iterator, Mapping
-from typing import Any, Literal, Self, cast
+from typing import Any, cast
 
 import filelock
-import pydantic
 
 from agent_toolkit._common import (
-    atomic_file,
     delegated_session,
     host_homes,
     mcp_environment,
@@ -38,8 +36,14 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.session_review_storage import BatchStatus as BatchStatus
 from agent_toolkit._common.session_review_storage import directory as directory
+from agent_toolkit._common.session_review_storage import key as key
 from agent_toolkit._common.session_review_storage import read as read
-lazy from agent_toolkit._common import opencode_records
+from agent_toolkit._common.session_review_storage import write as write
+lazy from agent_toolkit._common import opencode_records, subject_run
+lazy from agent_toolkit._common.session_review_schema import LaunchAttempt as LaunchAttempt
+lazy from agent_toolkit._common.session_review_schema import LaunchStatus, ReviewedScope
+lazy from agent_toolkit._common.session_review_schema import PendingGeneration as PendingGeneration
+lazy from agent_toolkit._common.session_review_schema import ReviewBatch as ReviewBatch
 
 REVIEW_SESSION_SCOPE = weekly_work.REVIEW_SESSION_SCOPE
 META_SCOPE = f"{REVIEW_SESSION_SCOPE} meta"
@@ -53,82 +57,7 @@ LAUNCH_ENV = "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"
 
 
 def evaluation_subject_environment(base: Mapping[str, str]) -> dict[str, str]:
-    return {**base, delegated_session.EVALUATION_SUBJECT_ENV: "1"}
-
-
-class LaunchStatus(enum.StrEnum):
-    STARTING = "starting"
-    ACCEPTED = "accepted"
-    SETTLED = "settled"
-    NOTIFIED = "notified"
-
-
-class LaunchAttempt(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="allow", frozen=True)
-    status: LaunchStatus
-    manifest_path: str | None = None
-    exited: pydantic.StrictBool = False
-    exit_code: pydantic.StrictInt | None = None
-    owner: session_registry.ProcessIdentity | None = None
-    process: session_registry.ProcessIdentity | None = None
-
-    @pydantic.model_validator(mode="after")
-    def check_receipt(self) -> Self:
-        if (self.status == LaunchStatus.ACCEPTED) != bool(self.manifest_path):
-            raise ValueError("起動試行の受付状態とマニフェストが一致しない")
-        return self
-
-    def save(self, path: pathlib.Path) -> None:
-        write(path, self.model_dump(mode="json", exclude_unset=True))
-
-    def receipt(self, manifest: pathlib.Path | None) -> LaunchAttempt:
-        if self.status != LaunchStatus.STARTING:
-            return self
-        return LaunchAttempt.model_validate(
-            {
-                **self.model_dump(exclude_unset=True),
-                "status": LaunchStatus.ACCEPTED if manifest is not None else LaunchStatus.SETTLED,
-                "manifest_path": str(manifest) if manifest else None,
-            }
-        )
-
-    def attach(self, identity: session_registry.ProcessIdentity | None) -> LaunchAttempt:
-        if self.status != LaunchStatus.STARTING:
-            raise ValueError("受付終了した試行へプロセスを追加できない")
-        return LaunchAttempt.model_validate(
-            {
-                **self.model_dump(exclude_unset=True),
-                "process": identity,
-                "exited": identity is None,
-            }
-        )
-
-    def notify(self) -> LaunchAttempt:
-        if self.status != LaunchStatus.STARTING:
-            raise ValueError("受付終了した試行は失敗通知できない")
-        return LaunchAttempt.model_validate({**self.model_dump(exclude_unset=True), "status": LaunchStatus.NOTIFIED})
-
-
-class ReviewBatch(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="allow", frozen=True, strict=True)
-    status: BatchStatus
-    run_id: str
-    targets: list[PendingGeneration]
-    prepared: list[dict[str, Any]] = pydantic.Field(default_factory=list)
-    analysis_succeeded: bool = False
-    report_notes: str | None = None
-    report_synced: bool = False
-    failure_key: str | None = None
-    error: str | None = None
-    usage_resume_at: float | None = None
-
-    @pydantic.model_validator(mode="after")
-    def check_failure(self) -> Self:
-        if self.status == BatchStatus.FAILED and (not self.failure_key or not self.error):
-            raise ValueError("失敗バッチにfailure_keyまたはerrorが無い")
-        if self.status == BatchStatus.USAGE_LIMIT_PAUSED and self.usage_resume_at is None:
-            raise ValueError("利用上限で中断したバッチに再開予定時刻が無い")
-        return self
+    return {**subject_run.environment(base), delegated_session.EVALUATION_SUBJECT_ENV: "1"}
 
 
 def batch_analysis_path(manifest: pathlib.Path) -> pathlib.Path:
@@ -139,19 +68,6 @@ def resolve_report_notes(saved: str | None) -> pathlib.Path:
     return pathlib.Path(saved) if saved else private_notes.default_private_notes()
 
 
-class ScopeEntry(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="allow", frozen=True, strict=True)
-    path: str
-    through_line: int = pydantic.Field(ge=0)
-    digest: str
-
-
-class ReviewedScope(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="allow", frozen=True, strict=True)
-    version: Literal[1]
-    records: dict[str, ScopeEntry]
-
-
 class TargetStatus(enum.StrEnum):
     ABSENT = "absent"
     PENDING = "pending"
@@ -159,25 +75,21 @@ class TargetStatus(enum.StrEnum):
     PENDING_REVIEWED = "pending-reviewed"
 
 
-class PendingGeneration(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="allow", frozen=True, strict=True)
-    generation: str
-    key: str
-    host: session_review_storage.PendingHost
-    session_id: str
-    failure_key: str | None = None
-    failure_unreported: bool = False
-
-    @pydantic.model_validator(mode="after")
-    def check_failure(self) -> Self:
-        if self.failure_unreported and not self.failure_key:
-            raise ValueError("未報告の失敗にfailure_keyが無い")
-        if self.key != key(self.host, self.session_id):
-            raise ValueError("待ち世代の会話識別子が一致しない")
-        return self
-
-    def payload(self) -> session_review_storage.PendingTarget:
-        return cast(session_review_storage.PendingTarget, self.model_dump(mode="json", exclude_unset=True))
+def _pending_target(value: dict[str, Any]) -> session_review_storage.PendingTarget:
+    host = value.get("host")
+    identifier = value.get("session_id")
+    failure = value.get("failure_key")
+    if (
+        host in ("claude", "codex", "opencode")
+        and isinstance(identifier, str)
+        and isinstance(value.get("generation"), str)
+        and (failure is None or isinstance(failure, str))
+        and isinstance(value.get("failure_unreported", False), bool)
+        and (failure or not value.get("failure_unreported"))
+        and value.get("key") == key(host, identifier)
+    ):
+        return cast(session_review_storage.PendingTarget, value)
+    return PendingGeneration.model_validate(value).payload()
 
 
 class TargetGeneration:
@@ -185,7 +97,7 @@ class TargetGeneration:
         name = key(host, session_id)
         self.pending_path = directory() / "pending" / f"{name}.json"
         self.reviewed_path = directory() / "reviewed" / f"{name}.json"
-        self.pending = PendingGeneration.model_validate(read(self.pending_path)) if self.pending_path.exists() else None
+        self.pending = _pending_target(read(self.pending_path)) if self.pending_path.exists() else None
         self.reviewed = ReviewedScope.model_validate(read(self.reviewed_path)) if self.reviewed_path.exists() else None
 
     @property
@@ -195,14 +107,14 @@ class TargetGeneration:
         return TargetStatus.REVIEWED if self.reviewed is not None else TargetStatus.ABSENT
 
     def register(self, value: dict[str, Any]) -> None:
-        self.pending = PendingGeneration.model_validate(value)
-        write(self.pending_path, self.pending.payload())
+        self.pending = _pending_target(value)
+        write(self.pending_path, self.pending)
 
     def fail(self, generation: str, failure_key: str, *, reported: bool, version: str | None = None) -> None:
-        if self.pending is not None and self.pending.generation == generation:
+        if self.pending is not None and self.pending["generation"] == generation:
             self.register(
                 {
-                    **self.pending.model_dump(exclude_unset=True),
+                    **self.pending,
                     "failure_key": failure_key,
                     "failure_unreported": not reported,
                     "failure_version": version,
@@ -210,7 +122,7 @@ class TargetGeneration:
             )
 
     def discard(self, generation: str) -> bool:
-        if self.pending is None or self.pending.generation != generation:
+        if self.pending is None or self.pending["generation"] != generation:
             return False
         self.pending_path.unlink()
         self.pending = None
@@ -219,7 +131,7 @@ class TargetGeneration:
     def complete(self, scope: dict[str, Any], generation: str | None, *, appended: bool) -> None:
         reviewed = ReviewedScope.model_validate(scope)
         write(self.reviewed_path, scope)
-        if self.pending is not None and self.pending.generation == generation and not appended:
+        if self.pending is not None and self.pending["generation"] == generation and not appended:
             self.pending_path.unlink()
             self.pending = None
         self.reviewed = reviewed
@@ -397,16 +309,6 @@ def timestamp() -> str:
     return datetime.datetime.now().astimezone().isoformat()
 
 
-def key(host: str, session_id: str) -> str:
-    if host not in {"claude", "codex", "agy", "opencode"} or session_launchers.valid_launcher(session_id) is None:
-        raise ValueError("振り返り対象のホストまたは会話IDが不正")
-    return f"{host}-{session_id}"
-
-
-def write(path: pathlib.Path, value: Mapping[str, object]) -> None:
-    atomic_file.atomic_write(path, json.dumps(value, ensure_ascii=False) + "\n")
-
-
 @contextlib.contextmanager
 def locked(*, timeout: float = 10) -> Generator[None]:
     root = directory()
@@ -423,8 +325,8 @@ def discard_pending(target: session_review_storage.PendingTarget) -> bool:
 def failure_version(target: session_review_storage.PendingTarget, current: str) -> str:
     with locked():
         state = TargetGeneration(target["host"], target["session_id"])
-        if state.pending is not None and state.pending.generation == target["generation"]:
-            value = state.pending.model_dump(exclude_unset=True)
+        if state.pending is not None and state.pending["generation"] == target["generation"]:
+            value = state.pending
             if not value.get("failure_version"):
                 state.register({**value, "failure_version": current})
             return value.get("failure_version") or current
@@ -447,7 +349,7 @@ def failure_reported(failure_key: str, *, reported: bool | None = None) -> bool:
 
 
 def pending() -> list[session_review_storage.PendingTarget]:
-    return [PendingGeneration.model_validate(read(path)).payload() for path in sorted((directory() / "pending").glob("*.json"))]
+    return [_pending_target(read(path)) for path in sorted((directory() / "pending").glob("*.json"))]
 
 
 def auto_start_due(*, now: float) -> bool:
@@ -530,11 +432,35 @@ def last_launched_mode() -> str | None:
     return latest.get("mode") if "launched_at" in latest else None
 
 
+def _finished_launch(value: dict[str, Any]) -> bool:
+    status = value.get("status")
+    manifest = value.get("manifest_path")
+    if (
+        status not in ("accepted", "settled", "notified")
+        or manifest is not None
+        and not isinstance(manifest, str)
+        or (status == "accepted") != bool(manifest)
+        or not isinstance(value.get("exited", False), bool)
+        or value.get("exit_code") is not None
+        and type(value["exit_code"]) is not int
+    ):
+        return False
+    for field in ("owner", "process"):
+        if (process := value.get(field)) is not None:
+            try:
+                session_registry.ProcessIdentity.parse(process)
+            except ValueError:
+                return False
+    return True
+
+
 def launch_notice(host: str) -> str | None:
     failures = []
     with locked():
         for path in sorted((directory() / "launches").glob("*.json")):
             value = read(path)
+            if _finished_launch(value):
+                continue
             attempt = LaunchAttempt.model_validate(value)
             if attempt.status != LaunchStatus.STARTING:
                 continue
@@ -587,7 +513,7 @@ def record(payload: Mapping[str, Any], *, host: str, target_repo: str | None = N
             event == "UserPromptSubmit" and state.status in {TargetStatus.REVIEWED, TargetStatus.PENDING_REVIEWED}
         ):
             return False
-        prior = state.pending.model_dump(exclude_unset=True) if state.pending is not None else {}
+        prior = state.pending if state.pending is not None else {}
         previous = state.reviewed.model_dump(exclude_unset=True) if state.reviewed is not None else {}
         transcript = payload.get("transcript_path") or prior.get("transcript_path")
         if host == "claude" and (not isinstance(transcript, str) or pathlib.Path(transcript).name != f"{session_id}.jsonl"):
@@ -712,7 +638,7 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
     host, session_id = str(prepared["host"]), str(prepared["session_id"])
     with locked():
         state = TargetGeneration(host, session_id)
-        target = state.pending.model_dump(exclude_unset=True) if state.pending is not None else None
+        target = state.pending
         old = state.reviewed.model_dump(exclude_unset=True) if state.reviewed is not None else {"records": {}}
         for record_id, entry in scope["records"].items():
             previous = old["records"].get(record_id)
@@ -740,7 +666,7 @@ def prepare_identity(host: str, session_id: str) -> session_review_storage.Prepa
         return {
             "host": host,
             "session_id": session_id,
-            "generation": state.pending.generation if state.pending is not None else None,
+            "generation": state.pending["generation"] if state.pending is not None else None,
         }
 
 

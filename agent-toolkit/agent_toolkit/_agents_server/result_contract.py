@@ -196,11 +196,12 @@ def _missing_renderings(session: SessionState, document: pathlib.Path, message: 
     for line in lines:
         if match := re.search(r"変更画面の実描画[:：]?\s*(\d+)", line):
             rows.setdefault(int(match[1]), []).append(line)
+    bases = _capture_bases(lines) if rows else {}
     others = [line for line in lines if not re.search(r"記録[:：]", line)]
     missing = [
         f"番号{number}（{screen[:40]}）"
         for number, screen in enumerate(screens, start=1)
-        if not any(map(_shows_saved_file, rows.get(number, []) if rows else others))
+        if not any(_shows_saved_file(line, bases) for line in (rows.get(number, []) if rows else others))
     ]
     if not missing:
         return None
@@ -211,12 +212,36 @@ def _missing_renderings(session: SessionState, document: pathlib.Path, message: 
     )
 
 
-def _shows_saved_file(line: str) -> bool:
+def _capture_bases(lines: list[str]) -> dict[str, set[pathlib.Path]]:
+    bases: dict[str, set[pathlib.Path]] = {}
+    for line in lines:
+        for name, value in re.findall(r"([\w.…-]+)>?\s*[=＝:：]\s*((?:/|[A-Za-z]:[\\/])[^\s|、。（）()「」]+)", line):
+            path = pathlib.Path(value)
+            if path.is_absolute() and path.is_dir():
+                bases.setdefault(name, set()).add(path)
+                if alias := re.search(r"[A-Za-z0-9_.…-]+$", name):
+                    bases.setdefault(alias[0], set()).add(path)
+    return bases
+
+
+def _shows_saved_file(line: str, bases: dict[str, set[pathlib.Path]]) -> bool:
     candidates = [cell.strip() for cell in line.split("|")]
-    candidates += re.findall(r"(?:/|[A-Za-z]:[\\/])[^\s|、。（）()「」]+", line)
+    candidates += re.findall(r"(?:[A-Za-z]:[\\/]|(?<![A-Za-z0-9_.…-])<?[A-Za-z0-9_.…-]+>?/|/)[^\s|、。（）()「」]+", line)
     for candidate in candidates:
         with contextlib.suppress(OSError, ValueError):
             path = pathlib.Path(candidate)
+            if not path.is_absolute() and len(path.parts) > 1:
+                name, *rest = path.parts
+                if name in {"…", "..."}:
+                    choices = {base for paths in bases.values() for base in paths}
+                    matching = {base for base in choices if base.name == rest[0]}
+                    if matching:
+                        choices, rest = matching, rest[1:]
+                else:
+                    choices = bases.get(name.strip("<>"), set())
+                if len(choices) != 1:
+                    continue
+                path = next(iter(choices)).joinpath(*rest)
             if path.is_absolute() and path.is_file():
                 return True
     return False

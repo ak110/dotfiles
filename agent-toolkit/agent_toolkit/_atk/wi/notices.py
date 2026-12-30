@@ -1,10 +1,12 @@
 import collections
 import datetime
+import itertools
 import operator
 import pathlib
 import re
 import typing
 import uuid
+from collections.abc import Iterator
 
 from agent_toolkit._atk import outcome, wi_save
 from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
@@ -26,7 +28,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.constants import (
     NOTICE_SOURCE as SOURCE,
 )
-from agent_toolkit._common.markdown_headings import top_level_atx_headings
+from agent_toolkit._common.markdown_headings import top_level_atx_headings, without_literal_blocks
 from agent_toolkit._common.next_action import for_error
 
 DELIVERY_HOUR = 5
@@ -101,7 +103,7 @@ def _read(path: pathlib.Path) -> _Notice:
     at = datetime.datetime.fromisoformat(str(fields["at"]))
     if at.tzinfo is None or not title or not fields.get("target_repo") or fields.get("notice") not in NOTICE_KINDS:
         raise ValueError("日時、表題、対象リポジトリまたは通知種別が不正")
-    title = title.removeprefix(REPORT_TITLE_PREFIX.removeprefix("# "))
+    title = re.sub(r"^(?:(?:報告|通知)[:：]\s*)+", "", title) or title
     return _Notice(
         path,
         at,
@@ -114,37 +116,93 @@ def _read(path: pathlib.Path) -> _Notice:
     )
 
 
-def _lowered(body: str) -> str:
+_DECISION = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*|`)?(\d+)(?=[a-z](?![a-zA-Z0-9_]))")
+_TOPIC = re.compile(r"^\s*(\d+)(?=[.)]\s)")
+
+
+def _renumber(lines: list[str], visible: list[str], section: range, numbers: Iterator[int]) -> None:
+    labels: dict[str, int] = {}
+    for index in section:
+        if (match := _DECISION.match(visible[index])) and match[1] not in labels:
+            labels[match[1]] = next(numbers)
+    for index in section:
+        text = visible[index]
+        if (match := _TOPIC.match(text) or _DECISION.match(text)) and match[1] in labels:
+            lines[index] = text[: match.start(1)] + str(labels[match[1]]) + text[match.end(1) :]
+
+
+def _lowered(body: str, numbers: Iterator[int]) -> str:
     headings = [
-        (token.map[0], level)
+        (token.map[0], level, title)
         for level in range(1, 7)
-        for token, _ in top_level_atx_headings(body, level)
+        for token, title in top_level_atx_headings(body, level)
         if token.map is not None
     ]
     lines = body.split("\n")
-    top = min((level for _line, level in headings), default=1)
-    for line, level in headings:
+    top = min((level for _line, level, _title in headings), default=1)
+    if any(title == "自ら確定した判断" for _, _, title in headings):
+        visible = without_literal_blocks(body).split("\n")
+        for line, level, title in sorted(headings):
+            if title == "自ら確定した判断":
+                end = min((i for i, h, t in headings if i > line and (h <= level or t == title)), default=len(lines))
+                _renumber(lines, visible, range(line + 1, end), numbers)
+    for line, level, _title in headings:
         lines[line] = "#" * min(6, level - top + _ITEM_LEVEL + 1) + lines[line].lstrip().lstrip("#")
     return "\n".join(lines)
 
 
+def _latest_updates(notices: list[_Notice]) -> list[_Notice]:
+    updates: dict[tuple[str, str], int] = {}
+    result: list[_Notice] = []
+    for notice in notices:
+        product, _, version = notice.title.rpartition("を")
+        if notice.kind != NOTICE_ACTION or not product or not version.endswith("に更新できる"):
+            result.append(notice)
+            continue
+        key = notice.repo, product.casefold()
+        if key not in updates:
+            updates[key] = len(result)
+            result.append(notice)
+            continue
+        index = updates[key]
+        previous = result[index]
+        notes = previous.body
+        for token, title in top_level_atx_headings(previous.body, 2):
+            if title == "更新手順" and token.map is not None:
+                notes = "\n".join(previous.body.split("\n")[: token.map[0]]).rstrip()
+                break
+        result[index] = notice._replace(
+            body="\n\n".join(filter(None, (notes, notice.body))),
+            roots=tuple(dict.fromkeys(previous.roots + notice.roots)),
+        )
+    return result
+
+
 def _compose(notices: list[_Notice], at: datetime.datetime) -> str:
     names = {notice.repo: notice.repo.rsplit("/", 1)[-1] for notice in notices}
-    sections: dict[str, list[str]] = {"行ってほしい操作": []}
+    sections: dict[str, list[tuple[str, str]]] = {"行ってほしい操作": []}
     sections.update({name: [] for name in names.values()})
     sections["調べた結果など"] = []
-    for notice in notices:
+    for notice in _latest_updates(notices):
         name = names[notice.repo]
         if notice.kind == NOTICE_CHANGE:
             section, title = name, notice.title
         else:
             section = "行ってほしい操作" if notice.kind == NOTICE_ACTION else "調べた結果など"
-            title = f"{name}: {notice.title}"
+            title = notice.title
+            if not re.match(rf"{re.escape(name)}(?![a-z0-9_.-])", title, re.IGNORECASE):
+                title = f"{name}: {title}"
         if notice.roots:
             title += "（元のAWI: " + "、".join(notice.roots) + "）"
-        sections[section].append(f"{'#' * _ITEM_LEVEL} {title}\n\n{_lowered(notice.body)}".strip())
+        sections[section].append((title, notice.body))
     head = f"{REPORT_TITLE_PREFIX}{at.month}月{at.day}日のお知らせ（{'、'.join(dict.fromkeys(names.values()))}）"
-    return "\n\n".join([head, *(f"# {name}\n\n" + _SEPARATOR.join(items) for name, items in sections.items() if items)])
+    numbers = itertools.count(1)
+    parts = [head]
+    for section, items in sections.items():
+        if items:
+            entries = [f"{'#' * _ITEM_LEVEL} {title}\n\n{_lowered(body, numbers)}".strip() for title, body in items]
+            parts.append(f"# {section}\n\n" + _SEPARATOR.join(entries))
+    return "\n\n".join(parts)
 
 
 def _with_attachments(

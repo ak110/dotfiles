@@ -24,6 +24,7 @@ from agent_toolkit._common import json_file
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import host_writers
 lazy from agent_toolkit._agents_server.retained_results import read_retained_result
 lazy from agent_toolkit._common import status_reader
 
@@ -191,9 +192,9 @@ def resolve_host_writer(identity: StatusFileIdentity, state_root: pathlib.Path |
 
 def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None) -> StatusFileIdentity | None:
     try:
-        paths = tuple(hosts_directory(root, state_root).iterdir())
+        writers = host_writers.writers(hosts_directory(root, state_root), host)
     except FileNotFoundError:
-        paths = ()
+        writers = []
     except OSError as error:
         raise ActionableError(
             f"書込主体索引を読めません: {error}",
@@ -205,13 +206,6 @@ def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None
             ),
         ) from error
 
-    writers: list[str] = []
-    for path in paths:
-        if path.suffix != ".json" or not valid_session_id(path.stem):
-            continue
-        payload = json_file.read_object(path) or {}
-        if payload.get("version") == 1 and payload.get("host_session_id") == host:
-            writers.append(path.stem)
     current_writers: list[str] = []
     cutoff = status_reader.heartbeat_cutoff()
     for path in list_status_files(root, state_root):
@@ -294,6 +288,11 @@ def resolve_wait_identity(
     direct = _codex_wait_identity(environment, state_root)
     inferred = None if direct is not None else resolve_conversation_root(environment, state_root)
     identity = direct if direct is not None else resolve_status_owner_identity(environment, state_root)
+    if explicit_root_session_id is not None and _delegated_session.is_evaluation_subject(environment):
+        raise ActionableError(
+            Check.MISTAKE.explain("評価の被験は自分の会話の担当だけを待てます"),
+            next_action="`--root-session-id`を外して再実行してください",
+        )
     if explicit_root_session_id is None:
         if (
             identity is None
@@ -346,7 +345,6 @@ def write_host_alias(
     if not all(valid_session_id(value) for value in (root_session_id, writer_session_id, host_session_id)):
         raise ValueError(Check.MISTAKE.explain("invalid session_id"))
     payload = {"version": 1, "host_session_id": host_session_id}
-    atomic_write(
-        hosts_directory(root_session_id, state_root) / f"{writer_session_id}.json",
-        json.dumps(payload, ensure_ascii=False) + "\n",
-    )
+    path = hosts_directory(root_session_id, state_root) / f"{writer_session_id}.json"
+    atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n")
+    host_writers.remember(path)

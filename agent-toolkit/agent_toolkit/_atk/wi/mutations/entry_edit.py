@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import provisional
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
@@ -158,7 +159,9 @@ def _reject_agent_user_comment_message(message: str) -> bool:
     if not is_agent_environment() or not _user_comment.has_reserved_heading(message):
         return False
     _outcome.report_failure(
-        _user_comment.AGENT_USER_COMMENT_EDIT_ERROR, next_action=_USER_COMMENT_EDIT_NEXT_ACTION, check=Check.AUTHORITY
+        _user_comment.AGENT_USER_COMMENT_EDIT_ERROR,
+        next_action=provisional.comment_guidance(message, _USER_COMMENT_EDIT_NEXT_ACTION),
+        check=Check.AUTHORITY,
     )
     return True
 

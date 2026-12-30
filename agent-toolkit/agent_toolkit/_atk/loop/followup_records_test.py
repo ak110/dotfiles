@@ -17,7 +17,7 @@ def test_save_and_recheck(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     show = ["--project-dir", str(root)]
     save = [*show, "--save", str(source)]
     item = {"result": "適用済み", "checked_on": "2026-12-20", "note": "確認"}
-    source.write_text(json.dumps({"project": project, "items": {"one": item, "two": item}}), encoding="utf-8")
+    source.write_text(json.dumps({"project": project, "items": {"one": item, "two": item}}), encoding="utf-8-sig")
     assert followup_records.main(save) == 0
     assert "ローカルだけ" in capsys.readouterr().out
     assert followup_records.main(show) == 0

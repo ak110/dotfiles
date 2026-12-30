@@ -289,6 +289,7 @@ def test_a_wi_already_answered_on_another_host_is_not_offered_again(notes: pathl
 
     table = run("candidates")
     assert f"対象: {waiting}\n" in table
+    assert "作業の完了を待たずに答える問い・是正・調査が要る提案が本文にあれば:" in table
     assert (answered in table.partition("## 割り当ての列")[2]) == closed
 
     _change(notes, answered, "本文", "まだ直っていない")

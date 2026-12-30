@@ -155,6 +155,7 @@ async def test_claude_options_use_owned_base_instructions(tmp_path: pathlib.Path
         "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
         "UV_THREADPOOL_SIZE": "4",
         "RAYON_NUM_THREADS": "2",
+        "RIPGREP_THREADS": "2",
     }
 
 

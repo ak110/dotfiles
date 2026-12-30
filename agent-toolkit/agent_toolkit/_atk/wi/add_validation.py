@@ -152,7 +152,7 @@ def reject_incomplete_policy(
 ) -> None:
     if entry_type == WI_TYPE_AWI and _provisional.undeliverable(metadata, body, previous):
         raise WebInputError(
-            Check.MISTAKE.explain("`### 先行適用`に要る項目が欠けているか、節が2つ以上あるため、どの担当にも配れない"),
+            Check.MISTAKE.explain(_provisional.DELIVERY_ERROR),
             next_action=_provisional.FORMAT_GUIDANCE,
         )
 

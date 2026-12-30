@@ -772,7 +772,7 @@ def table(
         ]
         lines.append(
             user_utterance.classification(guidance_shown)
-            + f"作業の完了を待たずに答える問いか是正が本文にあれば: {user_utterance.launch_for_wi()}"
+            + f"作業の完了を待たずに答える問い・是正・調査が要る提案が本文にあれば: {user_utterance.launch_for_wi()}"
         )
     counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")
     lines += ["", f"## 割り当ての列 {len(found.queue)}件（{counts}）"]
