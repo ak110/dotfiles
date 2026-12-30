@@ -13,6 +13,8 @@ from agent_toolkit import wait_ci
 from agent_toolkit._common import short_pytest
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
+_GIT_RUN = verify.git.run
+
 
 @pytest.fixture(name="calls")
 def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -25,7 +27,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
     monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": False)
     monkeypatch.setattr(verify, "_passed_as_lane", lambda _candidate, _base: False)
-    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base: bool(calls.append(f"local {base}")))
+    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base, _tests: bool(calls.append(f"local {base}")))
     monkeypatch.setattr(
         ci_candidate, "verify", lambda _base, **kw: calls.append("review-static" if kw.get("local_check", True) else "ci") or 0
     )
@@ -62,6 +64,42 @@ def test_only_lanes_that_do_not_touch_a_platform_skip_its_jobs(
     assert calls == ["local base", prefix, "--integration base"]
 
 
+@pytest.mark.parametrize(
+    ("queued", "develop", "started", "prefix"),
+    [
+        ([], "base", None, "ci-candidate/"),
+        (["handoff/a"], "base", None, "ci-lane/"),
+        ([], "ほかの変更が入った後", None, "ci-lane/"),
+        ([], "base", "ci-lane/", "ci-lane/"),
+        (["handoff/a"], "base", "ci-candidate/", "ci-candidate/"),
+        (None, "base", None, "ci-lane/"),
+    ],
+)
+def test_lane_runs_every_job_only_when_the_queue_can_reuse_them(
+    calls: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    queued: list[str] | None,
+    develop: str,
+    started: str | None,
+    prefix: str,
+) -> None:
+    outputs = {"HEAD": "head", "origin/develop": develop, "merge-base": "base", "diff": "a.py\0"}
+    monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[1] if argv[0] == "rev-parse" else argv[0]])
+    monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, asked="ci-candidate/": asked == started)
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+
+    def branches(repository: str, base_branch: str) -> list[str]:
+        assert (repository, base_branch) == ("github.com/example/dotfiles", "develop")
+        if queued is None:
+            raise ValueError("読めないWI")
+        return queued
+
+    monkeypatch.setattr(verify.lane_merge_queue, "unfinished_branches", branches)
+    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **kw: calls.append(kw["prefix"]) or 0)
+    assert verify.main(["head", "--lane"]) == verify.PASSED
+    assert calls == ["local base", prefix, "--integration base"]
+
+
 @pytest.mark.parametrize("name", ["設定.ps1", ".github/設定.yaml"])
 def test_non_ascii_name_needs_ci(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     origin = tmp_path / "origin.git"
@@ -78,7 +116,7 @@ def test_non_ascii_name_needs_ci(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: waited.append("ci") or 0)
     monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": True)
     monkeypatch.setattr(verify, "_passed_as_lane", lambda _candidate, _base: False)
-    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: False)
+    monkeypatch.setattr(verify, "_failed_local_check", lambda *_args: False)
     monkeypatch.setattr(verify.pyfltr_precommit, "main", lambda _argv: 0)
     assert verify.main([candidate]) == verify.PASSED
     assert waited == ["ci"]
@@ -219,14 +257,14 @@ def test_precheck_runs_neither_local_checks_nor_ci(calls: list[str]) -> None:
 
 
 def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: True)
+    monkeypatch.setattr(verify, "_failed_local_check", lambda *_args: True)
     assert verify.main(["head"]) == verify.FAILED
     assert calls == []
 
 
 def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
     root = pathlib.Path(verify.__file__).parents[1]
-    checks = verify._local_checks(root, "base")
+    checks = verify._local_checks(root, "base", verify._CROSS_FILE_TESTS)
     assert ["claude", "plugin", "test", "agent-toolkit"] in checks
     assert not [argv for argv in checks if any(pathlib.PurePath(part).name.startswith("pyfltr") for part in argv)]
     tests = [arguments for argv in checks if (arguments := short_pytest.pytest_arguments(argv)) is not None]
@@ -243,13 +281,34 @@ def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
     assert "agent-toolkit/.claude-plugin/plugin.json" in validated and ".claude-plugin/marketplace.json" in validated
 
 
+@pytest.mark.parametrize("case", ["ci", "no-ci", "no-ci-deletion"])
+def test_cross_file_tests_run_once_without_ci(calls: list[str], monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    root = pathlib.Path(verify.__file__).parents[1]
+    monkeypatch.chdir(root)
+    outputs = {"rev-parse": "head", "merge-base": "base", "diff": "消した.md\0" if case == "no-ci-deletion" else "AGENTS.md\0"}
+    monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[0]])
+    monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"] if case == "ci" else [])
+    monkeypatch.setattr(verify.git, "run", lambda argv, *a, **kw: _GIT_RUN(argv, *a, **kw) if argv[0] == "ls-files" else None)
+    first: list[str] = []
+    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base, tests: bool(first.extend(tests)))
+
+    assert verify.main(["head"]) == verify.PASSED
+
+    integration = {path.name for path in root.rglob("*_invariant_test.py")}
+    repeated = [test for test in verify._CROSS_FILE_TESTS if pathlib.PurePosixPath(test).name in integration]
+    only_here = [test for test in verify._CROSS_FILE_TESTS if test not in repeated]
+    assert repeated and only_here
+    assert first == (only_here if case == "no-ci" else list(verify._CROSS_FILE_TESTS))
+    assert calls == [*(["ci"] if case == "ci" else []), "--integration base"]
+
+
 @pytest.mark.parametrize("reason", ["other-head", "release", "error"])
 def test_unknown_does_not_blame_the_change(calls: list[str], monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
     if reason == "release":
         monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: "released")
     if reason == "error":
 
-        def broken(_root: pathlib.Path, _base: str) -> bool:
+        def broken(*_args: object) -> bool:
             raise OSError("実行できない")
 
         monkeypatch.setattr(verify, "_failed_local_check", broken)
@@ -292,9 +351,9 @@ def test_only_failed_local_check_shows_its_output(
         return [sys.executable, "-c", script]
 
     checks = [check("passed", 0), check("last", int(fails))]
-    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: checks)
+    monkeypatch.setattr(verify, "_local_checks", lambda *_args: checks)
 
-    assert verify._failed_local_check(tmp_path, "base") is fails
+    assert verify._failed_local_check(tmp_path, "base", ()) is fails
 
     shown = capfd.readouterr()
     assert "passed-" not in (shown.out + shown.err).partition("merge-queue:")[0]
@@ -314,9 +373,9 @@ def test_failed_plugin_check_ends_with_its_reasons(
         return subprocess.CompletedProcess(argv, 1, output)
 
     monkeypatch.setattr(verify.subprocess, "run", run)
-    monkeypatch.setattr(verify, "_local_checks", lambda _root, _base: [["bash", verify._PLUGIN_CHECK, "a/plugin.json"]])
+    monkeypatch.setattr(verify, "_local_checks", lambda *_args: [["bash", verify._PLUGIN_CHECK, "a/plugin.json"]])
 
-    assert verify._failed_local_check(tmp_path, "base")
+    assert verify._failed_local_check(tmp_path, "base", ())
 
     shown = capfd.readouterr().out[-3000:]
     reasons = (

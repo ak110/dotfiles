@@ -394,6 +394,14 @@ def _develop_revision(root: Path, commit: str) -> str | None:
     ).stdout.strip()
 
 
+def codex_version(version: str) -> str:
+    """Codexは、キャッシュのディレクトリ名を文字列の順で比べて最大のものを使う。
+    桁をそろえないと、9から10へ上がった時に、使用中で消せない旧バージョンが選ばれ続ける。
+    先頭の`v`は、桁をそろえていない旧バージョンより後ろに並べるために付ける。 pyfltr: allow-comment(外部制約)
+    """
+    return "v" + ".".join(part.zfill(5) for part in version.split("."))
+
+
 def _local_marketplace_outputs(root: Path, commit: str) -> _Files:
     files = local_plugin_release.committed_files(root, commit)
     if (atk := setup_atk_launcher.atk_executable(root)).is_file():
@@ -406,13 +414,16 @@ def _local_marketplace_outputs(root: Path, commit: str) -> _Files:
         if source not in {Path("agent-toolkit"), Path("agent-basics")}:
             raise ValueError(f"ローカル配布元が不明: {source}")
         if revision is not None:
-            version = f"{entry['version']}.{revision}"
-            entry["version"] = version
-            for path in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json", "plugin.json"):
-                manifest = source / path
-                content = json.loads(generated[manifest]) if manifest in generated else _load(files, manifest)
-                content["version"] = version
-                generated[manifest] = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
+            entry["version"] = f"{entry['version']}.{revision}"
+        for path, version in (
+            (".claude-plugin/plugin.json", entry["version"]),
+            (".codex-plugin/plugin.json", codex_version(entry["version"])),
+            ("plugin.json", codex_version(entry["version"])),
+        ):
+            manifest = source / path
+            content = json.loads(generated[manifest]) if manifest in generated else _load(files, manifest)
+            content["version"] = version
+            generated[manifest] = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
     codex_marketplace = json.loads(generated[MARKETPLACE_TARGET])
     codex_marketplace["name"] = marketplace["name"]
     codex_marketplace["interface"]["displayName"] = "ak110 dotfiles"

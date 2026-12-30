@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 import functools
 import pathlib
+import re
+import symtable
 import unicodedata
 from bisect import bisect_left
 
@@ -80,14 +82,19 @@ def _read_paths(node: ast.AST, values: dict[str, list[pathlib.Path]], source: pa
     return paths
 
 
+# `_path_values`がパスを返す式は、必ず`__file__`か、文字列を直接渡した`Path`を含む。
+# pyfltr: allow-comment(判断の理由)
+_PATH_ORIGIN = re.compile(r"__file__|Path[\s\\)]*\((?:[\s\\(]|#[^\n]*\n)*[A-Za-z]{0,2}[\"']")
+
+
+def _normalize(text: str) -> str:
+    return text if text.isascii() else unicodedata.normalize("NFKC", text)
+
+
 def _read_name_lines(text: str) -> list[int]:
     lines: list[int] = []
-    normalized = unicodedata.normalize("NFKC", text)
-    if not any(method in normalized for method in _READ_METHODS):
-        return lines
     for line_number, line in enumerate(text.split("\n"), start=1):
-        if not line.isascii():
-            line = unicodedata.normalize("NFKC", line)
+        line = _normalize(line)
         if any(method in line for method in _READ_METHODS):
             lines.append(line_number)
     return lines
@@ -131,6 +138,9 @@ def _agent_doc_reader_violations(repository: pathlib.Path, sources: list[pathlib
             continue
         source = repository / relative_source
         text = source.read_text(encoding="utf-8")
+        if _PATH_ORIGIN.search(_normalize(text)) is None:
+            symtable.symtable(text, str(source), "exec")
+            continue
         tree = ast.parse(text, filename=str(source))
         read_lines = _read_name_lines(text)
         module_values: dict[str, list[pathlib.Path]] = {}

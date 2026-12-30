@@ -492,3 +492,27 @@ def test_invalid_observation_boundary_returns_exit_code_two(tmp_path: pathlib.Pa
     assert evidence.main([str(transcript), "--observation-boundary", "not-a-timestamp"]) == 2
 
     assert read_jsonl(capsys) == [{"kind": "error", "text": "観測境界が不正: not-a-timestamp"}]
+
+
+def _option_help(option: str) -> str:
+    return next(action.help or "" for action in evidence._build_parser()._actions if option in action.option_strings)
+
+
+@pytest.mark.parametrize("option", ["--scan-claude-projects", "--scan-codex-history"])
+def test_scan_help_names_the_options_a_scan_requires(tmp_path, capsys, option):
+    assert evidence.main([option, str(tmp_path), "--tool-calls"]) == 2
+    required = [
+        part for part in json.loads(capsys.readouterr().out)["next_action"].replace("を", "・").split("・") if part[:2] == "--"
+    ]
+    assert len(required) == 4
+    assert not [name for name in required if name not in _option_help(option)]
+
+
+def test_query_help_states_where_since_and_summary_only_apply():
+    since = _option_help("--since")
+    assert not [
+        name for name in ("--grep", "--user-events", "--delivery-reposts", "--tool-calls", "--scan-") if name not in since
+    ]
+    supported, _, unsupported = _option_help("--summary-only").partition("（")
+    assert "--grep" in supported and "--stats" in supported and "--user-events" not in supported
+    assert not [name for name in ("--user-events", "--detail", "--hook-notices") if name not in unsupported]

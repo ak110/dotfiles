@@ -136,8 +136,8 @@ Git上の取り消しだけで稼働環境は戻らない。
 記録先の下に作業ツリーを作り、以後のコマンドはその中で実行する。
 
 ```sh
-git -C <REPO> fetch origin
-git -C <REPO> worktree add --detach <記録先>/tree origin/develop
+git -C <REPO> fetch origin &&
+  git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 ```
 
 取り消すコミットを、新しい順に並べる。
@@ -207,11 +207,11 @@ atk wi add --source revert --from-wi <元のWI> --target-repo <REPO> --body-file
 `<取り消しのWI>`は手順3の出力のファイル名、`<番号>`はその末尾の3桁とする。
 
 ```sh
-git commit -m 'revert: <元の表題>を取り消す' -m '<原因を1文で>' -m 'WI: <取り消しのWI>'
-uv sync --frozen
-uv run --frozen python scripts/pyfltr_precommit.py --review-static origin/develop
-git push origin HEAD:refs/heads/handoff/revert-<番号>
-git rev-parse HEAD > <記録先>/revert-commit
+git commit -m 'revert: <元の表題>を取り消す' -m '<原因を1文で>' -m 'WI: <取り消しのWI>' &&
+  uv sync --frozen &&
+  uv run --frozen python scripts/pyfltr_precommit.py --review-static origin/develop &&
+  git push origin HEAD:refs/heads/handoff/revert-<番号> &&
+  git rev-parse HEAD > <記録先>/revert-commit
 ```
 
 コミットかプッシュの前のチェックが失敗したら止まる。
@@ -288,7 +288,8 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 
 `handoff/*`と`audit/*`へのプッシュではCIが動かない。
 Windows・更新・導入・Rust・CIの定義など、省くジョブだけが確かめるものを変えたレーンは、`ci-candidate/*`で全部を動かす（条件は`scripts/ci_candidate.py`の`platform_reasons`）。
-結果を再利用する時は、`common-ci-owner`のログが示すrun（採番を戻したプッシュでは2つ）の全部の結果を、検証済みの根拠として読む。
+マージキューに未完了のブランチがなく、レーンが最新の`develop`を含む時も、マージキューが結果を使えるように全部を動かす。
+結果を再利用する時は、`common-ci-owner`のログが示すrun全部の結果を、検証済みの根拠として読む。
 
 下の名前のうち、`plugin-version`以外は、CIでは前に`common-checks /`が付く。
 `master`の必須チェックは`common-checks / required / result`、`plugin-version`、`Dependency Review`である。

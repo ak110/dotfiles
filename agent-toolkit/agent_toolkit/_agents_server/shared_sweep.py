@@ -5,6 +5,7 @@ import logging
 import os
 import pathlib
 import shutil
+import tempfile
 from collections.abc import Callable
 
 from agent_toolkit._agents_server import compaction_metrics, logging_config
@@ -97,6 +98,13 @@ def sweep_stale_shared_state(
         session_registry.registry_directory(root),
         cutoff,
         keep=lambda path: path.suffix == ".json" and valid_session_id(path.stem),
+    )
+    # 2026年12月まで、起動のたびに一時領域へ作り、ランチャーが強制終了されると残したファイル。
+    # pyfltr: allow-comment(判断の理由)
+    _sweep_stale_files(
+        pathlib.Path(tempfile.gettempdir()),
+        cutoff,
+        keep=lambda path: not path.match("agent-toolkit-agents-server-launch-*.json"),
     )
     _sweep_stale_compaction(compaction_metrics.record_directory(root), cutoff)
     referenced = registry_index.recorded_server_instances(root) | _result_server_instances(base)

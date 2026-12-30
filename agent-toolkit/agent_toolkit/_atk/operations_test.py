@@ -197,6 +197,28 @@ def test_explicit_levels_and_failure_counts(tmp_path, monkeypatch):
     assert rows[4]["candidates"][0]["kind"] == "error"
 
 
+def test_credits_failure_recovered_by_another_connection_is_not_a_candidate(tmp_path, monkeypatch):
+    monkeypatch.setattr(operations, "_JOURNALS", {})
+    failure = "ERROR agent-toolkit.agents-server.cli-turn cli_session_failure session_id={} model=m message={} stderr="
+    rejected = "Gemini API: HTTP 402"
+    lines = [
+        failure.format("recovered", rejected),
+        "INFO agent-toolkit.agents-server.mcp agy_credits_recovered session_id=recovered successor=next",
+        failure.format("lost", rejected),
+        failure.format("recovered", "connection closed"),
+    ]
+    stamp = "2026-12-30 20:13:20"
+    (tmp_path / "agents-server.log").write_text(
+        "".join(f"{stamp},00{i} {line}\n" for i, line in enumerate(lines)), encoding="utf-8"
+    )
+    now = operations.datetime.datetime.fromisoformat(stamp).timestamp() + 60
+    row = next(row for row in operations.check(tmp_path, [], now) if row["name"] == "agents-server.log")
+    assert [(item["count"], "402" in item["cause"] or "HTTP #" in item["cause"]) for item in row["candidates"]] == [
+        (1, True),
+        (1, False),
+    ]
+
+
 def test_priority_and_repetition():
     events: list[tuple[float, int, str]] = [(1, 6, "status=failed"), (1, 3, "WARNING"), (1, 6, "異常終了")]
     for level, message in [(4, "retry"), (6, "Scheduled restart job"), (6, "warning")]:

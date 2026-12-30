@@ -4,8 +4,9 @@ import re
 
 import pytest
 
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.wi import provisional
-from agent_toolkit._common import session_review
+from agent_toolkit._common import agents_db, session_review
 from agent_toolkit._hooks import rules_context, user_prompt_submit
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing import git_repository
@@ -313,3 +314,31 @@ def test_delegate_receives_policies_inline_and_never_orchestrator_policies(
     (notes / _PATH).write_text(body.replace("集計日を書く", "長" * 4_000), encoding="utf-8")
     git_repository.commit_all(notes, "長文")
     assert _read(start())["先行適用"][_PATH]["rule"] == "長" * 4_000
+
+
+def test_orchestrator_is_told_by_the_supervisor_until_compaction_drops_the_list(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
+    notes = git_repository.init_repository(tmp_path / "notes", files={_PATH: body}, commit_message="投入")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setenv(agents_db.AGENT_ENV, "a2-next")
+    monkeypatch.setattr(orchestrator_identity, "supervisor_of_agent", {"a2-next": "supervisor"}.get)
+    cwd = orchestrator_identity.orchestrator_cwd()
+    cwd.mkdir(parents=True)
+    payload = {"session_id": "policy-orchestrator", "cwd": str(cwd)}
+
+    def start(source: str) -> str:
+        rules_context.main(json.dumps(dict(payload, hook_event_name="SessionStart", source=source)), host="codex")
+        return capsys.readouterr().out
+
+    def submit() -> str:
+        user_prompt_submit.main(json.dumps(dict(payload, prompt="伝言")))
+        return capsys.readouterr().out
+
+    assert "集計日を書く" not in start("startup") + submit()
+    dispatch.main(json.dumps(dict(payload, tool_name="Read", tool_input={"file_path": "a.md"}, agent_id="child")))
+    assert "集計日を書く" in capsys.readouterr().out
+    assert "集計日を書く" in start("compact")
+    assert "集計日を書く" not in submit()

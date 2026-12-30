@@ -51,7 +51,7 @@ _START_VISIBLE = (
         "委譲先へ渡す依頼本文。どの役割でもそのまま届く。役割の必須の入力が足りない時も、本文があれば起動して応答の`warnings`で知らせる。"
         "`shell`では実行するコマンドを書く。"
         "委譲先が他から得られない情報だけを書き、役割文書や渡した資料の手順は書かない。"
-        "`handoff_from`と使うと、前任の終了後に分かった事実と依頼として後任へ届く。",
+        "`--handoff-from`と使うと、前任の終了後に分かった事実と依頼として後任へ届く。",
     ),
     Argument(
         "role",
@@ -83,14 +83,14 @@ _START_VISIBLE = (
         "候補はその工程の`atk config`の設定を先頭から試す。"
         "ユーザーか手順書がモデルを指定した時は、`<claude|codex|agy>:<model>[/<effort>]`か"
         "`opencode:<provider>/<model>[@<effort>]`の候補をカンマで並べる。"
-        "その工程の設定にない候補には`model_override`を添える。" + WRITE_USE_POLICY,
+        "その工程の設定にない候補には`--model-override`を添える。" + WRITE_USE_POLICY,
         flags=("--step",),
         metavar="STEP",
     ),
     Argument(
         "lane",
         str | None,
-        "作業するレーン（例: `lane-03`）。所有登録の作業ツリーを`cwd`にする。`cwd`を渡せば要らない。",
+        "作業するレーン（例: `lane-03`）。所有登録の作業ツリーを作業ディレクトリにする。`-C`を渡せば要らない。",
         flags=("--lane",),
         metavar="LANE",
     ),
@@ -98,7 +98,7 @@ _START_VISIBLE = (
         "cwd",
         str | None,
         "委譲先の作業ディレクトリ。省くと呼出元の作業ディレクトリを使い、応答の`defaults`に示す。"
-        "`handoff_from`では前任と別の場所で続ける時だけ渡す。",
+        "`--handoff-from`では前任と別の場所で続ける時だけ渡す。",
         flags=("-C", "--cwd"),
         metavar="DIR",
     ),
@@ -115,7 +115,8 @@ _START_VISIBLE = (
         "handoff_from",
         str | None,
         "終了した前任のsession_id。役割・作業場・起動時の依頼と進捗を引き継いだ後任を起動する。"
-        "ほかに渡せるのは本文・`cwd`・`step`・`model_override`だけで、`cwd`と`step`は変える時だけ渡す。"
+        "ほかに渡せるのは、本文（`--prompt-file`も可）・`-C`・`--lane`・`--step`・`--model-override`・`--model-override-evidence`・"
+        "`--subscription-only`だけで、`-C`・`--lane`・`--step`は変える時だけ渡す。"
         "実行中の前任は、終了を待つか`atk agents kill`してから指定する。応答の`session_id`は後任である。"
         + HANDOFF_MODEL_INPUTS,
         flags=("--handoff-from",),
@@ -206,7 +207,7 @@ SEND = (
     Argument(
         "prompt",
         str | None,
-        "担当へ渡す追加の指示か、次の依頼の本文。`instruction`と一緒に渡すと、その補足として届く。"
+        "担当へ渡す追加の指示か、次の依頼の本文。`--instruction`と一緒に渡すと、その補足として届く。"
         "担当が他から得られない情報だけを書き、役割文書や渡した資料の手順は書かない。",
     ),
     Argument(
@@ -293,7 +294,7 @@ TRANSFER = (
     Argument(
         "predecessor_session_id",
         str | None,
-        "前任の会話ID。省略してsession_idを渡すと孫を引き取る。",
+        "前任の会話ID。省略して`--session-id`を渡すと孫を引き取る。",
         flags=("--predecessor-session-id",),
         metavar="SESSION_ID",
     ),
@@ -309,7 +310,7 @@ TRANSFER = (
 REQUEST_ID = Argument(
     "request_id",
     str,
-    "呼出元が起動の前に作って持つUUID v4（標準形式）。`a2-`以外の前任の引き継ぎは`handoff-<前任ID>`",
+    "呼出元が起動の前に作って持つUUID v4（標準形式）。引き継ぎでも同じ",
     default=REQUIRED,
     metavar="REQUEST_ID",
 )

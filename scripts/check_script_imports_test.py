@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 
+import _script_import_syntax
 import check_script_imports
 import pytest
 
@@ -131,7 +132,7 @@ def test_dynamic_import_follows_the_layer_order(
         return
     assert "_DYNAMIC_LAYER_EDGES" in capsys.readouterr().err
     source = path.relative_to(_isolate_repo_root).as_posix()
-    (name,) = check_script_imports._dynamic_import_names(ast.parse(path.read_text("utf-8")), "import_module")  # noqa: SLF001
+    (name,) = _script_import_syntax.dynamic_import_names(ast.parse(path.read_text("utf-8")), "import_module")  # noqa: SLF001
     monkeypatch.setattr(check_script_imports, "_DYNAMIC_LAYER_EDGES", {(source, name): "理由"})
     assert check_script_imports.main() == 0
     path.write_text("", encoding="utf-8")

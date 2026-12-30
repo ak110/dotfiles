@@ -28,6 +28,7 @@ from agent_toolkit._common import (
     diagnostic_redaction,
     inherited_venv,
     runtime_environment,
+    state_paths,
 )
 lazy from agent_toolkit._agents_server import direct, runner_client
 lazy from agent_toolkit._atk import usage_control, usage_materials, usage_review
@@ -222,7 +223,9 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
     environment["CODEX_THREAD_ID"] = owner_root_id
     owner = dataclasses.replace(caller, environment=environment, connection_id=None, host_process=None)
     with runtime_environment.bind(owner):
-        started = await dispatch(OperationRequest("start", {"cwd": str(caller.cwd), "role": role}))
+        directory = state_paths.state_dir() / "allocation-review"
+        await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
+        started = await dispatch(OperationRequest("start", {"cwd": str(directory), "role": role}))
         if started.error is not None:
             if isinstance(pending := (started.value or {}).get("pending_start_id"), str):
                 await _discard(dispatch, pending, interrupt=True)

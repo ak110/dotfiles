@@ -83,11 +83,21 @@ def _handoff_text(note: str, text: str) -> tuple[str, str]:
     return guide, "\n".join([*lines[:kept], "", index])
 
 
-def _stale_note(reason: judgment.LaneReason) -> str:
-    if not (stale := judgment.stale_parts(reason, time.time())):
-        return ""
-    ages = "、".join(f"{name}（{int(age // 3600)}時間前）" for name, age in stale)
-    return f"\n- 24時間以上書き直していない部分: {ages}。今も当てはまるか確かめ、済んだ条件を消す。"
+def _reason_lines(reason: judgment.LaneReason, private_notes: pathlib.Path | None) -> str:
+    parts = judgment.arrangements(reason)
+    lines = [f"- {clock(reason['at'])}記録: {judgment.join_parts(parts)}"] if parts else []
+    if surveys := [name for name in judgment.parts_of(reason) if name not in parts]:
+        lines.append(
+            f"- 終わった調査の記録（範囲・基点・読み残し・記録先）が{len(surveys)}件ある: {'、'.join(surveys)}。"
+            "次の調査を頼む時に、頼む対象の分だけを`atk wi process-loop judgment lane-reason --show <名前>`で読む。"
+        )
+    if stale := judgment.stale_parts(reason, time.time()):
+        ages = "、".join(f"{name}（{int(age // 3600)}時間前）" for name, age in stale)
+        lines.append(f"- 24時間以上書き直していない部分: {ages}。今も当てはまるか確かめ、済んだ条件を消す。")
+    if private_notes is not None and (ended := judgment.ended_parts(reason, private_notes)):
+        names = "、".join(f"{name or '名前なし'}（{'・'.join(items)}）" for name, items in ended)
+        lines.append(f"- 終わったWIか担当を指す部分: {names}。済んだ段取りなら、その部分を消す。")
+    return "\n".join(lines)
 
 
 class Handoffs(Wakes):
@@ -148,7 +158,7 @@ class Handoffs(Wakes):
         sections = [] if self.state.drain is None else [DRAIN_SECTION]
         try:
             reason = judgment.lane_reason(self.directory)
-            line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}{_stale_note(reason)}"
+            line = None if reason is None else _reason_lines(reason, self.box)
         except OSError as error:
             line = (
                 f"- `judgment.json`を読めなかった（{error}）。"
@@ -485,9 +495,7 @@ class Handoffs(Wakes):
             self._claim_early_end(session_id)
         for wake in st.wake_attempts.values():
             wake["idle_since"], wake["token_notice"] = None, False
-        # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。
-        # pyfltr: allow-comment(判断の理由)
-        self._accepted_policies = None
+        self._accepted_policies = None if launch.policies is None else (session_id, launch.policies)
         self._refused_engines = set()
         self._failure_ended(INFO)
         st.orchestrator = session_id

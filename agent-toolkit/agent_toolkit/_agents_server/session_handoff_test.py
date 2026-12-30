@@ -296,7 +296,7 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
 @pytest.mark.parametrize("extra", [{"mode": "task"}, {"label": "別名"}, {"prompt": "変更", "command": "ls"}])
 @pytest.mark.asyncio
 async def test_public_start_rejects_mixed_handoff_inputs(extra: dict[str, str]) -> None:
-    with pytest.raises(agent_calls.Refused, match="handoff_from"):
+    with pytest.raises(agent_calls.Refused, match="handoff-from"):
         await agent_calls.call("start", {"handoff_from": "codex-session", **extra})
 
 
@@ -379,7 +379,7 @@ async def test_handoff_direct_candidate_warning_and_return_to_settings(
         previous = manager.sessions[started["session_id"]]
         _complete(previous, message="残工程")
         if override is None:
-            with pytest.raises(ActionableError, match="model_override"):
+            with pytest.raises(ActionableError, match="model-override"):
                 await agent_operations.start(handoff_from=previous.session_id, model_type=override)
             return
         response = await agent_operations.start(handoff_from=previous.session_id, model_type=override)
@@ -717,10 +717,10 @@ async def test_handoff_guidance_after_direct_model_availability_failure(
         )
         assert action is not None
         assert f"--handoff-from {predecessor.session_id}" in action
-        assert all(key in action for key in ("工程名", "`step`", "model_override"))
-        with pytest.raises(ActionableError, match="model_override"):
+        assert all(key in action for key in ("工程名", "`--step`", "`--model-override=user_instruction`"))
+        with pytest.raises(ActionableError, match="model-override"):
             await agent_operations.start(handoff_from=predecessor.session_id)
-        with pytest.raises(ActionableError, match="model_override"):
+        with pytest.raises(ActionableError, match="model-override"):
             await agent_operations.start(handoff_from=predecessor.session_id, model_override="user_instruction")
         response = await agent_operations.start(handoff_from=predecessor.session_id, model_type="chores")
         assert manager.sessions[response["session_id"]].model == "after"
@@ -789,11 +789,11 @@ async def test_missing_session_cwd_is_reported_for_send_message_and_handoff_uses
         old.rmdir()
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as sent:
             await manager.send_message(previous.session_id, "再依頼")
-        assert "--handoff-from" in sent.value.next_action and "cwd" in sent.value.next_action
+        assert "--handoff-from" in sent.value.next_action and "`-C`" in sent.value.next_action
         assert backend.send_calls == sends
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as handoff:
             await agent_operations.start(handoff_from=previous.session_id)
-        assert "cwd" in handoff.value.next_action
+        assert "`-C`" in handoff.value.next_action
         with pytest.raises(ActionableError, match="cwd is not an existing directory"):
             await agent_operations.start(handoff_from=previous.session_id, cwd=str(old))
         response = await agent_operations.start(handoff_from=previous.session_id, cwd=str(new))

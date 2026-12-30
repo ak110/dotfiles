@@ -37,12 +37,12 @@ def plugin_source_root(root: Path) -> Path:
 
 def _plugin_root_is_versioned(plugin_root: Path) -> bool:
     """Codexホストの配布物ルートは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新でそのバージョンのディレク
-    トリが除去される。 pyfltr: allow-comment(外部制約)
+    トリが除去される。Codexのバージョンの名前は、Claude Code用のマニフェストのバージョンと違う形にすることがある。
+    pyfltr: allow-comment(外部制約)
     """
-    version = plugin_manifest.text(plugin_manifest.load(plugin_root), "version")
-    if version is None:
-        return False
-    return any(parent.name == version for parent in (plugin_root, *plugin_root.parents))
+    manifests = (plugin_manifest.load(plugin_root, relative=relative) for relative in plugin_manifest.MANIFEST_PATHS)
+    versions = {plugin_manifest.text(manifest, "version") for manifest in manifests}
+    return any(parent.name in versions for parent in (plugin_root, *plugin_root.parents))
 
 
 def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: bool = False) -> Path:

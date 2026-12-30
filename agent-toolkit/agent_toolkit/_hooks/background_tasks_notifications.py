@@ -1,8 +1,9 @@
 import contextlib
-lazy from collections import deque
+lazy from collections import Counter, deque
 
 lazy from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 lazy from agent_toolkit._hooks.background_tasks_constants import (
+    _HAND_BACK_RE,
     _TASK_ID_RE,
     _TASK_NOTIFICATION_RE,
     _TASK_STOP_SUCCESS_PREFIX,
@@ -78,20 +79,63 @@ def queued_task_notification_contents(entries: list[dict]) -> list[str]:
 
 def queued_contents(entries: list[dict]) -> list[str]:
     scoped = [entry for entry in entries if entry_in_scan_scope(entry, include_sidechain=False)]
+    queued = [(index, content) for index, content in _queued(scoped) if isinstance(content, str)]
+    if not any("<task-notification>" in content for _, content in queued):
+        return [content for _, content in queued]
+    handed_back = _handed_back_notifications(scoped)
+    return [content for index, content in queued if index not in handed_back]
+
+
+def _handed_back_notifications(scoped: list[dict]) -> set[int]:
+    """返却メッセージは完了通知の前にも後にも届く。再開した後の通知を前の回の返却で消さないよう、再開ごとに分けて照らす。
+    pyfltr: allow-comment(外部制約)
+    """
+    rounds: Counter[str] = Counter()
+    returned: set[tuple[str, int]] = set()
+    notified: dict[int, set[tuple[str, int]]] = {}
+    for index, entry in enumerate(scoped):
+        if entry.get("type") == "queue-operation":
+            if entry.get("operation") == "enqueue" and isinstance(content := entry.get("content"), str):
+                notified[index] = {
+                    (task_id, rounds[task_id])
+                    for notification in _TASK_NOTIFICATION_RE.findall(content)
+                    for task_id in _TASK_ID_RE.findall(notification)
+                }
+            continue
+        result = entry.get("toolUseResult")
+        if isinstance(result, dict) and isinstance(resumed := result.get("resumedAgentId"), str):
+            rounds[resumed] += 1
+        returned.update((task_id, rounds[task_id]) for task_id in _HAND_BACK_RE.findall(_delivered_text(entry)))
+    return {index for index, tasks in notified.items() if tasks and tasks <= returned}
+
+
+def _delivered_text(entry: dict) -> str:
+    attachment = entry.get("attachment")
+    if isinstance(attachment, dict) and attachment.get("type") == "queued_command":
+        prompt = attachment.get("prompt")
+        return prompt if isinstance(prompt, str) else ""
+    return _delivered_user_body(entry) or ""
+
+
+def _queued(scoped: list[dict]) -> list[tuple[int, object]]:
     delivered_bodies = _next_delivered_user_bodies(scoped)
-    queue: deque[object] = deque()
+    queue: deque[tuple[int, object]] = deque()
     for index, entry in enumerate(scoped):
         if entry.get("type") != "queue-operation":
             continue
         operation = entry.get("operation")
         if operation == "enqueue":
-            queue.append(entry.get("content"))
+            queue.append((index, entry.get("content")))
         elif operation == "dequeue":
             _dequeue_delivered(queue, delivered_bodies[index])
         elif operation in {"remove", "popAll", "popOne"}:
-            with contextlib.suppress(ValueError):
-                queue.remove(entry.get("content"))
-    return [content for content in queue if isinstance(content, str)]
+            _remove_first(queue, entry.get("content"))
+    return list(queue)
+
+
+def _remove_first(queue: deque[tuple[int, object]], content: object) -> None:
+    with contextlib.suppress(StopIteration):
+        queue.remove(next(item for item in queue if item[1] == content))
 
 
 def _next_delivered_user_bodies(entries: list[dict]) -> list[str | None]:
@@ -121,16 +165,16 @@ def _delivered_user_body(entry: dict) -> str | None:
     return "".join(texts) if texts else None
 
 
-def _dequeue_delivered(queue: deque[object], delivered_body: str | None) -> None:
+def _dequeue_delivered(queue: deque[tuple[int, object]], delivered_body: str | None) -> None:
     if not queue:
         return
     if delivered_body is not None:
-        candidates = [item for item in queue if isinstance(item, str)]
+        candidates = [item for _, item in queue if isinstance(item, str)]
         delivered = next((item for item in candidates if item == delivered_body), None)
         if delivered is None:
             delivered = next((item for item in candidates if item and item in delivered_body), None)
         if delivered is not None:
-            queue.remove(delivered)
+            _remove_first(queue, delivered)
             return
     queue.popleft()
 
@@ -138,7 +182,7 @@ def _dequeue_delivered(queue: deque[object], delivered_body: str | None) -> None
 def is_agent_task_notification(notification: str, entries: list[dict]) -> bool:
     agent_ids = _collect_agent_tool_use_ids(entries)
     tool_ids = set(_TOOL_USE_ID_RE.findall(notification))
-    if tool_ids:
+    if tool_ids & agent_ids:
         return tool_ids <= agent_ids
     task_map = _collect_task_id_tool_use_ids(entries)
     mapped_ids: set[str] = set()

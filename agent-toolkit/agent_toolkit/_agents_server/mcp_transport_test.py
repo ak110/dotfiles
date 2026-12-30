@@ -191,6 +191,7 @@ class _LaunchedServer:
 def test_mcp_serves_tools_without_a_management_service(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()
+        assert not list(server.temporary.iterdir()), "ランチャーが強制終了されると、一時領域のファイルは消されずに残る"
         tools = {tool["name"]: tool for tool in server.request(2, "tools/list", {})["result"]["tools"]}
         assert tools.keys() == EXPECTED_TOOL_NAMES
         for tool in tools.values():
@@ -219,7 +220,6 @@ def test_mcp_serves_tools_without_a_management_service(tmp_path: pathlib.Path, l
         assert exited["writer"] == "launcher" and exited["returncode"] == 0
         assert not list(server.state_dir.rglob("generations.json"))
         assert not service_processes.targets(tmp_path)
-        assert not list(server.temporary.glob("agent-toolkit-agents-server-launch-*"))
     log = (server.state_dir / "agents-server.log").read_text(encoding="utf-8")
     assert "MCP initializeを受信しました" in log
     assert "MCP initialize応答が完了しました" in log
