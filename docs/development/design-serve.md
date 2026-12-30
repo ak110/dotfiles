@@ -297,7 +297,7 @@ SSH先のヘルパーは、そのホストのdotfilesの`agent-toolkit`から共
 
 - 起動ごとの一時キャッシュ（`--no-cache`）: 起動のたびに2つの依存を索引から取り、索引へ届かないと全ての起動が失敗する。
   sthenoで約0.9秒かかり、キャッシュを使う形の約0.3〜0.4秒より遅かった。
-- `update-dotfiles`が準備する共有依存環境（`scripts/launch.py`）: 非昇格のsthenoでは約0.5秒で何も書かないが、Claude CodeかCodexのプラグインがあるホストでだけ準備され、awsにはなかった。
+- `update-dotfiles`が準備する共有依存環境（`agent-toolkit/scripts/launch.py`）: 非昇格のsthenoでは約0.5秒で何も書かないが、Claude CodeかCodexのプラグインがあるホストでだけ準備され、awsにはなかった。
   なければ準備する指定は、Windowsでは昇格したトークンで依存環境とuvキャッシュへ書く。
 
 ### WindowsからのSSH接続の集約

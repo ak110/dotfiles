@@ -32,7 +32,7 @@ flowchart TD
 「起票だけ」「照会だけ」「公開しない」と書けば、その範囲で止まる。
 `/agent-toolkit:atk-mode implement --uwi <要求>`を使うと、方針の確認の後の質問と完了報告が1つのUWIに届き、`atk serve`で答えると続きが進む。
 この間、会話は開いたままにする。
-Codexでは先頭の`/`を`$`に替える。
+Codexでは`/agent-toolkit:`を`$`に替え、`$atk-mode implement --uwi <要求>`のように入力する。
 
 | 入力 | すること |
 | --- | --- |

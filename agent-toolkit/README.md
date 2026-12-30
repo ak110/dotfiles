@@ -21,7 +21,8 @@ agent-toolkitはローカルではdotfilesと一緒に使う。
 | Claude DesktopのCowork | プラグインを追加する。フック・ローカルMCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
 | Claude Codeクラウド | 専用セットアップと環境変数を設定する。[クラウドの手順](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md#claude-codeのクラウドで使う)を参照 |
 | Agent Plugins対応ホスト | `plugin.json`を含むパッケージルートを指定し、ホストが対応するスキル・MCPを利用する |
-| Antigravity CLI | dotfilesの更新処理が自動で登録する |
+| Antigravity CLI | `update-dotfiles`が`agy`とプラグインを導入し、スキルとフックを設定する |
+| OpenCode | `update-dotfiles`が本体と対話用のスキルを導入する。最初に`agent-toolkit-atk-mode`を使う。フックとMCPは登録しない |
 
 ホストごとの配布方法を選んだ理由は[配布の構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-distribution.md)を参照。
 プラグインの追加だけでdotfilesの全設定が有効になるわけではない。
@@ -30,7 +31,7 @@ ClaudeのZIP作成・アップロードと各環境の設定は[導入と更新]
 ## 前提条件
 
 ローカルでは[dotfilesの前提](https://github.com/ak110/dotfiles#前提条件)を満たしてdotfilesを導入する。
-dotfilesがClaude CodeとCodexを導入し、両方へプラグインを設定する。
+Claude Code・Codex・Antigravity CLI・OpenCodeを使うには、既定の`full`モードで導入する。
 
 プラグインとPython依存パッケージの取得にはネットワーク接続が必要である。
 委譲先を利用する場合は、使用するClaude・Codexのログインも済ませる。
@@ -38,19 +39,19 @@ dotfilesがClaude CodeとCodexを導入し、両方へプラグインを設定�
 
 ## 導入
 
-ローカルのClaude CodeとCodexへは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
+ローカルでは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
 `update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
 最初に起動するスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
 Codexの既存`~/.codex/AGENTS.md`は保持する。
 Codexの起動・API接続・更新の反映は[Codexの利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md)を参照。
 
-Claude Codeでは初回に`/plugin`の`Marketplaces`タブで`ak110-dotfiles`を選び、`Enable auto-update`を有効にする。
+Antigravity CLIの初回認証とOpenCodeの接続先は[ホスト別の設定](https://github.com/ak110/dotfiles/blob/master/docs/guide/dotfiles-options.md#antigravity-cli)を参照。
 `~/.local/bin`がPATHに含まれないという警告が出た場合は、そのディレクトリをPATHへ追加して新しいターミナルを開く。
 Claude Codeクラウド、claude.ai、Coworkへの導入は[導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md)を参照。
 
 ## 導入確認
 
-新しいターミナルで次を実行し、両プラグインの導入状態と`atk`の起動を確認する。
+Claude CodeとCodexでは、新しいターミナルで次を実行し、両プラグインの導入状態と`atk`の起動を確認する。
 
 ```bash
 claude plugin list
@@ -67,13 +68,15 @@ Codexのフックが未信頼・変更済みの場合は、[信頼の操作](htt
 ## 最初の操作
 
 まず対象リポジトリでエージェントへ目的と要求を直接伝えて作業を依頼できる。
-後で処理する要求を登録する場合は、Claude Codeで次を入力する（Codexでは先頭の`/`を`$`へ置き換える）。
+後で処理する要求を登録する場合は、Claude Codeで次を入力する。
+Codexでは`$atk-mode add-awi-by-user <依頼内容>`と入力する。
 
 ```text
 /agent-toolkit:atk-mode add-awi-by-user <依頼内容>
 ```
 
-登録したAWIを同じリポジトリでまとめて処理する。
+登録したAWIを同じリポジトリでまとめて処理する場合は、Claude Codeで次を入力する。
+Codexでは`$atk-mode process-wi single-lane`と入力する。
 
 ```text
 /agent-toolkit:atk-mode process-wi single-lane
@@ -108,11 +111,12 @@ Claude Codeで応答が終わって入力待ちになったときは、すべて
 
 ## 更新と削除
 
-`update-dotfiles`を実行すると最新のバージョンへ更新される。
+`update-dotfiles`でClaude Code・Codex・Antigravity CLIのプラグインとOpenCodeのスキルを更新する。
 実行中のセッションは更新前のプラグインを使い続けるため、更新後は新しいセッションを開始する。
 Codexのデーモン再起動を案内された場合は、[更新を反映する](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#更新を反映する)に従う。
 
-削除する場合はClaude CodeとCodexのプラグイン管理からagent-toolkitを除去する。
+削除する場合は、Claude CodeとCodexのプラグイン管理とAntigravity CLIの`~/.gemini/config/plugins.json`からagent-toolkitの登録を外す。
+OpenCodeでは設定の`instructions`から`agent-toolkit.md`の指定を外し、dotfilesが配置した`agent-toolkit-`で始まるスキルと案内ファイルを除く。
 agent-basicsは単独利用できるため、引き続き使うかに応じて保持または除去する。
 共有MCPの設定を確認し、今回の導入で追加した`agents_server`を除去する。
 独自に追加した設定と作業記録は保持する。
