@@ -72,22 +72,55 @@ def gap(data: Mapping[str, object], body: str) -> str | None:
     return f"不具合のAWIに記入がない: {'・'.join(lacking)}" if lacking else None
 
 
-def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = False) -> None:
+def _draft_gap(data: Mapping[str, object], body: str) -> str | None:
+    if _CAUSE.search(body):
+        if data.get("kind") == "feature":
+            data = {**data, "kind": "bug"}
+    elif not prevention.has_prevention(body):
+        return None
+    if not expected(data, body):
+        return None
+
+    # 原因分析の下では問題ごとに見出しと一組の行を書く。由来だけを補う追記は直前の分析に含める。
+    # pyfltr: allow-comment(判断の理由)
+    sections = re.split(r"(?=^ {0,3}#{1,6}[ \t]+)", body, flags=re.MULTILINE)
+    problems: list[str] = []
+    for section in sections:
+        if (
+            _CAUSE.match(section)
+            or prevention.has_prevention(section)
+            or re.search(r"^[ \t*+`-]*期待[*`]*[:：]", section, re.MULTILINE)
+        ):
+            if problems and _CAUSE.fullmatch(problems[-1].strip()):
+                problems.pop()
+            problems.append(section)
+        elif problems:
+            problems[-1] += section
+    origins = [read(problem) for problem in problems]
+    lacking = []
+    if any(not origin.written for origin in origins):
+        lacking.append(INTRODUCED_BY)
+    if any(not origin.found for origin in origins):
+        lacking.append(FOUND_BY)
+    return f"不具合のAWIに記入がない: {'・'.join(lacking)}" if lacking else None
+
+
+def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = False, draft: str | None = None) -> None:
     """原因を確かめる前の原稿には求めない。 pyfltr: allow-comment(判断の理由)"""
     if not settling:
-        body = markdown_headings.without_literal_blocks(body)
-        if _CAUSE.search(body):
-            # 機能のAWIへの是正も原稿では検査し、週集計では元の種別を保つ。 pyfltr: allow-comment(判断の理由)
-            if data.get("kind") == "feature":
-                data = {**data, "kind": "bug"}
-        elif not prevention.has_prevention(body):
-            return
+        if draft is not None:
+            draft = markdown_headings.without_literal_blocks(draft)
+        if draft and (_CAUSE.search(draft) or prevention.has_prevention(draft)):
+            body = draft
+        else:
+            body = markdown_headings.without_literal_blocks(body)
     if settling and expected(data, body) and read(body).unknown:
         outcome.report_warning(
             f"{name}: `{INTRODUCED_BY}`が`{UNKNOWN}`のまま",
             next_action=f"実装で原因が分かっていれば、AWI名か`{NOT_DEFECT}`に直す。調べても分からなければ、このままでよい（{GUIDE}）",
         )
-    if (lacking := gap(data, body)) is not None:
+    lacking = gap(data, body) if settling else _draft_gap(data, body)
+    if lacking is not None:
         outcome.report_warning(
             f"{name}: {lacking}",
             next_action=(

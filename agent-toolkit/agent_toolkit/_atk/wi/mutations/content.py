@@ -695,7 +695,7 @@ def cmd_append(
     if entry_type == WI_TYPE_AWI:
         saved = _frontmatter.parse_frontmatter(finalized_content["content"]) or ({}, "")
         prevention.warn(path.name, *saved)
-        defect_origin.warn(path.name, saved[0], draft.decode("utf-8"))
+        defect_origin.warn(path.name, *saved, draft=draft.decode("utf-8"))
     if dry_run:
         print(f"追記原稿: {pathlib.Path(args.body_file).expanduser().resolve()}")
         if archived:
