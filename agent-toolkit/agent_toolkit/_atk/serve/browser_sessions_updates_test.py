@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (
     _CountedRoute,
     _hold_event_subscription,
     _observe_screen_requests,
+    _wait_connected,
     _wait_read_retry,
     _wait_screen_requests_consumed,
 )
@@ -264,6 +265,43 @@ async def test_session_detail_follows_appended_events_and_keeps_view_state(
 
     await page.evaluate(_SCROLL_DETAIL_TO_END_JS)
     await playwright.async_api.expect(page.locator("#detail").get_by_text("追記されたイベント")).to_be_in_viewport()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_prepared_behind_another_screen_draws_only_its_first_events(
+    screen_harness: _ScreenHarness, tmp_path: Path
+) -> None:
+    queue = await serve_sessions.subscribe(screen_harness.sessions_context.state)
+    page, expect = screen_harness.page, playwright.async_api.expect
+    path = tmp_path / "claude" / "projects" / "-home-aki-long" / "long.jsonl"
+
+    def replies(start: int, count: int) -> list[dict[str, Any]]:
+        return [
+            {"type": "assistant", "timestamp": "2099-09-04T00:00:01Z", "message": {"content": f"応答{index}"}}
+            for index in range(start, start + count)
+        ]
+
+    opening = {"type": "user", "timestamp": "2099-09-04T00:00:00Z", "cwd": "/home/aki/long", "message": {"content": "開始"}}
+    _append_jsonl(path, [opening, *replies(0, 350)])
+    await _wait_record_notification(screen_harness, queue, path)
+    await page.set_viewport_size({"width": 1280, "height": 800})
+    events = page.locator("#detail details.event")
+    await _observe_screen_requests(page, "/api/sessions/detail")
+    await page.goto(screen_harness.base_url + "/")
+    await page.wait_for_function("window.__screenRequests.completed['/api/sessions/detail'] > 0")
+    await expect(events.first).to_be_attached()
+    await expect(page.locator("#screen-sessions")).to_be_hidden()
+    assert await events.count() == 100
+
+    async with page.expect_request_finished(lambda request: "/api/sessions/detail?" in request.url):
+        _append_jsonl(path, [*replies(350, 1), {**opening, "message": {"content": "追記"}}])
+    await _wait_connected(page)
+    assert await events.count() == 100
+    await page.locator("nav.app-nav:visible").get_by_role("link", name="セッション", exact=True).click()
+    await expect(events.first).to_be_visible()
+    assert await events.count() == 100
+    await page.evaluate(_SCROLL_DETAIL_TO_END_JS)
+    await expect(events).to_have_count(200)
 
 
 @pytest.mark.asyncio(loop_scope="session")
