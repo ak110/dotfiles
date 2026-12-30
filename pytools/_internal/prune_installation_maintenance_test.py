@@ -1,3 +1,4 @@
+import datetime
 import json
 import logging
 import os
@@ -471,3 +472,52 @@ def test_clean_caches_keeps_unsafe_rustup_root(tmp_path, monkeypatch):
 
     assert prune_installation.clean_caches() == (prune_installation.MaintenanceResult.NONE, "")
     assert old.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("uv", "tools", "expected"),
+    [
+        ("completed", "completed", []),
+        ("deferred", "completed", ["uv"]),
+        ("completed", "failed", ["tools"]),
+        ("failed", "deferred", ["uv", "tools"]),
+        ("broken", "completed", ["uv"]),
+        ("completed", "missing", ["tools"]),
+        ("yesterday", "future", ["uv", "tools"]),
+    ],
+)
+def test_automatic_cache_maintenance_retries_only_pending_groups(tmp_path, monkeypatch, uv, tools, expected):
+    _, calls = prepare(tmp_path, monkeypatch, "full")
+    monkeypatch.setenv("UPDATE_DOTFILES_PUBLISHED_HEAD", "a" * 40)
+    monkeypatch.delenv("UPDATE_DOTFILES_FORCE_PRUNE", raising=False)
+    cleaned = []
+
+    def clean(group):
+        cleaned.append(group)
+        return prune_installation.MaintenanceResult.COMPLETED, ""
+
+    monkeypatch.setattr(prune_installation, "clean_uv_cache", lambda: clean("uv"))
+    monkeypatch.setattr(prune_installation, "clean_caches", lambda: clean("tools"))
+    for group, result in (("uv", uv), ("tools", tools)):
+        path = state_path(f"{group}-cache-maintenance.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        now = datetime.datetime.now(datetime.UTC)
+        if result == "missing":
+            continue
+        if result == "broken":
+            path.write_text("{", encoding="utf-8")
+            continue
+        if result in {"future", "yesterday"}:
+            now += datetime.timedelta(days=1 if result == "future" else -1)
+            result = "completed"
+        path.write_text(json.dumps({"result": result, "finished_at": now.isoformat(), "detail": ""}), encoding="utf-8")
+    prune_installation.run()
+    assert calls.count(UV_CACHE_MAINTENANCE) == int(bool(expected))
+    if expected:
+        maintain(monkeypatch, tmp_path)
+    assert cleaned == expected
+    monkeypatch.setenv("UPDATE_DOTFILES_FORCE_PRUNE", "1")
+    prune_installation.run()
+    assert calls.count(UV_CACHE_MAINTENANCE) == 1 + int(bool(expected))
+    maintain(monkeypatch, tmp_path)
+    assert cleaned == [*expected, "uv", "tools"]

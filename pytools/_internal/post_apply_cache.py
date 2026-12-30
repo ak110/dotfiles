@@ -1,3 +1,4 @@
+import datetime
 import hashlib
 import json
 import os
@@ -73,6 +74,17 @@ def external_is_fresh(name: str, key: str = "") -> bool:
 
 def automatic_update_is_fresh(name: str, key: str = "") -> bool:
     return bool(os.environ.get(codex_plugin_manifests.PUBLISHED_HEAD_ENV)) and external_is_fresh(name, key)
+
+
+def recent_automatic_prune(finished_at: str) -> bool:
+    if not os.environ.get(codex_plugin_manifests.PUBLISHED_HEAD_ENV) or os.environ.get("UPDATE_DOTFILES_FORCE_PRUNE") == "1":
+        return False
+    try:
+        finished = datetime.datetime.fromisoformat(finished_at)
+        age = datetime.datetime.now(datetime.UTC) - finished
+    except ValueError, TypeError, OverflowError:
+        return False
+    return 0 <= age.total_seconds() < _EXTERNAL_REFRESH_SECONDS
 
 
 def invalidate_refresh(name: str) -> None:
