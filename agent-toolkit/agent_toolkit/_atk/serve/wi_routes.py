@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi.mutations import awi_settings
+from agent_toolkit._common.frontmatter import normalize_newlines
 
 logger = logging.getLogger(__name__)
 
@@ -355,6 +356,13 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                 f"添付「{name}」が{reason}。このタブを閉じ、WIを開き直して、もう一度ダウンロードしてください。",
                 status=read_failure_status(error),
                 content_type="text/plain; charset=utf-8",
+                headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+            )
+        if quart.request.args.get("view") == "html":
+            text = normalize_newlines(data.decode("utf-8-sig", errors="replace"))
+            return quart.Response(
+                await workers.run(_wi_operations.render_content, text),
+                content_type="text/html; charset=utf-8",
                 headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
             )
         disposition = "inline" if raster else "attachment"

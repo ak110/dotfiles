@@ -91,6 +91,13 @@ document.addEventListener("click", (event) => {
     document.getElementById(skip.hash.slice(1))?.focus();
     return;
   }
+  const note = event.target.closest('.markdown-body a[href^="#"]');
+  if (note && isSameOriginNavigation(note, event)) {
+    // 既定の移動は履歴を足し、開いているダイアログを閉じる。 pyfltr: allow-comment(判断の理由)
+    event.preventDefault();
+    note.closest(".markdown-body").querySelector(`#${CSS.escape(note.hash.slice(1))}`)?.scrollIntoView();
+    return;
+  }
   const link = event.target.closest("nav.app-nav a[href], a[data-screen-link]");
   if (!link || !isSameOriginNavigation(link, event)) return;
   event.preventDefault();
