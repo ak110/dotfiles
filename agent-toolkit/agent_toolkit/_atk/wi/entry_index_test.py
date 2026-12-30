@@ -1,6 +1,9 @@
+import contextlib
 import datetime
 import os
 import pathlib
+import random
+import sqlite3
 import time
 import types
 import typing
@@ -12,7 +15,7 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import entries, entry_index, filters
+from agent_toolkit._atk.wi import entries, entry_index, entry_store, filters
 
 
 def _write_entry(root: pathlib.Path, state: str, filename: str, body: str) -> pathlib.Path:
@@ -497,7 +500,7 @@ def test_saved_index_skips_parsing_after_restart_and_reads_body_on_demand(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = tmp_path / "notes"
-    cache = tmp_path / "state" / "wi-entry-index.json"
+    cache = tmp_path / "state" / entry_index.CACHE_NAME
     stable = _write_entry(notes, "inbox", "stable.md", "変わらない本文")
     changed = _write_entry(notes, "inbox", "changed.md", "前の本文")
     for path in (stable, changed):
@@ -522,7 +525,7 @@ def test_saved_index_skips_parsing_after_restart_and_reads_body_on_demand(
 
 def test_body_read_after_rewrite_follows_new_frontmatter(tmp_path: pathlib.Path) -> None:
     notes = tmp_path / "notes"
-    cache = tmp_path / "state" / "wi-entry-index.json"
+    cache = tmp_path / "state" / entry_index.CACHE_NAME
     path = _write_entry(notes, "inbox", "entry.md", "本文")
     _age(path)
     entry_index.EntryIndex(notes, cache_path=cache).scan(("inbox",))
@@ -536,7 +539,7 @@ def test_preloaded_texts_let_first_search_after_restart_skip_reading_bodies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = tmp_path / "notes"
-    cache = tmp_path / "state" / "wi-entry-index.json"
+    cache = tmp_path / "state" / entry_index.CACHE_NAME
     for index in range(3):
         _age(_write_entry(notes, "inbox", f"entry-{index}.md", f"本文{index} 検索語{index}"))
     wi_operations.Operations(notes, index_cache_path=cache).warm_index()
@@ -548,6 +551,51 @@ def test_preloaded_texts_let_first_search_after_restart_skip_reading_bodies(
     found, _warnings = restarted.entries_with_warnings({"q": "検索語1"})
     assert [item["filename"] for item in found] == ["entry-1.md"]
     assert not read
+
+
+@pytest.mark.skipif(os.name == "nt", reason="権限はPOSIXの形で確かめる")
+def test_saved_index_is_private_restores_texts_and_keeps_texts_of_the_scan(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes, cache = tmp_path / "notes", tmp_path / "state" / entry_index.CACHE_NAME
+    paths = [_write_entry(notes, "inbox", f"{index}.md", f"本文{index}") for index in range(3)]
+    _report_scans_at(monkeypatch, time.time_ns() + 10_000_000_000)
+    entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+    assert cache.stat().st_mode & 0o777 == 0o600
+    rows, _ = entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+    for damage in ("DELETE FROM texts", "UPDATE texts SET content = 'text'"):
+        with contextlib.closing(sqlite3.connect(cache)) as connection, connection:
+            assert connection.execute(damage).rowcount == len(paths)
+        rows, _ = entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+        assert [row.text for row in rows] == [path.read_text(encoding="utf-8") for path in paths]
+    rows, _ = entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+    before = [(row.state, row.text) for row in rows]
+    rows, _ = entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+    _write_entry(notes, "adopted", "0.md", "後の本文")
+    paths[1].unlink()
+    entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+    assert [(row.state, row.text) for row in rows] == before
+
+
+def test_partly_damaged_index_is_rebuilt_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, cache = tmp_path / "notes", tmp_path / "state" / entry_index.CACHE_NAME
+    paths = [_write_entry(notes, "inbox", f"{index:02}.md", f"本文{index}") for index in range(60)]
+    _report_scans_at(monkeypatch, time.time_ns() + 10_000_000_000)
+
+    def scan() -> list[str]:
+        return [row.text for row in entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))[0]]
+
+    expected = scan()
+    assert expected == [path.read_text(encoding="utf-8") for path in paths]
+    intact = cache.read_bytes()
+    contents = random.Random(0)
+    for offset in range(4096, len(intact), 512):
+        cache.write_bytes(intact[:offset] + contents.randbytes(512) + intact[offset + 512 :])
+        assert scan() == expected
+        rebuilt = cache.read_bytes()
+        assert scan() == expected
+        assert cache.read_bytes() == rebuilt
+        assert len(entry_store.EntryStore(cache).load(with_texts=True)[1]) == len(paths)
 
 
 @pytest.mark.windows

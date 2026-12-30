@@ -380,8 +380,108 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
     }
 
 
+def serve_progress(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    import base64  # noqa: PLC0415
+    import random  # noqa: PLC0415
+
+    notes, _ = _place_serve_records(workdir, size)
+    os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
+    for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME"):
+        os.environ.pop(name, None)
+    stamp = time.time() - 3600
+    paths = sorted(notes.glob("*/*/*.md"))
+    records = sorted((workdir / "home" / ".claude" / "projects").glob("*/*.jsonl"))
+    contents = random.Random(0)  # noqa: S311
+
+    def content() -> str:
+        return base64.b64encode(contents.randbytes(16384)).decode()
+
+    def answer(record: pathlib.Path) -> str:
+        text = [{"type": "text", "text": content()}]
+        row = {"type": "assistant", "sessionId": record.stem, "message": {"role": "assistant", "content": text}}
+        return record.read_text(encoding="utf-8") + json.dumps(row) + "\n"
+
+    for path in paths:
+        _write(path, path.read_text(encoding="utf-8") + content(), mtime=stamp)
+    for record in records:
+        _write(record, answer(record), mtime=stamp)
+
+    from agent_toolkit._atk import serve_config as config  # noqa: PLC0415
+    from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
+    from agent_toolkit._atk.serve import session_costs, session_watch, sessions_local, state  # noqa: PLC0415
+    from agent_toolkit._atk.wi import entry_index  # noqa: PLC0415
+    from agent_toolkit._common import file_times, state_paths  # noqa: PLC0415
+
+    # 置いた直後のファイルの本文も、時間がたったファイルと同じように保存させる。 pyfltr: allow-comment(判断の理由)
+    vars(file_times)["settled"] = lambda *_args, **_kwargs: True
+    vars(entry_index)["_RESCAN_SECONDS"] = 0.2
+    vars(entry_index)["_SAVE_INTERVAL_SEC"] = 0.0
+    session_watch.RecordSummaryIndex._SAVE_INTERVAL_SEC = 0.0
+    vars(sessions_local)["LOCAL_LIST_REUSE_SEC"] = 0.2
+    vars(session_costs)["_FLUSH_INTERVAL_SEC"] = 0.2
+    conversations = [state_paths.state_dir() / "serve" / name for name in ("session-summaries.json", "session-costs.json")]
+    timing = workdir / "timing.jsonl"
+    saves: list[bool] = []
+    original = entry_index.EntryIndex._save_if_due
+
+    def save(index: entry_index.EntryIndex) -> None:
+        original(index)
+        saves.append(True)
+
+    setattr(entry_index.EntryIndex, "_save_if_due", save)  # noqa: B010
+
+    async def scenario() -> float:
+        current = state.ServeState(notes)
+        app = serve_app.create_app(notes, config.ServeConfig("127.0.0.1", 28766), current, timing_log_path=timing)
+        async with current:
+            await app.startup()
+            try:
+                client = app.test_client()
+
+                async def found(word: str) -> bool:
+                    answer = await (await client.get(f"/api/entries?status=inbox&q={word}")).get_json()
+                    return len(answer["entries"]) == 1
+
+                async def conversations_saved() -> None:
+                    expected = [(json.dumps(str(record)), str(record.stat().st_size)) for record in records]
+                    while True:
+                        await client.get("/api/sessions/list")
+                        saved = [path.read_text(encoding="utf-8") if path.exists() else "" for path in conversations]
+                        if all(name in text and size in text for text in saved for name, size in expected):
+                            return
+                        await asyncio.sleep(0.1)
+
+                async with asyncio.timeout(90):
+                    await conversations_saved()
+                    while not timing.exists() or "index-text-preload" not in timing.read_text(encoding="utf-8"):
+                        await asyncio.sleep(0.02)
+                    before = _io()["write_bytes"]
+                    _write(paths[0], paths[0].read_text(encoding="utf-8") + "\nchanged-word\n", mtime=stamp + 1)
+                    while not await found("changed-word"):
+                        await asyncio.sleep(0.02)
+                    _write(records[0], answer(records[0]), mtime=stamp + 1)
+                    await conversations_saved()
+                    done = len(saves)
+                    while len(saves) < done + 2:
+                        await asyncio.sleep(0.1)
+                        await found("changed-word")
+                return _io()["write_bytes"] - before
+            finally:
+                current.request_shutdown()
+                await app.shutdown()
+
+    written = asyncio.run(scenario())
+    saved = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), use_saved_text=True, save=False)
+    kept = [saved.unchanged_metadata(path, {}) for path in paths]
+    return {
+        "counts": {"write_bytes": written},
+        "checks": {"全てのWIを索引へ保存した": None not in kept},
+    }
+
+
 SCENARIOS = {
     "serve_idle": serve_idle,
+    "serve_progress": serve_progress,
     "session_end": session_end,
     "lifetime": lifetime,
     "managed_temp_startup": managed_temp_startup,
@@ -389,7 +489,7 @@ SCENARIOS = {
 
 # 数える仕事の内容を変えた時だけ上げる。番号が違うバージョンとは比べない。関数の移動や改名では上げない（上げると比較が抜ける）。
 # pyfltr: allow-comment(判断の理由)
-CONTENT_NUMBERS = {"serve_idle": 2, "session_end": 1, "lifetime": 1, "managed_temp_startup": 1}
+CONTENT_NUMBERS = {"serve_idle": 2, "serve_progress": 1, "session_end": 1, "lifetime": 1, "managed_temp_startup": 1}
 
 
 def prepare_fake_environment(runtime: pathlib.Path, python: pathlib.Path) -> None:
