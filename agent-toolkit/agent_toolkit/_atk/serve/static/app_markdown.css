@@ -161,6 +161,14 @@
   .table-scroll[data-crowded] tr:has(> :nth-child(3)) > [data-text="long"] { --cell-text: 10em; }
 }
 
+/* 希望の幅は、最小の幅や折り返しの禁止と違い、収まらない時に表を広げず横スクロールを増やさない。 pyfltr: allow-comment(判断の理由) */
+@media (width > 48rem) {
+  .table-scroll [data-fit] { box-sizing: border-box; inline-size: calc(var(--fit) + 0.5em + var(--space-4)); }
+  .table-scroll [data-fit="2"] { --fit: 2em; }
+  .table-scroll [data-fit="4"] { --fit: 4em; }
+  .table-scroll [data-fit="6"] { --fit: 6em; }
+}
+
 .markdown-body hr {
   margin: var(--space-3) 0;
   border: 0;

@@ -756,6 +756,12 @@ _FITTING_TABLE = """\
 | --- | --- | --- | --- |
 | 正本 | 259 | 6 | 1 |
 """
+_REVIEW_TABLE = f"""\
+| 確かめたこと | 判定 | 観測した根拠と残る範囲 | 扱い |
+| --- | --- | --- | --- |
+| {"保存した直後に画面を読み直しても、入力した内容が残る。" * 3} | 合格 | {"記録したコマンドの出力と画面の表示を照らし合わせた。" * 8} | 対応状況 |
+| {"通信の切断の後に再接続する。" * 3} | 合格 | {"切断と再接続の後の表示を確かめた。" * 8} | 修正済み |
+"""
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -763,7 +769,7 @@ _FITTING_TABLE = """\
 async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
     screen_harness: _ScreenHarness, place: str
 ) -> None:
-    text = f"{_FITTING_TABLE}\n段落\n\n{_WIDE_TABLE}"
+    text = f"{_FITTING_TABLE}\n段落\n\n{_REVIEW_TABLE}\n段落\n\n{_WIDE_TABLE}"
     page = screen_harness.page
     if place == "review":
         screen_harness.plan_path.write_text(f"# 記録\n\n{text}", encoding="utf-8")
@@ -799,6 +805,20 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
                 assert await measure(fitting, "element => element.scrollWidth <= element.clientWidth")
     async with _at_viewport(page, 1280, 800):
         assert await measure(wide, "element => element.scrollWidth <= element.clientWidth")
+        review = body.locator(".table-scroll").nth(1)
+        assert await measure(review, "element => element.scrollWidth <= element.clientWidth")
+        for word, count in (("合格", 2), ("対応状況", 1), ("修正済み", 1)):
+            cells = review.get_by_role("cell", name=word, exact=True)
+            await playwright.async_api.expect(cells).to_have_count(count)
+            lines = await measure_all(
+                cells,
+                """cells => cells.map(cell => {
+                    const range = document.createRange();
+                    range.selectNodeContents(cell);
+                    return new Set([...range.getClientRects()].map(rect => rect.top)).size;
+                })""",
+            )
+            assert lines == [1] * count, (word, lines)
 
 
 @pytest.mark.asyncio(loop_scope="session")
