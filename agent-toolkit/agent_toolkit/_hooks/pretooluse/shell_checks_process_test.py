@@ -443,12 +443,11 @@ class TestBashWaitsOnNewestOutput:
             "O=$(ls -tr /tmp/c/tasks/*.output | tail -1); until grep -q done $O; do sleep 5; done",
         ],
     )
-    def test_is_stopped_once_before_the_wait_starts(self, command: str) -> None:
+    def test_is_stopped_before_the_wait_starts(self, command: str) -> None:
         payload = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "newest"}
-        reason = _denial_reason(_run(payload))
-        assert "このコマンド自身の出力が選ばれ" in reason and "起動の結果に出たパス" in reason
-        assert "deny" not in _run(payload).stdout
-        assert "このコマンド自身の出力が選ばれ" in _denial_reason(_run({**payload, "agent_id": "child"}))
+        for tool_use_id in ("first", "beside-the-first"):
+            reason = _denial_reason(_run({**payload, "tool_use_id": tool_use_id}))
+            assert "このコマンド自身の出力が選ばれ" in reason and "起動の結果に出たパス" in reason
 
     @pytest.mark.parametrize(
         "command",

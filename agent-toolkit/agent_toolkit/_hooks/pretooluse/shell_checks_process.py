@@ -154,17 +154,11 @@ def _check_bash_ignored_errexit(command: str, session_id: str, actor: str) -> st
     except ValueError:
         return None
 
-    if not _first_time(session_id, _ERREXIT_STATE, actor):
-        return None
-    return _block_notice(ERREXIT_IGNORED, check=Check.MISTAKE)
-
-
-def _first_time(session_id: str, key: str, actor: str) -> bool:
     def claim(state: dict) -> dict | None:
-        actors = state.get(key, [])
-        return None if actor in actors else {**state, key: [*actors, actor]}
+        actors = state.get(_ERREXIT_STATE, [])
+        return None if actor in actors else {**state, _ERREXIT_STATE: [*actors, actor]}
 
-    return update_state(session_id, claim)
+    return _block_notice(ERREXIT_IGNORED, check=Check.MISTAKE) if update_state(session_id, claim) else None
 
 
 _PGREP_VALUE_OPTIONS = frozenset(
@@ -247,12 +241,10 @@ _BACKGROUND_OUTPUTS_RE = re.compile(r"(?:^|/)tasks/[^/]*\.output$")
 _ONE_LINE = frozenset({("-1",), ("-n1",), ("-n", "1"), ("--lines=1",)})
 
 
-_NEWEST_OUTPUT_STATE = "newest_output_guided_actors"
-
-
-def _check_bash_waits_on_newest_output(command: str, session_id: str, actor: str) -> str | None:
+def _check_bash_waits_on_newest_output(command: str) -> str | None:
     """Claude Codeは、実行中のコマンド自身の出力も同じ`tasks`に作る。
-    `PreToolUse`の警告は待機が終わった後に届くため、会話で1回だけ止めて、実行の前に知らせる。 pyfltr: allow-comment(外部制約)
+    `PreToolUse`の警告は待機が終わった後に届く。1回だけ止める形では、同じ応答に並べた2本目が、案内を読む前に動く。
+    pyfltr: allow-comment(外部制約)
     """
     if ".output" not in command or "sleep" not in command:
         return None
@@ -265,11 +257,9 @@ def _check_bash_waits_on_newest_output(command: str, session_id: str, actor: str
         scopes = [scope for found in item.token_substitutions for scope in found]
         if not newest.isdisjoint(item.references) or _selects_newest_output(captured_in(scopes, items)):
             watched.update(item.loops)
-    if not any(_name(item) == "sleep" and not watched.isdisjoint(item.loops) for item in items):
-        return None
-    if not _first_time(session_id, _NEWEST_OUTPUT_STATE, actor):
-        return None
-    return _block_notice(NEWEST_OUTPUT_IS_OWN, check=Check.MISTAKE)
+    if any(_name(item) == "sleep" and not watched.isdisjoint(item.loops) for item in items):
+        return _block_notice(NEWEST_OUTPUT_IS_OWN, check=Check.MISTAKE)
+    return None
 
 
 def _selects_newest_output(items: Sequence[BashInvocation]) -> bool:
