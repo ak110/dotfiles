@@ -14,7 +14,7 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import entries, entry_index, entry_store, filters
+from agent_toolkit._atk.wi import entries, entry_index, filters
 
 
 def _write_entry(root: pathlib.Path, state: str, filename: str, body: str) -> pathlib.Path:
@@ -553,7 +553,7 @@ def test_preloaded_texts_let_first_search_after_restart_skip_reading_bodies(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="権限はPOSIXの形で確かめる")
-def test_saved_index_is_private_restores_texts_and_waits_once_for_a_stopped_writer(
+def test_saved_index_is_private_restores_texts_and_keeps_texts_of_the_scan(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     notes, cache = tmp_path / "notes", tmp_path / "state" / entry_index.CACHE_NAME
@@ -568,14 +568,12 @@ def test_saved_index_is_private_restores_texts_and_waits_once_for_a_stopped_writ
         rows, _ = entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
         assert [row.text for row in rows] == [path.read_text(encoding="utf-8") for path in paths]
     rows, _ = entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
-    wait = 0.5
-    monkeypatch.setattr(entry_store, "_LOCK_WAIT_SECONDS", wait)
-    with contextlib.closing(sqlite3.connect(cache)) as writer:
-        writer.execute("BEGIN EXCLUSIVE")
-        started = time.monotonic()
-        assert [row.text for row in rows] == [path.read_text(encoding="utf-8") for path in paths]
-        elapsed = time.monotonic() - started
-    assert wait <= elapsed < wait * len(paths)
+    before = [(row.state, row.text) for row in rows]
+    rows, _ = entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+    _write_entry(notes, "adopted", "0.md", "後の本文")
+    paths[1].unlink()
+    entry_index.EntryIndex(notes, cache_path=cache, use_saved_text=True).scan(("inbox",))
+    assert [(row.state, row.text) for row in rows] == before
 
 
 @pytest.mark.windows

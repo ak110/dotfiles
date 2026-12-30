@@ -1,6 +1,6 @@
+import contextlib
 import dataclasses
 import datetime
-import functools
 import hashlib
 import json
 import os
@@ -33,9 +33,9 @@ def default_cache_path() -> pathlib.Path:
 class _ParsedFile:
     __slots__ = (
         "_body_offset",
+        "_compressed",
         "_lock",
         "_path",
-        "_saved_text",
         "_stamp",
         "_text",
         "_text_folded",
@@ -55,7 +55,7 @@ class _ParsedFile:
         kind: str | None,
         frontmatter_broken: bool,
         text: str | None = None,
-        saved_text: typing.Callable[[], str | None] | None = None,
+        compressed: bytes | None = None,
     ) -> None:
         self._path = path
         self._stamp = stamp
@@ -63,7 +63,7 @@ class _ParsedFile:
         self._body_offset = body_offset
         self.kind = kind
         self.frontmatter_broken = frontmatter_broken
-        self._saved_text = saved_text
+        self._compressed = compressed
         self._text = text
         self._text_folded: str | None = None
         self._lock = threading.Lock()
@@ -92,8 +92,9 @@ class _ParsedFile:
         return self._body_offset
 
     def _read(self) -> str:
-        if self._saved_text is not None and (saved := self._saved_text()) is not None:
-            return saved
+        if self._compressed is not None:
+            with contextlib.suppress(zlib.error, UnicodeDecodeError):
+                return zlib.decompress(self._compressed).decode()
         try:
             text = pathlib.Path(self._path).read_text(encoding="utf-8")
             current = os.stat(self._path)
@@ -227,7 +228,7 @@ class EntryIndex:
         self._use_saved_text = use_saved_text
         self._private_notes = private_notes
         self._store = entry_store.EntryStore(cache_path) if cache_path is not None else None
-        self._saved = self._store.load() if self._store is not None else {}
+        self._saved, self._saved_texts = self._store.load(with_texts=use_saved_text) if self._store is not None else ({}, {})
         self._unsaved: dict[str, tuple[entry_store.SavedEntry, bytes | None]] = {}
         self._removed: set[str] = set()
         self._saved_at: float | None = None
@@ -512,9 +513,7 @@ class EntryIndex:
                     kind=saved.kind,
                     frontmatter_broken=saved.frontmatter_broken,
                     text=text,
-                    saved_text=functools.partial(self._store.text, real_path, saved.digest)
-                    if self._store is not None and self._use_saved_text
-                    else None,
+                    compressed=self._saved_texts.get(real_path),
                 ),
                 trusted=True,
                 updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),

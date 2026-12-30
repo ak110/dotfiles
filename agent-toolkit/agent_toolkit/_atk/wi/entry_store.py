@@ -6,10 +6,7 @@ import json
 import os
 import pathlib
 import sqlite3
-import threading
 import typing
-import weakref
-import zlib
 
 from agent_toolkit._common import sqlite_sync
 from agent_toolkit._common.atomic_file import atomic_write
@@ -51,45 +48,30 @@ class EntryStore:
 
     def __init__(self, path: pathlib.Path) -> None:
         self._path = path
-        self._reader: sqlite3.Connection | None = None
-        self._reader_lock = threading.Lock()
-        self._unreadable = False
 
-    def load(self) -> dict[str, SavedEntry]:
+    def load(self, *, with_texts: bool = False) -> tuple[dict[str, SavedEntry], dict[str, bytes]]:
+        """圧縮した本文も、使う側では同じ読み取りで取る。後から読むと、間の更新で、古い状態と新しい本文を組にする。
+        pyfltr: allow-comment(判断の理由)
+        """
+        content = "content" if with_texts else "NULL"
         try:
             with contextlib.closing(self._connect(create=False)) as connection:
                 rows = connection.execute(
-                    "SELECT path, record, checksum, path IN (SELECT path FROM texts) FROM entries"
+                    f"SELECT path, record, checksum, digest, {content} FROM entries LEFT JOIN texts USING(path)"  # noqa: S608
                 ).fetchall()
         except OSError, sqlite3.Error:
-            return {}
+            return {}, {}
         entries = {}
-        for path, record, checksum, has_text in rows:
+        texts = {}
+        for path, record, checksum, digest, text in rows:
             # 一部が壊れたDBは、エラーを出さずに、列の型と違う値を返すことがある。 pyfltr: allow-comment(外部制約)
             if isinstance(path, str) and isinstance(record, str) and _checksum(path, record) == checksum:
                 entry = SavedEntry(*json.loads(record))
-                entries[path] = entry._replace(has_text=entry.has_text and bool(has_text))
-        return entries
-
-    def text(self, path: str, digest: str) -> str | None:
-        try:
-            with self._reader_lock:
-                if self._unreadable:
-                    return None
-                if self._reader is None:
-                    self._reader = self._connect(create=False)
-                    weakref.finalize(self, self._reader.close)
-                rows = self._reader.execute(
-                    "SELECT content FROM texts WHERE path = ? AND digest = ?", (path, digest)
-                ).fetchall()
-            return zlib.decompress(rows[0][0]).decode() if rows and isinstance(rows[0][0], bytes) else None
-        except zlib.error, UnicodeDecodeError:
-            return None
-        except OSError, sqlite3.Error:
-            # 書く側が止まっていると、本文1件ごとに上限まで待つため、1度失敗したら後はWIのファイルから読む。
-            # pyfltr: allow-comment(判断の理由)
-            self._unreadable = True
-            return None
+                has_text = entry.has_text and digest == entry.digest and (not with_texts or isinstance(text, bytes))
+                entries[path] = entry._replace(has_text=has_text)
+                if has_text and with_texts:
+                    texts[path] = text
+        return entries, texts
 
     def save(self, changed: typing.Mapping[str, tuple[SavedEntry, bytes | None]], removed: typing.Iterable[str]) -> bool:
         records = []
@@ -132,7 +114,7 @@ class EntryStore:
     def _connect(self, *, create: bool) -> sqlite3.Connection:
         if not create and not self._path.exists():
             raise FileNotFoundError(self._path)
-        connection = sqlite3.connect(self._path, timeout=_LOCK_WAIT_SECONDS, check_same_thread=False)
+        connection = sqlite3.connect(self._path, timeout=_LOCK_WAIT_SECONDS)
         try:
             sqlite_sync.configure_rebuildable(connection)
         except BaseException:

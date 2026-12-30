@@ -156,7 +156,7 @@ def test_wi_commands_keep_uncached_output(
         expected = invoke()
 
     assert invoke() == expected
-    assert entry_store.EntryStore(cache).load()
+    assert entry_store.EntryStore(cache).load()[0]
     if cache_state == "external-edit" and command == "grep":
         assert "20260101-000000-001.md" not in expected
 
