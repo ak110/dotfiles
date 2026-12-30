@@ -1,13 +1,14 @@
 import dataclasses
 import datetime
 import pathlib
+import time
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import place
-from agent_toolkit._atk.loop import replied_wis, supervisor_lines
-from agent_toolkit._atk.loop.selection_test import Run, _change, _name
+from agent_toolkit._atk.loop import replied_wis, snapshot, supervisor_lines
+from agent_toolkit._atk.loop.selection_test import Run, _change, _name, _next, _wis
 from agent_toolkit._atk.loop.selection_test import _notes as _notes
 from agent_toolkit._atk.loop.selection_test import _run as _run
 from agent_toolkit._atk.wi import frontmatter, lease, sync, uwi, uwi_reply, uwi_thread
@@ -17,6 +18,7 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import session_registry, user_utterance, work_holder
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import question_json
+from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit.atk_test import _write_awi_file
 
 _LOCAL = sync.Storage(local_only=True)
@@ -274,7 +276,7 @@ def test_a_wi_already_answered_on_another_host_is_not_offered_again(notes: pathl
 
     table = run("candidates")
     assert f"対象: {waiting}\n" in table
-    assert answered in table.partition("## 割り当ての列")[2]
+    assert (answered in table.partition("## 割り当ての列")[2]) == closed
 
     _change(notes, answered, "本文", "まだ直っていない")
     git_repository.commit_all(notes, "書き換え")
@@ -294,3 +296,40 @@ def test_a_wi_already_answered_on_another_host_is_not_offered_again(notes: pathl
         _change(notes, answered, "まだ直っていない", "もう一つ質問")
         git_repository.commit_all(notes, "次の発話")
         assert not replied_wis.find(notes, [wi])
+
+
+@pytest.mark.parametrize("ending", ["adopted", "inbox"])
+def test_a_wi_is_not_assigned_while_a_delegate_is_replying_to_it(notes: pathlib.Path, run: Run, ending: str) -> None:
+    asked, behind, untouched, merging = map(_name, range(2, 6))
+    for name in (asked, behind, untouched, merging):
+        _write_awi_file(notes, name, body="# なぜ止まっている？\n\n本文")
+    _change(notes, asked, "type: awi\n", "type: awi\npriority: high\n")
+    _change(notes, behind, "type: awi\n", f"type: awi\ndepends_on: [{asked}]\n")
+    _change(notes, merging, "type: awi\n", "type: awi\nmerge_branch: feat/done\n")
+
+    def assert_offered() -> None:
+        table = run("candidates")
+        assert _wis(_next(table)) == [asked, behind, untouched]
+        assert "一括着手可1件" in table and "先行の処理待ち:" not in table
+        queue = snapshot.scan_queue(notes, time.time(), snapshot.scan_entries(notes))
+        assert queue is not None and queue["unassigned"] is not None
+        assert queue["unassigned"]["通常"]["count"] == 2 and asked in queue["high"] and asked in queue["neglect_candidates"]
+
+    assert_offered()
+
+    owner = HELD_LEASE.rstrip("\n")
+    report = uwi_thread.new_report_thread(f"調べます。\n\n発話の元: WI {asked}\n発話の元: WI {merging}")
+    metadata = f"state: processing\n{owner}\ntype: uwi\ntarget_repo: github.com/example/foo\nquestion_type: report"
+    entry_path(notes, _UWI).write_text(f"---\n{metadata}\n---\n\n{report.render()}", "utf-8")
+    table = run("candidates")
+    assert f"他のセッションが処理中: {_UWI}\n" in table
+    assert _wis(_next(table)) == [untouched]
+    assert "未割当2件、先行の処理待ち2件、" in table and f"先行の処理待ち: 2件（先行: {_UWI}）" in table
+    assert merging in table.partition("## すぐ処置するもの")[2], "取り込みを待つだけの変更は止めない"
+    queue = snapshot.scan_queue(notes, time.time(), snapshot.scan_entries(notes))
+    assert queue is not None and queue["unassigned"] is not None
+    assert queue["unassigned"]["通常"] == {"count": 1, "oldest": untouched}
+    assert asked not in queue["high"] and asked not in queue["neglect_candidates"]
+
+    _change(notes, _UWI, f"state: processing\n{owner}\n", f"state: {ending}\n")
+    assert_offered()

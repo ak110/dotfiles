@@ -19,6 +19,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote as _git_remote
 
 _ANSWER_HEADING = "\n## 回答\n"
+REPLY_ORIGIN = "発話の元: WI "
 
 
 class ActiveUwi(typing.NamedTuple):
