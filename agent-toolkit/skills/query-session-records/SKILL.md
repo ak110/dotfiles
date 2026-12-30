@@ -42,7 +42,31 @@ UWIの`submitter_session`は回答の通知先で、委譲時は依頼元をた�
 atk run-script session-review-evidence -- --scan-all --user-events --user-match-fixed '<語句>'
 ```
 
-セッションIDか`agents_server`登録簿から記録を特定し、`atk run-script session-review-evidence`か`atk agents logs`で調べる。
+会話IDか担当のIDが分からない時は、次のように探す。
+
+- 今の会話と同じルートの担当は`atk agents list`で見る。
+  `--include-terminated`を付けると、未回収の結果がない終了済みの担当も会話ごとに直近10件まで加わる。
+- ルートをまたいで過去の担当を探す時は、`atk info`が示す状態ディレクトリの`agents-runner/state.db`を読み取り専用で開く。
+  次のSQLで担当の作成期間を絞り、役割文書名かラベルから候補を選ぶ。
+  `:開始`と`:終了`には時差付きの日時（例: `2026-12-19T09:00:00+09:00`）を渡す。
+
+```sql
+SELECT a.id, a.owner_root, a.state, a.created_at,
+       json_extract(a.row, '$.task_role'), json_extract(a.row, '$.label'), c.conv_id
+FROM agents AS a LEFT JOIN conversations AS c ON c.agent_id = a.id
+WHERE julianday(a.created_at) >= julianday(:開始)
+  AND julianday(a.created_at) < julianday(:終了);
+```
+
+候補の依頼を`atk agents show <担当のID>`で確かめる。
+担当の登録と会話の記録のどちらかが欠けた時は、調べたホスト・期間と、特定できた担当・本文まで読めた会話を分けて示す。
+
+IDが分かれば、`atk agents logs <ID>`で記録を直接読む。
+担当のID（`a2-`で始まる）は交代前の会話も含み、会話IDはその会話だけを指す。
+`--since <時刻>`と`--until <時刻>`で範囲を絞る。
+応答だけを読むなら`--responses`、操作と結果も読むなら`--verbose`を足す。
+
+Claude Code・Codexの会話IDから本文を検索・集計する時は`atk run-script session-review-evidence`を使う。
 よく使う照会は次の5つで、Codexの記録は`--claude-session-id`を`--codex-thread-id`に替える。
 
 ```sh
@@ -65,9 +89,6 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 ```
 
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
-担当のID（`a2-`で始まる）は`atk agents logs`に渡す。
-交代の前の会話も含むため、`--since <時刻>`と`--until <時刻>`で範囲を絞る。
-応答だけを読むなら`--responses`、操作と結果も読むなら`--verbose`を足す。
 
 巨大なJSONLは件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
 
