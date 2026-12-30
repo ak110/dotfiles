@@ -195,7 +195,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -247,7 +247,7 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_dialog_choice_validation_precedes_only_single_entry(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -323,7 +323,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -429,7 +429,7 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(browser_harn
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.set_viewport_size({"width": 390, "height": 650})
@@ -461,7 +461,7 @@ async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     expect = playwright.async_api.expect
@@ -489,7 +489,7 @@ async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
@@ -515,7 +515,7 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
 @routed_responses
 @pytest.mark.parametrize("interruption", ["shutdown", "connection"])
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_interrupted_by_shutdown_does_not_claim_failure(
     browser_harness: _BrowserHarness, interruption: str
 ) -> None:

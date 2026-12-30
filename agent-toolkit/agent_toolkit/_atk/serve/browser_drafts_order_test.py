@@ -101,7 +101,7 @@ async def test_offer_is_withdrawn_when_the_reopened_answer_turns_out_to_be_saved
 
 @pytest.mark.cpu_limit(4.0, reason="添付の保存を止めた間に書きかけを置き換え、実ブラウザーで読み直して確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_attachment_of_the_replacing_draft_outlives_the_removal_of_the_old_one(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")

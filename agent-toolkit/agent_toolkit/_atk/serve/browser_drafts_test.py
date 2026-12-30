@@ -71,7 +71,7 @@ def _thread(path: pathlib.Path, *posts: uwi_thread.Post) -> None:
 
 @pytest.mark.cpu_limit(2.0, reason="新規追加の書きかけと添付を、再読み込みと登録の前後で実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_creation_comes_back_after_reload_until_it_is_added(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     prompts = _prompts(page)
@@ -505,7 +505,7 @@ async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _Browser
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_attachment_kept_after_adding_does_not_revive_the_draft(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")

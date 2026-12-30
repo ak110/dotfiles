@@ -410,7 +410,7 @@ async def _remote_sessions_harness_fixture(
 
 
 @pytest.fixture
-def registered_create_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+def wi_creation_repositories(monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
     from agent_toolkit._atk import config_settings
@@ -427,7 +427,7 @@ def registered_create_targets(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def _no_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+def skip_initial_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent_toolkit._atk.serve import process_loop_remote
 
     collect = process_loop_remote._collect

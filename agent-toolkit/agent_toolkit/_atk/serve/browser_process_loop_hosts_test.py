@@ -31,7 +31,7 @@ from agent_toolkit._testing.serve_browser_support import (
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
-pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("_no_repository_counts")]
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("skip_initial_repository_counts")]
 
 
 def _places(*hosts: str | None) -> tuple[RunningPlace, ...]:
