@@ -702,3 +702,53 @@ async def test_selected_installation_path_remains_required(tmp_path: Path, inven
     with pytest.raises(ValidationError):
         async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()):
             pytest.fail("不正な利用対象が受理された")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_resumed_skill_can_read_its_previous_base(tmp_path: Path, inventory: SimpleNamespace) -> None:
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    inventory.items = [_installed(root)]
+    options = _options(tmp_path, root)
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        base = Path(options["plugins"][0]["path"]) / "skills"
+        reloader.record_skill()
+        generation = reloader.resource_root
+    (root / "skills/content.md").write_text("次の版", encoding="utf-8")
+    async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()):
+        assert (base / "content.md").read_text(encoding="utf-8") == "初期内容"
+        assert (base.parent / ".claude-plugin/plugin.json").is_file()
+        assert generation is not None and not generation.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+@pytest.mark.parametrize("invoked", ["neither", "first", "both"])
+@pytest.mark.parametrize("share_fails", [False, True])
+async def test_bases_sent_before_and_after_reload_survive_close(
+    tmp_path: Path, inventory: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, invoked: str, *, share_fails: bool
+) -> None:
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    (root / "skills/old.md").write_text("移動前", encoding="utf-8")
+    inventory.items = [_installed(root)]
+    options = _options(tmp_path, root)
+    if share_fails:
+        monkeypatch.setattr(plugin_root, "resolve_stable_plugin_root", Mock(side_effect=OSError("共有失敗")))
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        mirror = Path(options["plugins"][0]["path"])
+        first = reloader.plugin_path
+        if invoked != "neither":
+            reloader.record_skill()
+        (root / "skills/old.md").unlink()
+        (root / "skills/content.md").write_text("更新後", encoding="utf-8")
+        client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(return_value=_response(mirror))))
+        await reloader.reload(client)
+        second = reloader.plugin_path
+        if invoked == "both":
+            reloader.record_skill()
+    assert first and second
+    assert (first / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
+    assert (second / "skills/content.md").read_text(encoding="utf-8") == "更新後"
+    if invoked != "neither":
+        assert (mirror / "skills/old.md").read_text(encoding="utf-8") == "移動前"
+        assert (mirror / "skills/content.md").read_text(encoding="utf-8") == ("更新後" if invoked == "both" else "初期内容")

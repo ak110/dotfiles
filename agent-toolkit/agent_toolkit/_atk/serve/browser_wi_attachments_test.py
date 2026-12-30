@@ -76,6 +76,33 @@ def _write_target(root: pathlib.Path) -> pathlib.Path:
     return path
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_sync_warning_follows_text_attachment(browser_harness: _BrowserHarness) -> None:
+    _write_target(browser_harness.root)
+    page = browser_harness.page
+    await page.goto(f"{browser_harness.base_url}/?filename={_NAME}")
+    await _wait_connected(page)
+    link = page.locator("#detail-content").get_by_role("link", name="old.txt")
+    attachment = page.get_by_role("dialog", name="old.txt")
+    parent_status = page.locator("#detail-dialog > #update-status")
+    child_status = attachment.locator("#update-status")
+    await link.press("Enter")
+    await _expect(attachment.locator(".dialog-body")).to_have_text("old")
+    browser_harness.current_state.publish("sync-error")
+    await _expect(child_status).to_contain_text("WIを同期できません。")
+    await page.keyboard.press("Escape")
+    await _expect(link).to_be_focused()
+    await _expect(parent_status.get_by_role("button", name="再取得")).to_be_visible()
+    await link.press("Enter")
+    await _expect(child_status.get_by_role("button", name="再取得")).to_be_visible()
+    await attachment.get_by_role("button", name="閉じる").click()
+    await _expect(link).to_be_focused()
+    async with page.expect_response("**/api/sync") as sync:
+        await parent_status.get_by_role("button", name="再取得").click()
+    assert (await sync.value).ok
+    await _expect(parent_status).to_be_hidden()
+
+
 def _names(root: pathlib.Path, filename: str = _NAME) -> list[str]:
     return [path.name for path in attachments.paths(root, filename)]
 
@@ -159,7 +186,7 @@ async def test_creation_accepts_paste_drop_and_picker_and_shows_the_image(browse
     assert len(_names(harness.root, filename)) == 4
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await _expect(page.locator(f'#detail-content img[alt="{image}"]')).to_have_js_property("naturalWidth", 480)
-    await _expect(page.locator("#detail-content").get_by_role("link", name="v2-2.txt をダウンロード")).to_be_visible()
+    await _expect(page.locator("#detail-content").get_by_role("link", name="v2-2.txt", exact=True)).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -720,7 +747,11 @@ async def test_download_saves_the_attachment_and_keeps_the_detail(
     plans.mkdir()
     async with _serve(_browser_app(tmp_path, plans, encrypted_transport=encrypted), browser) as (context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/?filename={_NAME}")
-        link = page.locator("#detail-content").get_by_role("link", name="old.txt をダウンロード")
+        origin = page.locator("#detail-content").get_by_role("link", name="old.txt", exact=True)
+        await origin.press("Enter")
+        preview = page.get_by_role("dialog", name="old.txt")
+        await _expect(preview.get_by_text("old", exact=True)).to_be_visible()
+        link = preview.get_by_role("link", name="ダウンロード")
         await _expect(link).to_be_visible()
         assert await page.evaluate("navigator.serviceWorker.controller !== null") is encrypted
         loop = asyncio.get_running_loop()
@@ -731,7 +762,7 @@ async def test_download_saves_the_attachment_and_keeps_the_detail(
 
         context.on("page", lambda opened: opened.on("download", record))
         page.on("download", record)
-        await link.click()
+        await link.press("Enter")
         download = await saved
         assert download.suggested_filename == "old.txt"
         assert pathlib.Path(await download.path()).read_bytes() == b"old"

@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from typing import Any, TextIO
 
-from agent_toolkit._atk.wi import frontmatter, layout
+from agent_toolkit._atk.wi import add_reports, frontmatter, layout
 from agent_toolkit._common import (
     full_reads,
     session_record_paths,
@@ -19,7 +19,9 @@ from agent_toolkit._common.shell_file_reads import invocation_read_paths
 from agent_toolkit._common.shell_tokens import is_atk_command
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_REPORT_ADDED = re.compile(r"(?m)^成功: 1件を報告として保存した\r?\n +.*[/\\](20[0-9]{6}-[0-9]{6}-[0-9]{3}\.md)\r?$")
+_REPORT_ADDED = re.compile(
+    r"(?m)^成功: 1件を報告として保存した(?:（[^\n]*）)?\r?\n +.*[/\\](20[0-9]{6}-[0-9]{6}-[0-9]{3}\.md)\r?$"
+)
 _REPORT_EDITED = re.compile(r"(?m)^成功: 編集を反映した: (20[0-9]{6}-[0-9]{6}-[0-9]{3}\.md)$")
 
 
@@ -254,8 +256,13 @@ def _evidence(
                 if (
                     standalone
                     and status == "success"
-                    and saved
-                    and _has_report_identity(attempt.notes, saved[1], attempt.run_id)
+                    and (
+                        (saved and _has_report_identity(attempt.notes, saved[1], attempt.run_id))
+                        or (
+                            output.startswith("成功: 1件を、1日1件の通知に載せる分として保存した")
+                            and add_reports.check_run_report_sync(attempt.notes, run_id=attempt.run_id) is None
+                        )
+                    )
                 ):
                     attempt.expected[rules.REPORT] = attempt.expected[rules.REPORT_PLAYBOOK] = True
                     remember(item, "success")

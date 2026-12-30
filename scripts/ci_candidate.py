@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
@@ -10,6 +11,8 @@ import subprocess
 import sys
 import time
 import typing
+import uuid
+from collections.abc import Generator
 
 import ci_scope
 import ci_skipped_tests
@@ -24,7 +27,7 @@ from agent_toolkit._atk import (
     wait_ci_failed_tests,
     wait_ci_records,
 )
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import atomic_file, file_lock, process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 _PREFIX = "ci-candidate/"
@@ -100,20 +103,25 @@ def _current_branch() -> str:
         return ""
 
 
-def _last_failure_path() -> pathlib.Path:
-    return state_dir() / "ci-candidate" / f"last-failure-{_worktree_key()}.json"
+def _prefix_dir(prefix: str) -> pathlib.Path:
+    key = hashlib.sha256(prefix.encode("utf-8")).hexdigest()[:16]
+    return state_dir() / "ci-candidate" / key
 
 
-def _clear_last_failure() -> None:
-    _last_failure_path().unlink(missing_ok=True)
+def _last_failure_path(prefix: str = _PREFIX) -> pathlib.Path:
+    return _prefix_dir(prefix) / f"last-failure-{_worktree_key()}.json"
 
 
 def _fetch_run_jobs(repository: str, run_id: int) -> dict[str, typing.Any]:
     return json.loads(_run("gh", "run", "view", str(run_id), "--repo", repository, "--json", "databaseId,url,jobs"))
 
 
-def _recorded_shown_job_ids(candidate: str, jobs: list[dict[str, typing.Any]]) -> list[int]:
-    logs_dir = state_dir() / "ci-candidate" / f"{candidate}.json.logs"
+def _baseline(prefix: str, candidate: str) -> pathlib.Path:
+    return _prefix_dir(prefix) / f"{candidate}.json"
+
+
+def _recorded_shown_job_ids(prefix: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> list[int]:
+    logs_dir = _baseline(prefix, candidate).with_suffix(".json.logs")
     shown: set[int] = set()
     if logs_dir.is_dir():
         for log_file in logs_dir.glob("job-*.log"):
@@ -128,10 +136,18 @@ def _recorded_shown_job_ids(candidate: str, jobs: list[dict[str, typing.Any]]) -
     return sorted(shown)
 
 
-def _write_last_failure(payload: dict[str, typing.Any]) -> None:
-    path = _last_failure_path()
+@contextlib.contextmanager
+def _failure_lock(path: pathlib.Path) -> Generator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    with path.with_suffix(".lock").open("a+b") as lock:
+        file_lock.acquire_until(lock, time.monotonic() + _COMMAND_TIMEOUT, target=str(path))
+        yield
+
+
+def _write_last_failure(payload: dict[str, typing.Any]) -> None:
+    path = _last_failure_path(payload["prefix"])
+    with _failure_lock(path):
+        atomic_file.atomic_write(path, json.dumps(payload, ensure_ascii=False))
 
 
 def _record_pending_run(prefix: str, candidate: str) -> None:
@@ -141,6 +157,7 @@ def _record_pending_run(prefix: str, candidate: str) -> None:
             "candidate": candidate,
             "prefix": prefix,
             "run_id": None,
+            "push_id": uuid.uuid4().hex,
             "url": "",
             "shown_job_ids": [],
         }
@@ -164,13 +181,13 @@ def _record_last_failure(repository: str, prefix: str, candidate: str) -> None:
             "prefix": prefix,
             "run_id": run_id,
             "url": run.get("url") or runs[0].get("url", ""),
-            "shown_job_ids": _recorded_shown_job_ids(candidate, jobs),
+            "shown_job_ids": _recorded_shown_job_ids(prefix, candidate, jobs),
         }
     )
 
 
-def _show_failed_jobs(repository: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> None:
-    logs_dir = state_dir() / "ci-candidate" / f"{candidate}.json.logs"
+def _show_failed_jobs(repository: str, prefix: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> None:
+    logs_dir = _baseline(prefix, candidate).with_suffix(".json.logs")
     with wait_ci_failed_tests.enabled(repository, lambda: logs_dir):
         details = wait_ci_failed_tests.describe_failures([(job, "job") for job in jobs], "github")
     for job in jobs:
@@ -181,11 +198,15 @@ def _show_failed_jobs(repository: str, candidate: str, jobs: list[dict[str, typi
 
 
 def _check_previous_failures(repository: str, candidate: str) -> int:
-    path = _last_failure_path()
-    if not path.is_file():
-        return 0
+    paths = (state_dir() / "ci-candidate").glob(f"*/{_last_failure_path().name}")
+    return max((_check_previous_run(repository, candidate, path) for path in paths), default=0)
+
+
+def _check_previous_run(repository: str, candidate: str, path: pathlib.Path) -> int:
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        with _failure_lock(path):
+            original = path.read_bytes()
+        record = json.loads(original)
         prev_candidate = record["candidate"]
     except OSError, ValueError, KeyError, TypeError:
         return 0
@@ -195,6 +216,7 @@ def _check_previous_failures(repository: str, candidate: str) -> int:
         return 0
     if prev_candidate == candidate:
         return 0
+    prev_prefix = str(record.get("prefix") or _PREFIX)
     raw_run_id = record.get("run_id")
     run_id: int | None = None
     if raw_run_id is not None:
@@ -203,7 +225,6 @@ def _check_previous_failures(repository: str, candidate: str) -> int:
         except ValueError, TypeError:
             return 0
     else:
-        prev_prefix = str(record.get("prefix") or _PREFIX)
         try:
             runs = _runs(repository, prev_prefix, prev_candidate)
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -241,9 +262,11 @@ def _check_previous_failures(repository: str, candidate: str) -> int:
         f"ci-candidate: 前の候補 {prev_candidate} のCI（{url}）で、前回の終了後に次のジョブが落ちていたため、新しいCIを始めなかった。",
         flush=True,
     )
-    _show_failed_jobs(repository, prev_candidate, unseen)
+    _show_failed_jobs(repository, prev_prefix, prev_candidate, unseen)
     record["shown_job_ids"] = sorted(shown | {job["databaseId"] for job in unseen})
-    _write_last_failure(record)
+    with _failure_lock(path):
+        if path.exists() and path.read_bytes() == original:
+            atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False))
     print(
         "次の操作: 上の失敗を確認・修正したうえで、もう一度同じ提出を実行する（確認済みのため次は新しいCIへ進む）。",
         flush=True,
@@ -376,10 +399,19 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, 
         return None
     latest = runs[0]
     number = latest["databaseId"]
-    marker = state_dir() / "ci-candidate" / f"{candidate}.rerun.json"
-    asked = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    marker = _baseline(prefix, candidate).with_suffix(".rerun.json")
+    try:
+        asked = json.loads(marker.read_text(encoding="utf-8"))
+    except FileNotFoundError, ValueError, RecursionError:
+        asked = None
     deadline = time.monotonic() + timeout
-    if asked is not None and asked["run"] == number:
+    if (
+        isinstance(asked, dict)
+        and type(asked.get("run")) is int
+        and asked["run"] == number
+        and type(asked.get("attempt")) is int
+        and 2 <= asked["attempt"] <= latest["attempt"] + 1
+    ):
         attempt = asked["attempt"]
     elif latest["attempt"] > 1 and latest["status"] != "completed":
         attempt = latest["attempt"]
@@ -398,8 +430,7 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, 
         except subprocess.CalledProcessError as error:
             print(f"ci-candidate: 落ちたジョブを動かし直せないため、CI全体を動かす: {(error.stderr or '').strip()}", flush=True)
             return None
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(json.dumps({"run": number, "attempt": attempt}), encoding="utf-8")
+        atomic_file.atomic_write(marker, json.dumps({"run": number, "attempt": attempt}))
         print(f"ci-candidate: 候補 {candidate} の落ちたジョブだけを動かし直した: {run['url']}", flush=True)
     if (run := _settled(repository, number, attempt, deadline)) is None:
         return _still_running(candidate, latest["url"])
@@ -410,7 +441,7 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, 
         return None
     failed = [job for job in run["jobs"] if job["conclusion"] in {"failure", "timed_out"}]
     print(f"ci-candidate: 候補 {candidate} は、動かし直しても次のジョブが落ちた: {run['url']}", flush=True)
-    _show_failed_jobs(repository, candidate, failed)
+    _show_failed_jobs(repository, prefix, candidate, failed)
     if record_failure:
         _write_last_failure(
             {
@@ -434,10 +465,16 @@ def _scope(prefix: str) -> str:
     return "CI（Windows・更新・導入と、変更に関係のないRust・画面の試験のジョブを省く）" if prefix == LANE_PREFIX else "CI全体"
 
 
+def _record_success(candidate: str, prefix: str) -> None:
+    verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
+    path = _last_failure_path(prefix)
+    with _failure_lock(path):
+        path.unlink(missing_ok=True)
+
+
 def _passed(candidate: str, url: str, prefix: str) -> int:
     print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功した: {url}")
-    verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
-    _clear_last_failure()
+    _record_success(candidate, prefix)
     return 0
 
 
@@ -621,13 +658,12 @@ def verify(
     shared = heads if share else ()
     branch = next((name for name in (own, *shared) if heads.get(name) == candidate), own)
     repository = _repository()
-    baseline = state_dir() / "ci-candidate" / f"{candidate}.json"
+    baseline = _baseline(prefix, candidate)
     target = ["--repo", repository, "--forge", "github", "--ref", f"refs/heads/{branch}", "--source-ref", "HEAD"]
     if heads.get(branch) != candidate:
         if (url := _succeeded(repository, prefix, candidate)) is not None:
             print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功済み: {url}")
-            verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
-            _clear_last_failure()
+            _record_success(candidate, prefix)
             return 0
         if check_previous_failures and (code := _check_previous_failures(repository, candidate)):
             return code
@@ -721,8 +757,7 @@ def verify(
         )
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} は{_scope(prefix)}に成功した。")
-        verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
-        _clear_last_failure()
+        _record_success(candidate, prefix)
     elif code == wait_ci.EXIT_NO_RUNS:
         print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、プッシュし直す。")
     else:

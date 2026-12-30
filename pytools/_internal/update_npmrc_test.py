@@ -42,7 +42,7 @@ class TestUpdateNpmrc:
 
     def test_legacy_pnpm_key_is_replaced_by_npm_key(self, tmp_path: Path):
         path = tmp_path / ".npmrc"
-        path.write_text("registry=https://example.com/\nminimum-release-age=1440\n", encoding="utf-8")
+        path.write_text("registry=https://example.com/\r\nminimum-release-age=1440\r\n", encoding="utf-8", newline="")
         assert run(path).changed is True
         assert path.read_text(encoding="utf-8") == "registry=https://example.com/\nmin-release-age=1\n"
 
@@ -135,3 +135,25 @@ def test_pnpm_error_includes_both_streams(monkeypatch: pytest.MonkeyPatch, opera
     monkeypatch.setattr(update_npmrc.common, "run_subprocess", fail)
     result = update_npmrc.configure_pnpm()
     assert result.failure and "stderr: failed / stdout: details" in result.failure
+
+
+@pytest.mark.parametrize("initial, concurrent", [(None, b""), (b"", None), (b"fund=true\r\n", b"fund=true\n")])
+def test_file_changed_after_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, initial: bytes | None, concurrent: bytes | None
+) -> None:
+    target = tmp_path / ".npmrc"
+    if initial is not None:
+        target.write_bytes(initial)
+    read = update_npmrc.common.read_settings_text
+
+    def read_then_edit(path: Path, *, newline: str | None = None) -> str | None:
+        source = read(path, newline=newline)
+        if concurrent is None:
+            path.unlink()
+        else:
+            path.write_bytes(concurrent)
+        return source
+
+    monkeypatch.setattr(update_npmrc.common, "read_settings_text", read_then_edit)
+    assert run(target).failure
+    assert (target.read_bytes() if target.exists() else None) == concurrent

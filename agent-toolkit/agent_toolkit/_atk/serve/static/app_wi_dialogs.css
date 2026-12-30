@@ -3,7 +3,7 @@
 @media (height <= 30rem) {
   /* 短い参照本文でも、元の依頼の高さだけ上へ送れる余白を残す。 pyfltr: allow-comment(判断の理由) */
   .wi-reference-dialog[data-stable-height] .detail-body > .entry-content { min-block-size: 50svh; }
-  .detail-dialog[data-stable-height]:not(:has(.ui-notice[data-pinned]:not([hidden]))) {
+  .detail-dialog:is([data-stable-height], .wi-reference-dialog):not(:has(.ui-notice[data-pinned]:not([hidden]))) {
     scroll-padding-block-start: 7rem;
     .ui-dialog-header {
       position: sticky;
@@ -11,6 +11,21 @@
       z-index: var(--layer-raised);
       background: var(--color-surface);
     }
+  }
+  .wi-reference-dialog {
+    &[open] {
+      display: grid;
+      grid-template-rows: [banner] auto [header] auto [body] minmax(max-content, 1fr) [footer] auto;
+    }
+    &:not(:has(> .update-status:not([hidden]))) {
+      scroll-padding-block-end: calc(var(--control-height) + 2 * var(--space-row));
+      .ui-dialog-footer {
+        position: sticky;
+        inset-block-end: 0;
+        z-index: var(--layer-raised);
+      }
+    }
+    .ui-dialog-header .page-heading:not(.ui-cluster) { max-block-size: 25svh; overflow-y: auto; }
   }
 }
 dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
@@ -39,7 +54,7 @@ dialog.wi-reference-dialog[data-depth] {
 }
 .wi-reference-dialog .ui-dialog-footer > [inert] { visibility: hidden; }
 .detail-dialog .ui-dialog-header h2 { font-variant-numeric: tabular-nums; }
-.detail-dialog .ui-dialog-header h2 > * { font-weight: normal; }
+.detail-dialog .ui-dialog-header :is(h2, h2 > *) { font-weight: normal; }
 .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer { display: none; }
 .detail-more { min-inline-size: 0; }
 :is(.detail-more, .uwi-post-past-choices) > summary { min-block-size: var(--control-height); align-content: center; color: var(--color-secondary-text); }
@@ -90,6 +105,7 @@ dialog.detail-dialog:has(> .update-status:not([hidden])) { --question-room: clam
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+.attachment-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-family-code); }
 .attachment-error { white-space: pre-wrap; }
 .answer-attachment-list { max-block-size: 20svh; overflow-y: auto; }
 .answer-attachment-list .attachment-preview { inline-size: 3rem; block-size: 2.5rem; }

@@ -319,7 +319,7 @@ def _ssh_config_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     conf_d = tmp_path / ".ssh" / "conf.d"
     conf_d.mkdir(parents=True)
     (conf_d / "a.conf").write_text("Host a\n", encoding="utf-8")
-    monkeypatch.setattr(common, "atomic_write_text", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(common, "write_settings_text", lambda *_args, **_kwargs: False)
 
 
 def _cleanup_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -413,10 +413,14 @@ def _claude_settings_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 
 
 def _agy_plugin_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _publish_release(tmp_path)
+    root = _publish_release(tmp_path).parent
+    for name in antigravity_plugin.PLUGIN_NAMES:
+        plugin = root / antigravity_plugin.plugin_directory(name)
+        plugin.mkdir()
+        (plugin / "plugin.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: tmp_path / "agy")
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
-    monkeypatch.setattr(antigravity_plugin, "sync", _raise(OSError("配布ファイルの書き込みに失敗")))
+    monkeypatch.setattr(common, "write_settings_hybrid", lambda *_args, **_kwargs: False)
 
 
 def _gemini_settings_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -582,7 +586,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Codex リンクの同期": [(_codex_link_blocked, 1)],
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],
     "dotfiles のコミット・プッシュ検査フック": [(_commit_hook_install_fails, 0)],
-    "Claude Codeプラグインのインストール": [(_claude_plugins_install_fails, 1)],
+    "Claude Codeプラグインの導入・削除": [(_claude_plugins_install_fails, 1)],
     "Claude Codeプラグインキャッシュの旧バージョン削除": [(_plugin_cache_removal_fails, 0)],
     "Codex の共有デーモンの再起動": [(_codex_daemon_restart_fails, 0)],
     "Codex 古いセッションの削除": [(_codex_session_prune_start_fails, 1)],

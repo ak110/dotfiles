@@ -2,11 +2,14 @@ import asyncio
 import json
 import pathlib
 import shutil
+import subprocess
 import typing
 
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.ssh import config_access
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import fixed_responses, serve_browser_manual
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
@@ -30,6 +33,7 @@ async def _wait_for_calls(log: pathlib.Path, host: str) -> list[str]:
         await asyncio.sleep(0.05)
 
 
+@pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.cpu_limit(0.6, reason="リモートホストを持つ試験用アプリを起動し、常駐接続のSSHの起動を観測する")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_browser_fixture_blocks_real_ssh(
@@ -39,6 +43,11 @@ async def test_browser_fixture_blocks_real_ssh(
     guard = shutil.which("ssh")
     assert guard is not None
     log = pathlib.Path(guard).parent / "calls.log"
+    with pytest.raises(WebInputError) as failure:
+        await asyncio.to_thread(config_access.remote_snapshot, "guarded-host", read_only=True)
+    cause = failure.value.__cause__
+    assert isinstance(cause, subprocess.CalledProcessError) and cause.returncode == 255
+    assert not log.exists()
     plans = tmp_path / "plans"
     plans.mkdir()
     app = _browser_app(tmp_path, plans, remote_hosts=("guarded-host",), ssh_runner=_remote_runner)

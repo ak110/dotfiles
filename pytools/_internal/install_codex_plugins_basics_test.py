@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from pytools._internal import common, install_codex_plugins
+from pytools._internal import claude_plugin_references, codex_processes, common, install_codex_plugins
 
 _CLI = r"""
 import json, pathlib, shutil, sys
@@ -122,22 +122,41 @@ def test_run_registers_before_install_and_preserves_both_caches(
         assert not (codex_fixture / "bin").exists()
 
 
-def test_plugin_list_queries_are_limited_to_marketplace(codex_fixture: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("candidates", [None, 0, 1, 2])
+def test_update_shares_process_scans_and_plugin_lists(
+    codex_fixture: pathlib.Path, monkeypatch: pytest.MonkeyPatch, candidates: int | None
+) -> None:
+    scans: list[str] = []
+
+    def running() -> tuple[()]:
+        scans.append("codex")
+        return ()
+
+    def references() -> tuple[()]:
+        scans.append("references")
+        return ()
+
+    monkeypatch.setattr(codex_processes, "codex_processes", running)
+    monkeypatch.setattr(claude_plugin_references, "scan", references)
+    if candidates is not None:
+        for index, plugin in enumerate(("agent-basics", "agent-toolkit")):
+            for version in ("0.9.1", "0.9.2", "2.0.0" if index < candidates else "0.9.3"):
+                (codex_fixture / "codex/plugins/cache/ak110-dotfiles" / plugin / version).mkdir()
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))
     outcome = install_codex_plugins.run()
     assert outcome.changed
     calls = [json.loads(line) for line in (codex_fixture / "calls").read_text().splitlines()]
     lists = [args for args in calls if args[:2] == ["plugin", "list"]]
-    assert ["plugin", "list", "--json", "--marketplace", "compact-plus"] in lists
-    assert ["plugin", "list", "--json", "--marketplace", "ak110-dotfiles"] in lists
-    assert all("--marketplace" in args for args in lists)
+    assert lists == [["plugin", "list", "--json", "--marketplace", "ak110-dotfiles"]] * 2
+    assert calls[-1] == lists[-1]
+    assert not outcome.failure
+    assert sorted(scans) == (["codex", "references"] if candidates is not None else [])
+    assert not list((codex_fixture / "codex/plugins/cache/ak110-dotfiles").glob("*/2.0.0"))
 
 
 @pytest.mark.parametrize("fault", ["add", "version", "enabled", "skills"])
 @pytest.mark.parametrize("registered", [False, True])
-def test_run_stops_after_invalid_basics_and_keeps_previous_cache(
-    codex_fixture: pathlib.Path, fault: str, registered: bool
-) -> None:
+def test_run_detects_invalid_basics_and_keeps_previous_cache(codex_fixture: pathlib.Path, fault: str, registered: bool) -> None:
     if registered:
         (codex_fixture / "registered").touch()
     (codex_fixture / "fault").write_text(fault)
@@ -148,7 +167,8 @@ def test_run_stops_after_invalid_basics_and_keeps_previous_cache(
         codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/1.0.0/skills/writing-standards/SKILL.md"
     ).is_file() is (fault in {"version", "enabled"})
     calls = [json.loads(line) for line in (codex_fixture / "calls").read_text().splitlines()]
-    assert ["plugin", "add", "agent-toolkit@ak110-dotfiles"] not in calls
+    assert outcome.failure
+    assert (["plugin", "add", "agent-toolkit@ak110-dotfiles"] in calls) is (fault in {"version", "enabled"})
     assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles/agent-basics/0.9.0/marker").read_text() == "旧バージョン"
 
 

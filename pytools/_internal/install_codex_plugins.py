@@ -86,10 +86,6 @@ def plugin_list_args(marketplace: str) -> list[str]:
     return ["plugin", "list", "--json", "--marketplace", marketplace]
 
 
-def _marketplace_of(plugin_id: str) -> str:
-    return plugin_id.rpartition("@")[2]
-
-
 def _command(args: list[str]) -> bool:
     result = _run(args)
     return result is not None and result.returncode == 0
@@ -241,13 +237,6 @@ def _append_exception_message(error: BaseException, message: str) -> None:
     error.args = (f"{current}\n{message}" if current else message,)
 
 
-def _verify_expected_state(plugin_id: str, version: str) -> None:
-    after = _codex_json(plugin_list_args(_marketplace_of(plugin_id)))
-    after_known, installed = _installed(after, plugin_id) if after is not None else (False, None)
-    if not after_known or installed is None or installed.get("version") != version or installed.get("enabled") is not True:
-        raise RuntimeError("Codexプラグイン更新後の状態が期待値と一致しない")
-
-
 def _hook_bin() -> Path:
     return Path.home() / ".local" / "bin"
 
@@ -316,6 +305,8 @@ def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plug
 class _SyncProgress:
     changed: bool
     notices: list[post_apply_outcome.PostApplyNotice] = dataclasses.field(default_factory=list)
+    expected: dict[str, str] = dataclasses.field(default_factory=dict)
+    toolkit: tuple[str, Path] | None = None
 
     def outcome(self) -> post_apply_outcome.PostApplyOutcome:
         return _outcome(self.changed, self.notices)
@@ -360,22 +351,12 @@ def _sync_local_plugin(
 ) -> None:
     cache_root = codex_runtime.codex_home() / "plugins" / "cache" / marketplace_name / plugin_name
     saved_root = _saved_cache_root(marketplace_name, plugin_name)
-    try:
-        codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=False)
-    except OSError as error:
-        raise RuntimeError(
-            f"前回の実行が退避した旧キャッシュの復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
-        ) from error
     if current is not None and current.get("enabled") is False:
         progress.changed |= plugin_name == "agent-toolkit" and commit_hook_environment.merge_codex_config(
             codex_runtime.codex_home() / "config.toml", None
         )
         return
 
-    with log_format.timed(logger, f"{plugin_name}の旧バージョンの片付け"):
-        progress.changed |= codex_plugin_cache.prune_retired_versions(
-            cache_root, {version} if current is None else {version, current["version"]}
-        )
     plugin_id = f"{plugin_name}@{marketplace_name}"
     needs_plugin_add = current is None or current.get("version") != version
     toolkit_plugin = plugin_name == "agent-toolkit"
@@ -390,18 +371,24 @@ def _sync_local_plugin(
             _install_directly(progress, cache_root, saved_root, version, plugin_id, toolkit_plugin=toolkit_plugin)
         with log_format.timed(logger, f"{plugin_name}の新しいバージョンの先読み"):
             codex_plugin_cache.stamp_installed(destination)
-        if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
-            progress.notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
-            if toolkit_plugin:
-                _remove_legacy_links(root)
-            return
-        # 戻す前に照合すると、復元したキャッシュをCodexが選ぶ状態を見逃す。 pyfltr: allow-comment(判断の理由)
-        _verify_expected_state(plugin_id, version)
+        progress.expected[plugin_id] = version
     if toolkit_plugin:
-        local = _local_source(root, plugin_name)
-        expected_bundle = codex_hook_trust.installed_bundle(None if local is None else local[1], cache_root / version)
+        progress.toolkit = plugin_id, cache_root / version
+
+
+def _verify_updates(root: Path, marketplace_name: str, progress: _SyncProgress) -> None:
+    if progress.expected:
+        after = _codex_json(plugin_list_args(marketplace_name))
+        for plugin_id, version in progress.expected.items():
+            known, installed = _installed(after, plugin_id) if after is not None else (False, None)
+            if not known or installed is None or installed["version"] != version or not installed["enabled"]:
+                raise RuntimeError("Codexプラグイン更新後の状態が期待値と一致しない")
+    if progress.toolkit:
+        plugin_id, destination = progress.toolkit
+        local = _local_source(root, "agent-toolkit")
+        expected_bundle = codex_hook_trust.installed_bundle(None if local is None else local[1], destination)
         listing = (
-            _hooks_list(registration=(plugin_id, cache_root / version, expected_bundle))
+            _hooks_list(registration=(plugin_id, destination, expected_bundle))
             if expected_bundle is not None
             else _hooks_list()
         )
@@ -416,7 +403,16 @@ def _remove_unused_plugins() -> post_apply_outcome.PostApplyOutcome:
     changed = False
     notices: list[post_apply_outcome.PostApplyNotice] = []
     for plugin_id in _UNUSED_PLUGINS:
-        installed_data = _codex_json(plugin_list_args(_marketplace_of(plugin_id)))
+        home = codex_runtime.codex_home()
+        plugin, _, marketplace = plugin_id.rpartition("@")
+        if not codex_plugin_cache.path_exists(home / "plugins/cache" / marketplace / plugin):
+            try:
+                source = common.read_settings_text(home / "config.toml")
+                if not source or plugin_id not in tomllib.loads(source.removeprefix("\ufeff")).get("plugins", {}):
+                    continue
+            except OSError, ValueError, TypeError:
+                pass
+        installed_data = _codex_json(plugin_list_args(marketplace))
         if installed_data is None:
             logger.warning(
                 log_format.format_status(
@@ -558,13 +554,41 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             progress.changed = True
 
         before = _codex_json(plugin_list_args(marketplace_name))
-        if before is None or not all(
-            _installed(before, f"{plugin}@{marketplace_name}")[0] for _name, plugin, _version in resolved_targets
-        ):
-            raise RuntimeError("更新前のプラグイン状態を取得できないため中止した")
+        states = {}
+        for _, plugin, _version in resolved_targets:
+            known, current = _installed(before, f"{plugin}@{marketplace_name}") if before is not None else (False, None)
+            if not known:
+                raise RuntimeError("更新前のプラグイン状態を取得できないため中止した")
+            states[plugin] = current
+        retired: list[tuple[Path, float]] = []
         for _name, plugin_name, version in resolved_targets:
-            _known, current = _installed(before, f"{plugin_name}@{marketplace_name}")
-            _sync_local_plugin(root, marketplace_name, plugin_name, version, current, progress)
+            cache_root = codex_runtime.codex_home() / "plugins/cache" / marketplace_name / plugin_name
+            saved_root = _saved_cache_root(marketplace_name, plugin_name)
+            try:
+                codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=False)
+            except OSError as error:
+                raise RuntimeError(
+                    f"前回の実行が退避した旧キャッシュの復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
+                ) from error
+            current = states[plugin_name]
+            if current is None or current["enabled"]:
+                keep = {version} if current is None else {version, current["version"]}
+                retired.extend(codex_plugin_cache.retired_versions(cache_root, keep))
+        for _name, plugin_name, version in resolved_targets:
+            _sync_local_plugin(root, marketplace_name, plugin_name, version, states[plugin_name], progress)
+        with log_format.timed(logger, "Codexプラグインの旧バージョンの片付け"):
+            parent = codex_runtime.codex_home() / "plugins/cache" / marketplace_name
+            updated = {parent / key.partition("@")[0]: version for key, version in progress.expected.items()}
+            removed, kept = codex_plugin_cache.prune_retired_versions(retired, updated)
+            progress.changed |= removed
+            for cache, names in kept.items():
+                plugin_id = f"{cache.name}@{marketplace_name}"
+                version = progress.expected.pop(plugin_id)
+                progress.notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, names))
+                if cache.name == "agent-toolkit":
+                    progress.toolkit = None
+                    _remove_legacy_links(root)
+        _verify_updates(root, marketplace_name, progress)
         return progress.outcome()
     except RuntimeError as error:
         return dataclasses.replace(

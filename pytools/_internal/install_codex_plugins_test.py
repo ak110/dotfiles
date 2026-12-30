@@ -385,7 +385,7 @@ def test_post_apply_update_continues_with_new_warmup_version(
     assert warmup_targets == [target_script if enabled else None]
     assert current == {"version": "1.2.3" if enabled else "1.2.2", "enabled": enabled}
     assert "Codexプラグインスナップショットの生成" in reached
-    assert "Claude Codeプラグインのインストール" in reached
+    assert "Claude Codeプラグインの導入・削除" in reached
     assert "atk serve の導入設定" in reached
 
 

@@ -119,7 +119,6 @@ def test_tool_failures_reach_summary(
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(common, "resolve_executable", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(plugins.codex_plugin_manifests, "local_marketplace", lambda root: root)
-    monkeypatch.setattr(plugins, "_is_installed", lambda *_args: True)
     monkeypatch.setattr(claude_marketplace, "_check_marketplace_from_file", lambda: None)
     monkeypatch.setattr(claude_marketplace, "_rewrite_known_marketplaces_entry", lambda _path: False)
     monkeypatch.setattr(claude_marketplace, "_rewrite_settings_extra_known_entry", lambda _path: False)
@@ -131,7 +130,7 @@ def test_tool_failures_reach_summary(
         "repair": claude_marketplace.repair_marketplace,
         "refresh": claude_marketplace.refresh_marketplace,
         "uv": plugins._prerequisites_ok,  # noqa: SLF001
-        "uninstall": lambda: plugins._uninstall_deprecated("test", []),  # noqa: SLF001
+        "uninstall": lambda: plugins._uninstall_deprecated("test"),  # noqa: SLF001
         "install": lambda: plugins._install_plugin("test"),  # noqa: SLF001
         "node": lambda: setup_mise_tools.ensure_global_node(tmp_path / "mise"),
     }
