@@ -12,6 +12,8 @@ lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
 _TAIL_BYTES = 1024 * 1024
 _SOURCE_LOOKUP_BYTES = 16 * _TAIL_BYTES
 CLAUDE_ORIGIN = re.compile(r"(?<![\w-])claude:([0-9a-zA-Z_.-]+):([1-9][0-9]{0,8})(?![0-9])", re.ASCII)
+_UNDERSTANDING_HEADING = re.compile(r"^\s*#{1,6}\s+発話の理解\s*$")
+_ANY_HEADING = re.compile(r"^\s*#{1,6}\s+\S")
 
 
 def _reverse_lines(path: str) -> Iterator[bytes]:
@@ -75,6 +77,33 @@ def message_blocks(entries: list[dict]) -> Iterator[tuple[int, dict, dict]]:
                 yield index, entry, block
 
 
+def _categories_in_response(response: str, *, explicit: bool) -> tuple[str, ...]:
+    if explicit:
+        raw_lines = without_literal_blocks(response, exclude_html=False, exclude_html_quotes=True).splitlines()
+        lines = [line for line in raw_lines if not line.lstrip().startswith(">")]
+    else:
+        lines = list(unquoted_lines(response))
+    heading_indices = [idx for idx, line in enumerate(lines) if _UNDERSTANDING_HEADING.fullmatch(line)]
+    if heading_indices:
+        start = heading_indices[-1] + 1
+        found: list[str] = []
+        for line in lines[start:]:
+            if _ANY_HEADING.match(line):
+                break
+            found.extend(interpretation_categories(line))
+        return tuple(found)
+    found = []
+    collecting = False
+    for line in reversed(lines):
+        categories = interpretation_categories(line)
+        if categories:
+            collecting = True
+            found.extend(categories)
+        elif collecting and line.strip():
+            break
+    return tuple(found)
+
+
 def classified(entries: list[dict], *, explicit: bool = False) -> bool:
     responses = [(index, text) for _, index, text in delivered_messages(entries)]
     responses.extend(
@@ -84,14 +113,8 @@ def classified(entries: list[dict], *, explicit: bool = False) -> bool:
     )
     ordered = sorted(responses, key=lambda item: item[0]) if explicit else sorted(responses)
     for _, response in reversed(ordered):
-        lines = (
-            reversed(without_literal_blocks(response, exclude_html=False, exclude_html_quotes=True).splitlines())
-            if explicit
-            else unquoted_lines(response)
-        )
-        for line in lines:
-            if categories := interpretation_categories(line):
-                return CORRECTION_CATEGORY in categories
+        if categories := _categories_in_response(response, explicit=explicit):
+            return CORRECTION_CATEGORY in categories
     return False
 
 
