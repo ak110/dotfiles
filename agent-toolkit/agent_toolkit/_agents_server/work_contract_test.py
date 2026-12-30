@@ -85,10 +85,9 @@ def test_normal_task_gets_one_record_path(
     assert kind == "delegate"
     assert path == (None if explicit else handoff)
     designation = handoff_input if explicit else "新規"
-    assert prompt.count(f"引き継ぎ記録先: {handoff}（{designation}）") == (2 if handoff_input is None else 1)
-    if explicit:
-        assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
-        assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(handoff)}
+    assert prompt.count(f"引き継ぎ記録先: {handoff}（{designation}）") == 1
+    assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
+    assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(handoff)}
     assert "そこから戻せない値" in prompt and _WORK_CONTRACT_PROCEDURE not in prompt
     assert not handoff.exists()
 
