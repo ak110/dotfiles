@@ -6,6 +6,7 @@ import pathlib
 import re
 import sqlite3
 import time
+from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._atk.loop import agent_names
@@ -21,7 +22,7 @@ _WRITTEN_AGENT = re.compile(rf"(?<![0-9A-Za-z-]){agents_db.ID_PREFIX}[0-9a-f]{{8
 _PROGRESS = re.compile(r"(?:実行|処理|稼働|動作|作業|進行|起票|起草|反証|調査|点検|依頼|提出|取り込み|扱い)中|起動済み")
 _WRITTEN_WI = re.compile(r"(?<![0-9-])[0-9]{8}-[0-9]{6}-[0-9]{3,}(?![0-9])")
 _STALE_SECONDS = 24 * 3600.0
-_LASTING_PART = "調査"
+SURVEY_PART = "調査"
 _LANE = re.compile(r"(?:improvement-)?lane-[0-9]{2}(?=-)")
 
 
@@ -102,17 +103,37 @@ def lane_reason(directory: pathlib.Path) -> LaneReason | None:
     return record.get("lane_reason")
 
 
-def _part_times(reason: LaneReason) -> dict[str, float]:
+def part_times(reason: LaneReason) -> dict[str, float]:
     """部分ごとの時刻を持たない記録では、どの部分も全体の時刻より後には書かれていない。 pyfltr: allow-comment(判断の理由)"""
     known = reason.get("part_at", {})
-    return {name: known.get(name, reason["at"]) for name in reason.get("parts", {"": reason["text"]})}
+    return {name: known.get(name, reason["at"]) for name in parts_of(reason)}
+
+
+def parts_of(reason: LaneReason) -> dict[str, str]:
+    return reason.get("parts", {"": reason["text"]})
+
+
+def join_parts(parts: Mapping[str, str]) -> str:
+    return "\n\n".join(f"【{name}】\n{body}" if name else body for name, body in parts.items())
+
+
+def arrangements(reason: LaneReason) -> dict[str, str]:
+    """終わった調査の記録は、次の調査を頼む時だけ使い、件数が増え続ける。 pyfltr: allow-comment(判断の理由)"""
+    return {name: body for name, body in parts_of(reason).items() if not name.startswith(SURVEY_PART)}
+
+
+def ended_parts(reason: LaneReason, private_notes: pathlib.Path) -> list[tuple[str, list[str]]]:
+    parts = arrangements(reason)
+    ended = ended_references("\n".join(parts.values()), private_notes)
+    found = [(name, [item for item in ended if item.removesuffix(".md") in body]) for name, body in parts.items()]
+    return [(name, items) for name, items in found if items]
 
 
 def stale_parts(reason: LaneReason, now: float) -> list[tuple[str, float]]:
     return [
         (name or "名前なし", now - at)
-        for name, at in _part_times(reason).items()
-        if now - at >= _STALE_SECONDS and not name.startswith(_LASTING_PART)
+        for name, at in part_times(reason).items()
+        if now - at >= _STALE_SECONDS and not name.startswith(SURVEY_PART)
     ]
 
 
@@ -171,7 +192,9 @@ def _without_heading(name: str, body: str) -> str:
     return rest or body
 
 
-def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: str, *, part: str | None = None) -> list[str]:
+def update_lane_reason(
+    directory: pathlib.Path, session_id: str | None, text: str, *, part: str | None = None
+) -> list[str] | None:
     """`text`には全部の部分をつないだ文を持つ。部分を知らないバージョンのホストの画面も、`text`だけを読んで表示する。
     pyfltr: allow-comment(判断の理由)
     """
@@ -181,8 +204,10 @@ def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: st
     times: dict[str, float] = {}
     now = time.time()
     if part is not None and (saved := record.get("lane_reason")) is not None:
-        parts = {name: _without_heading(name, body) for name, body in saved.get("parts", {"": saved["text"]}).items()}
-        times = _part_times(saved)
+        parts = {name: _without_heading(name, body) for name, body in parts_of(saved).items()}
+        times = part_times(saved)
+    if not text and part is not None and part not in parts:
+        return None
     if text:
         parts[part or ""] = _without_heading(part or "", text)
         times[part or ""] = now
@@ -192,9 +217,8 @@ def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: st
         current_lanes = lanes()
         if current_lanes is None:
             raise ValueError("現在のレーン登録を確かめられない")
-        joined = "\n\n".join(f"【{name}】\n{body}" if name else body for name, body in parts.items())
         record["lane_reason"] = {
-            "text": joined,
+            "text": join_parts(parts),
             "at": now,
             "lanes": sorted(current_lanes),
             "parts": parts,
