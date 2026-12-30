@@ -50,6 +50,11 @@ _SHORT_GIT_SYNC = (
 )
 _MESSAGE_BOX = f"{_ATK}/loop/message_box_interleaving_test.py::test_every_interleaving_delivers_each_message_to_its_places"
 _SHORT_MESSAGE_BOX = ("tell-two-supervisors", "addressed-two-supervisors")
+_SUPERVISOR = (
+    f"{_ATK}/loop/supervisor_interleaving_test.py",
+    f"{_ATK}/loop/supervisor_audit_interleaving_test.py",
+    f"{_ATK}/loop/scheduled_release_interleaving_test.py",
+)
 
 CHECKS = (
     Check(
@@ -186,6 +191,7 @@ CHECKS = (
             f"{_ATK}/loop/scheduled_release_interleaving_test.py",
             f"{_ATK}/loop/supervisor.py",
             f"{_ATK}/loop/supervisor_audit.py",
+            f"{_ATK}/loop/supervisor_audit_interleaving_test.py",
             f"{_ATK}/loop/supervisor_budget.py",
             f"{_ATK}/loop/supervisor_commands.py",
             f"{_ATK}/loop/supervisor_drain.py",
@@ -203,12 +209,10 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_testing/supervisor_explorer_support.py",
             "agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py",
         ),
-        candidate=(
-            Run((f"{_ATK}/loop/supervisor_interleaving_test.py", f"{_ATK}/loop/scheduled_release_interleaving_test.py")),
-        ),
+        candidate=(Run(_SUPERVISOR),),
         audit=(
             SectionedRun(
-                (f"{_ATK}/loop/supervisor_interleaving_test.py", f"{_ATK}/loop/scheduled_release_interleaving_test.py"),
+                _SUPERVISOR,
                 ("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS", "all"),
                 heavy_per_section=1,
             ),

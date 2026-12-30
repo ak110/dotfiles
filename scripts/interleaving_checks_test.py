@@ -173,7 +173,8 @@ def test_full_run_starts_each_heavy_scenario_alone_and_then_the_rest(
     calls = _fake_pytest(monkeypatch, _HEAVY, lambda arguments: code if failing and failing in " ".join(arguments) else 0)
     assert (checks.main(["run", "--full", "process-loop-supervisor"]) == 0) is passed
     loop = "agent-toolkit/agent_toolkit/_atk/loop"
-    files = [f"{loop}/supervisor_interleaving_test.py", f"{loop}/scheduled_release_interleaving_test.py"]
+    names = ("supervisor", "supervisor_audit", "scheduled_release")
+    files = [f"{loop}/{name}_interleaving_test.py" for name in names]
     rest = ["-m", "not heavy_scenario", *files]
     assert [arguments for arguments, _ in calls] == [[_HEAVY[0]], [_HEAVY[1]], rest]
 

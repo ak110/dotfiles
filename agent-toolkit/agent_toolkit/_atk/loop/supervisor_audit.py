@@ -36,8 +36,9 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
 AUDIT_MODEL_TYPE = "review"
-_REMOTE_START_MARGIN = 120
 _REMOTE_RECHECK_SECONDS = 300
+_TURN_SECONDS = 600
+_SAME_START_SECONDS = 120
 
 _REPORT_FIELD = re.compile(r"(?![-|\s])([^:：（(]+)(?:（[^）]*）|\([^)]*\))?[:：]")
 _NEXT_AUDIT_FIELDS = frozenset({"点検できた場所", "次回比べる値", "前回の指摘の処置", "点検できなかった範囲"})
@@ -65,6 +66,15 @@ def _silenced(previous: list[str], remotes: list[place_status.RemoteState], fail
         return list(previous)
     unanswered = {remote.host for remote in remotes if remote.state == place_status.UNANSWERED}
     return [host for host in previous if host in unanswered]
+
+
+def _goes_first(one: tuple[str, float | None], other: tuple[str, float | None]) -> bool:
+    """前の監査が古い場所から先に始める。ほぼ同時に始めた時は、照会の遅れで両方の判断が食い違うため、名前の順にする。
+    pyfltr: allow-comment(判断の理由)
+    """
+    (name, started), (other_name, other_started) = one, other
+    gap = (other_started or 0) - (started or 0)
+    return name < other_name if abs(gap) < _SAME_START_SECONDS else gap > 0
 
 
 def _remote_text(remote: place_status.RemoteState) -> str:
@@ -130,7 +140,8 @@ class Audits(FailureStreaks):
             remotes = []
             failure = type(error).__name__
         running: list[str] = []
-        deferred: tuple[str, float] | None = None
+        latest: tuple[str, float] | None = None
+        earlier: list[str] = []
         for remote in remotes:
             if remote.state != place_status.RUNNING or not remote.system:
                 continue
@@ -141,57 +152,68 @@ class Audits(FailureStreaks):
             running.append(remote.host)
             audit = remote.audit or {}
             age = audit.get("age")
+            started = now - age if isinstance(age, (int, float)) else None
+            if _goes_first((key, started), (local, st.audit_started_at)):
+                earlier.append(key)
             if (
-                deferred is None
+                started is not None
+                and started <= now
+                and (latest is None or started > latest[1])
                 and audit.get("status") in ("running", "success")
-                and isinstance(age, (int, float))
-                and 0 <= age < AUDIT_INTERVAL_SECONDS
                 and isinstance(audit.get("places"), list)
                 and local in audit["places"]
             ):
-                deferred = (key, age)
+                latest = (key, started)
+        turn = AUDIT_INTERVAL_SECONDS + _TURN_SECONDS * len(earlier)
+        own_turn = (st.audit_started_at or 0) + turn
         observed = "、".join(map(_remote_text, remotes)) or (f"照会できない（{failure}）" if failure else "別の場所なし")
-        if deferred is not None:
-            key, age = deferred
-            st.audit_deferred_to = key
-            remaining = AUDIT_INTERVAL_SECONDS - age
-            delay = remaining + _REMOTE_START_MARGIN
-            if delay > 600:
-                delay = min(600, remaining - _REMOTE_START_MARGIN)
-            st.audit_retry_at = now + delay
-            st.audit_remote_next_at = now + remaining
-            st.audit_running_hosts = running
-            st.audit_rechecking = []
-            print(f"process-loop: 監査役の起動の判断: {observed}。{key}の監査に任せて見送る", flush=True)
-            self._save()
-            return False
+        if latest is not None and now < latest[1] + turn:
+            key, started = latest
+            return self._postpone_audit(
+                min(now + _TURN_SECONDS, started + turn), f"{observed}。{key}の監査に任せて見送る", running, deferred_to=key
+            )
+        if earlier and now < own_turn:
+            return self._postpone_audit(
+                own_turn, f"{observed}。直前にこの場所が監査したため、{'、'.join(earlier)}が先に始めるのを待つ", running
+            )
         # 稼働中だった相手の一時的な無応答で監査が重なるため、1回だけ照会し直す。 pyfltr: allow-comment(判断の理由)
         # 照会し直しが遅れた時の無応答は、新しい1回として扱う。 pyfltr: allow-comment(判断の理由)
         rechecked = st.audit_rechecking if now - st.audit_retry_at <= 2 * _REMOTE_RECHECK_SECONDS else []
         silent = _silenced(st.audit_running_hosts, remotes, bool(failure))
         if [host for host in silent if host not in rechecked]:
-            retry_at = now + _REMOTE_RECHECK_SECONDS
-            # 相手が次の監査を始める時刻の前後は、両方が起動を決めうるため避ける。 pyfltr: allow-comment(判断の理由)
-            if (expected := st.audit_remote_next_at) is not None and abs(retry_at - expected) < _REMOTE_START_MARGIN:
-                retry_at = expected + _REMOTE_START_MARGIN
-            st.audit_deferred_to = None
-            st.audit_retry_at = retry_at
-            st.audit_rechecking = silent
-            print(
-                f"process-loop: 監査役の起動の判断: {observed}。"
-                f"直前に稼働中だった{'、'.join(silent)}が答えないため、{int(retry_at - now)}秒後に照会し直す",
-                flush=True,
+            # 相手も同じ時刻に照会し直しうるため、直前に監査した場所は相手より後にする。 pyfltr: allow-comment(判断の理由)
+            retry_at = max(now + _REMOTE_RECHECK_SECONDS, own_turn + _TURN_SECONDS)
+            return self._postpone_audit(
+                retry_at,
+                f"{observed}。直前に稼働中だった{'、'.join(silent)}が答えないため、{int(retry_at - now)}秒後に照会し直す",
+                st.audit_running_hosts,
+                rechecking=silent,
             )
-            self._save()
-            return False
         print(f"process-loop: 監査役の起動の判断: {observed}。監査役を起動する（点検する場所 {', '.join(places)}）", flush=True)
         st.audit_deferred_to = None
         st.audit_retry_at = 0
-        st.audit_remote_next_at = None
         st.audit_running_hosts = running
         st.audit_rechecking = []
         st.audit_places = places
         return True
+
+    def _postpone_audit(
+        self,
+        retry_at: float,
+        reason: str,
+        running: list[str],
+        *,
+        deferred_to: str | None = None,
+        rechecking: list[str] | None = None,
+    ) -> bool:
+        st = self.state
+        st.audit_deferred_to = deferred_to
+        st.audit_retry_at = retry_at
+        st.audit_running_hosts = running
+        st.audit_rechecking = rechecking or []
+        print(f"process-loop: 監査役の起動の判断: {reason}", flush=True)
+        self._save()
+        return False
 
     def _audit(self, now: float) -> None:
         """監査役はスーパーバイザーが起動し、結果はスーパーバイザーがオーケストレーターへ渡す。
