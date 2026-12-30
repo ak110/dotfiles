@@ -192,6 +192,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         session: SessionState,
         start: Callable[[], Awaitable[SessionState]],
         check_subscription: Callable[[], Awaitable[object]],
+        rejected: list[str],
     ) -> SessionState:
         if session.gemini_connection != "credits":
             return session
@@ -202,6 +203,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             or not gemini.payment_required(str(session.error or ""))
         ):
             return session
+        rejected.append(session.session_id)
         try:
             await check_subscription()
         except backends.StartCandidateUnavailable:
@@ -272,6 +274,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         excluded_resets: dict[ModelCandidate, datetime.datetime] = {}
         candidate_actions: dict[ModelCandidate, str] = {}
         preferred_codex_quota: dict[str, Any] | None = None
+        credits_rejected: list[str] = []
         uncertain_start = False
         creation = creation if creation is not None else _CreationProgress()
         display_label = label if label is not None else launch_kind
@@ -392,6 +395,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                                 session,
                                 start_candidate,
                                 functools.partial(launch_admission.check, candidate, model_type, new_work=new_work),
+                                credits_rejected,
                             )
                     except backends.StartCandidateUnavailable as exc:
                         if start_not_created_evidence(exc) is not None:
@@ -541,6 +545,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     if changed_model:
                         unstarted = not session.has_started_work and has_more
                         unavailable_reason = engine_availability.usage_limit_reason(session) if unstarted else None
+                    if unavailable_reason is None:
+                        for rejected in credits_rejected:
+                            _LOG.info("agy_credits_recovered session_id=%s successor=%s", rejected, session.session_id)
                     if changed_model and unavailable_reason is None:
                         session.label = display_label
                         session.prompt = prompt

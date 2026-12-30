@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import stat
 import sys
 import time
@@ -696,8 +697,9 @@ def test_agy_payment_order(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subscription: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, subscription: str
 ) -> None:
+    caplog.set_level("INFO")
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
     _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")
@@ -719,6 +721,8 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     snapshot = usage_materials.synchronize(usage_control.local_store())
     row = next(row for row in snapshot.permissions if row.account.account.product == "agy")
     assert "credits" not in row.connection_refs
+    failed = re.findall(r"cli_session_failure session_id=(\S+) .*message=Gemini API: HTTP 402 ", caplog.text)
+    assert len(failed) == 1 and re.findall(r"agy_credits_recovered session_id=(\S+)", caplog.text) == failed
     expected = [True] if subscription == "exhausted" else [True, False, False]
     assert [launch["api"] for launch in agy.launches()] == expected
 
