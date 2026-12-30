@@ -378,6 +378,9 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         ("similar-branch", False),
         ("develop-reused-nothing", False),
         ("release-failed", False),
+        ("same-tree", True),
+        ("same-tree-release-failed", False),
+        ("same-tree-release-changed-code", True),
     ],
 )
 def test_develop_reuses_both_parents_only_when_a_release_changed_versions(
@@ -404,13 +407,16 @@ def test_develop_reuses_both_parents_only_when_a_release_changed_versions(
     run_git(repository, "branch", "master")
     commit("next", code="2\n")
     run_git(repository, "switch", "-c", "release/1")
-    release = commit("bump", version="1.1.0", code="3\n" if case == "release-changed-code" else None)
+    release = commit("bump", version="1.1.0", code="3\n" if case.endswith("release-changed-code") else None)
     run_git(repository, "switch", "master")
     merge("release/1")
     commit("merge the pull request")
     run_git(repository, "switch", "develop")
-    (repository / "later.py").write_text("後から入った変更\n", encoding="utf-8")
-    first = commit("later")
+    if case.startswith("same-tree"):
+        first = run_git(repository, "rev-parse", "HEAD").stdout.strip()
+    else:
+        (repository / "later.py").write_text("後から入った変更\n", encoding="utf-8")
+        first = commit("later")
     merge("master")
     if case == "other-line":
         merged = commit("merge", version="1.1.0", description="書き換え")
@@ -430,7 +436,10 @@ def test_develop_reuses_both_parents_only_when_a_release_changed_versions(
         "develop-reused-nothing": (first, "ci-candidate/"),
         "develop-ran-all": (first, "ci-candidate/"),
         "release-failed": (release, "release/"),
+        "same-tree-release-failed": (release, "release/"),
     }
+    if case.startswith("same-tree"):
+        found = {key: runs for key, runs in found.items() if key[0] != first}
     found.pop(missing.get(case, ("", "")), None)
 
     def runs(_repository: str, sha: str, prefix: str) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
