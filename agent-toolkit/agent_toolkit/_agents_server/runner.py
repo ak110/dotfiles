@@ -19,6 +19,8 @@ import psutil
 from agent_toolkit._agents_server import (
     backends,
     logging_config,
+    peer_sessions,
+    result_projection,
     runner_answers,
     state,
     unread_sends,
@@ -374,8 +376,25 @@ class Runner(RequestHandler):
         elif self.closing:
             self._close(self._take_answers())
         elif self.answers:
-            agents_db.update(self.connection, self.agent_id, state="done", answers=self._take_answers())
+            self._finish_without_session()
         return True
+
+    def _finish_without_session(self) -> None:
+        agent = agents_db.agent(self.connection, self.agent_id) or self.agent
+        resume = peer_sessions.decode_resume(agent) if self.agent["state"] == "active" else None
+        if resume is not None and resume.status == "completed" and not self._accepts_while_running():
+            payload = {**state.terminal_result_payload(resume), "label": resume.label}
+            if not result_projection.is_finalized_wait_statement(payload):
+                agents_db.finish_turn(
+                    self.connection,
+                    self.agent_id,
+                    turn_seq=resume.turn_seq,
+                    row=json.loads(agent["row"]),
+                    result=payload,
+                    answers=self._take_answers(),
+                )
+                return
+        agents_db.update(self.connection, self.agent_id, state="done", answers=self._take_answers())
 
     def _switchable(self, session: SessionState) -> bool:
         return not (self.closing or self.yields or self.returned_turn == session.turn_seq) and unstarted_switch.applies(session)
