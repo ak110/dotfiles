@@ -87,6 +87,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     list_.set_defaults(error_parser=list_)
     list_.add_argument(
         "--include-terminated",
+        "--all",
         action="store_true",
         help="未回収結果を持たない終了済みセッションも、会話ごとに終わりが新しい10件まで含める。",
     )

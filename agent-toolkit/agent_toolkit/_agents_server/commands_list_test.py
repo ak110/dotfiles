@@ -284,7 +284,12 @@ def test_list_and_show_follow_only_the_transferred_writer(
         }
         legacy_status_files.publish_result(shared_layout.results_directory(root, tmp_path) / "pending.json", result)
 
-    for flags, expected in [([], {"live", "pending"}), (["--include-terminated"], {"live", "pending", "collected"})]:
+    for flags, expected in [
+        ([], {"live", "pending"}),
+        (["--include-terminated"], {"live", "pending", "collected"}),
+        (["--all"], {"live", "pending", "collected"}),
+        (["--all", "--json"], {"live", "pending", "collected"}),
+    ]:
         with pytest.raises(SystemExit, match="^0$"):
             atk.main(["agents", "list", *flags])
         result = {row["session_id"]: row for row in json.loads(capsys.readouterr().out)["sessions"]}

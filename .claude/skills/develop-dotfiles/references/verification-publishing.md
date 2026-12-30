@@ -136,8 +136,8 @@ Git上の取り消しだけで稼働環境は戻らない。
 記録先の下に作業ツリーを作り、以後のコマンドはその中で実行する。
 
 ```sh
-git -C <REPO> fetch origin
-git -C <REPO> worktree add --detach <記録先>/tree origin/develop
+git -C <REPO> fetch origin &&
+  git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 ```
 
 取り消すコミットを、新しい順に並べる。
@@ -207,11 +207,11 @@ atk wi add --source revert --from-wi <元のWI> --target-repo <REPO> --body-file
 `<取り消しのWI>`は手順3の出力のファイル名、`<番号>`はその末尾の3桁とする。
 
 ```sh
-git commit -m 'revert: <元の表題>を取り消す' -m '<原因を1文で>' -m 'WI: <取り消しのWI>'
-uv sync --frozen
-uv run --frozen python scripts/pyfltr_precommit.py --review-static origin/develop
-git push origin HEAD:refs/heads/handoff/revert-<番号>
-git rev-parse HEAD > <記録先>/revert-commit
+git commit -m 'revert: <元の表題>を取り消す' -m '<原因を1文で>' -m 'WI: <取り消しのWI>' &&
+  uv sync --frozen &&
+  uv run --frozen python scripts/pyfltr_precommit.py --review-static origin/develop &&
+  git push origin HEAD:refs/heads/handoff/revert-<番号> &&
+  git rev-parse HEAD > <記録先>/revert-commit
 ```
 
 コミットかプッシュの前のチェックが失敗したら止まる。
