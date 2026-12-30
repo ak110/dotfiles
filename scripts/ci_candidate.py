@@ -144,12 +144,14 @@ def _failure_lock(path: pathlib.Path) -> Generator[None]:
         yield
 
 
+def _worktree_origin() -> dict[str, str]:
+    return ci_expiry.worktree_origin(_run("git", "rev-parse", "--show-toplevel"))
+
+
 def _write_last_failure(payload: dict[str, typing.Any]) -> None:
     path = _last_failure_path(payload["prefix"])
     with _failure_lock(path):
-        atomic_file.atomic_write(
-            path, json.dumps({**payload, "worktree": _run("git", "rev-parse", "--show-toplevel")}, ensure_ascii=False)
-        )
+        atomic_file.atomic_write(path, json.dumps({**payload, **_worktree_origin()}, ensure_ascii=False))
 
 
 def _record_pending_run(prefix: str, candidate: str) -> None:
@@ -432,13 +434,13 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, 
         if run["conclusion"] not in {"failure", "timed_out"}:
             return None
         attempt = run["attempt"] + 1
-        worktree = _run("git", "rev-parse", "--show-toplevel")
+        origin = _worktree_origin()
         try:
             _run("gh", "run", "rerun", str(number), "--failed", "--repo", repository)
         except subprocess.CalledProcessError as error:
             print(f"ci-candidate: 落ちたジョブを動かし直せないため、CI全体を動かす: {(error.stderr or '').strip()}", flush=True)
             return None
-        atomic_file.atomic_write(marker, json.dumps({"run": number, "attempt": attempt, "worktree": worktree}))
+        atomic_file.atomic_write(marker, json.dumps({"run": number, "attempt": attempt, **origin}))
         print(f"ci-candidate: 候補 {candidate} の落ちたジョブだけを動かし直した: {run['url']}", flush=True)
     if (run := _settled(repository, number, attempt, deadline)) is None:
         return _still_running(candidate, latest["url"])

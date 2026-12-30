@@ -133,7 +133,8 @@ def test_rerun_recovers_and_only_removes_own_marker(candidate, monkeypatch, brok
     assert _verify("ci-lane/") == wait_ci.EXIT_TIMEOUT
     assert previous == [broken]
     assert _verify("ci-candidate/") == 0
-    assert json.loads(marker.read_bytes()) == {"run": 7, "attempt": 2, "worktree": str(pathlib.Path.cwd())}
+    record = json.loads(marker.read_bytes())
+    assert (record["run"], record["attempt"], record["worktree"]) == (7, 2, str(pathlib.Path.cwd()))
     assert _verify("ci-lane/") == 0
     assert requests == ["7", "8"]
     assert not marker.exists()

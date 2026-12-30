@@ -124,19 +124,26 @@ def finish_rerun(sha: str, run: int, attempt: int) -> None:
         if (match := _CANDIDATE.fullmatch(path.name)) and match[1] == sha and not path.is_symlink():
             with contextlib.suppress(OSError):
                 record = json_file.read_object(path) or {}
-                record.pop("worktree", None)
-                if record == {"run": run, "attempt": attempt}:
+                if record.get("run") == run and record.get("attempt") == attempt:
                     path.unlink()
 
 
+def worktree_origin(worktree: str) -> dict[str, str]:
+    """作業ツリーが消えたのかマウントが外れただけなのかを後で見分けるため、マウント先も残す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    tree = pathlib.Path(worktree)
+    return {"worktree": worktree, "mount": str(next(path for path in (tree, *tree.parents) if os.path.ismount(path)))}
+
+
 def _abandoned(record: dict[str, object], *, rerun: str | None = None) -> bool:
-    value = record.get("worktree")
-    if not isinstance(value, str) or not (tree := pathlib.Path(value)).is_absolute():
+    value, mount = record.get("worktree"), record.get("mount")
+    if not isinstance(value, str) or not isinstance(mount, str) or not (tree := pathlib.Path(value)).is_absolute():
         return False
     try:
         tree.lstat()
     except FileNotFoundError:
-        return tree.parent.is_dir()
+        return tree.is_relative_to(mount) and os.path.ismount(mount)
     if not rerun or not _directory(tree) or not (tree / ".git").exists():
         return False
     # 前回の失敗は次の提出にも要る。再実行の印だけは、元の候補から先へ進んだら役目を終える。
@@ -190,7 +197,7 @@ def _remove_failure_lock(lock: pathlib.Path, cutoff: float) -> None:
 
 
 def _expired_failure(record: dict[str, object]) -> bool:
-    if record.keys() - {"push_id"} != {"branch", "candidate", "prefix", "run_id", "url", "shown_job_ids", "worktree"}:
+    if record.keys() - {"push_id"} != {"branch", "candidate", "prefix", "run_id", "url", "shown_job_ids", "worktree", "mount"}:
         return False
     if record["run_id"] is not None and not isinstance(record["run_id"], int):
         return False
@@ -203,7 +210,7 @@ def _expired_rerun(path: pathlib.Path, sha: str) -> bool:
     record = json_file.read_object(path)
     if (
         record
-        and set(record) == {"run", "attempt", "worktree"}
+        and set(record) == {"run", "attempt", "worktree", "mount"}
         and all(isinstance(record[key], int) and record[key] > 0 for key in ("run", "attempt"))
     ):
         with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):

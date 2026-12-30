@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import time
 import typing
 from collections.abc import Callable
@@ -291,7 +292,7 @@ def test_expired_rerun_only_after_candidate_advanced(tmp_path: pathlib.Path, pre
     log = _old(directory / f"{prefix}{sha}.json.logs" / "job-1.log")
     _age(log.parent)
     marker = directory / f"{prefix}{sha}.rerun.json"
-    marker.write_text(json.dumps({"run": 2, "attempt": 2, "worktree": str(tree)}), encoding="utf-8")
+    marker.write_text(json.dumps({"run": 2, "attempt": 2, **ci_expiry.worktree_origin(str(tree))}), encoding="utf-8")
     _age(marker)
     assert expiry_sweep.sweep(None)
     assert marker.exists() and log.exists()
@@ -308,22 +309,25 @@ def test_expired_rerun_only_after_candidate_advanced(tmp_path: pathlib.Path, pre
 
 
 @pytest.mark.parametrize(("store", "log_store"), [("", ""), (_STORE, _STORE), (_STORE, "")])
-def test_failure_log_kept_until_last_worktree_disappears(tmp_path: pathlib.Path, store: str, log_store: str) -> None:
+@pytest.mark.parametrize("removed", ["session/work/tree", "session"])
+def test_failure_log_kept_until_last_worktree_disappears(
+    tmp_path: pathlib.Path, store: str, log_store: str, removed: str
+) -> None:
     root = state_paths.state_dir() / "ci-candidate"
     directory = root / store
     directory.mkdir(parents=True)
     sha = "e" * 40
     log = _old(root / log_store / f"{sha}.json.logs" / "job-1.log")
     _age(log.parent)
-    tree = tmp_path / "tree"
-    tree.mkdir()
+    tree = tmp_path / "session" / "work" / "tree"
+    tree.mkdir(parents=True)
     failure = directory / "last-failure-aaaaaaaaaaaa.json"
     failure.write_text(
         json.dumps(
             {
                 "candidate": sha,
                 "run_id": None,
-                "worktree": str(tree),
+                **ci_expiry.worktree_origin(str(tree)),
                 "branch": "develop",
                 "prefix": "ci-lane/",
                 "url": "",
@@ -334,12 +338,30 @@ def test_failure_log_kept_until_last_worktree_disappears(tmp_path: pathlib.Path,
     )
     _age(failure)
     rerun = directory / f"{sha}.rerun.json"
-    rerun.write_text(json.dumps({"run": 2, "attempt": 2, "worktree": str(tree)}), encoding="utf-8")
+    rerun.write_text(json.dumps({"run": 2, "attempt": 2, **ci_expiry.worktree_origin(str(tree))}), encoding="utf-8")
     assert expiry_sweep.sweep(None)
     assert log.exists() and failure.exists()
-    tree.rmdir()
+    shutil.rmtree(tmp_path / removed)
     assert expiry_sweep.sweep(None)
     assert log.exists() and rerun.exists() and not failure.exists()
     _age(rerun)
     assert expiry_sweep.sweep(None)
     assert not log.exists() and not rerun.exists()
+
+
+def test_rerun_kept_while_its_volume_is_unmounted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    volume = tmp_path / "volume"
+    volume.mkdir()
+    mounted = {str(volume)}
+    ismount = os.path.ismount
+    monkeypatch.setattr(os.path, "ismount", lambda path: str(path) in mounted or ismount(path))
+    origin = ci_expiry.worktree_origin(str(volume / "tree"))
+    marker = _old(state_paths.state_dir() / "ci-candidate" / _STORE / ("e" * 40 + ".rerun.json"))
+    marker.write_text(json.dumps({"run": 2, "attempt": 2, **origin}), encoding="utf-8")
+    _age(marker)
+    mounted.clear()
+    ci_expiry.sweep(time.time())
+    assert marker.exists()
+    mounted.add(str(volume))
+    ci_expiry.sweep(time.time())
+    assert not marker.exists()
