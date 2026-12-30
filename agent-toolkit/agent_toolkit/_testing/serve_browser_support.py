@@ -18,7 +18,6 @@ from typing import Any
 import hypercorn.asyncio
 import playwright.async_api
 import pytest
-import pytest_asyncio
 
 from agent_toolkit._atk import antigravity_usage, config_settings, config_stage_models, status_resources
 from agent_toolkit._atk import serve_config as config
@@ -496,8 +495,8 @@ async def _wait_for_server(port: int) -> None:
         return
 
 
-@pytest_asyncio.fixture(loop_scope="session", name="browser")
-async def _browser_fixture(
+@contextlib.asynccontextmanager
+async def open_browser(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -714,7 +713,7 @@ async def looped_case(
 @contextlib.asynccontextmanager
 async def _serve(
     app: Any,
-    browser: playwright.async_api.Browser,
+    instance: playwright.async_api.Browser,
     base_path: str = "",
 ) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, int]]:
     if base_path:
@@ -724,7 +723,7 @@ async def _serve(
         context = None
         try:
             await _wait_for_server(port)
-            context = await browser.new_context(timezone_id="Asia/Tokyo")
+            context = await instance.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
             misused: list[str] = []
 

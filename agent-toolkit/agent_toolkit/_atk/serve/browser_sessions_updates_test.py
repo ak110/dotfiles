@@ -10,24 +10,18 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_sessions_support import (
     _DETAIL_DISTANCE_FROM_END_JS,
     _SCROLL_DETAIL_TO_END_JS,
     _append_jsonl,
-    _remote_sessions_harness_fixture,
     _session_list_requests,
     _show_all_events,
     _wait_record_notification,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _CountedRoute,
     _hold_event_subscription,
-    _isolate_screen_server,
     _observe_screen_requests,
     _wait_read_retry,
     _wait_screen_requests_consumed,

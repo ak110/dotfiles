@@ -3,11 +3,8 @@ import pytest
 
 from agent_toolkit._atk.serve import assets
 from agent_toolkit._atk.wi import uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import _at_viewport
 from agent_toolkit._testing.serve_layout_guard import ICON_BUTTONS_SCRIPT
 from agent_toolkit._testing.wi_entry_files import entry_path
 

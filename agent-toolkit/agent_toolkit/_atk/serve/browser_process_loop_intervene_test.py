@@ -1,4 +1,3 @@
-import os
 import pathlib
 
 import playwright.async_api
@@ -13,10 +12,7 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
     _write_orchestrators,
 )
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _serve
 
 pytestmark = [pytest.mark.browser]
 
@@ -43,8 +39,6 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
         newest = page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])
         await expect(newest).to_be_in_viewport()
         narrow = await _status_layout(page)
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-390x844.png")
         assert narrow["appTop"] <= 844 / 2
         _assert_status_is_compact(narrow)
 
@@ -53,13 +47,9 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
         assert (await _status_layout(page))["status"]["height"] == narrow["status"]["height"], (
             "操作のタブを開くと状況欄の高さが変わった"
         )
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-intervene-390x844.png")
 
         await page.set_viewport_size({"width": 1280, "height": 800})
         await expect(intervene).to_be_visible()
         wide = await _status_layout(page)
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-1280x800.png")
         _assert_status_is_compact(wide)
         assert wide["status"]["height"] <= 0.25 * 800, wide

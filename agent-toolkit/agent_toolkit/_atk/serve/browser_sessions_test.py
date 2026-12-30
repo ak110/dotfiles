@@ -1,8 +1,6 @@
 import asyncio
 import contextlib
 import json
-import os
-from pathlib import Path
 from urllib.parse import urlencode
 
 import playwright.async_api
@@ -13,18 +11,13 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_models, sessions_remote
 from agent_toolkit._common import automated_prompt, skill_modes
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _hold_event_subscription,
     _hold_route,
-    _isolate_screen_server,
     _pause_clock,
     _step_read_retry,
 )
@@ -193,8 +186,6 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
             assert len({metric["height"] for metric in metrics}) == 1, metrics
             pitches = {round(after["top"] - before["top"], 1) for before, after in zip(metrics, metrics[1:], strict=False)}
             assert len(pitches) == 1, metrics
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.locator("#detail").screenshot(path=Path(directory) / f"closed-event-rows-{width}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -264,8 +255,6 @@ async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_h
                 summary = calls.first.locator(":scope > summary")
                 await summary.press("Enter")
                 await playwright.async_api.expect(summary).to_be_focused()
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.locator("#detail").screenshot(path=Path(directory) / f"event-disclosure-mark-{width}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -362,8 +351,6 @@ async def test_session_details_open_run_skill_goal(screen_harness: _ScreenHarnes
     await expect(initial.locator(":scope > pre")).to_contain_text("<atk-auto")
     await expect(initial.locator("details")).to_have_count(0)
     await expect(page.locator("#detail .kind-injected:not([open])")).to_have_count(1)
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.screenshot(path=Path(directory) / f"007-{engine}.png")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -855,8 +842,6 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
             await expect(notice).to_contain_text(host)
             await expect(notice).to_contain_text("権限を確認" if failure == "permission" else "「atk serve」のログに原因")
         assert await measure(notice, "(el) => el.scrollWidth <= el.clientWidth")
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
         if failure == "temporary":
             await _step_read_retry(page, lambda: attempts, count=3)
             await expect(page.locator('.session-item[data-path="/records/recovered-list.jsonl"]')).to_be_visible()
@@ -922,16 +907,12 @@ async def test_session_search_keeps_focused_result_during_refresh(screen_harness
         async with page.expect_request("**/api/sessions/search"):
             await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         await expect(status).to_be_visible()
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=Path(directory) / f"refresh-{width}.png")
         await expect(focused).to_be_focused()
         await expect(focused).to_be_in_viewport(ratio=1)
     finally:
         release.set()
     await expect(items.first).to_have_attribute("data-path", "/fixture/new0.jsonl")
     await expect(focused).to_be_focused()
-    if directory:
-        await page.screenshot(path=Path(directory) / f"updated-{width}.png")
     await expect(focused).to_be_in_viewport(ratio=1)
     await box.fill("another-query")
     await expect(page.locator("#sessions-empty")).to_be_visible()

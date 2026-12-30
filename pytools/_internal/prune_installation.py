@@ -23,6 +23,7 @@ from pytools._internal import (
     codex_runtime,
     common,
     log_format,
+    post_apply_cache,
     post_apply_outcome,
     setup_cli_common,
     setup_desktop_commander_mcp,
@@ -673,7 +674,26 @@ def _run_maintenance(group: _CacheGroup, clean: Callable[[], tuple[MaintenanceRe
     _write_maintenance_record(group, result, detail)
 
 
+def _pending_groups() -> list[_CacheGroup]:
+    pending = []
+    for group in _CacheGroup:
+        try:
+            record = _read_maintenance_record(group)
+        except OSError, ValueError:
+            record = None
+        if (
+            record is None
+            or record.result is not MaintenanceResult.COMPLETED
+            or not post_apply_cache.recent_automatic_prune(record.finished_at)
+        ):
+            pending.append(group)
+    return pending
+
+
 def maintain_caches() -> None:
+    pending = _pending_groups()
+    if not pending:
+        return
     update_path = update_lock_path()
     worker = filelock.FileLock(str(update_path.with_name("cache-maintenance.lock")), timeout=0, preserve_lock_file=True)
     with contextlib.ExitStack() as stack:
@@ -685,23 +705,26 @@ def maintain_caches() -> None:
             return
         except OSError as error:
             logger.exception("prune: キャッシュ整理の排他に失敗した")
-            for group in _CacheGroup:
+            for group in pending:
                 _write_maintenance_record(group, MaintenanceResult.FAILED, str(error))
             return
         try:
             with filelock.FileLock(str(update_path), timeout=0, preserve_lock_file=True):
                 started = time.monotonic()
-                _run_maintenance(_CacheGroup.UV, clean_uv_cache)
+                if _CacheGroup.UV in pending:
+                    _run_maintenance(_CacheGroup.UV, clean_uv_cache)
+                if _CacheGroup.TOOLS not in pending:
+                    return
                 if time.monotonic() - started < _TOOLS_START_BUDGET_SECONDS:
                     _run_maintenance(_CacheGroup.TOOLS, clean_caches)
                 else:
                     _write_maintenance_record(_CacheGroup.TOOLS, MaintenanceResult.DEFERRED, _TOOLS_DEFERRED_BY_BUDGET)
         except filelock.Timeout:
-            for group in _CacheGroup:
+            for group in pending:
                 _write_maintenance_record(group, MaintenanceResult.DEFERRED, "他の更新が実行中")
         except OSError as error:
             logger.exception("prune: 更新ロックを取得・解放できない")
-            for group in _CacheGroup:
+            for group in pending:
                 _write_maintenance_record(group, MaintenanceResult.FAILED, str(error))
 
 
@@ -776,7 +799,7 @@ def start_detached_post_apply(option: str) -> int:
 
 def _start_maintenance(*, clean: bool) -> post_apply_outcome.PostApplyOutcome:
     failure = None
-    if clean:
+    if clean and _pending_groups():
         try:
             start_cache_maintenance()
         except OSError as error:

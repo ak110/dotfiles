@@ -7,11 +7,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import runtime as serve_runtime
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_shell_support import (
     _SCREEN_LISTS,
@@ -19,13 +15,11 @@ from agent_toolkit._testing.serve_browser_shell_support import (
     _request_count,
     _resynchronize_visible,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _AnsweredClock,
-    _browser_fixture,
     _hold_event_subscription,
     _hold_route,
     _observe_screen_requests,
-    _UnansweredReads,
     _wait_async_condition,
     _wait_connected,
     _wait_read_retry,

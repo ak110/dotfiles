@@ -5,22 +5,8 @@ import datetime
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _valid_diagram_markdown,
-    _write_entries,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _valid_diagram_markdown
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
-    _BrowserOperations,
-    _hold_route,
-    _isolate_screen_server,
-    _observe_screen_requests,
-    _serve,
-    _shift_click_default_prevented,
-)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [

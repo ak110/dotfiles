@@ -1,13 +1,11 @@
-import os
 import pathlib
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.wi import uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import _browser_harness_fixture  # noqa: F401
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _BrowserHarness
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
@@ -33,11 +31,6 @@ def _write(root: pathlib.Path) -> pathlib.Path:
     return path
 
 
-async def _shot(page: playwright.async_api.Page, name: str) -> None:
-    if directory := os.environ.get("ANSWER_ROOM_EVIDENCE"):
-        await page.screenshot(path=pathlib.Path(directory) / f"{name}.png")
-
-
 @pytest.mark.asyncio(loop_scope="session")
 async def test_question_stays_readable_while_writing_an_answer_on_a_narrow_screen(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -50,13 +43,11 @@ async def test_question_stays_readable_while_writing_an_answer_on_a_narrow_scree
         body = detail.locator("#detail-dialog-body")
         send = detail.get_by_role("button", name="送信", exact=True)
         await _expect(answer).to_be_visible()
-        await _shot(page, "opened")
         await detail.get_by_role("button", name="日付順（新しいものを上に出す）").click()
         await answer.press("Control+End")
         for line in _ANSWER:
             await answer.press("Enter")
             await answer.press_sequentially(line)
-        await _shot(page, "written")
         room = await measure(
             body,
             "node => node.clientHeight - parseFloat(getComputedStyle(node).paddingTop)"
@@ -64,13 +55,11 @@ async def test_question_stays_readable_while_writing_an_answer_on_a_narrow_scree
         )
         paragraph = body.locator(".uwi-post-body p").first
         line_height = await measure(paragraph, "node => parseFloat(getComputedStyle(node).lineHeight)")
-        await _shot(page, "written")
         assert room >= 4 * line_height, f"本文の表示域が{room}pxで、4行（{4 * line_height}px）を読めない"
         await _expect(send).to_be_in_viewport(ratio=1)
         last = body.get_by_text("最後の段落。")
         await last.scroll_into_view_if_needed()
         await _expect(last).to_be_in_viewport(ratio=1)
-        await _shot(page, "reading-end")
         written = await answer.input_value()
         assert all(line in written for line in _ANSWER)
         await send.click()
@@ -94,7 +83,6 @@ async def test_answer_stays_visible_with_a_long_attachment_and_a_failure_band(br
             [{"name": f"{'screenshot' * 8}.png", "mimeType": "image/png", "buffer": b"image"}]
         )
         await _expect(detail.locator("#answer-attachment-list .attachment-row")).to_have_count(1)
-        await _shot(page, "long-attachment")
         footer = detail.locator("#detail-footer")
         assert await measure(footer, "node => node.scrollWidth <= node.clientWidth"), "操作欄が横にあふれる"
         assert await measure(
@@ -111,5 +99,4 @@ async def test_answer_stays_visible_with_a_long_attachment_and_a_failure_band(br
         for line in _ANSWER:
             await answer.press_sequentially(line)
             await answer.press("Enter")
-        await _shot(page, "failure-band")
         await _expect(send).to_be_in_viewport(ratio=1)

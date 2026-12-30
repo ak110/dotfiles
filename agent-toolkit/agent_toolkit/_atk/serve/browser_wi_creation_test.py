@@ -1,25 +1,17 @@
 import argparse
-import json
-import os
 import pathlib
 import re
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import show, uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _fetch_json,
     _open_filters,
@@ -35,19 +27,6 @@ from agent_toolkit._testing.serve_browser_wi_support import (
 pytestmark = [
     pytest.mark.browser,
 ]
-
-
-@pytest.fixture
-def registered_create_targets(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(
-        config_settings.config_env_name("repositories"),
-        json.dumps(
-            {
-                "github.com/example/repo": {"edit": "awi"},
-                "github.com/ignored/repo": {"edit": "awi"},
-            }
-        ),
-    )
 
 
 @routed_responses
@@ -216,7 +195,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -268,7 +247,7 @@ async def test_create_dialog_auto_switches_show_format_to_batch(browser_harness:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_dialog_choice_validation_precedes_only_single_entry(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -344,7 +323,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
@@ -450,7 +429,7 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(browser_harn
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.set_viewport_size({"width": 390, "height": 650})
@@ -482,7 +461,7 @@ async def test_missing_target_repo_moves_focus_to_the_registered_choices(browser
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     expect = playwright.async_api.expect
@@ -501,10 +480,6 @@ async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser
     choice, change = detail.locator("#destination-select"), detail.locator("#settings-button")
     await expect(choice).to_have_value(wi_constants.UNDECIDED_REPO)
     await expect(change).to_be_disabled()
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        for width, height in ((1280, 800), (320, 640)):
-            await page.set_viewport_size({"width": width, "height": height})
-            await page.screenshot(path=pathlib.Path(directory) / f"destination-{width}.png")
     await choice.select_option("github.com/example/repo")
     await change.click()
     await expect(row).not_to_contain_text("対象は未定")
@@ -514,7 +489,7 @@ async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
@@ -540,7 +515,7 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
 @routed_responses
 @pytest.mark.parametrize("interruption", ["shutdown", "connection"])
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.usefixtures("registered_create_targets")
+@pytest.mark.usefixtures("wi_creation_repositories")
 async def test_create_interrupted_by_shutdown_does_not_claim_failure(
     browser_harness: _BrowserHarness, interruption: str
 ) -> None:

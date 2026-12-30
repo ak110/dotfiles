@@ -1,7 +1,5 @@
 import datetime
 import hashlib
-import os
-import pathlib
 import time
 
 import playwright.async_api
@@ -12,11 +10,8 @@ from agent_toolkit._atk.serve import usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import fixed_responses, isolation
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import _at_viewport
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -139,7 +134,6 @@ async def test_needle_ticks_and_forecast_start_at_a_restart_within_the_week(
     )
     page = screen_harness.page
     expect = playwright.async_api.expect
-    destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
     await screen_harness.prepare_values()
     for width in (1280, 390):
         async with _at_viewport(page, width, 1000):
@@ -161,5 +155,3 @@ async def test_needle_ticks_and_forecast_start_at_a_restart_within_the_week(
             await expect(scheduled.locator(".metric-marker")).to_have_text("期間の経過 71%")
             await expect(scheduled.locator(".metric-tick")).to_have_count(6)
             await expect(scheduled.locator("p.metric-warning")).to_have_count(0)
-            if destination:
-                await page.screenshot(path=pathlib.Path(destination) / f"usage-restart-{width}.png", full_page=True)

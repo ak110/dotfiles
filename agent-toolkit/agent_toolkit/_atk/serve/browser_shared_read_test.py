@@ -10,12 +10,8 @@ import pytest
 from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.serve.browser_read_turns_test import _app
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import (
     _hold_event_subscription,
     _hold_route,
     _pause_clock,

@@ -12,8 +12,8 @@ from agent_toolkit._atk.serve.browser_process_loop_glatasks_test import _Cli
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
-from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import _serve, expect_saved
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
     lose_answers,

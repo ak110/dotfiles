@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import collections
 import contextlib
@@ -14,15 +16,16 @@ import traceback
 from collections.abc import AsyncGenerator
 from typing import Any
 
-import playwright.async_api
 import pytest
 import pytest_asyncio
 from _pytest.pathlib import LOCK_TIMEOUT, make_numbered_dir_with_cleanup
 from _pytest.terminal import TerminalReporter
+lazy import playwright.async_api
 
 from agent_toolkit._atk.managed_temp.paths import is_link
 from agent_toolkit._common import private_directory, storage_locations
-from agent_toolkit._testing import browser_fonts, isolation, network_isolation, serve_browser_transport
+from agent_toolkit._testing import browser_fonts, isolation, network_isolation
+lazy from agent_toolkit._testing import serve_browser_transport
 
 _BROWSER_REPORTS = pytest.StashKey[dict[str, pytest.TestReport]]()
 _BROWSER_EVIDENCE = pytest.StashKey[pathlib.Path]()

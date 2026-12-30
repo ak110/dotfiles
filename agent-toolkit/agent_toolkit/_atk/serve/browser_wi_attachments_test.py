@@ -1,6 +1,5 @@
 import asyncio
 import json
-import os
 import pathlib
 import re
 import typing
@@ -11,19 +10,9 @@ import pytest
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._testing.screen_order import stale_screen
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _write_entries,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
-    _BrowserHarness,
-    _serve,
-    _wait_connected,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _BrowserHarness, _serve, _wait_connected
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -111,18 +100,6 @@ def _rows(dialog: playwright.async_api.Locator) -> playwright.async_api.Locator:
     return dialog.locator(".attachment-row:visible .attachment-name")
 
 
-async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
-    if not (directory := os.environ.get("ATTACHMENT_EVIDENCE")):
-        return
-    original = page.viewport_size
-    assert original is not None
-    for label, width, height in (("wide", 1280, 900), ("narrow", 390, 844)):
-        await page.set_viewport_size({"width": width, "height": height})
-        await page.locator(".attachment-list:visible").scroll_into_view_if_needed()
-        await page.screenshot(path=pathlib.Path(directory) / f"{name}-{label}.png")
-    await page.set_viewport_size(original)
-
-
 async def _open_create(page: playwright.async_api.Page, base_url: str) -> playwright.async_api.Locator:
     await page.goto(base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
@@ -177,7 +154,6 @@ async def test_creation_accepts_paste_drop_and_picker_and_shows_the_image(browse
         await dialog.get_by_role("button", name=f"{name}を外す", exact=True).click()
     value = await content.input_value()
     assert "attachment:v2.txt" not in value and "history-2" not in value and "attachment:v2-2.txt" in value
-    await _screenshot(page, "create")
 
     async with page.expect_response(lambda item: item.url.endswith("/api/entries") and item.request.method == "POST") as saved:
         await dialog.get_by_role("button", name="追加", exact=True).click()
@@ -302,7 +278,6 @@ async def test_edit_adds_and_removes_attachments_and_draft_can_be_ignored(browse
     await dialog.evaluate(_DROP, [["drop.txt", "d"]])
     await dialog.locator("#edit-attachment-input").set_input_files({"name": "pick.txt", "mimeType": "", "buffer": b"p"})
     await _expect(_rows(dialog)).to_have_text(["old.txt", image, "drop.txt", "pick.txt"])
-    await _screenshot(page, "edit")
     await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
     await dialog.get_by_role("button", name="保存", exact=True).click()
     await _expect(dialog).to_be_hidden()
@@ -455,9 +430,10 @@ async def test_encrypted_transport_saves_an_item_sized_upload(
         content = dialog.locator("#create-content")
         image = await _paste_image(page, content)
         data = b"x" * (5 * _MIB - 10000)
-        await dialog.locator("#create-attachment-input").set_input_files(
-            [{"name": f"{n}.bin", "mimeType": "", "buffer": data} for n in range(4)]
-        )
+        files = [tmp_path / f"{n}.bin" for n in range(4)]
+        for path in files:
+            path.write_bytes(data)
+        await dialog.locator("#create-attachment-input").set_input_files(files)
         await dialog.get_by_role("button", name="追加", exact=True).click()
         await _expect(dialog).to_be_hidden(timeout=60000)
         (folder,) = (path for path in (tmp_path / "attachments").iterdir() if path.is_dir())

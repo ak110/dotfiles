@@ -5,8 +5,8 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import glatasks
-from agent_toolkit._testing.serve_browser_harness_support import _screen_harness_fixture, _ScreenHarness  # noqa: F401
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, browser_timing_records  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import browser_timing_records
 
 pytestmark = [pytest.mark.browser]
 

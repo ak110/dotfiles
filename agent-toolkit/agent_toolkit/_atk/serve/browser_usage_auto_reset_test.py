@@ -1,7 +1,6 @@
 import copy
 import hashlib
 import json
-import os
 import pathlib
 import time
 import typing
@@ -14,12 +13,9 @@ from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import fixed_responses
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
@@ -61,11 +57,6 @@ async def _loaded_codex(page: playwright.async_api.Page, base_url: str) -> playw
     return page.locator("#usage-content .metric-section").filter(has_text="Codex")
 
 
-async def _shot(page: playwright.async_api.Page, name: str) -> None:
-    if destination := os.environ.get("ATK_USAGE_SCREENSHOTS"):
-        await page.screenshot(path=pathlib.Path(destination) / f"{name}.png")
-
-
 @pytest.mark.parametrize(("stock", "width"), [(0, 1440), (None, 390)])
 async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, stock: int | None, width: int
@@ -86,7 +77,6 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
         )
     ).to_have_count(0)
     await expect(usage).not_to_contain_text("アカウントの設定")
-    await _shot(page, f"usage-read-only-{width}")
 
     await page.goto(screen_harness.base_url + "/settings?group=usage")
     row = page.locator('#settings-group-connections [data-setting="codex_auto_reset"]')
@@ -105,7 +95,6 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
         await expect(row.locator("summary .settings-current-values")).to_have_text(choice or "false")
         await row.locator("summary").click()
     await row.scroll_into_view_if_needed()
-    await _shot(page, f"settings-codex-auto-reset-{width}")
     overflow = await measure(
         row,
         """node => {

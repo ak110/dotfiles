@@ -8,8 +8,8 @@
 
 - テストは対象の近くに置く。
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`、実物を読むテストは対象と同じか最も近い上位のディレクトリに置き、離れた配置の理由はコミット本文に残す。
-- 試験を別のファイルへ移すか改名する時は、本書「pytest分割の所要記録更新」の3つの記録も同じ変更で直す（漏れてもチェックは失敗せず、CIの分割が偏る）。
-  試験ごとの2つの記録は行を新しいファイル名へ替え、`test_file_seconds.json`はファイルの所要を、移した試験と残した試験の所要の比で分ける。
+- 試験を別のファイルへ移すか改名する時は、本書「pytest分割の所要記録更新」の該当する各欄も同じ変更で直す（漏れてもチェックは失敗せず、CIの分割が偏る）。
+  試験ごとの記録は移動先の識別子に替え、OS別のファイルの所要は、移した試験と残した試験の所要の比で分ける。
 - 複数の領域にまたがる不変条件のテスト（横断テスト）は`*_invariant_test.py`として動作テストと分ける。
 - 共通ヘルパーは`pytools/_internal/_test_helpers.py`、直下の`_test_helpers.py`、`scripts/_scripts_test_helpers.py`に置き、モジュール名を重ねない。
   `agent-toolkit/`のテストは`pytools/_internal/`を参照しない。
@@ -79,28 +79,21 @@
 
 ### pytest分割の所要記録更新
 
-所要の記録は、`agent-toolkit/agent_toolkit/_testing/`に用途の違う3つがある。
+所要は`agent-toolkit/agent_toolkit/_testing/test_durations.json`にまとめる。
 
-- `test_file_seconds.json`: 試験ファイルごとの所要。
-  CIではtoolkit、ブラウザーE2E、Windowsの試験ファイルを各分割に配るために使う。
-  直下の試験は1本（`pytest-root`の`1/1`）で実行し、そのJUnit XMLも所要の更新に含める。
-- `test_durations.json`: 1秒以上の試験ごとの所要。
-  手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
-- `test_long_seconds.json`: 5秒以上の試験ごとの所要（OS別）。
-  ワーカーが並んで動く実行で、長い試験を先に始める並べ替えに使う。
+- `linux_files`・`windows_files`: CIの分割に使う、OS別の合計2秒以上の試験ファイル。
+  Linuxは直下の試験も含め、性能の比較は除く。
+- `short`: 手元で少数の試験を実行する時の共有枠の判定に使う、LinuxのtoolkitとブラウザーE2Eの1秒以上の試験。
+- ワーカーが先に始める5秒以上の試験は、Linuxでは`short`の該当分と`linux_extra`（直下の試験と性能の比較）、Windowsでは`windows`にある。
 
 CIの所要を調べるか縮める作業の始めに、その担当が、直近の成功runから作り直す。
 全件を実行した同じ成功run（統合候補のプッシュなど）から、名前が`pytest-*-junit-*`・`browser-e2e-junit-*`・`perf-work-linux`の記録をすべて`gh run download`で取得する。
-3つの記録の時点をそろえるため、本書「pytest分割の計測例」で全部を作り直してコミットする。
+本書「pytest分割の計測例」で記録を作り直してコミットする。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じコミットの収集集合と一致し分割間で重ならないことを確かめる。
 
 ## pytest分割の計測例
 
 ```bash
-uv run --no-project python scripts/update_test_durations.py pytest-*-junit-*/*.xml browser-e2e-junit-*/*.xml \
-  --files-output agent-toolkit/agent_toolkit/_testing/test_file_seconds.json
-uv run --no-project python scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml \
-  --output agent-toolkit/agent_toolkit/_testing/test_durations.json
 uv run --no-project python scripts/update_test_durations.py pytest-*-junit-*/*.xml browser-e2e-junit-*/*.xml perf-work-linux/*.xml \
-  --long-output agent-toolkit/agent_toolkit/_testing/test_long_seconds.json
+  --output agent-toolkit/agent_toolkit/_testing/test_durations.json
 ```

@@ -8,7 +8,6 @@ from pathlib import Path
 from check_rejection import Check
 
 _SHARD_NAME = re.compile(r"(?P<job>.+)-junit-(?P<index>\d+)-of-(?P<count>\d+)")
-_FILE_JOBS = {"pytest-toolkit", "pytest-root", "browser-e2e", "pytest-windows"}
 
 
 def shard_jobs(paths: list[Path]) -> set[str]:
@@ -58,71 +57,51 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
     return durations
 
 
-def _file_seconds(paths: list[Path]) -> dict[str, float]:
+def _file_seconds(durations: dict[str, float]) -> dict[str, float]:
     totals: dict[str, float] = {}
-    for nodeid, value in read_durations(paths).items():
+    for nodeid, value in durations.items():
         path = nodeid.partition("::")[0]
         totals[path] = totals.get(path, 0.0) + value
     return {path: round(value, 1) for path, value in totals.items() if value >= 2.0}
 
 
-def _write_record(output: Path, record: dict[str, dict[str, float]]) -> None:
-    try:
-        output.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    except OSError as error:
-        raise ValueError(f"所要記録を保存できません: {output}: {error}") from error
-
-
-def _write_long(output: Path, paths: list[Path]) -> int:
-    windows = [path for path in paths if path.stem.startswith("pytest-windows-")]
-    record = {
-        platform: {nodeid: value for nodeid, value in read_durations(found).items() if value >= 5.0}
-        for platform, found in (("linux", [path for path in paths if path not in windows]), ("windows", windows))
+def _record(paths: list[Path]) -> dict[str, dict[str, float]]:
+    if shard_jobs(paths) != {"pytest-toolkit", "pytest-root", "browser-e2e", "perf-controls", "pytest-windows"}:
+        raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブ、性能の比較、Windowsを合わせて指定してください"))
+    groups: dict[str, list[Path]] = {"short": [], "root": [], "perf": [], "windows": []}
+    for path in paths:
+        job = path.stem.partition("-junit-")[0]
+        group = {"pytest-root": "root", "perf-controls": "perf", "pytest-windows": "windows"}.get(job, "short")
+        groups[group].append(path)
+    linux = read_durations(sorted(groups["short"]))
+    short = {nodeid: value for nodeid, value in linux.items() if value >= 1.0}
+    root = read_durations(sorted(groups["root"]))
+    perf = read_durations(sorted(groups["perf"]))
+    if repeated := (linux.keys() & root.keys()) | (linux.keys() & perf.keys()) | (root.keys() & perf.keys()):
+        raise ValueError(Check.MISTAKE.explain(f"試験が重複しています: {min(repeated)}"))
+    windows = read_durations(sorted(groups["windows"]))
+    return {
+        "short": short,
+        "linux_extra": {nodeid: value for nodeid, value in (root | perf).items() if value >= 5.0},
+        "windows": {nodeid: value for nodeid, value in windows.items() if value >= 5.0},
+        "linux_files": _file_seconds(linux | root),
+        "windows_files": _file_seconds(windows),
     }
-    _write_record(output, record)
-    print(f"入力{len(paths)}本、保存: Linux {len(record['linux'])}件、Windows {len(record['windows'])}件（5秒以上）")
-    return 0
-
-
-def _write_files(output: Path, paths: list[Path]) -> int:
-    windows = [path for path in paths if path.stem.startswith("pytest-windows-")]
-    linux = [path for path in paths if path not in windows]
-    record = {"linux": _file_seconds(linux), "windows": _file_seconds(windows)}
-    _write_record(output, record)
-    print(f"入力{len(paths)}本、保存: Linux {len(record['linux'])}ファイル、Windows {len(record['windows'])}ファイル")
-    return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="CIの分割のJUnitから試験の所要の記録を生成する")
     parser.add_argument("junit", nargs="+", type=Path, help="同じ成功runの、対象のジョブの全分割のJUnit XML")
-    parser.add_argument("--output", type=Path, help="1秒以上の試験ごとの記録の保存先。toolkitとブラウザーE2Eだけを入力にする")
-    parser.add_argument("--files-output", type=Path, help="分割に使う試験ファイルごとの記録の保存先。Windowsも入力にする")
-    parser.add_argument("--long-output", type=Path, help="先に始める長い試験の記録の保存先。Windowsと性能の比較も入力にする")
+    parser.add_argument("--output", required=True, type=Path, help="試験と試験ファイルの所要記録の保存先")
     args = parser.parse_args()
-    if sum(output is not None for output in (args.output, args.files_output, args.long_output)) != 1:
-        parser.error("--output・--files-output・--long-outputのどれか1つを指定してください")
     try:
-        jobs = shard_jobs(args.junit)
-        if args.long_output is not None:
-            if not jobs >= _FILE_JOBS | {"perf-controls"}:
-                raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブ、性能の比較、Windowsを合わせて指定してください"))
-            return _write_long(args.long_output, args.junit)
-        if args.files_output is not None:
-            if not jobs >= _FILE_JOBS:
-                raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブとWindowsの全分割を合わせて指定してください"))
-            return _write_files(args.files_output, args.junit)
-        if jobs != {"pytest-toolkit", "browser-e2e"}:
-            raise ValueError(Check.MISTAKE.explain("--outputにはtoolkitとブラウザーE2Eの全分割を指定してください"))
-        durations = read_durations(args.junit)
-        recorded = {nodeid: value for nodeid, value in durations.items() if value >= 1.0}
+        record = _record(args.junit)
+        args.output.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     except ValueError as error:
         parser.error(str(error))
-    try:
-        args.output.write_text(json.dumps(recorded, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     except OSError as error:
         parser.error(f"所要記録を保存できません: {args.output}: {error}")
-    print(f"入力{len(args.junit)}本: {len(durations)}件、保存: {len(recorded)}件（1秒以上）")
+    print(f"入力{len(args.junit)}本、保存: {args.output}")
     return 0
 
 

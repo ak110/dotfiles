@@ -1,6 +1,4 @@
 import datetime
-import os
-import pathlib
 import time
 
 import playwright.async_api
@@ -9,15 +7,9 @@ import pytest
 from agent_toolkit._atk import antigravity_usage, usage_refresh
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing import fixed_responses, isolation
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure_all
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
-    _at_viewport,
-    _browser_fixture,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -80,10 +72,6 @@ async def test_quota_rows_sit_under_their_target(screen_harness: _ScreenHarness,
             inner = whole[2]["top"] - whole[1]["bottom"]
             between = scoped[0]["top"] - whole[-1]["bottom"]
             assert between > inner, (inner, between)
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.locator("#usage-content").screenshot(
-                    path=pathlib.Path(directory) / f"usage-quota-groups-{width}.png"
-                )
 
 
 async def test_same_usage_redraw_keeps_metric_section_node(
@@ -154,5 +142,3 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
                 "nodes => nodes.map(node => node.getBoundingClientRect().left)",
             )
             assert len(positions) == 2 and positions[0] > 0 and positions[0] == positions[1], positions
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await card.screenshot(path=pathlib.Path(directory) / f"usage-antigravity-reset-{width}.png")

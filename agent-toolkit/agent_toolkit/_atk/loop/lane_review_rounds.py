@@ -35,7 +35,12 @@ class LaneSessions(NamedTuple):
     reviews: dict[str, list[tuple[str, dict[str, Any]]]]
 
 
-def _launch_records(state_root: pathlib.Path, lanes: set[str] | None = None) -> Iterator[tuple[str, Any]]:
+def _launch_records(
+    state_root: pathlib.Path,
+    lanes: set[str] | None = None,
+    worktree: pathlib.Path | None = None,
+    since: datetime.datetime | None = None,
+) -> Iterator[tuple[str, Any]]:
     legacy = {}
     for path in session_launchers.registry_directory(state_root).glob("*.json"):
         try:
@@ -44,7 +49,7 @@ def _launch_records(state_root: pathlib.Path, lanes: set[str] | None = None) -> 
                 legacy[path.stem] = json.loads(text)
         except OSError, UnicodeError, ValueError:
             continue
-    runner = runner_records_port.launch_records(state_root, lanes=lanes, legacy=set(legacy))
+    runner = runner_records_port.launch_records(state_root, lanes=lanes, legacy=set(legacy), worktree=worktree, since=since)
     yield from runner.items()
     yield from ((name, payload) for name, payload in legacy.items() if name not in runner)
 
@@ -187,7 +192,7 @@ def count(sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
 def reviewed_heads(state_root: pathlib.Path, lane: str, worktree: pathlib.Path, since: datetime.datetime | None) -> list[str]:
     lanes: set[str] = set()
     reviews: list[tuple[datetime.datetime, str, str | None, dict[str, Any]]] = []
-    for session, payload in _launch_records(state_root):
+    for session, payload in _launch_records(state_root, {lane}, worktree, since):
         info = released_source(payload) if isinstance(payload, dict) else None
         if not isinstance(info, dict) or not isinstance(info.get("prompt"), str):
             continue

@@ -23,9 +23,7 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _hold_route,
     _serve,
     _UnansweredReads,
@@ -33,17 +31,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
-pytestmark = [pytest.mark.browser]
-
-
-@pytest.fixture(autouse=True)
-def _no_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-    collect = process_loop_remote._collect
-
-    def without_counts(at: float | None, previous: typing.Any) -> dict[str, typing.Any]:
-        return {"repositories": []} if at is None else collect(at, previous)
-
-    monkeypatch.setattr(process_loop_remote, "_collect", without_counts)
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("skip_initial_repository_counts")]
 
 
 def _places(*hosts: str | None) -> tuple[RunningPlace, ...]:
@@ -90,8 +78,6 @@ async def test_remote_supervisor_shows_status_without_host_name(
         status = page.locator("#process-loop-status")
         await expect(_summary_value(status, "スーパーバイザー")).to_have_text("稼働中")
         await expect(page.locator("#process-loop-status-summary")).not_to_contain_text("scorpionfish04")
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-remote-host-360x640.png")
 
 
 def _host_records(tmp_path: pathlib.Path, name: str, generation: int, count: int) -> tuple[pathlib.Path, list[str]]:
@@ -355,8 +341,6 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
         await expect(transcript).not_to_contain_text("host-a")
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
         await expect(transcript.locator(".event").last).to_contain_text(hosts["host-b"][1][-1])
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-switch-pending-older-transcript.png")
 
         release.set()
         await page.clock.fast_forward(11_000)
@@ -495,8 +479,6 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await expect(orchestrator).to_have_text("停止")
         await expect(transcript).to_contain_text("host-bへ替わったため、発話を読み直しています。")
         await expect(events).to_have_count(0)
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-lagging-transcript.png")
         await page.unroute("**/api/process-loop/transcript?*", delayed)
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text(hosts["host-b"][1][-1])
@@ -575,8 +557,6 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
                 await expect(_summary_value(status, "スーパーバイザー")).to_have_text("取得中…")
                 await expect(_summary_value(status, "オーケストレーター")).to_have_text("取得中…")
                 await expect(page.locator("#process-loop-switching")).to_have_text("sthenoの内容を読み込んでいます。")
-                if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                    await page.screenshot(path=pathlib.Path(directory) / f"process-loop-place-reading-{width}.png")
                 tabs = {
                     "overview": "#process-loop-report",
                     "directives": "#process-loop-directives-body",
@@ -588,8 +568,6 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
                 await expect(page.locator("#process-loop-directives-button")).to_have_text("指示")
                 await page.locator("#process-loop-intervene-button").click()
                 await expect(page.locator("#process-loop-drain")).to_have_attribute("inert", "")
-                if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                    await page.screenshot(path=pathlib.Path(directory) / f"process-loop-place-switching-{width}.png")
                 release.set()
                 await expect(places).to_have_value("aki@euryale")
                 await expect(page.locator("#update-status")).to_contain_text("sthenoへ切り替えられません。")
@@ -611,13 +589,9 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         await shows("aki@euryale", "動作中")
         await places.select_option("stheno")
         await shows("stheno", "待機中")
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-{width}.png")
 
         await page.locator("#process-loop-intervene-button").click()
         await expect(page.locator("#process-loop-drain-place")).to_have_text("stheno")
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-stop-{width}.png")
 
         running.pop()
         store.request("loop-host")

@@ -5,11 +5,7 @@ import pytest
 
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.screen_order import counted_reads
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-)
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _BrowserHarness,
     _hold_route,
     _observe_screen_requests,

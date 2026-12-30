@@ -9,19 +9,13 @@ from agent_toolkit._atk import (
     config_settings,
     usage_control,
 )
-from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
-    _open_setting,
-    _screenshot,
-)
+from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._common import model_pricing, usage_allocation, usage_observation
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import _main
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import expect_saved
 
 pytestmark = [pytest.mark.browser]
 
@@ -82,7 +76,6 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
                 e.querySelector('.settings-form-actions').clientWidth""",
             )
             await expect(row).not_to_contain_text("dummy-retired")
-            await _screenshot(page, "gemini-settings")
             checked_conditions = True
         field = row.get_by_label("browser-test", exact=True)
         await expect(field).to_have_attribute("type", "password")
@@ -118,7 +111,6 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
             await expect(card).to_be_hidden()
         printed.append(await page.content())
         assert not any(key in text for key in keys for text in printed)
-        await _screenshot(page, f"usage-google-benefit-{str(registered).lower()}")
 
     assert config_settings.load_config()["gemini_credits_api_key"] == "dummy-retired"
     await agree(True)

@@ -28,7 +28,6 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
 from agent_toolkit._common import storage_locations
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
-from agent_toolkit._testing.session_evidence_support import local_time_jst  # noqa: F401
 
 
 @pytest.fixture(name="reported")
