@@ -128,7 +128,8 @@ class Place:
 
 
 @pytest.fixture(name="place")
-def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
+def _place(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> Generator[Place]:
+    del agents_server_isolation
     place = Place()
 
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:

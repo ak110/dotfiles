@@ -8,4 +8,4 @@ frozenLockfile: true
 overrides:
   glob: ">=14.0.6"
   katex: ">=0.18.2"
-  minimatch: ">=11.0.8"
+  minimatch: ">=11.0.25"

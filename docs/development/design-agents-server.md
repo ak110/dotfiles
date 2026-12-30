@@ -369,14 +369,16 @@
 - 待機と再開の方針: 待機と再開の方針は、採用したバックエンドの能力に合わせてサーバーが`agent-toolkit:delegate/references/subagent.md`から切り出した起動の本文で伝えるため、委譲元が渡す共通入力にしない。
 - ベース指示: ClaudeとCodexのバックエンドは、委譲先の実行主体へ自身が委譲先であることを示すベース指示を起動時に渡す。
   ベース指示は委譲元への返却、担当範囲、実装と調査の品質を定め、人間との対話やworktree・PRの作成を既定動作にする組み込みのメイン用指示は委譲先の役割に合わないため置き換える。
-  ベース指示とは別に、`agent-toolkit:delegate/references/subagent.md`「判断の原則」を全起動区分へ届ける（Codexの公開スキーマの確認は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：委譲先のベース指示：2026年10月23日」）。
+  ベース指示とは別に、`agent-toolkit:delegate/references/subagent.md`「判断の原則」を全起動区分へ届ける。
+  Codexの公開スキーマの確認は[audit-records-agents-server.md](audit-records-agents-server.md)「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日」にある。
   委譲プロンプトへ役割の明示を義務付ける規範だけを置く案は、委譲元が書き忘れると成り立たず、役割を明示しない単発の委譲で自己申告の誤りを観測したため採らない。
   委譲先セッションの環境変数の印を実行主体へ読ませる案は、環境変数を観測する工程が新たに要り、指示本文で同じ結果を得られるため採らない。
 - Codexの初読区間: Codexの通常の委譲では、最初の配布元案内に限り、`agent-toolkit`と`agent-basics`の長い`skills/*/SKILL.md`の名前と区間の末尾行を添える。
   効果不足だった`f0152da296`の省略後の回復手順だけでは、複数資料の合算による取り直しが残ったためである。
   役割が要る資料と節を決め、サーバーは取得前に見積もりにくい区切りだけを`SKILL.md`から求める（値と記憶の理由は`launch_prompts.py`の`_READING_BYTES`と`_reading_ranges`）。
 - 読む範囲を限定する文: 記録と文書を読む5つの役割（`launch_prompts.py`の`FOCUSED_READING_ROLES`）をClaudeで起動する時だけ、依頼の先頭の配布元の案内に、出力を小さくし要る所だけを読むよう求める文を置く。
-  `reader-fit-review`と`wi-draft-review`は、過去のレビューのやり直しで、採用された指摘を見つけられない件数を増やさずにコストが下がったためである（観測は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：読む範囲を限定する文：2026年12月22日」）。
+  `reader-fit-review`と`wi-draft-review`は、過去のレビューのやり直しで、採用された指摘を見つけられない件数を増やさずにコストが下がったためである。
+  観測は[audit-records-agents-server.md](audit-records-agents-server.md)「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日」にある。
   `process-loop-audit`・`add-wi`・`uwi-question-review`は比べていないが、同じく記録と文書を読んで短い結論を返す仕事なので含め、`process-loop-audit`は反映の前後のコストと指摘の件数で確かめる。
   `exec`と`exec-review`は、文の出所の案内がコードの仕事には勧めていないので外す。
   Codexなどほかのエンジンは、効果を確かめていないので外す。
@@ -779,7 +781,7 @@ Codexには`CODEX_HOME`側のグローバル指示だけを読ませない設定
 - 起動単位ごとの終了診断: 共通ログは容量で回転し登録簿の7日の保持と寿命が合わず、中断から数分で記録が失われた（2026-10-18、親CLIがSIGINTとSIGTERMで終えたサーバーの記録が残っていなかった）。
   このため`agents-server-instances/<server_instance>.jsonl`へ分けて登録簿から辿れるようにする。
   参照元のある診断は7日を超えても残し、参照元のない診断だけを古い順に64MiBで削除する。
-- ランチャーが子の終了を待つ: SIGKILLなどサーバーが記録できない終了は、既存のランチャー（`scripts/launch.py`）が`execve`せずに子の終了を待って記録する。
+- ランチャーが子の終了を待つ: SIGKILLなどサーバーが記録できない終了は、既存のランチャー（`agent-toolkit/scripts/launch.py`）が`execve`せずに子の終了を待って記録する。
   別のラッパープロセスや診断専用の監視サービスは、同じライフサイクルを二重管理するため設けず、ランチャーは起動・停止・再起動の判断を持たない。
 - ツール呼び出しの集計: 引数の名前と値、自由文、応答本文、例外の文言は記録せず、入力不正の種類は例外の型と検証エラーの種別から決めてエラー文に依存させない。
   ロックを即時に取れなかった行は捨てて次の記録に欠落数を含めるが、追記失敗のままプロセスが終わると報告できないため`dropped_rows_reported=0`は欠落がない証拠にならない。

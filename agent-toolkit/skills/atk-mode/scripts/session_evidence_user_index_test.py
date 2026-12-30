@@ -16,6 +16,30 @@ _TIME = "2026-12-21T12:00:00+00:00"
 _ARGS = ["--scan-all", "--user-events", "--user-match-fixed", "候補"]
 
 
+def test_scan_users_filters_the_same_index_by_time(capsys):
+    path = host_homes.claude_config_dir() / "projects/one/a.jsonl"
+    end = "2026-12-21T21:01:00+09:00"
+    write_jsonl(
+        path,
+        [
+            timestamped_entry(_TIME, "候補1"),
+            timestamped_entry("2026-12-21T12:01:00Z", "候補2"),
+            timestamped_entry("2026-12-21T12:02:00Z", "候補3"),
+            timestamped_entry(None, "候補4"),
+        ],
+    )
+    since = ["--since", _TIME]
+    boundary = ["--observation-boundary", end]
+    for options, expected in ((since + boundary, ["候補2"]), (since, ["候補2", "候補3"]), (boundary, ["候補1", "候補2"])):
+        assert evidence.main(["--scan-all", "--user-events", "--user-match-regex", "候補.", *options]) == 0
+        events = read_jsonl(capsys, raw=True)
+        assert [e["text"] for e in events if e["kind"] == "user"] == expected
+        assert [e["line"] for e in events if e["kind"] == "user-event-undated"] == [4]
+        assert events[-1]["count"] == len(expected)
+    assert evidence.main(_ARGS) == 0
+    assert read_jsonl(capsys, raw=True)[-1]["count"] == 4
+
+
 def test_scan_users(capsys, monkeypatch):
     projects = host_homes.claude_config_dir() / "projects"
     home = host_homes.codex_home()

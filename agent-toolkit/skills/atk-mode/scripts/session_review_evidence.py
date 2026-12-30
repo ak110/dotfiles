@@ -182,6 +182,28 @@ def main(
             )
         except re.error as error:
             return _print_error(f"発話検索の正規表現が不正: {error}", next_action=user_next_action)
+    since = None
+    if args.since is not None:
+        try:
+            since = _parse_cli_timestamp(args.since)
+        except ValueError as error:
+            return _print_error(f"開始境界が不正: {args.since}", next_action=for_error(error, known=_SINCE_NEXT_ACTION))
+
+    boundary = None
+    if args.observation_boundary is not None:
+        try:
+            boundary = _parse_cli_timestamp(args.observation_boundary)
+        except ValueError as error:
+            return _print_error(
+                f"観測境界が不正: {args.observation_boundary}", next_action=for_error(error, known=_BOUNDARY_NEXT_ACTION)
+            )
+    if (
+        (args.scan_all or args.catalog_claude_project or args.catalog_codex_history)
+        and since is not None
+        and boundary is not None
+        and boundary < since
+    ):
+        return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
     if args.scan_all:
         if (
             user_pattern is None
@@ -189,14 +211,15 @@ def main(
             or any(
                 value is not None and value is not False
                 for name, value in vars(args).items()
-                if name not in {"scan_all", "user_events", "user_match_fixed", "user_match_regex"}
+                if name
+                not in {"scan_all", "user_events", "user_match_fixed", "user_match_regex", "since", "observation_boundary"}
             )
         ):
             return _print_error(
                 "全会話の発話検索の指定が不正",
-                next_action="`--scan-all --user-events`と`--user-match-fixed <語句>`か`--user-match-regex <正規表現>`だけを指定する",
+                next_action="`--scan-all --user-events`と`--user-match-fixed <語句>`か`--user-match-regex <正規表現>`を指定する。期間は`--since`・`--observation-boundary`で絞る",
             )
-        _print_events(session_evidence_user_index.scan_users(user_pattern))
+        _print_events(session_evidence_user_index.scan_users(user_pattern, since, boundary))
         return 0
     summaries = [
         name
@@ -275,13 +298,6 @@ def main(
         return _print_error("カタログ走査には--sinceが必要", next_action=_SINCE_NEXT_ACTION)
     if catalog_root is not None and args.observation_boundary is None:
         return _print_error("カタログ走査には--observation-boundaryが必要", next_action=_BOUNDARY_NEXT_ACTION)
-    since = None
-    if args.since is not None:
-        try:
-            since = _parse_cli_timestamp(args.since)
-        except ValueError as error:
-            return _print_error(f"開始境界が不正: {args.since}", next_action=for_error(error, known=_SINCE_NEXT_ACTION))
-
     sources = (
         args.transcript_path,
         args.transcript,
@@ -321,17 +337,9 @@ def main(
             next_action="`--codex-thread-id`か`--delegation-record`を付けるか、`--codex-home`を外して再実行する",
         )
     if catalog_root is not None:
-        assert since is not None and catalog_runtime is not None and args.observation_boundary is not None
-        try:
-            catalog_boundary = _parse_cli_timestamp(args.observation_boundary)
-        except ValueError as error:
-            return _print_error(
-                f"観測境界が不正: {args.observation_boundary}", next_action=for_error(error, known=_BOUNDARY_NEXT_ACTION)
-            )
-        if catalog_boundary < since:
-            return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
+        assert since is not None and catalog_runtime is not None and boundary is not None
         if args.delivery_reposts:
-            events, exit_code = catalog_delivery_events(Path(catalog_root), catalog_runtime, since, catalog_boundary)
+            events, exit_code = catalog_delivery_events(Path(catalog_root), catalog_runtime, since, boundary)
         elif args.grep is not None:
             try:
                 grep_pattern = re.compile(args.grep)
@@ -340,22 +348,22 @@ def main(
                     f"正規表現が不正: {error}",
                     next_action="`--grep`の正規表現の構文を直して再実行する",
                 )
-            events, exit_code = _catalog_grep_events(Path(catalog_root), catalog_runtime, since, catalog_boundary, grep_pattern)
+            events, exit_code = _catalog_grep_events(Path(catalog_root), catalog_runtime, since, boundary, grep_pattern)
         elif args.tool_calls:
             events, exit_code = _catalog_tool_call_events(
-                Path(catalog_root), catalog_runtime, since, catalog_boundary, args.tool, input_pattern
+                Path(catalog_root), catalog_runtime, since, boundary, args.tool, input_pattern
             )
         elif args.user_events:
             events, exit_code = _catalog_user_event_events(
                 Path(catalog_root),
                 catalog_runtime,
                 since,
-                catalog_boundary,
+                boundary,
                 user_pattern,
                 preceding_assistant=args.with_preceding_assistant,
             )
         else:
-            events, exit_code = _catalog_events(Path(catalog_root), catalog_runtime, since, catalog_boundary)
+            events, exit_code = _catalog_events(Path(catalog_root), catalog_runtime, since, boundary)
         _print_events(_summary_events(events) if args.summary_only else events)
         return exit_code
     opencode_collected: list[_CollectedRecord] | None = None
@@ -427,14 +435,6 @@ def main(
             return _print_error(
                 f"対象記録を読み込めない: {transcript_path}{reason}",
                 next_action="`--transcript`の対象の存在・読み取り権限・UTF-8を確かめて再実行する",
-            )
-    boundary = None
-    if args.observation_boundary is not None:
-        try:
-            boundary = _parse_cli_timestamp(args.observation_boundary)
-        except ValueError as error:
-            return _print_error(
-                f"観測境界が不正: {args.observation_boundary}", next_action=for_error(error, known=_BOUNDARY_NEXT_ACTION)
             )
     if boundary is not None:
         limit = _observation_prefix if args.bundle is not None else _apply_observation_boundary

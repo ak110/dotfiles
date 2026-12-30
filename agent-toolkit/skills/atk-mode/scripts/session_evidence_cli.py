@@ -131,7 +131,8 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--scan-all",
         action="store_true",
-        help="このホストのClaude CodeとCodexの全会話。--user-eventsと--user-match-fixedか--user-match-regexを指定する。初回は発話の索引を作る",
+        help="このホストのClaude CodeとCodexの全会話。--user-eventsと--user-match-fixedか--user-match-regexを指定する。"
+        "--since・--observation-boundaryの片方または両方で期間を絞れる。初回は発話の索引を作る",
     )
     scan.add_argument("--scan-claude-projects", metavar="DIR", help="Claudeの複数projectを収納する絶対ディレクトリ。")
     scan.add_argument("--scan-codex-history", metavar="DIR", help="Codexの履歴を収納する絶対ディレクトリ。")

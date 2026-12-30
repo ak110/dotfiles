@@ -33,6 +33,7 @@ async def _wait_for_calls(log: pathlib.Path, host: str) -> list[str]:
         await asyncio.sleep(0.05)
 
 
+@pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.cpu_limit(0.6, reason="リモートホストを持つ試験用アプリを起動し、常駐接続のSSHの起動を観測する")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_browser_fixture_blocks_real_ssh(
