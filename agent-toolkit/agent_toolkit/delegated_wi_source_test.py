@@ -1,9 +1,12 @@
 import json
 import pathlib
+import subprocess
+from typing import cast
 
 import pytest
 
 from agent_toolkit._agents_server import caller_credentials
+from agent_toolkit._atk.loop import children, launches, supervisor_records
 from agent_toolkit._common import delegated_session, runtime_environment
 from agent_toolkit._hooks import user_prompt_submit
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
@@ -30,3 +33,33 @@ def test_delegated_add_preserves_invoking_work(
     _run_public_add(_cmd_add_args(tmp_path, _AGENT_AWI_BODY, source=source), notes, _FIXED_DT, tmp_path)
     (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
     assert "source: add-awi-by-user" in saved.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("key", "step", "work"), [("orchestrator:0", "orchestrate", "process-loop"), ("merge-queue-main-1", "", "merge-queue")]
+)
+@pytest.mark.parametrize("source", [None, "agent", "human", "user", "surplus-improvement"])
+def test_supervised_work_reaches_add(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, key: str, step: str, work: str, source: str | None
+) -> None:
+    notes = _setup_notes(tmp_path)
+    sent: dict[str, str] = {}
+
+    def capture(_args: list[str], *, variables: dict[str, str] | None, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        sent.update(variables or {})
+        return subprocess.CompletedProcess(_args, 0, '{"request_status":"pending"}', "")
+
+    monkeypatch.setattr(children, "atk", capture)
+    monkeypatch.setattr(launches, "_read", lambda _rid: None)
+    arguments = cast("supervisor_records.LaunchArguments", {"step": step} if step else {"mode": "delegate"})
+    launches.ensure("supervisor", key, lambda _replaced: arguments, tmp_path / "launch")
+    payload, _ = caller_credentials.split(runtime_environment.CallerContext(sent, tmp_path))
+    with runtime_environment.bind(runtime_environment.CallerContext(payload["environment"], tmp_path)):
+        env = delegated_session.launch_environment("役割: add-wi")
+    assert env.get(delegated_session.WI_SOURCE_ENV) == work
+    monkeypatch.setenv(delegated_session.WI_SOURCE_ENV, work)
+    _patch_cmd_add_operations(monkeypatch)
+    _run_public_add(_cmd_add_args(tmp_path, _AGENT_AWI_BODY, source=source), notes, _FIXED_DT, tmp_path)
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    expected = source if source == "surplus-improvement" else work
+    assert f"source: {expected}" in saved.read_text(encoding="utf-8")
