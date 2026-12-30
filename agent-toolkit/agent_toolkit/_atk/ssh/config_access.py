@@ -266,13 +266,23 @@ class ReadOnlyUnsupported(Exception):
     pass
 
 
+_posix_hosts: dict[str, bool] = {}
+
+
 def is_posix_host(host: str) -> bool:
+    if (known := _posix_hosts.get(host)) is not None:
+        return known
     platform = run_posix(host, "uname -s")
     if platform.returncode == 255:
         raise WebInputError(
             "SSH先に接続できません", next_action="接続先とSSHの接続を確認する"
         ) from subprocess.CalledProcessError(platform.returncode, platform.args, stderr=platform.stderr)
-    return platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}
+    posix = platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}
+    # Windowsのシェルは知らないコマンドに1を返す。ほかの値は、負荷やシグナルによる一時の失敗でも起こる。
+    # pyfltr: allow-comment(外部制約)
+    if platform.returncode in (0, 1):
+        _posix_hosts[host] = posix
+    return posix
 
 
 def run_remote_atk(host: str, operation: str, *, timeout: int) -> subprocess.CompletedProcess[bytes]:
