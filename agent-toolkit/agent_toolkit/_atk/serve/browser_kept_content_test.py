@@ -337,3 +337,60 @@ async def test_changed_hosts_do_not_reload_the_whole_page(browser, tmp_path, mon
         await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         assert await page.evaluate("window.opened")
         await _expect(row).to_have_attribute("open", "")
+
+
+@pytest.mark.parametrize(("tool", "search"), [(False, False), (True, False), (True, True)])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_new_link_in_kept_session(browser, tmp_path, monkeypatch, tool, search):
+    _write_session_records(tmp_path)
+    app = _app(tmp_path, monkeypatch)
+    answers = _Answers(app)
+    latest = False
+
+    @app.after_request
+    async def append_events(response):
+        if quart.request.path == "/api/sessions/detail":
+            data = await response.get_json()
+            events: list[dict[str, object]] = [
+                {"kind": "user", "text": f"質問 {i}", "line": i, "ordinal": 0} for i in range(1, 62 if latest else 3)
+            ]
+            if latest and tool:
+                events.insert(31, {"kind": "tool_call", "name": "Read", "detail": {"input": "対象"}, "line": 31, "ordinal": 1})
+            data["events"] = events
+            data["conversation"] = [dict(index=i, text=e["text"]) for i, e in enumerate(events) if "text" in e]
+            response.set_data(json.dumps(data))
+        return response
+
+    async with _serve(app, browser) as (_, page, port):
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await page.goto(f"http://127.0.0.1:{port}/sessions")
+        await page.locator("#sessions a.session-item").first.press("Enter")
+        await _expect(page.locator("#detail .event")).to_have_count(2)
+        await _wait_async_condition(page, KEPT, ["/api/shell", "/api/sessions/detail"])
+        latest = True
+        answers.arriving.clear()
+        try:
+            await page.evaluate(
+                "query => history.replaceState(null, '', location.href + query)", "&line=31&ordinal=1" if tool else "&line=31"
+            )
+            await _reload(page)
+            await _expect(page.locator("#detail .event")).to_have_count(2)
+            if search:
+                await page.get_by_label("記録内検索").fill("質問 1")
+                await _expect(page.locator("#detail .event-search-match")).to_be_in_viewport()
+        finally:
+            answers.arriving.set()
+        await _expect(page.locator("#detail .event").nth(50)).to_be_attached()
+        if search:
+            await _expect(page.locator("#session-conversation")).to_be_checked()
+            await _expect(page.get_by_label("記録内検索")).to_be_focused()
+            await _expect(page.locator("#detail .event-search-match")).to_be_in_viewport()
+            return
+        await _expect(page.locator("#session-conversation")).to_be_checked(checked=not tool)
+        target = page.locator("#detail .kind-tool_call[open]" if tool else "#detail [data-event-index='30']")
+        await _expect(target).to_be_in_viewport()
+        await _expect(target.locator(":scope > summary")).to_be_focused()
+        assert await measure(
+            target,
+            "e => e.getBoundingClientRect().top >= document.querySelector('#session-reading').getBoundingClientRect().bottom",
+        )

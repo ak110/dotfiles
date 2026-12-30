@@ -708,8 +708,9 @@ class TestGrepSummaryPerPattern:
         assert output.count('["middle"]') == 30
         assert '語ごとの省略数: {"common":90}' in output
 
-    def test_antigravity_saves_and_limits_closed_groups(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize("host", ["CLAUDECODE", "CODEX_CI", "ANTIGRAVITY_CONVERSATION_ID"])
+    def test_all_agents_save_and_limit_closed_groups(
+        self, host: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         notes = _setup_notes(tmp_path)
         for i in range(90):
@@ -719,14 +720,34 @@ class TestGrepSummaryPerPattern:
             path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
         _write_awi_file(notes, "20261219-100001-001.md", body="# common active")
         args = ["grep", "--summary-only", "--state=all", "-e", "common", "-e", "middle"]
-        monkeypatch.setenv("CLAUDECODE", "1")
         code, original, _ = _run_wi(args, tmp_path, capsys)
         assert code == 0 and 10240 < len(original.encode()) < 49152
-        monkeypatch.delenv("CLAUDECODE")
-        monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "conversation")
+        monkeypatch.setenv(host, "1")
         code, output, counts = _run_wi(args, tmp_path, capsys)
         assert code == 0 and len((output + counts).encode()) <= 10240
         assert pathlib.Path(output.splitlines()[0].removeprefix("保存先: ")).read_text(encoding="utf-8") == original
         assert '{"common":51,"middle":40}' in counts
         assert "[inbox] # common active" in output
         assert '語ごとの省略数: {"middle":40,"common":50}' in output
+
+    @pytest.mark.parametrize("count", [1, 30])
+    def test_single_pattern_saves_only_large_closed_results(
+        self, count: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        for i in range(count):
+            path = _write_awi_file(notes, f"20261219-100000-{i:03d}.md", body=f"# common {i}")
+            path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
+        for i in range(50):
+            _write_awi_file(notes, f"20261219-100001-{i:03d}.md", body=f"# common active {i}")
+        args = ["grep", "--summary-only", "--state=all", "common"]
+        code, original, _ = _run_wi(args, tmp_path, capsys)
+        assert code == 0 and 2048 < len(original.encode()) < 49152
+        monkeypatch.setenv("CODEX_CI", "1")
+        code, output, _ = _run_wi(args, tmp_path, capsys)
+        assert code == 0 and output.count("common active") == 50
+        if count == 1:
+            assert output == original
+        else:
+            assert pathlib.Path(output.splitlines()[0].removeprefix("保存先: ")).read_text(encoding="utf-8") == original
+            assert "終了済み: 30件は保存先。未終了: 50件" in output
