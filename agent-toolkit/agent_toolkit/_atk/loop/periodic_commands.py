@@ -20,6 +20,8 @@ import traceback
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import filelock
+
 from agent_toolkit._atk import config_repositories, run_skill_batch_hook, status_resources
 from agent_toolkit._atk.loop import (
     boot_state,
@@ -702,7 +704,11 @@ def _upstream(context: Context) -> CommandResult:
 
 
 def _session_review(_context: Context) -> CommandResult:
-    notice = run_skill_batch_hook.start_periodic_batch()
+    try:
+        notice = run_skill_batch_hook.start_periodic_batch()
+    except filelock.Timeout, FileNotFoundError:
+        # 動作中の振り返りが、記録を確定か片付けている間に読むと起きる。次の回で始められる。 pyfltr: allow-comment(判断の理由)
+        return CommandResult(False, "振り返りの記録が更新中のため見送った")
     return CommandResult(notice is not None, notice or "")
 
 
