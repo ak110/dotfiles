@@ -61,7 +61,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 
 1. 候補を選ぶ。
    本書と同じ世代のチェックアウト（以下、ツールのチェックアウト。統合先など）を使う。
-   そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
+   そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する。
    `candidate`と`prepare`は公開担当の判定を通った時だけ進む。
    originに`release/*`が1本でもあれば新しい便を始めず、表示されたブランチとopen PRの対応を確かめて工程8から再開する。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
@@ -75,12 +75,14 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
      報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
      CIで成否が揺れた試験の未終了のAWIは、候補に含まれる変更が原因の製品の不具合と分かったか、その疑いが証拠に出ているものだけを退行に含める。
      原因の調査が終わっていないことだけでは便を止めず、調査は並行して進める。
-     候補より後に`origin/develop`へ入った修正（`git log --format='%h %s' <候補>..origin/develop`の`fix`）も読む。
+     候補より後に`origin/develop`へ入った修正（工程1の出力の`fixes_after_candidate`）も読む。
+     再開した便（前回の出力が返る）と、`merge-pr`手順4でやり直す時は、`git fetch origin develop`の後に`git log --format='%h %s' <候補>..origin/develop`の`fix`を読む。
      退行を述べる項目は本文を読み、原因のコミットが候補に含まれ、修正のコミットが含まれないかを`git merge-base --is-ancestor`で確かめる。
      該当したら、退行を含まない手前のプッシュ時のCI成功コミットを候補にする、`develop`で退行のコミットを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届けるときは待つ以外の案を先に比べる）。
      報告されていない不具合はプッシュ時のCIと主要な流れの試験が見つける前提とし、この確認で探すのは報告済みの退行だけとする。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
+   判定の材料は`plugin_changes`にプラグインごとにある（差分の量、追加・削除・改名したファイル、Markdownの見出しの増減、`description`を変えたファイル、コミット）。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
    - 完成条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. リリースブランチを作る。
@@ -91,7 +93,8 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
    緊急便のブランチは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`を取り込み、採番と生成物の同期をコミットしてから`plugin-version`のチェックを実行する。
    続けて候補の作業ツリーで、`function-hooks-types`と`claude-plugin-validate`を確かめてからプッシュする。
-   手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」に従う。
+   この2つはコマンドの中で動くため、先に手で実行しない。
+   止まった時だけ`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」を読む。
    チェックごとに、同じツリーと同じ実行環境での確定成功だけを再利用する。
    未実行や暫定成功のままではプッシュせず、診断とrun IDを記録して原因を直し、採番前の候補から新しい作業ツリーでやり直す。
    このプッシュには`agent-toolkit:publish-changes/SKILL.md`「プッシュ前」のドライランと「CIの待機」のbaseline作成を適用しない。
@@ -101,7 +104,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 4. リリースブランチのCIを待つ。
    `head`のプッシュ時のCIを`agent-toolkit:publish-changes/SKILL.md`「CIの待機」で待つ。
    工程3のプッシュにはbaselineがないため、`head`を`--wait-sha`へ渡す。
-   `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
+   `--ref`には`refs/heads/release/<名前>`を渡す。
    リリースブランチのプッシュは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で`全体検証`を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    CIの成功を受けて、`release-rust-binaries.yaml`が、`head`のソースに対応するatk-launcherとstatusLineのリリースをマージ前に公開する（同じソースのリリースがあれば作らない）。

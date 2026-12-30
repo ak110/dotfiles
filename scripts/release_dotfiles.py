@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --frozen python
 """dotfilesのリリースブランチを、CIが成功したdevelopの候補から作る。
 
-`candidate`は便の締切までにプッシュ時のCIが成功したdevelopの最新のコミットを選び、採番が要るプラグインを示す。
+`candidate`は便の締切までにプッシュ時のCIが成功したdevelopの最新のコミットを選び、採番が要るプラグインと、採番の種別・既知の退行を判定する材料を示す。
 `prepare`は候補をチェックアウトした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・コミットを行い、
 originにないリリースブランチを作ってプッシュする。名前にかかわらずリリースブランチがoriginにあればプッシュせずに失敗する。
 `release-assets`はリリースブランチの先端に対応するatk-launcherとstatusLineのGitHub Releaseが公開済みかを確かめる。
@@ -32,6 +32,8 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import release_content, remote
 
 _BUMP_KINDS = ("patch", "minor", "major")
+_SECTION_LINE = re.compile(r"[+-]#{2,} .*")
+_DESCRIPTION = re.compile(r"^description:.*(?:\n[ \t].*)*", re.MULTILINE)
 _WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
 
 
@@ -101,6 +103,44 @@ def _wi_commits(repo: pathlib.Path, master: str, develop: str, names: tuple[str,
     return commits
 
 
+def _commits(repo: pathlib.Path, *args: str) -> list[str]:
+    return _git(repo, "log", "--no-merges", "--format=%h %s", *args).stdout.splitlines()
+
+
+def _description(repo: pathlib.Path, revision: str, path: str) -> str | None:
+    text = _git(repo, "show", f"{revision}:{path}").stdout
+    found = _DESCRIPTION.search(text.partition("\n---\n")[0]) if text.startswith("---\n") else None
+    return found and found[0]
+
+
+def _changed_descriptions(repo: pathlib.Path, master: str, candidate: str, root: str) -> list[str]:
+    names = _git(repo, "diff", "--name-only", "-z", "--diff-filter=M", master, candidate, "--", f"{root}/*.md").stdout
+    return [
+        path for path in names.split("\0") if path and _description(repo, master, path) != _description(repo, candidate, path)
+    ]
+
+
+def _plugin_changes(repo: pathlib.Path, master: str, candidate: str) -> list[dict[str, object]]:
+    changes: list[dict[str, object]] = []
+    for name, root in check_plugin_version._plugins(repo, candidate):
+        if not check_plugin_version._changed_files(repo, master, candidate, root):
+            continue
+        paths = ("--", root, ":(exclude)*_test.py")
+        documents = _git(repo, "diff", "--unified=0", master, candidate, "--", f"{root}/*.md").stdout.splitlines()
+        moved = _git(repo, "diff", "--name-status", "--diff-filter=ADR", master, candidate, *paths)
+        changes.append(
+            {
+                "plugin": name,
+                "size": _git(repo, "diff", "--shortstat", master, candidate, *paths).stdout.strip(),
+                "added_deleted_renamed": moved.stdout.splitlines(),
+                "sections": [line for line in documents if _SECTION_LINE.fullmatch(line)],
+                "descriptions_changed": _changed_descriptions(repo, master, candidate, root),
+                "commits": _commits(repo, f"{master}..{candidate}", *paths),
+            }
+        )
+    return changes
+
+
 def select_candidate(
     repo: pathlib.Path, cutoff: datetime.datetime, runs: list[dict[str, str]], required_wis: tuple[str, ...] = ()
 ) -> dict[str, object]:
@@ -136,6 +176,8 @@ def select_candidate(
         "ci_run": best["url"],
         "unreleased_commits": int(commits),
         "plugins_to_bump": bumps,
+        "plugin_changes": _plugin_changes(repo, master, candidate),
+        "fixes_after_candidate": _commits(repo, "-E", "--grep=^fix(\\(|!|:)", f"{candidate}..{develop}"),
     }
 
 
