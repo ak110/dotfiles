@@ -168,29 +168,36 @@ def claim(
     if not targets or not notes.is_dir():
         return Claims()
     for attempt in range(1, _ATTEMPTS + 1):
-        plan = _plan(notes, targets, callers, handed)
-        _require_available(plan, targets, requested)
-        if validate is not None:
-            validate(plan)
-        _inherit(notes, targets, callers)
-        if not plan.started:
-            return plan
-        drain.require_assignable(plan.started)
-        now = datetime.datetime.now()
-        owner = _lease.acquire(now)
+        starting = False
         try:
-            transitions.transition_entries(
-                notes,
-                action="start-processing",
-                filenames=list(plan.started),
-                now=now,
-                actor_is_agent=is_agent_environment(),
-                lease=owner,
-                validate_start=lambda expected=plan: _snapshot(notes, targets, callers, handed) == expected,
-            )
+            # 選んでから着手を送るまで排他を手放さない。別の場所の更新は送信の拒否で分かり、同期からやり直す。
+            # pyfltr: allow-comment(判断の理由)
+            with _wi_sync.DEFAULT_STORAGE.mutation(notes, push_pending=True) as mutation:
+                plan = _snapshot(notes, targets, callers, handed)
+                _require_available(plan, targets, requested)
+                if validate is not None:
+                    validate(plan)
+                _inherit(notes, targets, callers)
+                if not plan.started:
+                    return plan
+                drain.require_assignable(plan.started)
+                now = datetime.datetime.now()
+                owner = _lease.acquire(now)
+                starting = True
+                transitions.transition_entries(
+                    notes,
+                    action="start-processing",
+                    filenames=list(plan.started),
+                    now=now,
+                    actor_is_agent=is_agent_environment(),
+                    lease=owner,
+                    held=mutation,
+                )
         except _wi_sync.ClaimEditConflict:
             raise
         except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
+            if not starting:
+                raise
             if attempt == _ATTEMPTS:
                 if isinstance(error, git_sync.ClaimRefusedError):
                     _git_command.forward_output(error)

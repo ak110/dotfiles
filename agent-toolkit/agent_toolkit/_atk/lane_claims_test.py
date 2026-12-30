@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import json
 import pathlib
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, config_repositories, lane, lane_claims, lane_records
-from agent_toolkit._atk.wi import assignments, lease, listing_candidates
+from agent_toolkit._atk.wi import assignments, lease, listing_candidates, sync
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
-from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import delegated_session, private_notes, session_launchers, session_registry
 from agent_toolkit._testing import git_repository, lane_support
 from agent_toolkit._testing.git_sync_support import reject_pushes
@@ -302,45 +302,82 @@ def test_refused_push_is_reported_only_when_every_attempt_fails(
         assert _states(notes, _FIRST) == ["inbox"]
 
 
-def test_claim_replans_when_another_place_starts_between_reading_and_writing(
-    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+def _share(tmp_path: pathlib.Path, notes: pathlib.Path) -> pathlib.Path:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+    git_repository.run_git(notes, "push", "--quiet", "-u", "origin", "main")
+    elsewhere = tmp_path / "elsewhere"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), str(elsewhere))
+    return elsewhere
+
+
+def _count_plans(
+    monkeypatch: pytest.MonkeyPatch, after_first: Callable[[], None] = lambda: None
+) -> tuple[list[lane_claims.Claims], list[None]]:
+    snapshot, pull = lane_claims._snapshot, sync.pull
+    plans: list[lane_claims.Claims] = []
+    pulls: list[None] = []
+
+    def planned(*args: Any, **kwargs: Any) -> lane_claims.Claims:
+        plans.append(snapshot(*args, **kwargs))
+        if len(plans) == 1:
+            after_first()
+        return plans[-1]
+
+    def pulled(*args: Any, **kwargs: Any) -> None:
+        pulls.append(None)
+        pull(*args, **kwargs)
+
+    monkeypatch.setattr(lane_claims, "_snapshot", planned)
+    monkeypatch.setattr(sync, "pull", pulled)
+    return plans, pulls
+
+
+def test_claim_synchronizes_and_plans_once(
+    tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_awi(notes, _FIRST)
+    git_repository.commit_all(notes, "WI")
+    elsewhere = _share(tmp_path, notes)
+    plans, pulls = _count_plans(monkeypatch)
+
+    claims = lane_claims.claim([_FIRST], frozenset({"parent"}))
+
+    assert claims.started == (_FIRST,) and (len(plans), len(pulls)) == (1, 1)
+    git_repository.run_git(elsewhere, "pull", "--quiet")
+    assert _states(elsewhere, _FIRST) == ["processing"]
+
+
+@pytest.mark.parametrize("change", ["started", "question"])
+def test_claim_replans_when_another_place_pushes_after_planning(
+    tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     write_awi(notes, _FIRST)
     write_awi(notes, _SECOND)
     git_repository.commit_all(notes, "WI")
-    transition = transitions.transition_entries
-    calls: list[list[str]] = []
+    elsewhere = _share(tmp_path, notes)
 
-    def raced(*args: Any, **kwargs: Any) -> list[str]:
-        calls.append(kwargs["filenames"])
-        if len(calls) == 1:
-            _start_elsewhere(notes, _SECOND)
-            git_repository.commit_all(notes, "別の場所の着手")
-        return transition(*args, **kwargs)
+    def push_elsewhere() -> None:
+        if change == "started":
+            _start_elsewhere(elsewhere, _SECOND)
+        else:
+            write_uwi(elsewhere, _QUESTION)
+            write_awi(elsewhere, _SECOND, depends_on=(_QUESTION,))
+        git_repository.commit_all(elsewhere, "別の場所の更新")
+        git_repository.run_git(elsewhere, "push", "--quiet")
 
-    monkeypatch.setattr(transitions, "transition_entries", raced)
+    plans, pulls = _count_plans(monkeypatch, push_elsewhere)
     claims = lane_claims.claim([_FIRST, _SECOND], frozenset({"parent"}))
 
-    assert calls == [[_FIRST, _SECOND], [_FIRST]]
-    assert claims.started == (_FIRST,) and [name for name, _reason in claims.taken] == [_SECOND]
+    assert [plan.started for plan in plans] == [(_FIRST, _SECOND), (_FIRST,)] and len(pulls) == 2
+    assert claims.started == (_FIRST,)
+    if change == "started":
+        assert [name for name, _reason in claims.taken] == [_SECOND]
+    else:
+        assert claims.not_started == ((_SECOND, "dependency-unmet-external"),)
     assert set(lease.held("parent", notes)) == {_FIRST}
-
-
-def test_claim_rechecks_wait_after_sync(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_awi(notes, _FIRST)
-    git_repository.commit_all(notes, "WI")
-    transition = transitions.transition_entries
-
-    def raced(*args: Any, **kwargs: Any) -> list[str]:
-        write_uwi(notes, _QUESTION)
-        write_awi(notes, _FIRST, depends_on=(_QUESTION,))
-        git_repository.commit_all(notes, "回答待ち")
-        return transition(*args, **kwargs)
-
-    monkeypatch.setattr(transitions, "transition_entries", raced)
-    claims = lane_claims.claim([_FIRST], frozenset({"parent"}))
-    assert claims.not_started == ((_FIRST, "dependency-unmet-external"),)
-    assert _states(notes, _FIRST) == ["inbox"]
+    git_repository.run_git(elsewhere, "pull", "--quiet")
+    assert _states(elsewhere, _FIRST, _SECOND) == ["processing", "processing" if change == "started" else "inbox"]
 
 
 def test_claim_refuses_wi_of_unregistered_branch(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
