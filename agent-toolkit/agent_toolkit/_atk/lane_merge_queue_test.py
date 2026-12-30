@@ -146,6 +146,47 @@ def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue, monkeypatch: 
     assert listed["base"] == queue.base and not listed["unfit"] and not listed["waiting"]
 
 
+def test_queue_detects_handoff_update_during_base_fetch(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, branch, _ = queue.add("changed", {"a": "1"})
+    (queue.repo / "a").write_text("2", encoding="utf-8")
+    updated = git_repository.commit_all(queue.repo, "fix: 更新")
+    git = lane_records.git
+
+    def update(tree: pathlib.Path, *args: str) -> str:
+        result = git(tree, *args)
+        if args[0] == "fetch" and args[-1] == "refs/heads/main":
+            queue.git("push", "--quiet", "origin", f"{updated}:refs/heads/{branch}")
+        return result
+
+    monkeypatch.setattr(lane_records, "git", update)
+    listed = queue.listed()
+    assert not listed["entries"] and listed["unfit"][0]["branch"] == branch
+
+
+def test_queue_and_settlement_use_a_base_advanced_after_fetch(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, branch, head = queue.add("changed", {"a": "1"})
+    queue.git("push", "--quiet", "origin", f"{head}:refs/heads/main")
+    writer = queue.flow.tmp / "writer"
+    git_repository.run_git(queue.flow.tmp, "clone", "--quiet", str(queue.origin), str(writer))
+    git = lane_records.git
+    advanced: list[str] = []
+
+    def advance(tree: pathlib.Path, *args: str) -> str:
+        result = git(tree, *args)
+        if args[0] == "fetch" and args[-1] == "refs/heads/main":
+            advanced.append(git_repository.commit_all(writer, "chore: 別ホストから更新"))
+            git_repository.run_git(writer, "push", "--quiet", "origin", "main")
+        return result
+
+    monkeypatch.setattr(lane_records, "git", advance)
+    listed = queue.listed()
+    assert listed["base"] == advanced[-1] and listed["entries"][0]["landed"]
+    code, out, err = queue.land(branch)
+    assert code == 0, err
+    assert json.loads(out)["adopted"] == [wi]
+    assert len(advanced) >= 3
+
+
 def test_batch_lands_together_and_adopts_every_wi(queue: _Queue) -> None:
     first, second = queue.add("first", {"a": "1"}), queue.add("second", {"b": "1"})
     candidate = queue.merge(first[2], second[2])

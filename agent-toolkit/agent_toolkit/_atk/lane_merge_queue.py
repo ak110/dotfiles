@@ -102,13 +102,19 @@ def _fetch_base(tree: pathlib.Path, base_branch: str) -> str:
 def _fetch_tips(tree: pathlib.Path, base_branch: str, branches_to_check: Collection[str]) -> dict[str, str]:
     # 統合先の作業ツリーでは、ほかの担当も`FETCH_HEAD`を使うため、読みも書きもしない。 pyfltr: allow-comment(判断の理由)
     ref = f"refs/heads/{base_branch}"
+    # 統合先の取得中に更新された提出先も照合する。 pyfltr: allow-comment(判断の理由)
+    lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", ref)
     listed = lane_records.git(
         tree, "ls-remote", "--refs", "--exit-code", "origin", ref, *(f"refs/heads/{branch}" for branch in branches_to_check)
     )
     tips = {name.removeprefix("refs/heads/"): oid for oid, _, name in (line.partition("\t") for line in listed.splitlines())}
     if base_branch not in tips:
         raise ValueError(f"originに統合先の{ref}がない")
-    lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", ref)
+    # 取得後に統合先が進んだ時も、照合した時点のコミットで祖先を判定する。 pyfltr: allow-comment(判断の理由)
+    try:
+        lane_records.git(tree, "cat-file", "-e", f"{tips[base_branch]}^{{commit}}")
+    except ValueError:
+        lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", tips[base_branch])
     return tips
 
 
