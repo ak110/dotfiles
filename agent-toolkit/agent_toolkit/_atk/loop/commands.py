@@ -21,7 +21,7 @@ def build_parser(loop: argparse.ArgumentParser) -> None:
     _loop_cli.build_run_parser(_atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"]))
     _loop_cli.build_status_parser(_atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"]))
     logs = _atk_help.add_command(loop_sub, "logs", **_atk_help.HELP["atk wi process-loop logs"])
-    logs.add_argument("--since", help="journalctlの開始日時（指定時は行数制限なし）")
+    logs.add_argument("--since", help="開始日時（時差付きISO 8601かjournalctl形式、指定時は行数制限なし）")
     logs.add_argument("--priority", help="journalctlの重大度（例: err）")
     _loop_cli.build_snapshot_parser(
         _atk_help.add_command(loop_sub, "snapshot", **_atk_help.HELP["atk wi process-loop snapshot"])

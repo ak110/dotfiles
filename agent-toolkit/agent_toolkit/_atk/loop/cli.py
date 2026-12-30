@@ -154,7 +154,7 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
         if result and result != "success":
             details.append(f"実行結果: {result}")
         print(f"サービス: {service.UNIT}（{'、'.join(details)}）")
-    print(f"ログ: {service.UNIT}" if since else f"直近ログ: {service.UNIT}（最大80行）")
+    print(f"ログ: {service.UNIT}" if since is not None else f"直近ログ: {service.UNIT}（最大80行）")
     if journal.stdout.strip() not in ("", "-- No entries --"):
         print(journal.stdout, end="" if journal.stdout.endswith("\n") else "\n")
     elif journal.returncode == 0:
@@ -171,7 +171,11 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
         why = journal.stderr.strip() or "ジャーナルを取得できなかった"
         outcome.report_failure(
             f"直近ログを取得できない（終了{journal.returncode}）: {why}",
-            next_action="サービスを設定したホストで、ジャーナルの読み取り権限を確かめる",
+            next_action=(
+                "--sinceの日時の書式を確かめる（例: 2026-12-19T09:00:00+09:00、today）"
+                if since is not None and "Failed to parse timestamp" in why
+                else "サービスを設定したホストで、ジャーナルの読み取り権限を確かめる"
+            ),
         )
     return 0 if status_ok and journal.returncode == 0 else 1
 

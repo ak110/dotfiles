@@ -28,6 +28,7 @@ from contextlib import contextmanager
 
 import psutil
 
+from agent_toolkit._atk import logs_since
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
 from agent_toolkit._atk.loop_state import drain, orchestrator_identity, state_file
 from agent_toolkit._common import file_lock, loop_cgroup, process_tree, storage_locations
@@ -191,7 +192,7 @@ def diagnostic_status() -> subprocess.CompletedProcess[str]:
 
 
 def diagnostic_journal(since: str | None = None, priority: str | None = None) -> subprocess.CompletedProcess[str]:
-    filters = ["--since", since] if since else ["-n", "80"]
+    filters = logs_since.journal_filter(since, default_lines=80)
     if priority:
         filters.extend(["--priority", priority])
     return _run(
