@@ -98,10 +98,12 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     git("commit", "-m", "初回")
     assert subject.sync_install(manifest_root).changed
     local = _release(manifest_root)
-    for path in (subject.PLUGIN_SOURCE, subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json"):
-        assert version(local / path) == "1.2.3.1"
-    for path in (subject.BASICS_PLUGIN_SOURCE, subject.BASICS_PLUGIN_TARGET, subject.BASICS_AGENT_PLUGIN_TARGET):
-        assert version(local / path) == "1.0.0.1"
+    codex_manifest = subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json"
+    assert version(local / subject.PLUGIN_SOURCE) == "1.2.3.1"
+    assert version(local / codex_manifest) == "v00001.00002.00003.00001"
+    assert version(local / subject.BASICS_PLUGIN_SOURCE) == "1.0.0.1"
+    for path in (subject.BASICS_PLUGIN_TARGET, subject.BASICS_AGENT_PLUGIN_TARGET):
+        assert version(local / path) == "v00001.00000.00000.00001"
     assert version(manifest_root / subject.PLUGIN_SOURCE) == "1.2.3"
     assert version(manifest_root / subject.BASICS_PLUGIN_TARGET) == "1.0.0"
     codex_mcp = json.loads((local / subject.CODEX_PLUGIN_ROOT_TARGET / ".mcp.codex.json").read_text(encoding="utf-8"))
@@ -119,14 +121,21 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     assert subject.sync_install(manifest_root).changed
     local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3.2"
-    assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3.2"
+    assert version(local / codex_manifest) == "v00001.00002.00003.00002"
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
 
     git("branch", "-m", "master")
     assert subject.sync_install(manifest_root).changed
     local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3"
-    assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3"
+    assert version(local / codex_manifest) == "v00001.00002.00003"
+
+
+def test_codex_versions_sort_by_name_in_release_order() -> None:
+    padded = ["1.82.9.9999", "1.82.10.10035", "1.99.0.21866", "1.100.0.21890"]
+    names = ["1.82.9.21277", "1.82.13.21890", *map(subject.codex_version, padded)]
+    assert max(names[:3]) == names[2]
+    assert names[2:] == sorted(names[2:])
 
 
 def test_failed_release_keeps_previous_release_published(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
