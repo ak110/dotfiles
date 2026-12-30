@@ -24,6 +24,7 @@
 .wi-clear-filters { place-self: end start; white-space: nowrap; }
 .filter-field > label { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 .filter-grid > .field-hint { grid-column: 1 / -1; }
+.filter-grid > .field-hint[data-deferred] { visibility: hidden; }
 .filter-field:has(select[aria-describedby]) > label {
   cursor: help;
   text-decoration: underline dotted;

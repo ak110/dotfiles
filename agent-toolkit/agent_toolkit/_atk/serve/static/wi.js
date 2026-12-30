@@ -195,13 +195,13 @@ function handleClearFilters(event) {
 function showFilterHint(select, hint) {
   const field = select.closest('.filter-field');
   const scroller = field.closest('.wi-screen-scroll');
-  hint.style.gridRow = '';
+  field.parentElement.append(hint);
   hint.hidden = false;
   // 低い画面では、同じ段の最後の欄の直後に説明を置く。 pyfltr: allow-comment(判断の理由)
   if (hint.getBoundingClientRect().bottom - field.getBoundingClientRect().top > scroller.clientHeight) {
     const fields = [...field.parentElement.querySelectorAll('.filter-field')];
-    const rows = new Set(fields.filter(item => item.offsetHeight && item.offsetTop <= field.offsetTop).map(item => item.offsetTop));
-    hint.style.gridRow = String(rows.size + 1);
+    const last = fields.findLast(item => item.offsetHeight && item.offsetTop === field.offsetTop);
+    (last ?? field).after(hint);
   }
   hint.scrollIntoView({block: 'nearest', behavior: 'instant'});
 }
@@ -214,7 +214,7 @@ function bindFilterHints() {
   const release = () => {
     if (!deferred) return;
     deferred.hidden = true;
-    deferred.style.visibility = '';
+    delete deferred.dataset.deferred;
     deferred = null;
   };
   document.addEventListener('mouseup', release, true);
@@ -227,7 +227,7 @@ function bindFilterHints() {
     });
     select.addEventListener('blur', () => {
       if (document.querySelector(':active')) {
-        hint.style.visibility = 'hidden';
+        hint.dataset.deferred = '';
         deferred = hint;
       } else {
         hint.hidden = true;

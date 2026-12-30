@@ -71,7 +71,8 @@ Codexでは`/agent-toolkit:`を`$`に替える。
 
 ### 登録後の変更と保留
 
-- `inbox`・`hold`では先に`atk wi hold`で着手を止め、自分で登録した分は詳細で本文を編集する。
+- `inbox`なら先に`atk wi hold`で着手を止める。
+  保留中は自分で登録した分の本文を詳細で編集できる。
   エージェント起票分はユーザーコメントを書き、`/agent-toolkit:atk-mode process-user-comments`で反映する。
   再開は`atk wi unhold`
 - `processing`なら新しいAWIを登録する
