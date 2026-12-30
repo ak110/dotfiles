@@ -17,7 +17,7 @@ import stat
 import subprocess
 import tarfile
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent import futures
 from pathlib import Path
 
@@ -70,7 +70,13 @@ def local_release(root: Path) -> Path | None:
     return local / LOCAL_RELEASES / source.parts[1]
 
 
-def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit: str) -> bool:
+type _Files = dict[Path, tuple[bytes, int]]
+_ID_LENGTH = 16
+
+
+def publish(
+    root: Path, outputs: _Files, *, source_commit: str, project: Callable[[Path, _Files], _Files] | None = None
+) -> bool:
     """Claude Codeはディレクトリ型マーケットプレイスのプラグインをキャッシュへ複製せず、
     sourceのディレクトリからフックとMCPを起動する。
     公開済みのディレクトリを書き換えると、更新の途中で起動したフックが新旧の混ざったモジュールを読む。
@@ -78,8 +84,13 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
     """
     local = root / LOCAL_MARKETPLACE
     files = {path: item for path, item in outputs.items() if path not in _LOCAL_CATALOGS}
-    release_id = _release_id(files)
+    # Antigravityの出力に公開先の絶対パスが入るため、IDの部分だけ同じ長さの固定値にして計算する。
+    # pyfltr: allow-comment(判断の理由)
+    normalized = project(local / LOCAL_RELEASES / ("0" * _ID_LENGTH), files) if project else {}
+    release_id = _release_id(files | normalized)
     release = local / LOCAL_RELEASES / release_id
+    if project:
+        files.update(project(release, files))
     previous = local_release(root)
     changed = False
     if not _release_is_complete(release, files):
@@ -113,7 +124,7 @@ def _release_id(files: dict[Path, tuple[bytes, int]]) -> str:
         content, mode = files[path]
         digest.update(f"{path.as_posix()}\0{mode:o}\0{len(content)}\0".encode())
         digest.update(content)
-    return digest.hexdigest()[:16]
+    return digest.hexdigest()[:_ID_LENGTH]
 
 
 def _release_is_complete(release: Path, files: dict[Path, tuple[bytes, int]]) -> bool:

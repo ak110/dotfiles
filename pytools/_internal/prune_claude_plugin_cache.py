@@ -14,6 +14,8 @@ import time
 import uuid
 from pathlib import Path
 
+import filelock
+
 from pytools._internal import (
     claude_common,
     claude_marketplace,
@@ -49,6 +51,20 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             )
         )
         return post_apply_outcome.PostApplyOutcome(changed=unregistered)
+    lock = filelock.FileLock(cache_resolved / ".dotfiles-removing.lock", timeout=0, preserve_lock_file=True)
+    try:
+        lock.acquire()
+    except filelock.Timeout:
+        return post_apply_outcome.PostApplyOutcome(changed=unregistered)
+    try:
+        return _prune(cache_root, cache_resolved, current_paths, unregistered)
+    finally:
+        lock.release()
+
+
+def _prune(
+    cache_root: Path, cache_resolved: Path, current_paths: dict[tuple[str, str], set[Path]], unregistered: bool
+) -> post_apply_outcome.PostApplyOutcome:
     removing_root = cache_resolved.parent / "dotfiles-removing"
     for leftover in removing_root.glob("*"):
         plugin_cache_versions.remove_detached(leftover)

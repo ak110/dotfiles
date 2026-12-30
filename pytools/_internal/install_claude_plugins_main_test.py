@@ -235,7 +235,10 @@ class TestRunFlow:
 
         with caplog.at_level("WARNING"):
             outcome = _install_claude_plugins.run()
-        assert outcome.failure is not None and "未インストール: agent-toolkit" in outcome.failure
+        assert outcome.failure is not None and "2 件" in outcome.failure
+        for name in ("agent-toolkit", "sample-plugin"):
+            assert f"claude plugin install {name}@ak110-dotfiles" in caplog.text
+            assert name not in outcome.failure
         assert any(record.levelname == "WARNING" and "インストールに失敗" in record.message for record in caplog.records)
 
     def test_claude_timeout_is_swallowed(self, monkeypatch: pytest.MonkeyPatch):
@@ -281,7 +284,15 @@ class TestRunFlow:
         uninstall_calls = [cmd for cmd, _cwd in calls if command_matches(cmd, ["claude", "plugin", "uninstall"])]
         assert not uninstall_calls, f"プロジェクトスコープを除去している: {uninstall_calls}"
 
-    def test_deprecated_plugin_uninstalled(self, monkeypatch: pytest.MonkeyPatch):
+    @pytest.mark.parametrize(("status", "via_update"), [(0, False), (1, False), (1, True)])
+    def test_deprecated_plugin_uninstalled(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        status: int,
+        via_update: bool,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
         monkeypatch.setattr(
             _install_claude_plugins,
             "_read_target_info",
@@ -309,14 +320,33 @@ class TestRunFlow:
                     stdout=json.dumps([{"name": _claude_common.MARKETPLACE_NAME}], ensure_ascii=False),
                 )
             if command_matches(cmd, ["claude", "plugin", "uninstall"]):
-                return _FakeResult(returncode=0)
+                return _FakeResult(returncode=status, stderr="permission denied" if status else "")
             if command_matches(cmd, ["claude", "plugin", "install"]):
                 return _FakeResult(returncode=0)
             return _FakeResult(returncode=1)
 
         monkeypatch.setattr(_common, "run_subprocess", fake_run)
 
-        assert _install_claude_plugins.run().changed is True
+        if status:
+            if via_update:
+                monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "test")
+            else:
+                monkeypatch.delenv("UPDATE_DOTFILES_RUN_ID", raising=False)
+            monkeypatch.setattr(post_apply, "_UPDATE_LOG_PATH", tmp_path / "update.log")
+            monkeypatch.setattr(post_apply.sync_report, "REPORT_PATH", tmp_path / "sync-report.json")
+            step = next(step for step in post_apply.DEFAULT_STEPS if step.run == _install_claude_plugins.run)
+            with pytest.raises(SystemExit) as exit_info:
+                post_apply.main(runner=lambda: post_apply.run([(step.name, step.run)]))
+            captured = capsys.readouterr()
+            assert exit_info.value.code == 1 and "失敗 1 件" in captured.out
+            assert "削除" in step.name and step.name in captured.err
+            assert "permission denied" in captured.err
+            assert "claude plugin uninstall old-plugin@ak110-dotfiles --scope=user --keep-data" in captured.err
+            assert sum("old-plugin" in line for line in captured.err.splitlines()) == 1
+            assert (captured.out + captured.err).replace("`", "").count("update-dotfilesを再実行") == int(not via_update)
+        else:
+            outcome = _install_claude_plugins.run()
+            assert outcome.changed and outcome.failure is None
 
         uninstall_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "uninstall"])]
         assert any("old-plugin@ak110-dotfiles" in c and "--scope=user" in c and "--keep-data" in c for c in uninstall_calls)
