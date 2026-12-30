@@ -36,7 +36,9 @@ UWIは、答えを求める「質問UWI」、結果を報告する「報告用UW
   `agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、判断に関わる前提を示し、尋ねたUWIをAWIの`depends_on`へ加える。
   本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変更と理由を会話の文章で示す。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
-- 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
+- 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ、保存済みの追記も含む本文全体の原稿を作り、`atk wi edit <ファイル名> --body-file <全文> --detail`で更新する。
+  数行を加えるだけでも同じにする（`--detail`は本文を置き換えるため、追加分だけの`--append`とは併用できない）。
+  詳細化の印を付けずに別の要件を足すだけなら、追加分だけの原稿を`--append`で保存する（本書「追記」）。
 - 全作業が成功しても目的に届かない例を探し、足りない対応を補う。
 - 元AWIがあれば回答をそこへ反映し、重複起票しない。
 - GLATasksの`方針確認`など回答後に新規起票する場合は、レーン担当が調査の添付と回答から宛先ごとにAWIを作り、そのinboxへ投入する。
@@ -179,7 +181,7 @@ atk wi add --from-wi <WI名かnone> --body-file=<原稿の絶対パス> --source
 atk wi edit <ファイル名> --body-file=<原稿の絶対パス>
 ```
 
-詳細化した本文の保存には、`atk wi edit`へ`--detail`を足す。
+詳細化した本文の保存には、本文全体の原稿を渡す`atk wi edit`へ`--detail`を足す。
 新規AWIは、「方針確認の印」に当たれば`--confirm-plan`を付ける。
 調査基点を固定した新規AWIは`--target-repo <宛先worktree> --draft-base <ブランチ> <完全OID>`を付ける。
 宛先を調べ直した本文置換では宛先で`--draft-base`を指定し、保存後に`target_repo`と`target_commit`が期待した値と一致するかを確かめる。
