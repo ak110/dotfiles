@@ -661,6 +661,11 @@ def test_restart_reuses_only_intact_wi_analysis(tmp_path: pathlib.Path) -> None:
     with contextlib.closing(sqlite3.connect(cache)) as connection, connection:
         connection.execute("UPDATE entries SET record = replace(record, 'inbox', 'adopted')")
     scan(1)
+    with contextlib.closing(sqlite3.connect(cache)) as connection, connection:
+        connection.execute("DROP TABLE entries")
+        connection.execute("CREATE TABLE entries(path TEXT PRIMARY KEY, record TEXT, checksum TEXT)")
+        connection.execute("INSERT INTO entries VALUES (?, NULL, NULL)", (os.path.realpath(path),))
+    scan(1)
     cache.write_text("{", encoding="utf-8")
     scan(1)
     scan(0)
