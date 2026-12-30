@@ -1,8 +1,9 @@
 import logging
 import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from agent_toolkit._common import private_directory
 
 from pytools._internal import common, git_lock_recovery, log_format, post_apply_cache, post_apply_outcome
 
@@ -92,8 +93,8 @@ def _refresh_record(plugin: _Plugin) -> str:
 def _clone(plugin: _Plugin) -> bool:
     post_apply_cache.invalidate_refresh(_refresh_record(plugin))
     plugin.dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=plugin.dest.parent) as staging:
-        checkout = Path(staging) / plugin.dest.name
+    with private_directory.temporary(plugin.dest.parent, ".tmux-plugin-") as staging:
+        checkout = staging / plugin.dest.name
         result = common.run_subprocess(
             ["git", "clone", "--depth", "1", "--branch", plugin.pin, _effective_origin(plugin), str(checkout)],
             tag=_TAG,
