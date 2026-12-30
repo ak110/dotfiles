@@ -15,6 +15,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 import time
 
 import check_function_hooks_types
@@ -22,7 +23,7 @@ import ci_candidate
 import ci_owner
 import pyfltr_precommit
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, managed_temp
 from agent_toolkit._common import short_pytest
 from agent_toolkit._git import command as git
 
@@ -43,6 +44,7 @@ _CI_RESULTS = {
     wait_ci.EXIT_NEW_FAILURE: FAILED,
     wait_ci.EXIT_TIMEOUT: PENDING,
 }
+_SYNC = "scripts/sync_generated_files.py"
 _PLUGIN_CHECK = "scripts/validate-claude-plugins.sh"
 _CROSS_FILE_TESTS = (
     "skill_reference_form_invariant_test.py",
@@ -72,7 +74,7 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
     manifests = git.output(["ls-files", "*.claude-plugin/plugin.json", "*.claude-plugin/marketplace.json"], root).splitlines()
     return [
         [*python, "scripts/check_file_lines.py", "--integration-base", base],
-        [*python, "scripts/sync_generated_files.py"],
+        [*python, _SYNC, "--fail-on-change"],
         ["git", "diff", "--exit-code", "--stat"],
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
@@ -132,9 +134,19 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
     return FAILED if _run_check(argv, root) else PASSED
 
 
+def _check_generated_files(argv: list[str], root: pathlib.Path) -> int:
+    temp = managed_temp.temp_root_path()
+    temp.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=temp, prefix="queue-sync-") as directory:
+        copy = pathlib.Path(directory)
+        git.run(["clone", "--quiet", "--shared", "--no-checkout", ".", directory], root, check=True)
+        git.run(["checkout", "--quiet", "--detach", git.output(["rev-parse", "HEAD"], root)], copy, check=True)
+        return _run_check(argv, copy)
+
+
 def _failed_local_check(root: pathlib.Path, base: str) -> bool:
     for argv in _local_checks(root, base):
-        code = _run_check(argv, root)
+        code = _check_generated_files(argv, root) if _SYNC in argv else _run_check(argv, root)
         if code:
             if _PLUGIN_CHECK in argv:
                 _print_plugin_problems(root, argv[argv.index(_PLUGIN_CHECK) + 1 :])

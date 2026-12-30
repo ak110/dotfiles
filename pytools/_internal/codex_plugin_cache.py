@@ -55,29 +55,41 @@ def last_installed_at(marketplace_cache: Path) -> float | None:
     return max(times, default=None)
 
 
-def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
+def retired_versions(cache_root: Path, keep: set[str]) -> list[tuple[Path, float]]:
     """稼働中のCodexは起動時に選んだキャッシュを使い続ける。
     Windowsで使用中のファイルを含むキャッシュは移せないため残す。 pyfltr: allow-comment(外部制約)
     """
     if common.is_link_like(cache_root) or common.is_link_like(cache_root.parent):
-        return False
+        return []
     for leftover in cache_root.glob(f"*{REMOVING_SUFFIX}"):
         plugin_cache_versions.remove_detached(leftover)
     if not cache_root.is_dir():
-        return False
+        return []
     versions = [
         path
         for path in cache_root.iterdir()
         if valid_version_name(path.name) and not common.is_link_like(path) and path.is_dir()
     ]
     keep_paths = {(cache_root / name).resolve() for name in keep}
-    retired = plugin_cache_versions.retired(versions, keep_paths, ".codex-plugin/plugin.json")
-    if not retired:
-        return False
-    earliest_start = earliest_codex_start()
+    return plugin_cache_versions.retired(versions, keep_paths, ".codex-plugin/plugin.json")
+
+
+def prune_retired_versions(retired: list[tuple[Path, float]], updated: dict[Path, str]) -> tuple[bool, dict[Path, list[str]]]:
+    shadowing = {path for root, version in updated.items() for path in _shadowing_versions(root, version)}
+    if not retired and not shadowing:
+        return False, {}
+    codex = codex_processes.codex_processes()
+    earliest_start = earliest_codex_start(codex)
+    running = any(process.role == "session" for process in codex)
     processes = claude_plugin_references.scan()
+    kept: dict[Path, list[str]] = {}
+    for path in sorted(shadowing):
+        if running or claude_plugin_references.direct_references(processes, path) or not detach_version(path):
+            kept.setdefault(path.parent, []).append(path.name)
     removed = False
     for version_dir, successor_at in retired:
+        if version_dir in shadowing:
+            continue
         if successor_at >= earliest_start or claude_plugin_references.direct_references(processes, version_dir):
             logger.info(
                 log_format.format_status(
@@ -89,14 +101,14 @@ def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
             )
             continue
         removed = detach_version(version_dir) or removed
-    return removed
+    return removed, kept
 
 
 def detach_version(version_dir: Path) -> bool:
     return plugin_cache_versions.remove_version(version_dir, version_dir.with_name(version_dir.name + REMOVING_SUFFIX))
 
 
-def retire_shadowing_versions(cache_root: Path, version: str) -> tuple[str, ...]:
+def _shadowing_versions(cache_root: Path, version: str) -> tuple[Path, ...]:
     """Codex 0.172.0はディレクトリ名を文字列の順で比べて最大のものを使い、バージョンの数値の大小、マニフェスト、更新
     時刻を見ない。
     例えば`2.326.0.9995`から`2.326.0.10035`に更新しても、両方が残ると`2.326.0.9995`を選び続ける。
@@ -104,25 +116,16 @@ def retire_shadowing_versions(cache_root: Path, version: str) -> tuple[str, ...]
     """
     if common.is_link_like(cache_root) or not cache_root.is_dir():
         return ()
-    shadowing = sorted(
+    return tuple(
         path
         for path in cache_root.iterdir()
         if valid_version_name(path.name) and not common.is_link_like(path) and path.is_dir() and path.name > version
     )
-    if not shadowing:
-        return ()
-    running = bool(codex_sessions_using_plugin())
-    processes = claude_plugin_references.scan()
-    kept: list[str] = []
-    for version_dir in shadowing:
-        if running or claude_plugin_references.direct_references(processes, version_dir) or not detach_version(version_dir):
-            kept.append(version_dir.name)
-    return tuple(kept)
 
 
-def earliest_codex_start() -> float:
+def earliest_codex_start(processes: tuple[codex_processes.CodexProcess, ...]) -> float:
     earliest = float("inf")
-    for process in codex_processes.codex_processes():
+    for process in processes:
         if process.role == "update-loop":
             continue
         if process.started_at is None:
@@ -212,7 +215,7 @@ def codex_sessions_using_plugin() -> tuple[str, ...]:
     return tuple(process.label for process in codex_processes.codex_processes() if process.role == "session")
 
 
-def shadowing_notice(plugin_id: str, version: str, kept: tuple[str, ...]) -> post_apply_outcome.PostApplyNotice:
+def shadowing_notice(plugin_id: str, version: str, kept: list[str]) -> post_apply_outcome.PostApplyNotice:
     names = "、".join(kept)
     logger.warning(
         log_format.format_status(

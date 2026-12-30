@@ -153,7 +153,9 @@ def sync_secret_patterns(root: Path = REPO_ROOT) -> None:
 
 
 def run_generator(path: str) -> int:
-    return subprocess.run([sys.executable, "-E", path], cwd=REPO_ROOT, check=False).returncode
+    # 一時複製で同期する時も、仮想環境を作った元のツリーではなく複製側のpytoolsを使う。 pyfltr: allow-comment(判断の理由)
+    module = ".".join(Path(path).with_suffix("").parts)
+    return subprocess.run([sys.executable, "-E", "-m", module], cwd=REPO_ROOT, check=False).returncode
 
 
 def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:

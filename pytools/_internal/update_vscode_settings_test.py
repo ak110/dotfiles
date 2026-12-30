@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 
 import pytest
+import pytilpack.jsonc
 
 from pytools._internal import update_vscode_settings as mod
 
@@ -143,7 +144,7 @@ class TestApply:
 }"""
         target.write_text(jsonc_content, encoding="utf-8")
         mod.run(hostname="test", is_windows=False, home=tmp_path)
-        result = json.loads(target.read_text(encoding="utf-8"))
+        result = pytilpack.jsonc.loads(target.read_text(encoding="utf-8"))
         assert result["editor.fontSize"] == 14
         assert result["workbench.colorTheme"] == "Default Dark+"
         assert "workbench.colorCustomizations" in result
@@ -153,7 +154,7 @@ class TestApply:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text('{\n  // 行コメント\n  "key": "value"\n}', encoding="utf-8")
         mod.run(hostname="test", is_windows=False, home=tmp_path)
-        result = json.loads(target.read_text(encoding="utf-8"))
+        result = pytilpack.jsonc.loads(target.read_text(encoding="utf-8"))
         assert result["key"] == "value"
 
     def test_reads_jsonc_with_block_comment_only(self, tmp_path: Path) -> None:
@@ -161,7 +162,7 @@ class TestApply:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text('{\n  /* ブロック\n     コメント */\n  "key": "value"\n}', encoding="utf-8")
         mod.run(hostname="test", is_windows=False, home=tmp_path)
-        result = json.loads(target.read_text(encoding="utf-8"))
+        result = pytilpack.jsonc.loads(target.read_text(encoding="utf-8"))
         assert result["key"] == "value"
 
     def test_reads_pure_json_same_result(self, tmp_path: Path) -> None:
@@ -184,7 +185,7 @@ class TestApply:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text('{"a": 1, "b": 2,}', encoding="utf-8")
         mod.run(hostname="test", is_windows=False, home=tmp_path)
-        result = json.loads(target.read_text(encoding="utf-8"))
+        result = pytilpack.jsonc.loads(target.read_text(encoding="utf-8"))
         assert result["a"] == 1
         assert result["b"] == 2
 
@@ -215,21 +216,21 @@ class TestJsoncCommentPreservation:
         assert "// ユーザーコメント" in text
         assert '"activityBar.background": "#123456"' in text
 
-    def test_key_addition_falls_back_to_full_rewrite(self, tmp_path: Path) -> None:
+    def test_key_addition_preserves_comments(self, tmp_path: Path) -> None:
         target = _make_settings_dir(tmp_path, is_windows=False)
         target.parent.mkdir(parents=True, exist_ok=True)
         managed = {
             "workbench.colorCustomizations": {"activityBar.background": "#123456"},
             "markdown-pdf.styles": ["/tmp/new.css"],
         }
-        existing_text = '{\n  // ユーザーコメント\n  "editor.fontSize": 14\n}\n'
+        existing_text = '\ufeff{\n  // ユーザーコメント\n  "editor.fontSize": 14\n}\n'
         target.write_text(existing_text, encoding="utf-8")
 
         mod._apply(managed, target)  # noqa: SLF001
 
         text = target.read_text(encoding="utf-8")
-        assert "// ユーザーコメント" not in text
-        result = json.loads(text)
+        assert text.startswith("\ufeff") and "// ユーザーコメント" in text
+        result = pytilpack.jsonc.loads(text.removeprefix("\ufeff"))
         assert result["editor.fontSize"] == 14
         assert result["workbench.colorCustomizations"]["activityBar.background"] == "#123456"
         assert result["markdown-pdf.styles"] == ["/tmp/new.css"]
@@ -240,7 +241,8 @@ class TestJsoncCommentPreservation:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         assert mod._apply({"a": 1}, target)  # noqa: SLF001
-        assert json.loads(target.read_text(encoding="utf-8")) == {"a": 1}
+        assert target.read_text(encoding="utf-8").startswith("\ufeff") == bool(content)
+        assert json.loads(target.read_bytes()) == {"a": 1}
 
 
 class TestBuildManagedSettings:
@@ -327,3 +329,31 @@ class TestRun:
         mod.run(hostname="test", is_windows=False, home=tmp_path)
         result = json.loads(target.read_text(encoding="utf-8"))
         assert "markdown.styles" not in result
+
+
+def test_boolean_setting_replaces_numeric_value(tmp_path: Path) -> None:
+    target = tmp_path / "settings.json"
+    target.write_bytes(b'{"flag": 1}')
+    assert mod._apply({"flag": True}, target)  # noqa: SLF001
+    assert json.loads(target.read_bytes())["flag"] is True
+
+
+@pytest.mark.parametrize("legacy", ['"markdown.styles": [/* legacy */ "old"],', ""])
+@pytest.mark.parametrize("styles", ["[]", '[\r\n\t// pdf\r\n\t"old/* fake */"]'])
+def test_addition_with_other_structural_changes(tmp_path: Path, legacy: str, styles: str) -> None:
+    target = _make_settings_dir(tmp_path, is_windows=False)
+    target.parent.mkdir(parents=True)
+    other = '"workbench.colorCustomizations": { // color\r\n\t"other" : 1}'
+    target.write_bytes(("\ufeff{" + legacy + '\r\n/* note */ "markdown-pdf.styles": ' + styles + "," + other + "}").encode())
+    assert mod.run(home=tmp_path, is_windows=False).changed
+    text = target.read_text(encoding="utf-8", newline="")
+    assert text.startswith("\ufeff") and "/* note */" in text and '// color\r\n\t"other" : 1' in text
+    assert text.count("/* legacy */") == int(bool(legacy))
+    assert text.count("// pdf\r\n") == int(styles != "[]")
+    assert "/* fake */" not in text
+    data = pytilpack.jsonc.loads(text.removeprefix("\ufeff"))
+    assert "markdown.styles" not in data
+    assert any(path.endswith("/share/vscode/markdown-pdf.css") for path in data["markdown-pdf.styles"])
+    assert data["workbench.colorCustomizations"]["activityBar.background"]
+    assert not mod.run(home=tmp_path, is_windows=False).changed
+    assert target.read_bytes() == text.encode()
