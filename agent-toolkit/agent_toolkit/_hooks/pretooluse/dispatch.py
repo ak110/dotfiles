@@ -75,6 +75,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_self_matching_pgrep,
     _check_bash_unquoted_heredoc_substitution,
     _check_bash_waits_on_newest_output,
+    _check_bash_whole_scan,
     _git_commit_messages,
     _git_commit_warning,
     _warn_container_root_bind_mount,
@@ -308,6 +309,8 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         return Decision(block=block, shell_context_in_block=True)
     is_claude = not is_codex and not is_antigravity_payload(payload)
     if is_claude and (block := _check_bash_ignored_errexit(command, session_id, _agent_id.resolve_hook_agent_id(payload))):
+        return Decision(block=block)
+    if block := _check_bash_whole_scan(command, session_id, _agent_id.resolve_hook_agent_id(payload)):
         return Decision(block=block)
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):
         notice, block = duplicate_subject

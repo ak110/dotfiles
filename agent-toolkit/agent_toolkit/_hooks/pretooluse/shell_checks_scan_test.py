@@ -1,0 +1,112 @@
+import pathlib
+
+import pytest
+
+from agent_toolkit._testing.pretooluse_support import _run
+from agent_toolkit._testing.shell_checks_support import _denial_reason
+
+_HOME_TEXT = "ホームディレクトリ全体の再帰走査"
+_RECORDS_TEXT = "全部の会話の記録を読む走査"
+
+
+def _python(body: str) -> str:
+    return f"python3 - <<'EOF'\n{body}\nEOF"
+
+
+def _payload(command: str) -> dict:
+    return {
+        "tool_name": "Bash",
+        "tool_input": {"command": command.replace("<ホーム>", pathlib.Path.home().as_posix())},
+        "session_id": "whole-scan",
+    }
+
+
+@pytest.mark.parametrize(
+    ("command", "expected", "guide"),
+    [
+        ("find ~ -maxdepth 7 -name '*da8d668a*'", _HOME_TEXT, "atk info"),
+        ('find -L "$HOME" -type f', _HOME_TEXT, "atk info"),
+        ("timeout 100 rg -l word <ホーム>/ | head", _HOME_TEXT, "atk info"),
+        ("cd /x && grep -rn word ~/*", _HOME_TEXT, "atk info"),
+        ("bash -c 'find ~ -name state.db'", _HOME_TEXT, "atk info"),
+        (
+            _python("import glob,os\nglob.glob(os.path.expanduser('~/**/agents-runner/state.db'), recursive=True)"),
+            _HOME_TEXT,
+            "atk info",
+        ),
+        ("python3 -c 'from pathlib import Path; print(list(Path.home().rglob(\"state.db\")))'", _HOME_TEXT, "atk info"),
+        ("rg -l 'a|b' ~/.claude/projects ~/.codex/sessions", _RECORDS_TEXT, "--scan-all"),
+        ("grep -rl word ~/.claude/projects --include='*.jsonl' ~/.gemini", _RECORDS_TEXT, "--scan-all"),
+        (
+            "for k in a b; do rg -l --no-ignore --hidden -g '*.jsonl' \"$k\" ~/.claude/projects ~/.codex/sessions; done",
+            _RECORDS_TEXT,
+            "--scan-all",
+        ),
+        ("grep -l word ~/.claude/projects/*/*.jsonl", _RECORDS_TEXT, "--scan-all"),
+        ('D=~/.codex/sessions; grep -R word "$D"', _RECORDS_TEXT, "--scan-all"),
+        ("find ~/.codex/sessions -name '*.jsonl' | xargs grep -l word", _RECORDS_TEXT, "--scan-all"),
+        (
+            _python(
+                "import glob, os\nh = os.path.expanduser('~')\n"
+                "files = glob.glob(h+'/.claude/projects/**/*.jsonl', recursive=True)\nprint(len(files))"
+            ),
+            _RECORDS_TEXT,
+            "--scan-all",
+        ),
+        (
+            _python("import glob, os\nfor f in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')): open(f).read()"),
+            _RECORDS_TEXT,
+            "--scan-all",
+        ),
+        (
+            _python("import os\nfor d in ['~/.gemini', '~/.codex/sessions']:\n    list(os.walk(os.path.expanduser(d)))"),
+            _RECORDS_TEXT,
+            "--scan-all",
+        ),
+        (
+            _python("import pathlib\nroot = pathlib.Path.home() / '.codex' / 'sessions'\nlist(root.rglob('*.jsonl'))"),
+            _RECORDS_TEXT,
+            "--scan-all",
+        ),
+    ],
+)
+def test_whole_scan_is_stopped_once_for_each_actor(command: str, expected: str, guide: str) -> None:
+    reason = _denial_reason(_run(_payload(command)))
+    assert expected in reason and guide in reason
+    assert "deny" not in _run(_payload(command)).stdout
+    assert expected in _denial_reason(_run({**_payload(command), "agent_id": "child"}))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rg -n '~/.claude/projects' docs",
+        "grep -rn -e '~/.codex/sessions' .",
+        "echo 'find ~ -name x'",
+        "git log --grep='grep -r word ~/.claude/projects'",
+        "cat > note.md <<'EOF'\nfind ~ -name x\nEOF",
+        "rg word ~/dotfiles ~/.config/agent-toolkit",
+        "rg word ~/.codex/sessions/2026/12/30",
+        "grep -r word ~/.claude/projects/-home-user-dotfiles",
+        "grep -l word ~/.claude/projects/*/0228576d*.jsonl",
+        "rg word ~/.claude/projects -g '*dotfiles*/**'",
+        "find ~/.claude/projects -name '0228576d*'",
+        "find ~/.claude/projects -name '*.jsonl' -mmin -60 | xargs rg word",
+        "ls -t ~/.claude/projects/*/*.jsonl | head -20 | xargs grep -l word",
+        "find ~ -maxdepth 1 -name '.*'",
+        "grep word ~/.bashrc ~/*.md",
+        "find . -name x",
+        _python("import glob, os\nprint(glob.glob(os.path.expanduser('~/dotfiles/**/*.py'), recursive=True))"),
+        _python("import glob, os\nprint(glob.glob(os.path.expanduser('~/.claude/projects/*/0228576d.jsonl')))"),
+        _python("import glob, os\nprint(glob.glob(os.path.expanduser('~/.claude/projects/*')))"),
+        _python(
+            "import glob, os, time\n"
+            "print([f for f in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl'))"
+            " if os.path.getmtime(f) > time.time() - 3600])"
+        ),
+        _python("text = \"glob.glob('~/**/x', recursive=True)\"\nprint(text)"),
+        _python("import glob\nglob.glob('~/**/x'"),
+    ],
+)
+def test_narrowed_or_quoted_targets_run(command: str) -> None:
+    assert "deny" not in _run(_payload(command)).stdout
