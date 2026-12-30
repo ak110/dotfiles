@@ -30,6 +30,8 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._common import atomic_file, ci_cache, process_tree, unused_locks
 from agent_toolkit._common.state_paths import state_dir
+from ci_scope import ci_only_reasons as ci_only_reasons
+from ci_scope import required_reasons as required_reasons
 
 _PREFIX = "ci-candidate/"
 LANE_PREFIX = "ci-lane/"
@@ -37,8 +39,6 @@ LANE_PREFIX = "ci-lane/"
 省くジョブは、`common-checks.yaml`の`platform`の条件と、`ci_scope.py`のRustとブラウザーの判定が決める。 pyfltr: allow-comment(連動先)
 """
 _RELEASED = "master"
-_REQUIRED_FILE_COUNT = 200
-_WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _WINDOWS_ONLY = re.compile(r'!= "(?:nt|win32)"|== "win32" else')
 _COMMAND_TIMEOUT = 60
 _POLL_SECONDS = 60
@@ -488,65 +488,11 @@ def _passed(candidate: str, url: str, prefix: str) -> int:
     return 0
 
 
-def required_reasons(paths: list[str]) -> list[str]:
-    reasons = ci_only_reasons(paths)
-    if len(paths) >= _REQUIRED_FILE_COUNT:
-        reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
-    if verification_records.requires_impact_record(paths):
-        reasons.append("Pythonファイル・役割文書・画面の資産")
-    return reasons
-
-
-def ci_only_reasons(paths: list[str]) -> list[str]:
-    reasons = []
-    rules = (
-        (
-            "CIの設定と判定スクリプト",
-            lambda path, name: path.startswith(".github/") or (path.startswith("scripts/ci_") and path.endswith(".py")),
-        ),
-        (
-            "性能回帰のチェックの基盤",
-            lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
-        ),
-        (
-            "更新の処理（update-dotfilesと更新時に実行されるchezmoiの設定・スクリプト）",
-            lambda path, name: (
-                "update_dotfiles" in name
-                or name.startswith("update-dotfiles")
-                or path == "scripts/check_update_dotfiles_upgrade.py"
-                or path == ".chezmoiroot"
-                or (path.startswith(".chezmoi-source/") and path.count("/") == 1 and name.startswith((".chezmoi", "run_")))
-            ),
-        ),
-        (
-            "Windowsだけで動く処理",
-            lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
-        ),
-    )
-    for label, matches in rules:
-        hits = [path for path in paths if matches(path, path.rsplit("/", 1)[-1])]
-        if hits:
-            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
-    return reasons
-
-
 def platform_reasons(root: pathlib.Path, paths: list[str]) -> list[str]:
     """`common-checks.yaml`の`platform`で省くジョブが確かめるものを増やしたら、条件を足す。 pyfltr: allow-comment(連動先)"""
-    reasons = ci_only_reasons(paths)
-    rules: tuple[tuple[str, typing.Callable[[str], bool]], ...] = (
-        ("Rustと共有の設定", lambda path: path.startswith("rust/") or ci_scope.is_shared(path)),
-        (
-            "導入と適用の処理",
-            lambda path: (
-                path.startswith(("install.", "install_", "pytools/_internal/", "pytools/post_apply.py", "bin/", "libexec/"))
-                or path.endswith((".sh", ".tmpl"))
-            ),
-        ),
-        ("省くジョブだけが動かす試験", lambda path: _needs_platform_job(root, path)),
-    )
-    for label, matches in rules:
-        if hits := [path for path in paths if matches(path)]:
-            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
+    reasons = ci_scope.platform_path_reasons(paths)
+    if hits := [path for path in paths if _needs_platform_job(root, path)]:
+        reasons.append(f"省くジョブだけが動かす試験（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
     return reasons
 
 
