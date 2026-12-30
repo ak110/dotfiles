@@ -645,3 +645,35 @@ def test_pending_entries_keep_other_warnings_and_validate_fixed_paths(tmp_path: 
     duplicate.unlink()
     index.mark_changed((duplicate,))
     assert [item.path for item in index.scan(("inbox",))[0]] == [first]
+
+
+def test_destination_notification_before_removed_source(tmp_path: pathlib.Path) -> None:
+    source = _write_entry(tmp_path, "inbox", "one.md", "本文")
+    _age(source)
+    index = entry_index.EntryIndex(tmp_path)
+    index.enable_change_tracking()
+    index.scan(("inbox",))
+    target = tmp_path / "2026/11/one.md"
+    target.parent.mkdir()
+    source.rename(target)
+    index.mark_changed((target,))
+    assert [item.path for item in index.scan(("inbox",))[0]] == [target]
+
+
+def test_watch_case_only_rename(tmp_path: pathlib.Path) -> None:
+    source = _write_entry(tmp_path, "inbox", "one.md", "本文")
+    _age(source)
+    index = entry_index.EntryIndex(tmp_path)
+    index.enable_change_tracking()
+    index.scan(("inbox",))
+    state = serve_state.ServeState(tmp_path, debounce_seconds=0)
+    state.change_listener = index.mark_changed
+    target = source.rename(source.with_name("One.md"))
+    state.on_moved(watchdog.events.FileMovedEvent(str(source), str(target)))
+    assert [item.path.name for item in index.scan(("inbox",))[0]] == ["One.md"]
+    target.write_bytes(b"\xff")
+    state.on_modified(watchdog.events.FileModifiedEvent(str(target)))
+    assert [item["path"] for item in index.scan(("inbox",))[1]] == [str(target)]
+    target.rename(source)
+    state.on_moved(watchdog.events.FileMovedEvent(str(target), str(source)))
+    assert [item["path"] for item in index.scan(("inbox",))[1]] == [str(source)]

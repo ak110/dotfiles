@@ -266,9 +266,14 @@ class EntryIndex:
                 and time.monotonic() - reusable[0] < _RESCAN_SECONDS
             ):
                 if self._pending:
-                    reusable = self._refresh_pending_locked(reusable)
+                    try:
+                        reusable = self._refresh_pending_locked(reusable)
+                    except ActionableError:
+                        # 移動先の通知だけが先に届くと、既に消えた移動元と重複する。 pyfltr: allow-comment(判断の理由)
+                        reusable = None
                     self._last_full = reusable
-                return [entry for entry in reusable[1] if entry.state in selected], list(reusable[2])
+                if reusable is not None:
+                    return [entry for entry in reusable[1] if entry.state in selected], list(reusable[2])
 
             self._changed = False
             started = time.monotonic()

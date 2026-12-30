@@ -142,6 +142,9 @@ class ServeState(watchdog.events.FileSystemEventHandler):
                     relative.parent.name in WI_STATES and len(relative.parts) == 2 and relative.match("*.md")
                 ):
                     paths.append(path)
+        if len(paths) == 2 and paths[0] == paths[1] and paths[0].name != paths[1].name:
+            self._schedule_change()
+            return
         if paths:
             self._schedule_change(tuple(paths))
 
