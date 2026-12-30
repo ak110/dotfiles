@@ -55,7 +55,7 @@ def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathl
         )
 
 
-def _add_reviewed_lanes(*lanes: str, cwd: str = "/work") -> None:
+def _add_reviewed_lanes(*lanes: str, cwd: str = "/work", created: str = "2026-12-01T00:00:00Z") -> None:
     head = "a" * 40
     returned = f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: 0\n再レビュー: 不要"
     row = {"status": "completed", "turn_seq": 1}
@@ -68,7 +68,7 @@ def _add_reviewed_lanes(*lanes: str, cwd: str = "/work") -> None:
             None,
             None,
             "claude",
-            created_at="2026-12-01T00:00:00Z",
+            created_at=created,
             task_role=role,
             prompt=f"実行せよ。\n入力:\n{field}\n",
         )
@@ -76,7 +76,7 @@ def _add_reviewed_lanes(*lanes: str, cwd: str = "/work") -> None:
 
     with agents_db.connect() as connection:
 
-        def adopt(name: str, launcher: str, resume: Mapping[str, Any]) -> str:
+        def adopt(name: str, launcher: str | None, resume: Mapping[str, Any]) -> str:
             columns = {"owner_root": "root", "owner_writer": "writer", "cwd": cwd, "plugin_root": ""}
             return agents_db.adopt(connection, name, caller={}, resume=resume, row=row, launcher=launcher, **columns)
 
@@ -91,6 +91,13 @@ def _add_reviewed_lanes(*lanes: str, cwd: str = "/work") -> None:
             for part in ("first", "next"):
                 name = f"{lane}-{part}-review"
                 adopt(name, f"{lane}-{part}", saved(name, "exec-review.subagent.md", f"対象HEAD: {head}"))
+            if lane.startswith("lane-past-"):
+                adopt(lane + "-orphan", None, saved(lane + "-orphan", "exec-review.subagent.md", f"対象HEAD: {head}"))
+                adopt(
+                    lane + "-other",
+                    "root",
+                    saved(lane + "-other", "other.subagent.md", "補足: exec-review.subagent.md exec.subagent.md lane-current"),
+                )
 
 
 def _register_integrated_lanes(project: pathlib.Path, *lanes: str) -> None:
@@ -339,12 +346,17 @@ def test_past_agents_do_not_add_queries(tmp_path: pathlib.Path, entry: str) -> N
     series = {}
     past = 0
     for size in (5, 30):
-        _add_reviewed_lanes(*(f"lane-past-{index}" for index in range(past, size)))
+        _add_reviewed_lanes(
+            *(f"lane-past-{index}" for index in range(past, size)), cwd=str(tmp_path), created="2026-12-01T08:59:59+09:00"
+        )
         past = size
         with work_probe.counting_queries() as counts:
             if entry == "reviewed_heads":
                 assert (
-                    lane_review_rounds.reviewed_heads(state_paths.state_dir(), "lane-current", tmp_path, None) == ["a" * 40] * 2
+                    lane_review_rounds.reviewed_heads(
+                        state_paths.state_dir(), "lane-current", tmp_path, datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+                    )
+                    == ["a" * 40] * 2
                 )
             else:
                 groups = session_listing.list_groups(human=False, root_session_id="root", include_terminated=False)
@@ -365,7 +377,15 @@ def test_review_selection_preserves_other_parents_and_previous_conversations(tmp
         row = json.loads(source["row"])
         for name, launcher in (("orphan", None), ("replaced", "outside")):
             resume = codec.encode(
-                dataclasses.replace(original, session_id=name, cwd="/outside" if launcher is None else str(tmp_path))
+                dataclasses.replace(
+                    original,
+                    session_id=name,
+                    cwd="/outside" if launcher is None else str(tmp_path),
+                    created_at="2026-12-01T00:00:01Z",
+                    final_responses=(
+                        (1, original.final_responses[0][1].replace("a" * 40, ("b" if launcher is None else "c") * 40)),
+                    ),
+                )
             )
             ident = agents_db.adopt(
                 connection,
@@ -384,4 +404,6 @@ def test_review_selection_preserves_other_parents_and_previous_conversations(tmp
                 dataclasses.replace(original, session_id=name + "-next", cwd="/outside", task_role="exec.subagent.md")
             )
             agents_db.update(connection, ident, conv_id=name + "-next", resume=resume)
-    assert lane_review_rounds.reviewed_heads(state_paths.state_dir(), "other-name", tmp_path, None) == ["a" * 40] * 4
+    assert lane_review_rounds.reviewed_heads(
+        state_paths.state_dir(), "other-name", tmp_path, datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+    ) == [c * 40 for c in "cbaa"]

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import datetime
 import functools
 import json
 import logging
@@ -14,7 +15,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import service_state, state
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
-from agent_toolkit._common import agents_db, usage_settings
+from agent_toolkit._common import agents_db, display_time, task_documents, usage_settings
 
 _CODEC = service_state._StateCodec()
 _LOG = logging.getLogger("agent-toolkit.agents-server.peer-sessions")
@@ -148,7 +149,11 @@ def of_agents(launcher: str | None, state_root: pathlib.Path | None = None, *, e
 
 
 def _lane_agents(
-    connection: sqlite3.Connection, lanes: set[str], legacy: set[str], worktree: pathlib.Path | None
+    connection: sqlite3.Connection,
+    lanes: set[str],
+    legacy: set[str],
+    worktree: pathlib.Path | None,
+    since: datetime.datetime | None,
 ) -> list[sqlite3.Row]:
     root = worktree.resolve() if worktree is not None else None
 
@@ -161,34 +166,53 @@ def _lane_agents(
         except OSError, ValueError:
             return False
 
+    def recent(value: str | None) -> bool:
+        if since is None:
+            return True
+        created = display_time.parse_or_utc(value)
+        return created is not None and created >= since
+
+    def matches_lane(prompt: str | None) -> bool:
+        if not isinstance(prompt, str) or not any(lane in prompt for lane in lanes):
+            return False
+        try:
+            return task_documents.task_prompt_inputs(prompt).get("レーン識別子") in lanes
+        except ValueError:
+            return False
+
     connection.create_function("in_tree", 1, in_tree, deterministic=True)
+    connection.create_function("recent", 1, recent, deterministic=True)
+    connection.create_function("matches_lane", 1, matches_lane, deterministic=True)
     return connection.execute(
         """
-        WITH legacy AS (SELECT value FROM json_each(:legacy)), workers AS (
-          SELECT id FROM agents WHERE instr(resume, 'exec.subagent.md')
-            AND EXISTS (SELECT 1 FROM json_each(:lanes) WHERE instr(agents.resume, value))
+        WITH legacy AS (SELECT value FROM json_each(:legacy)), versions(id, fields) AS (
+          SELECT id, json_extract(resume,'$.fields') FROM agents
+            WHERE instr(resume,'exec.subagent.md') OR instr(resume,'exec-review.subagent.md')
           UNION ALL
-          SELECT agent_id FROM messages WHERE kind='replace' AND instr(body, 'exec.subagent.md')
-            AND EXISTS (SELECT 1 FROM json_each(:lanes) WHERE instr(messages.body, value))
+          SELECT agent_id, json_extract(body,'$.previous.resume.fields') FROM messages
+            WHERE kind='replace' AND (instr(body,'exec.subagent.md') OR instr(body,'exec-review.subagent.md'))
+        ), candidates AS (
+          SELECT id, json_extract(fields,'$.task_role.value') AS role, fields FROM versions
+            WHERE recent(json_extract(fields,'$.created_at.value'))
+        ), workers AS (
+          SELECT id FROM candidates WHERE role='exec.subagent.md'
+            AND matches_lane(json_extract(fields,'$.prompt.value'))
         ), parents AS (
           SELECT conv_id FROM conversations WHERE agent_id IN workers
           UNION ALL SELECT conv_id FROM agents WHERE id IN workers
           UNION ALL SELECT value FROM legacy
         ), reviews AS (
-          SELECT id FROM agents WHERE :tree AND instr(resume,'exec-review.subagent.md')
-            AND (launcher IS NULL OR in_tree(json_extract(resume,'$.fields.cwd.value')))
-          UNION ALL
-          SELECT agent_id FROM messages WHERE :tree AND kind='replace' AND instr(body,'exec-review.subagent.md')
-            AND (agent_id IN (SELECT id FROM agents WHERE launcher IS NULL)
-              OR in_tree(json_extract(body,'$.previous.resume.fields.cwd.value')))
+          SELECT c.id FROM candidates c JOIN agents a ON a.id=c.id
+          WHERE c.role='exec-review.subagent.md' AND (a.launcher IN parents
+            OR (:tree AND (a.launcher IS NULL OR in_tree(json_extract(c.fields,'$.cwd.value')))))
         )
         SELECT id, launcher, owner_root, resume, row FROM agents
         WHERE resume IS NOT NULL AND (
-          id IN workers OR launcher IN parents OR id IN reviews
+          id IN workers OR id IN reviews
           OR conv_id IN legacy OR id IN (SELECT agent_id FROM conversations WHERE conv_id IN legacy)
         ) ORDER BY created_at
         """,
-        {"tree": root is not None, "lanes": json.dumps(sorted(lanes)), "legacy": json.dumps(sorted(legacy))},
+        {"tree": root is not None, "legacy": json.dumps(sorted(legacy))},
     ).fetchall()
 
 
@@ -198,13 +222,14 @@ def launch_records(
     lanes: set[str] | None = None,
     legacy: set[str] | None = None,
     worktree: pathlib.Path | None = None,
+    since: datetime.datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
     if not agents_db.exists(state_root):
         return {}
     found: dict[str, dict[str, Any]] = {}
     with agents_db.connect(state_root) as connection, agents_db.snapshot(connection):
         agents = (
-            _lane_agents(connection, lanes, legacy or set(), worktree)
+            _lane_agents(connection, lanes, legacy or set(), worktree, since)
             if lanes is not None
             else connection.execute(
                 "SELECT id, launcher, owner_root, resume, row FROM agents WHERE resume IS NOT NULL ORDER BY created_at"
