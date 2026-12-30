@@ -21,6 +21,7 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
 以後のコマンドには、例のとおり場所を指定する。
 候補を作る・取り込む・戻すコマンドで`<記録先>/tree`を省くと、統合先の作業ツリーを動かすか、正しい候補が断られる。
 マージキューを読む`atk lane queue`だけは、候補用の作業ツリーがなくても読めるように`REPO`を指定する。
+続けて実行するコマンドは、例のとおり`&&`でつなぐ（Claude CodeのBashツールでは、コマンドの直下に書いた`set -e`は無視されるため、フックが止める）。
 終わる時に、本書「終わる時の片付け」で消す。
 1つ進むたびに（候補を作った、検証の結果が出た、取り込んだ、戻した）、記録先の`progress.log`へ時刻と結果を1行足す。
 1時間足されないと、止まったとみなされて知らせが出る。
@@ -44,9 +45,9 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    前の検証が生成物を書き換えて残すことがあるので、`--force`で捨てる。
 
    ```sh
-   git -C <記録先>/tree fetch origin
-   git -C <記録先>/tree checkout --force --detach <base>
-   git -C <記録先>/tree merge --no-ff --no-edit <head>
+   git -C <記録先>/tree fetch origin &&
+     git -C <記録先>/tree checkout --force --detach <base> &&
+     git -C <記録先>/tree merge --no-ff --no-edit <head>
    ```
 
    競合したら`git -C <記録先>/tree merge --abort`し、本書「戻す」で戻す。
@@ -124,8 +125,8 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    候補のコミットが手元になければ`git -C <記録先>/tree fetch origin <記録された候補のOID>`で取り、それでも確かめられなければ除かない。
 
    ```sh
-   git -C <記録先>/tree rev-list --count <base>..<ブランチのhead>
-   git -C <記録先>/tree rev-list --count <base>..<ブランチのhead> ^<記録された候補のOID>
+   git -C <記録先>/tree rev-list --count <base>..<ブランチのhead> &&
+     git -C <記録先>/tree rev-list --count <base>..<ブランチのhead> ^<記録された候補のOID>
    ```
 
 4. 残った「関係するブランチ」の数で分ける。
