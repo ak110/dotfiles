@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -8,11 +9,18 @@ import subprocess
 import sys
 from collections.abc import Sequence
 
-from agent_toolkit._atk import lane_merge_preflight, lane_merge_queue, lane_publication, lane_records
+from agent_toolkit._atk import (
+    git_sync,
+    interrupted_save,
+    lane_merge_preflight,
+    lane_merge_queue,
+    lane_publication,
+    lane_records,
+)
 from agent_toolkit._atk.outcome import report_failure
 from agent_toolkit._atk.wi import branches, entries, frontmatter, sync
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES, WI_STATES
-from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
@@ -22,7 +30,33 @@ _HANDOFF = re.compile(r"handoff/(lane-(\d{8}-\d{6}-\d{3}))-([0-9a-f]{40}(?:[0-9a
 """ブランチの名前は`agent-toolkit/agent_toolkit/_atk/lane_handoff_draft.py`の`branch_prefix`と`prepare`が付ける。 pyfltr: allow-comment(連動先)"""
 
 
-def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str, str], dict[str, str]]:
+def _decision(repository: str, base: str, branch: str, head: str) -> tuple[str, dict[str, str]]:
+    key = {"repository": repository, "base": base, "branch": branch}
+    digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()
+    return f"kept-branches/{digest}.json", {**key, "head": head}
+
+
+def _save(notes: pathlib.Path, pending: dict[str, dict[str, str]]) -> None:
+    message = "chore: 公開後に残すブランチと先端を記録する"
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes) as mutation:
+        for relative, decision in pending.items():
+            if git_command.output(["status", "--porcelain", "--ignored=matching", "--", relative], notes):
+                raise ActionableError(
+                    Check.DATA.explain(f"{relative}に未保存の変更がある"),
+                    next_action=interrupted_save.edited_next_action(notes, relative),
+                )
+            interrupted_save.save(notes, notes / relative, json.dumps(decision, ensure_ascii=False) + "\n", message)
+        mutation.commit(message, [])
+        if git_sync.push_was_deferred(notes):
+            raise ActionableError(
+                "残すブランチの記録を共有先へ同期できていない",
+                next_action="private-notesの同期の診断に従って差分を解消し、再実行する",
+            )
+
+
+def _temporary(
+    work: pathlib.Path, repository: str, base: str, keep: Sequence[tuple[str, str]]
+) -> tuple[dict[str, str], dict[str, str]]:
     lane_publication._check_origin(work, repository, base)
     # 登録を読めないまま続けると、登録だけにある共有ブランチを守れない。 pyfltr: allow-comment(判断の理由)
     branches.registry(strict=True)
@@ -37,8 +71,13 @@ def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str
     if not notes.is_dir():
         raise ValueError(f"WIの保存先がないため、ブランチを使う作業を確かめられない: {notes}")
     # ほかのホストで着手し直したWIを見落とさないよう、同期してから読む。 pyfltr: allow-comment(判断の理由)
+    kept = set()
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
-        pass
+        for branch, head in heads.items():
+            relative, expected = _decision(repository, base, branch, head)
+            path = notes / relative
+            if path.is_file() and json.loads(path.read_text(encoding="utf-8")) == expected:
+                kept.add(branch)
     active: dict[str, str] = {}
     settled: set[str] = set()
     for path, _, text, state, _ in entries.iter_entries(
@@ -57,10 +96,10 @@ def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str
 
     upstreams = lane_records.git(work, "for-each-ref", "--format=%(upstream:remoteref)", "refs/heads").splitlines()
     used = {*lane_records.worktrees(work).values(), *(ref.removeprefix("refs/heads/") for ref in upstreams)}
-    candidates, retained = {}, {}
+    candidates, retained, unknown = {}, {}, {}
     for branch, head in sorted(heads.items()):
         lane, wi, named = match.groups() if (match := _HANDOFF.fullmatch(branch)) else (None, None, None)
-        if branch in shared or branch.startswith("release/"):
+        if branch in shared or branch in kept or branch.startswith("release/"):
             continue
         # 戻された変更の続きなど、`merge_branch`を外したWIも本文でブランチを指す。 pyfltr: allow-comment(判断の理由)
         mention = re.compile(rf"(?<![\w./-]){re.escape(branch)}(?![\w/-])", re.ASCII)
@@ -77,13 +116,31 @@ def _temporary(work: pathlib.Path, repository: str, base: str) -> tuple[dict[str
         ).returncode or not lane_records.is_ancestor(work, head, published):
             retained[branch] = "未取り込み（先端が公開先の履歴にない）"
         elif named != head and branch not in settled:
-            retained[branch] = f"用途の確認が必要（取り込み済み、先端 {head}）"
+            unknown[branch] = head
         else:
             candidates[branch] = head
+    if keep:
+        pending = {}
+        for branch, head in keep:
+            if branch in kept and heads[branch] == head:
+                continue
+            if unknown.get(branch) != head:
+                raise ActionableError(
+                    Check.DATA.explain(f"用途の確認対象と名前・先端が一致しない: {branch}={head}"),
+                    next_action="--keepを外して実行し、用途の確認対象と先端を確かめる",
+                )
+            relative, content = _decision(repository, base, branch, head)
+            pending[relative] = content
+        if pending:
+            _save(notes, pending)
+        kept.update(dict(keep))
+    for branch, head in unknown.items():
+        if branch not in kept:
+            retained[branch] = f"用途の確認が必要（取り込み済み、先端 {head}）"
     return candidates, retained
 
 
-def _deletion(value: str) -> tuple[str, str]:
+def _branch_head(value: str) -> tuple[str, str]:
     branch, _, head = value.rpartition("=")
     if not lane_publication._OID.fullmatch(head):
         raise argparse.ArgumentTypeError(Check.MISTAKE.explain(f"<ブランチ>=<完全OID>で指定してください: {value}"))
@@ -101,7 +158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         epilog="実行例:\n"
         "  atk run-script clean-published-branches -- --repository <リポジトリの識別子> --branch <公開先>\n"
         "  確かめた後に、同じコマンドへ --delete <ブランチ>=<先端> を足す（値はcandidatesから写す）。\n"
-        "終了0は照会か指定の全件の削除の完了（既にないものを含む）、1は照会の失敗か、消せなかった指定があることを示す。",
+        "終了0は照会・保存・削除（既にないものを含む）の完了、1は失敗を示す。",
     )
     parser.add_argument(
         "--repository",
@@ -110,19 +167,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="公開先リポジトリの識別子（例: github.com/<所有者>/<名前>）",
     )
     parser.add_argument("--branch", required=True, type=lane_publication._branch_name, help="公開先のブランチ")
-    parser.add_argument(
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--keep",
+        action="extend",
+        nargs="+",
+        default=[],
+        type=_branch_head,
+        metavar="BRANCH=OID",
+        help="用途を調べて残すと決めた名前と完全OIDをprivate-notesに保存し、同じ公開先の照会から外す（複数指定可）",
+    )
+    action.add_argument(
         "--delete",
         action="extend",
         nargs="+",
         default=[],
-        type=_deletion,
+        type=_branch_head,
         metavar="BRANCH=OID",
         help="消すブランチと、確かめた先端の完全OID（複数指定可）。先端が変わっていれば消さない",
     )
     args = parser.parse_args(argv)
     work, failed = pathlib.Path.cwd(), []
     try:
-        candidates, retained = _temporary(work, args.repository, args.branch)
+        candidates, retained = _temporary(work, args.repository, args.branch, args.keep)
         for branch, head in args.delete:
             ref = f"refs/heads/{branch}"
             try:
@@ -136,7 +203,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             except _ERRORS as error:
                 failed.append(f"- {branch}: 削除の成功を確かめられない: {error}")
     except _ERRORS as error:
-        report_failure(f"一時ブランチを確かめられないため、何も消していない: {error}", next_action=for_error(error))
+        operation = "残すブランチの保存を確認できない" if args.keep else "一時ブランチを確かめられないため、何も消していない"
+        report_failure(f"{operation}: {error}", next_action=for_error(error))
         return 1
     if failed:
         report_failure(

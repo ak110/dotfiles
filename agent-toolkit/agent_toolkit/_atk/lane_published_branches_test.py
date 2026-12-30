@@ -110,6 +110,33 @@ def test_shared_and_unknown_branches_are_never_deleted(site: _Site) -> None:
     assert site.remaining() == set(protected)
 
 
+def test_keep_is_shared_until_the_remote_head_changes(site: _Site) -> None:
+    site.push(site.base, "topic/a", "topic/b")
+    other = site.flow.tmp / "other-notes"
+    git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.tmp / "notes-remote.git"), str(other))
+
+    code, _, err = site.run("--keep", f"topic/a={site.base}", f"topic/b={site.published}")
+    assert code == 1 and "topic/b" in err
+    assert site.run()[1]["retained"].keys() == {"topic/a", "topic/b"}
+    code, result, err = site.run("--keep", f"topic/a={site.base}")
+    assert code == 0 and result["retained"].keys() == {"topic/b"}, err
+
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+    for _ in range(2):
+        code, result, err = site.run()
+        assert code == 0 and not result["candidates"] and result["retained"].keys() == {"topic/b"}, err
+    site.push(site.published, "topic/a")
+    code, result, err = site.run()
+    assert code == 0 and site.published in result["retained"]["topic/a"], err
+    assert site.run("--keep", f"topic/a={site.published}")[0] == 0
+
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(site.flow.notes))
+    assert site.run()[1]["retained"].keys() == {"topic/b"}
+    site.record("20261201-120000-001", "adopted", "merge_branch: topic/a")
+    assert site.run("--delete", f"topic/a={site.published}")[0] == 1
+    assert site.remaining() == {"topic/a", "topic/b"}
+
+
 def test_replaced_and_advanced_branches_are_visible_but_protected(site: _Site) -> None:
     advanced = site.handoff("20261201-120000-002")
     site.push(site.published, advanced, "fix/hunt-old", "fix/hunt-new")
