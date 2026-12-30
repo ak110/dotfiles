@@ -15,6 +15,15 @@ from agent_toolkit._common import process_tree
 
 from pytools._internal import common, post_apply_outcome
 
+UNKNOWN_TRUST_NOTICE = post_apply_outcome.PostApplyNotice(
+    message=(
+        "agent-toolkitのフックの信頼状態を確認できませんでした。"
+        "Codexの入力欄で`/hooks`を実行し、信頼状態を確認してください。"
+        "未信頼・変更済みのフックは定義を確認してから信頼し、新しいセッションを開始してください。"
+    ),
+    command="/hooks",
+)
+
 # 再信頼の操作だけではSessionStartの通知が届くことを検収できないため、
 # 新しいセッションでの確認まで案内する。 pyfltr: allow-comment(判断の理由)
 TRUST_NOTICE = post_apply_outcome.PostApplyNotice(
@@ -107,6 +116,10 @@ def approval_updates(
     return updates
 
 
+class HookQueryError(Exception):
+    pass
+
+
 def query_hooks(
     process: subprocess.Popen[str],
     *,
@@ -114,20 +127,23 @@ def query_hooks(
     known: list[psutil.Process],
     pins: process_tree.ProcessIdentityPins,
     registration: tuple[str, Path, str] | None = None,
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     reader: threading.Thread | None = None
     try:
         assert process.stdin is not None
         assert process.stdout is not None
         process_stdin = process.stdin
         process_stdout = process.stdout
-        messages: queue.Queue[str | None] = queue.Queue()
+        messages: queue.Queue[str | OSError | None] = queue.Queue()
 
         def read_messages() -> None:
-            with process_stdout:
-                for line in process_stdout:
-                    messages.put(line)
-                messages.put(None)
+            try:
+                with process_stdout:
+                    for line in process_stdout:
+                        messages.put(line)
+            except OSError as error:
+                messages.put(error)
+            messages.put(None)
 
         reader = threading.Thread(target=read_messages, daemon=True)
         reader.start()
@@ -136,54 +152,56 @@ def query_hooks(
             process_stdin.write(json.dumps(message) + "\n")
             process_stdin.flush()
 
-        def response(request_id: int) -> dict[str, Any] | None:
+        def request(request_id: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
+            send({"id": request_id, "method": method, "params": params})
             deadline = time.monotonic() + timeout
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    return None
+            while (remaining := deadline - time.monotonic()) > 0:
                 try:
                     line = messages.get(timeout=remaining)
                 except queue.Empty:
-                    return None
+                    break
+                if isinstance(line, OSError):
+                    raise line
                 if line is None:
-                    return None
+                    raise HookQueryError(f"{method}: 応答前に通信が終了しました（EOF）")
                 try:
                     message = json.loads(line)
                 except json.JSONDecodeError:
                     continue
                 if isinstance(message, dict) and message.get("id") == request_id:
+                    if "error" in message:
+                        error = message["error"]
+                        code = error.get("code") if isinstance(error, dict) else None
+                        detail = error.get("message") if isinstance(error, dict) else error
+                        raise HookQueryError(f"{method}: JSON-RPCエラー {code}: {detail}")
                     result = message.get("result")
-                    return result if isinstance(result, dict) else None
+                    if not isinstance(result, dict):
+                        raise HookQueryError(f"{method}: 応答のresultが不正です")
+                    return result
+            raise HookQueryError(f"{method}: {timeout}秒でタイムアウトしました")
 
-        send(
-            {
-                "id": 1,
-                "method": "initialize",
-                "params": {"clientInfo": {"name": "dotfiles-post-apply", "version": "1"}, "capabilities": {}},
-            }
-        )
-        if response(1) is None:
-            return None
+        def list_hooks(request_id: int) -> dict[str, Any]:
+            result = request(request_id, "hooks/list", {})
+            if not isinstance(result.get("data"), list):
+                raise HookQueryError("hooks/list: 応答のdataが不正です")
+            return result
+
+        request(1, "initialize", {"clientInfo": {"name": "dotfiles-post-apply", "version": "1"}, "capabilities": {}})
         send({"method": "initialized", "params": {}})
-        send({"id": 2, "method": "hooks/list", "params": {}})
-        listing = response(2)
+        listing = list_hooks(2)
         if registration is None:
             return listing
         updates = approval_updates(listing, *registration)
         if not updates:
             return listing
-        send(
-            {
-                "id": 3,
-                "method": "config/batchWrite",
-                "params": {"edits": [{"keyPath": "hooks.state", "value": updates, "mergeStrategy": "upsert"}]},
-            }
+        written = request(
+            3,
+            "config/batchWrite",
+            {"edits": [{"keyPath": "hooks.state", "value": updates, "mergeStrategy": "upsert"}]},
         )
-        written = response(3)
-        if written is None or written.get("status") != "ok":
+        if written.get("status") != "ok":
             return listing
-        return {"data": []}
+        return list_hooks(4)
 
     finally:
         with contextlib.ExitStack() as cleanup:
@@ -203,8 +221,8 @@ def query_hooks(
                 process.wait(timeout=2)
 
 
-def notice_required(result: dict[str, Any] | None, plugin_id: str) -> bool:
-    data = result.get("data") if isinstance(result, dict) else None
+def notice_required(result: dict[str, Any], plugin_id: str) -> bool:
+    data = result.get("data")
     if not isinstance(data, list):
         return False
     for item in data:

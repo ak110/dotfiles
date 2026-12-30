@@ -125,6 +125,9 @@ def test_file_record_separates_windows_and_requires_every_shard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     paths = _inputs(tmp_path)
+    root = tmp_path / "pytest-root-junit-1-of-1.xml"
+    root.write_text('<testsuite><testcase classname="root_test" name="test_x" time="3"/></testsuite>', encoding="utf-8")
+    paths.append(root)
     for index, duration in ((1, 7.0), (2, 0.5)):
         path = tmp_path / f"pytest-windows-junit-{index}-of-2.xml"
         path.write_text(
@@ -136,13 +139,25 @@ def test_file_record_separates_windows_and_requires_every_shard(
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--files-output", str(output)])
     assert update_test_durations.main() == 0
     assert json.loads(output.read_text(encoding="utf-8")) == {
-        "linux": {"pkg/sample_test.py": 11.5, "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py": 2.0},
+        "linux": {
+            "pkg/sample_test.py": 11.5,
+            "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py": 2.0,
+            "root_test.py": 3.0,
+        },
         "windows": {"pkg/sample_test.py": 7.5},
     }
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths[:-1]), "--files-output", str(output)])
     with pytest.raises(SystemExit):
         update_test_durations.main()
     assert "全分割のJUnit" in capsys.readouterr().err
+    original = output.read_bytes()
+    for job in ("pytest-root", "browser-e2e", "pytest-toolkit", "pytest-windows"):
+        remaining = [str(path) for path in paths if not path.name.startswith(job)]
+        monkeypatch.setattr(sys, "argv", ["update_test_durations", *remaining, "--files-output", str(output)])
+        with pytest.raises(SystemExit) as error:
+            update_test_durations.main()
+        assert error.value.code == 2
+        assert output.read_bytes() == original
 
 
 def test_long_record_keeps_each_platform_and_requires_every_job(

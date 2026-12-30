@@ -295,9 +295,13 @@ def test_broken_peer_cache_cannot_promote_a_former_member(monkeypatch, broken):
     assert payg_peers.shared_status(local, ("peer",)).requires_shared_authority
     payg_peers.store_path().write_text(broken, encoding="utf-8")
     assert payg_peers.shared_status(local, ()).requires_shared_authority
-    assert not payg_peers.shared_status(
-        payg_budget.check_payg_budget("codex", "100", account="solo"), ()
-    ).requires_shared_authority
+    other = payg_peers.shared_status(payg_budget.check_payg_budget("codex", "100", account="solo"), ())
+    unreadable = broken in {"{", "[]"}
+    assert other.requires_shared_authority is unreadable
+    assert payg_peers.cached_unresolved("codex", "solo", {}) is unreadable
+    if unreadable:
+        with pytest.raises(payg_spending.Refused):
+            payg_spending.default().open(other, launch="new", turn="1", model=None, role="delegate")
 
 
 @pytest.mark.parametrize("transport_type", [ssh_transport._Transport, ssh_mux.MuxTransport], ids=["posix", "windows"])  # noqa: SLF001

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psutil
+from agent_toolkit._atk import outcome
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._common import (
     network_failures,
@@ -47,7 +48,7 @@ def enabled_version(installed: list[object], plugin_id: str) -> str | None:
 
 def codex_plugin_script(*, plugin_id: str, plugin_name: str, relative_path: Path, tag: str) -> Path | None:
     marketplace = plugin_id.rpartition("@")[2]
-    codex = common.resolve_executable("codex")
+    codex = codex_runtime.find_runtime_launcher()
     if codex is None:
         logger.info(
             log_format.format_status(tag, "codex CLI が見つからないためCodex分を除外。未導入のため対応不要"),
@@ -229,7 +230,8 @@ def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[S
         )
     logger.info("振り返りの回収: %.3f秒", time.monotonic() - started, extra=log_format.LOG_ONLY)
     started = time.monotonic()
-    auto_sweep.schedule(datetime.datetime.now(datetime.UTC))
+    with outcome.recording_stderr_warnings(lambda text: logger.warning("%s", text.rstrip("\n"), extra=log_format.LOG_ONLY)):
+        auto_sweep.schedule(datetime.datetime.now(datetime.UTC))
     logger.info("一時資源の回収の予約: %.3f秒（走査を待たない）", time.monotonic() - started, extra=log_format.LOG_ONLY)
 
 

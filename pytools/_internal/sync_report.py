@@ -1,4 +1,4 @@
-"""更新のロック外で終わる処理もあるため、同期報告の読み書きを別に直列化し、別の更新の実行中記録を保護する。
+"""更新のロック外で終わる処理もあるため、同期報告の読み書きを別に直列化し、別の更新の記録を保護する。
 `libexec/update_dotfiles.py`はPEP 723スクリプトとして`--no-project`で起動するため、
 依存はそのスクリプトで使える`filelock`・`platformdirs`と標準ライブラリに限る。 pyfltr: allow-comment(判断の理由)
 """
@@ -84,6 +84,15 @@ def write_start(run_id: str, started_at: str) -> None:
     )
 
 
+def _report_for_update(run_id: str) -> dict[str, object] | None:
+    current = read()
+    if current.get("run_id") == run_id:
+        return current
+    if "status" in current or (not current and REPORT_PATH.exists()):
+        return None
+    return {"schema": SCHEMA, "run_id": run_id}
+
+
 @_serialized
 def write_finish(
     run_id: str,
@@ -95,10 +104,10 @@ def write_finish(
     finished_at: str,
     warnings: list[str] | None = None,
 ) -> None:
-    current = read()
-    if current.get("run_id") != run_id and current.get("status") == "running":
+    payload = _report_for_update(run_id)
+    if payload is None:
         return
-    payload = current if current.get("run_id") == run_id else {"schema": SCHEMA, "run_id": run_id, "post_apply": None}
+    payload.setdefault("post_apply", None)
     payload.update(
         {
             "status": status,
@@ -118,9 +127,8 @@ def write_finish(
 
 @_serialized
 def write_post_apply(run_id: str, post_apply: PostApplyReport) -> None:
-    current = read()
-    if current.get("run_id") != run_id and current.get("status") == "running":
+    payload = _report_for_update(run_id)
+    if payload is None:
         return
-    payload = current if current.get("run_id") == run_id else {"schema": SCHEMA, "run_id": run_id}
     payload["post_apply"] = post_apply
     _write(payload)

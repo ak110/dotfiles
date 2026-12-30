@@ -3,6 +3,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent_toolkit._common import private_directory
+
 from pytools._internal import common, git_lock_recovery, log_format, post_apply_cache, post_apply_outcome
 
 logger = logging.getLogger(__name__)
@@ -91,27 +93,24 @@ def _refresh_record(plugin: _Plugin) -> str:
 def _clone(plugin: _Plugin) -> bool:
     post_apply_cache.invalidate_refresh(_refresh_record(plugin))
     plugin.dest.parent.mkdir(parents=True, exist_ok=True)
-    result = common.run_subprocess(
-        [
-            "git",
-            "clone",
-            "--depth",
-            "1",
-            "--branch",
-            plugin.pin,
-            _effective_origin(plugin),
-            str(plugin.dest),
-        ],
-        tag=_TAG,
-        timeout=_GIT_TRANSFER_TIMEOUT,
-    )
-    if result is None or result.returncode != 0:
-        logger.warning(
-            log_format.format_status(
-                _TAG, f"クローン失敗: {plugin.dest}: {common.format_cli_error(result)}。`update-dotfiles`を再実行する"
-            ),
+    with private_directory.temporary(plugin.dest.parent, ".tmux-plugin-") as staging:
+        checkout = staging / plugin.dest.name
+        result = common.run_subprocess(
+            ["git", "clone", "--depth", "1", "--branch", plugin.pin, _effective_origin(plugin), str(checkout)],
+            tag=_TAG,
+            timeout=_GIT_TRANSFER_TIMEOUT,
         )
-        return False
+        if result is None or result.returncode != 0:
+            logger.warning(
+                log_format.format_status(_TAG, f"クローン失敗: {plugin.dest}: {common.format_cli_error(result)}"),
+            )
+            return False
+        try:
+            checkout.rename(plugin.dest)
+        except OSError:
+            if not (plugin.dest / ".git").exists():
+                raise
+            return False
     post_apply_cache.mark_external_refreshed(_refresh_record(plugin), plugin.pin)
     logger.info(log_format.format_status(_TAG, f"クローン: {plugin.dest} ({plugin.pin})"))
     return True
