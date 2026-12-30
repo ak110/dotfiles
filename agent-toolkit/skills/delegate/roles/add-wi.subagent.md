@@ -41,11 +41,12 @@ skills:
    原稿を固める前に`agent-toolkit:draft-wi/references/review.md`「検収の観点」「点検類型」で、今調べられる対象・範囲・原因の先送り、同じ原因の残る箇所と追随先、なくす案・単純にする案との比較を点検する。
    規範を変える場合だけ「検収の観点」6が指定する`agent-basics:review-standards/SKILL.md`の節を読む。
 2. 付随型では未保存のまま「起草の返却」を返して`保存開始`を待つ。
-3. 専念型では、保存時と同じ原稿・指定で`atk wi add --dry-run`（既存WIは`atk wi edit --dry-run`）を実行する。
-   先送り候補を調べ、調査の先送り、見出しや基点の不備を直してもう一度実行する。
-   残す候補には理由を添える。
-   最終の標準出力と標準エラーを保存したファイルの絶対パスを`dry-run出力`に渡して`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の`投入前レビュー`を通す。
-   `atk wi add`か`edit`で保存し、自分の担当にした既存項目は必ず戻して「保存の返却」を返す。
+3. 専念型では、次の手順で`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の`投入前レビュー`を通してから保存する。
+   - 新規は`atk wi add --dry-run`、既存AWIの追記など`edit`で保存する原稿は`atk wi edit --dry-run`を保存時と同じ原稿・指定で実行する。
+     先送り候補を調べ、調査の先送り、見出しや基点の不備を直してもう一度実行する。
+     残す候補には理由を添え、最終の標準出力と標準エラーを保存したファイルの絶対パスをレビューの`dry-run出力`に渡す。
+   - 既存UWIへの追加確認と連絡は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」「保存前の送信前レビュー」に従い、`atk wi reply`で投稿する。
+4. 専念型では、自分の担当にした既存項目は必ず戻して「保存の返却」を返す。
 
 ## 出力
 
