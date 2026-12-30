@@ -14,7 +14,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import agents_db, delegated_session, inherited_venv, mcp_environment, process_tree
 from agent_toolkit._common.json_lines import split_lines
 
 LINGER_SECONDS = 120.0
@@ -23,6 +23,15 @@ pyfltr: allow-comment(判断の理由)
 """
 _POLL_SECONDS = 1.0
 BACKGROUND_STOPPED = "harness.background_stopped"
+
+
+def environment(base: Mapping[str, str]) -> dict[str, str]:
+    result = dict(base)
+    inherited_venv.strip_inherited_venv(result)
+    mcp_environment.strip_conversation_context(result)
+    for name in (*agents_db.RUNNER_ENV_NAMES, delegated_session.HANDOFF_PATH_ENV):
+        result.pop(name, None)
+    return result
 
 
 def _sizes(record: pathlib.Path) -> dict[pathlib.Path, int]:

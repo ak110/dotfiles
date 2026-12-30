@@ -39,7 +39,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.session_review_storage import BatchStatus as BatchStatus
 from agent_toolkit._common.session_review_storage import directory as directory
 from agent_toolkit._common.session_review_storage import read as read
-lazy from agent_toolkit._common import opencode_records
+lazy from agent_toolkit._common import opencode_records, subject_run
 
 REVIEW_SESSION_SCOPE = weekly_work.REVIEW_SESSION_SCOPE
 META_SCOPE = f"{REVIEW_SESSION_SCOPE} meta"
@@ -53,7 +53,7 @@ LAUNCH_ENV = "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"
 
 
 def evaluation_subject_environment(base: Mapping[str, str]) -> dict[str, str]:
-    return {**base, delegated_session.EVALUATION_SUBJECT_ENV: "1"}
+    return {**subject_run.environment(base), delegated_session.EVALUATION_SUBJECT_ENV: "1"}
 
 
 class LaunchStatus(enum.StrEnum):

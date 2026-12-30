@@ -294,6 +294,11 @@ def resolve_wait_identity(
     direct = _codex_wait_identity(environment, state_root)
     inferred = None if direct is not None else resolve_conversation_root(environment, state_root)
     identity = direct if direct is not None else resolve_status_owner_identity(environment, state_root)
+    if explicit_root_session_id is not None and _delegated_session.is_evaluation_subject(environment):
+        raise ActionableError(
+            Check.MISTAKE.explain("評価の被験は自分の会話の担当だけを待てます"),
+            next_action="`--root-session-id`を外して再実行してください",
+        )
     if explicit_root_session_id is None:
         if (
             identity is None
