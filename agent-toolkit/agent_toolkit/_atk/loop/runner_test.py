@@ -114,8 +114,8 @@ def _run_loop(
     class Waiter:
         process = None
 
-        def __init__(self, path: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
-            del path, status_host, retry_absent
+        def __init__(self, path: pathlib.Path, *, status_host: str | None = None) -> None:
+            del path, status_host
 
         def close(self) -> None:
             pass

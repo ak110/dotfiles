@@ -113,10 +113,11 @@ class _Agents(LaunchStops):
 class _Waiter:
     process = None
 
-    def __init__(self, log: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
+    def __init__(self, log: pathlib.Path, *, status_host: str | None = None) -> None:
         self.log = log
         self.status_host = status_host
-        self.retry_absent = retry_absent
+        self.started_backlog: tuple[str, ...] = ()
+        self.absent_backlog: tuple[str, ...] = ()
 
     def busy(self) -> bool:
         return False
