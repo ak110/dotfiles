@@ -23,7 +23,6 @@ from agent_toolkit._testing.serve_browser_support import (
     _CountedRoute,
     _hold_event_subscription,
     _observe_screen_requests,
-    _wait_connected,
     _wait_read_retry,
     _wait_screen_requests_consumed,
 )
@@ -293,9 +292,9 @@ async def test_session_prepared_behind_another_screen_draws_only_its_first_event
     await expect(page.locator("#screen-sessions")).to_be_hidden()
     assert await events.count() == 100
 
-    async with page.expect_request_finished(lambda request: "/api/sessions/detail?" in request.url):
-        _append_jsonl(path, [*replies(350, 1), {**opening, "message": {"content": "追記"}}])
-    await _wait_connected(page)
+    latest = {"id": "latest", "content": "応答350", "usage": {"input_tokens": 12345, "output_tokens": 6}}
+    _append_jsonl(path, [{**replies(350, 1)[0], "message": latest}, {**opening, "message": {"content": "追記"}}])
+    await expect(page.locator("#session-record-facts")).to_contain_text("12,345")
     assert await events.count() == 100
     await page.locator("nav.app-nav:visible").get_by_role("link", name="セッション", exact=True).click()
     await expect(events.first).to_be_visible()
