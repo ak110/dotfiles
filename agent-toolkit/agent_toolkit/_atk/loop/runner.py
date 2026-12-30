@@ -630,7 +630,7 @@ class _Loop:
     @staticmethod
     def _poll_waiter(supervisor_id: str, waiter: sessions.Waiter) -> bool:
         """0件の判定後に現れた結果を抑えないよう、古い登録との比較には起動時の材料を使う。
-        ランナーの担当は同じIDで再開するため、DBに待機対象があれば優先する。 pyfltr: allow-comment(判断の理由)
+        移管先とランナーでは実行中と結果待ちで同じIDを使うため、確認済みの対象を優先する。 pyfltr: allow-comment(判断の理由)
         """
         if waiter.busy():
             return False
@@ -645,7 +645,11 @@ class _Loop:
             waiter.absent_backlog = waiter.started_backlog
         if backlog != waiter.absent_backlog:
             waiter.absent_backlog = ()
-        wanted = bool(running) or bool(backlog and not waiter.absent_backlog)
+        wanted = (
+            bool(running)
+            or bool(backlog and not waiter.absent_backlog)
+            or any(item.startswith("transferred:") for item in backlog)
+        )
         if wanted:
             waiter.started_backlog = backlog
         return waiter.poll(supervisor_id, wanted)

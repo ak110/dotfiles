@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import time
 import types
@@ -8,11 +9,20 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import admission, agents_wait, shared_layout, wait_journal, wait_origins, wait_targets
+from agent_toolkit._agents_server import (
+    admission,
+    agents_wait,
+    delegation_ownership,
+    shared_layout,
+    wait_journal,
+    wait_origins,
+    wait_targets,
+)
 from agent_toolkit._atk.loop import children, runner, sessions, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
-from agent_toolkit._common import agents_db, session_layout, state_paths
+from agent_toolkit._common import agents_db, session_layout, session_registry, state_paths
+from agent_toolkit._testing import legacy_registry
 
 
 def _strand_worker_end(supervisor_id: str) -> None:
@@ -132,6 +142,49 @@ def test_wait_only_restarts_for_new_work(
         clock += 60
         loop._poll_waiters()
         assert starts == [None if writer == "root.json" else root] * 2
+
+
+def test_transferred_result_published_during_the_wait_scan(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    root = supervisor.supervisor_id
+    loop = _loop(supervisor, tmp_path)
+    owner = session_registry.ProcessIdentity.of(os.getpid())
+    assert owner is not None
+    legacy_registry.publish(
+        "worker", state=legacy_registry.PublicationState.PENDING_RUNNING, processes=(owner,), owner_root_session_id=root
+    )
+    delegation_ownership.move("worker", previous="former", successor=root, source=(root, "former.json"))
+    codes: list[int] = []
+    queued = wait_origins.queued_session_ids
+
+    def publish_after_scan(source: str, state_root: pathlib.Path | None) -> set[str] | None:
+        ids = queued(source, state_root)
+        if source == root and not ids:
+            results = shared_layout.results_directory(source)
+            results.mkdir(parents=True, exist_ok=True)
+            (results / "worker.json").write_text(
+                json.dumps({"status": "completed", "owner_status_file": "former.json"}), encoding="utf-8"
+            )
+            legacy_registry.publish(
+                "worker", state=legacy_registry.PublicationState.RESULT_COMPLETED, owner_root_session_id=source
+            )
+        return ids
+
+    def run(_argv: Any, *, env: dict[str, str], **_options: Any) -> Any:
+        with monkeypatch.context() as patch:
+            if not codes:
+                patch.setattr(wait_origins, "queued_session_ids", publish_after_scan)
+            codes.append(agents_wait.wait_for_result(environment=env, deadline=time.monotonic() + 1))
+        return types.SimpleNamespace(poll=lambda: codes[-1], returncode=codes[-1])
+
+    monkeypatch.setattr(sessions, "subprocess", types.SimpleNamespace(Popen=run, DEVNULL=None, STDOUT=None))
+    server = children.AgentsServer(journal=lambda _: [], deliver=lambda *_: "gone", backlog=wait_origins.writer_backlog)
+    with children.bind_agents_server(server):
+        for _ in range(3):
+            loop._poll_waiters()
+    assert codes[-1] == 0
+    (entry,) = wait_journal.entries(wait_journal.journal_path(root))
+    assert entry["row"]["session_id"] == "worker"
 
 
 @pytest.mark.parametrize("finish_before_poll", [True, False])
