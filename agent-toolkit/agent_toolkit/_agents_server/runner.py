@@ -382,7 +382,7 @@ class Runner(RequestHandler):
     def _finish_without_session(self) -> None:
         agent = agents_db.agent(self.connection, self.agent_id) or self.agent
         resume = peer_sessions.decode_resume(agent) if self.agent["state"] == "active" else None
-        if resume is not None and resume.status == "completed" and not self._accepts_while_running():
+        if resume is not None and resume.status in {"completed", "failed"} and not self._accepts_while_running():
             payload = {**state.terminal_result_payload(resume), "label": resume.label}
             if not result_projection.is_finalized_wait_statement(payload):
                 agents_db.finish_turn(
