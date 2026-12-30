@@ -31,7 +31,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
 from agent_toolkit._atk.loop_state import place_status
-from agent_toolkit._common import claude_quota_guard, quota_failure, runtime_inserted
+from agent_toolkit._common import claude_quota_guard, process_tree, quota_failure, runtime_inserted
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
@@ -269,7 +269,7 @@ class Audits(FailureStreaks):
                 and self.ops.withdraw(key, reason)
             ):
                 launch = Launch("failed", detail=reason)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, subprocess.SubprocessError, process_tree.ReclaimError) as error:
             print(
                 "WARNING process-loop: "
                 f"監査役の起動（{key}）を受け付けさせられない: {redact_secrets(str(error))}。次の点検で同じ起動を照会し直す",

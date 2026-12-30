@@ -55,7 +55,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     load,
 )
 from agent_toolkit._atk.loop_state import drain, state_file
-from agent_toolkit._common import claude_usage_limit, context_policy, quota_failure
+from agent_toolkit._common import claude_usage_limit, context_policy, process_tree, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.stop_reasons import PAYG, SUBSCRIPTION, ConnectionStop
@@ -517,7 +517,7 @@ class Supervisor(Commands, Drains):
     def _launch_operation[T](self, now: float, key: str, operation: Callable[[], T], streak: str = LAUNCH_QUERY) -> T | None:
         try:
             result = operation()
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, subprocess.SubprocessError, process_tree.ReclaimError) as error:
             print(
                 f"WARNING process-loop: {KINDS[streak].label}（{key}）ができない: {redact_secrets(str(error))}。次の点検でやり直す",
                 flush=True,

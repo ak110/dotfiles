@@ -12,7 +12,7 @@ from agent_toolkit._atk import launch_admission_port, payg_launch
 from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._common import claude_quota_guard, stop_reasons, usage_forecast
+from agent_toolkit._common import claude_quota_guard, process_tree, stop_reasons, usage_forecast
 
 
 @pytest.fixture(name="ops")
@@ -242,6 +242,28 @@ def test_an_audit_launch_that_nobody_takes_is_withdrawn(tmp_path: pathlib.Path, 
     supervisor.step(requested + supervisor_records.LAUNCH_TIMEOUT_SECONDS, "gen-1")
     assert ops.launch_results["audit:0"] == "failed" and not supervisor.state.audit_launching
     assert supervisor.state.audit_failure_count == 1
+
+
+@pytest.mark.parametrize("role", ["orchestrator", "audit"])
+def test_a_launch_whose_children_cannot_be_reclaimed_is_asked_again_at_the_next_step(
+    tmp_path: pathlib.Path, ops: FakeOps, capsys: pytest.CaptureFixture[str], role: str
+) -> None:
+    def lose(key: str, _arguments: supervisor_records.LaunchArguments) -> None:
+        if key.startswith(role):
+            raise process_tree.ReclaimError(["1234: 回収未確認"], [], context="atk")
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    requested = NOW
+    if role == "audit":
+        supervisor.step(NOW, "gen-1")
+        requested += supervisor_records.AUDIT_INTERVAL_SECONDS
+    ops.server_start = lose
+    supervisor.step(requested, "gen-1")
+    assert "点検が例外で終わった" not in capsys.readouterr().out
+    ops.server_start = None
+    supervisor.step(requested + 60, "gen-1")
+    assert (supervisor.state.orchestrator if role == "orchestrator" else supervisor.state.audit_session) is not None
+    assert len({key for key in ops.launches if key.startswith(role)}) == 1
 
 
 def test_an_audit_refused_while_full_keeps_its_request_and_its_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
