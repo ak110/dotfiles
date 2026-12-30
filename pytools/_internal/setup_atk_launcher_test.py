@@ -71,6 +71,7 @@ def test_marker_write_failure_stops_launcher_installation(launcher_tree: pathlib
         outcome = mod.setup_atk_launcher(launcher_tree, client=client)
     assert mod.BINARY.install_path.read_bytes() == _CONTENT
     assert outcome.failure is not None and str(marker) in outcome.failure
+    assert outcome.next_action and "退避" in outcome.next_action
     assert not mod.atk_executable(launcher_tree).exists()
 
 
