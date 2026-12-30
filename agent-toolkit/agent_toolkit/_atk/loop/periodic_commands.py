@@ -20,7 +20,9 @@ import traceback
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import config_repositories, status_resources
+import filelock
+
+from agent_toolkit._atk import config_repositories, run_skill_batch_hook, status_resources
 from agent_toolkit._atk.loop import (
     boot_state,
     children,
@@ -701,6 +703,15 @@ def _upstream(context: Context) -> CommandResult:
     return report.result()
 
 
+def _session_review(_context: Context) -> CommandResult:
+    try:
+        notice = run_skill_batch_hook.start_periodic_batch()
+    except filelock.Timeout, FileNotFoundError:
+        # 動作中の振り返りが、記録を確定か片付けている間に読むと起きる。次の回で始められる。 pyfltr: allow-comment(判断の理由)
+        return CommandResult(False, "振り返りの記録が更新中のため見送った")
+    return CommandResult(notice is not None, notice or "")
+
+
 COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "dotfiles-update": _dotfiles_update,
     "alerts": _alerts,
@@ -712,6 +723,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "glatasks": _glatasks,
     "followup": _followup,
     "upstream": _upstream,
+    "session-review": _session_review,
 }
 
 

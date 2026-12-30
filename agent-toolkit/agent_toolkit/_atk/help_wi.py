@@ -431,6 +431,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "前提: 元のAWIがinbox・processing・holdにあること。"
             "前に分けたAWIが終わっていなければ、分け直しは拒否する。\n"
             "復元・後始末: 確かめる内容は`atk wi edit`で直す。"
+            "元のAWIの`priority: high`は引き継がないので、確認そのものが急ぐ時だけ同じコマンドで付ける。"
             '不合格を同じAWIで直す時は、本文を直す内容へ変え、frontmatterに`observes: ""`と書いて保存する。'
         ),
         "epilog": (

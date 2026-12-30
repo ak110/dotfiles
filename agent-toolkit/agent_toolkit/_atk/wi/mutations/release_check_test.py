@@ -88,6 +88,15 @@ def test_adoption_leaves_the_unchecked_condition_in_a_dated_entry(notes: pathlib
     assert not frontmatter.counted_adoptions({_NEW: created}, {})
 
 
+@pytest.mark.parametrize(("original", "check"), [("high", None), ("low", "low")])
+def test_check_is_not_urgent_because_the_original_was(
+    notes: pathlib.Path, tmp_path: pathlib.Path, original: str, check: str | None
+) -> None:
+    _entry(notes, "entry.md", "# 更新が警告なく終わる", priority=original)
+    assert _split(tmp_path) == 0
+    assert _read(_find(notes, _NEW))[0].get("priority") == check
+
+
 def test_failed_check_becomes_an_ordinary_entry_to_fix(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
     assert _split(tmp_path) == 0
     _, text = _read(_find(notes, _NEW))

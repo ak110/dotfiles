@@ -12,7 +12,7 @@ from agent_toolkit._atk import run_skill_isolation, run_skill_state
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import branches as _wi_branches
-from agent_toolkit._atk.wi import defect_origin, origins, prevention
+from agent_toolkit._atk.wi import defect_origin, high_reason, origins, prevention
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -485,6 +485,7 @@ def add_entries_locked(
         if entry_type == WI_TYPE_AWI:
             prevention.warn(filename, frontmatter_data, logical_body, starting=initial_state == WI_STATE_PROCESSING)
             defect_origin.warn(filename, frontmatter_data, logical_body)
+            high_reason.warn(filename, frontmatter_data, logical_body)
         generated.append((filename, content))
         counter += 1
     return generated
