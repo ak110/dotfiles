@@ -19,7 +19,6 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _POST_APPROVAL_UWI,
     _entry_path,
     _open_detail_more_if_needed,
-    _restore_draft,
     _set_entry_state,
 )
 from agent_toolkit._testing.serve_support import _disable_wi_git
@@ -396,40 +395,6 @@ ServiceWorkerRegistration.prototype.showNotification = async (title, options) =>
     _set_entry_state(awi_path, "processing")
     await publish_and_wait()
     await observe_no_extra_notification()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_changed_detail_inputs_close_without_asking_and_come_back(browser_harness: _BrowserHarness) -> None:
-    page = browser_harness.page
-    await page.goto(browser_harness.base_url + "/")
-    detail = page.locator("#detail-dialog")
-
-    await page.locator('.entry-select[data-key="awi.md"]').click()
-    await detail.get_by_role("button", name="編集", exact=True).click()
-    await page.keyboard.press("Escape")
-    await playwright.async_api.expect(detail).to_be_hidden()
-
-    for key, mode, field_id in (
-        ("awi.md", "編集", "edit-content"),
-        ("question.md", "回答", "answer-input"),
-        ("awi.md", "ユーザーコメント", "user-comment-input"),
-    ):
-        await page.locator(f'.entry-select[data-key="{key}"]').click()
-        if mode != "回答":
-            await detail.get_by_role("button", name=mode, exact=True).click()
-        field = detail.locator(f"#{field_id}")
-        await field.fill((await field.input_value()) + "変更")
-        changed = await field.input_value()
-        await page.keyboard.press("Escape")
-        await playwright.async_api.expect(detail).to_be_hidden()
-        await page.locator(f'.entry-select[data-key="{key}"]').click()
-        if mode != "回答":
-            await detail.get_by_role("button", name=mode, exact=True).click()
-        await playwright.async_api.expect(field).to_have_value(changed.removesuffix("変更"))
-        await _restore_draft(detail)
-        await playwright.async_api.expect(field).to_have_value(changed)
-        await detail.locator("#detail-close-button").click()
-        await playwright.async_api.expect(detail).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")

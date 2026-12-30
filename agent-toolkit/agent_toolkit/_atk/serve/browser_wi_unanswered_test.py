@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _hold_asking,
     _open,
     _open_detail_more_if_needed,
+    _record_self_write_warnings,
     _start_input,
     _state_text,
     _submit,
@@ -122,6 +123,7 @@ async def _submit_unanswered(
     await page.goto(harness.base_url + "/?filename=target.md")
     await _expect(page.locator("#detail-dialog")).to_be_visible()
     await _wait_connected(page)
+    await _record_self_write_warnings(page)
     route = {"priority": "**/api/entries/target.md/settings", "confirm": "**/api/entries/adopt"}
     sent = await lose_answers(page, case.route if case else route[operation], SEND_ATTEMPTS, handled=handled)
     await _submit(page, operation)
@@ -143,7 +145,7 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
     await page.clock.install()
     for operation in operations:
         async with looped_case(page, f"操作: {operation}", clear_storage=True, leave_page=True):
-            _path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
+            path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
             case = _DETAIL_MUTATION_CASES.get(operation)
             done = case.message if case else {"confirm": "確認済みにしました", "priority": "highにしました"}[operation]
             answered = operation == "answer"
@@ -152,6 +154,9 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
             await _expect(page.locator("#detail-dialog")).to_be_visible(visible=answered)
             await _expect(page.locator("#detail-alert")).to_be_hidden()
             assert len(sent) == SEND_ATTEMPTS and len(set(sent)) == 1
+            assert await page.evaluate("window.__selfWriteWarnings") == []
+            if case and case.field:
+                assert path.read_text(encoding="utf-8").count(case.field[1].strip()) == 1
 
 
 @routed_responses

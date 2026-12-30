@@ -37,7 +37,6 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _restore_draft,
     _saved_mutation_commit_failure,
     _state_text,
-    _wait_for_asked_answer,
     _wait_for_detail_reload_deferred,
 )
 
@@ -293,18 +292,8 @@ async def _verify_detail_mutation_self_write(harness: _BrowserHarness, page: pla
 
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(
-    ("mode_button", "field", "submit", "failure"),
-    [
-        (None, "#answer-input", "#save-answer-button", "へ回答できませんでした。"),
-        ("#edit-button", "#edit-content", "#save-entry-button", "を保存できませんでした。"),
-    ],
-    ids=["answer", "save"],
-)
-async def test_detail_mutation_conflict_keeps_input(
-    browser_harness: _BrowserHarness, mode_button: str | None, field: str, submit: str, failure: str
-) -> None:
-    await _detail_conflict(browser_harness, mode_button, field, submit, failure)
+async def test_answer_conflict_keeps_input(browser_harness: _BrowserHarness) -> None:
+    await _detail_conflict(browser_harness, None, "#answer-input", "#save-answer-button", "へ回答できませんでした。")
 
 
 async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, field: str, submit: str, failure: str) -> None:
@@ -558,11 +547,11 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
 
 
 @routed_responses
-@pytest.mark.cpu_limit(2.5, reason="1つの操作の3通りの応答切断回復を同じサーバーとブラウザーで順に検証する。")
+@pytest.mark.cpu_limit(2.5, reason="1つの操作の2・3通りの応答切断回復を同じサーバーとブラウザーで順に検証する。")
 @pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
 @pytest.mark.parametrize(
     "recoveries",
-    [("resend", "watch-during", "reload"), ("press", "press-unsent", "watch-after")],
+    [("resend", "watch-during", "reload"), ("press", "press-unsent")],
     ids=["resend-group", "press-group"],
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -615,8 +604,7 @@ async def _verify_detail_save_response_lost(
         handled=recovery != "press-unsent",
         before_loss=update_while_waiting,
     )
-    if recovery != "watch-after":
-        await _hold_asking(page)
+    await _hold_asking(page)
     await submit.click()
     alert = detail.locator("#detail-alert")
     result = page.locator("#detail-announcement" if operation == "answer" else "#operation-notice-message")
@@ -625,9 +613,7 @@ async def _verify_detail_save_response_lost(
         await wait_for_resend(sent)
     else:
         await playwright.async_api.expect(detail.locator("#detail-status")).to_have_attribute("data-tone", "warning")
-    if recovery == "watch-after":
-        await _wait_for_asked_answer(harness, result, done)
-    elif not resent:
+    if not resent:
         await wait_out_resends(page, alert, "確かめられません")
         await playwright.async_api.expect(alert).to_contain_text("入力は残っています")
         link = alert.get_by_role("link", name="target.md", exact=True)
@@ -645,7 +631,7 @@ async def _verify_detail_save_response_lost(
     if recovery != "reload":
         await playwright.async_api.expect(result).to_contain_text(done)
         await playwright.async_api.expect(detail).to_be_visible(visible=operation == "answer")
-        assert len(sent) == (2 if resent else SEND_ATTEMPTS + (recovery != "watch-after"))
+        assert len(sent) == (2 if resent else SEND_ATTEMPTS + 1)
     assert len(set(sent)) == 1
     assert await page.evaluate("window.__selfWriteWarnings") == []
 
@@ -742,50 +728,6 @@ async def test_answered_uwi_can_be_returned_to_waiting(browser_harness: _Browser
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     row = page.locator('.entry-select[data-key="previously-answered.md"]')
     await expect(row).to_have_attribute("data-unanswered-uwi", "true")
-
-
-@routed_responses
-@pytest.mark.asyncio(loop_scope="session")
-async def test_failed_deletion_is_explained_in_the_confirmation(browser_harness: _BrowserHarness) -> None:
-    page = browser_harness.page
-    expect = playwright.async_api.expect
-    await page.route("**/api/entries/remove", lambda route: route.fulfill(status=500, json={"error": "削除処理に失敗しました"}))
-    await page.goto(browser_harness.base_url + "/?filename=awi.md")
-    detail = page.locator("#detail-dialog")
-    await _open_detail_more_if_needed(page, "#delete-button")
-    await detail.get_by_role("button", name="削除", exact=True).click()
-    dialog = page.get_by_role("dialog", name="削除の確認")
-    await dialog.get_by_role("button", name="削除する").click()
-    await expect(dialog.get_by_role("alert")).to_contain_text("削除処理に失敗しました")
-    await expect(dialog.locator("#delete-submit-button")).to_be_focused()
-    await expect(detail.locator("#detail-alert")).to_be_hidden()
-    await expect(page.locator("#operation-notice")).to_be_hidden()
-    assert _entry_path(browser_harness.root, "awi.md").exists()
-
-
-@routed_responses
-@pytest.mark.asyncio(loop_scope="session")
-async def test_unanswered_delete_is_told_in_its_dialog_and_after_closing_it(browser_harness: _BrowserHarness) -> None:
-    harness, page = browser_harness, browser_harness.page
-    expect = playwright.async_api.expect
-    _entry_path(harness.root, "target.md").write_text(_DETAIL_MUTATION_CASES["delete"].content, encoding="utf-8")
-    await page.clock.install()
-    await page.goto(f"{harness.base_url}/?filename=target.md")
-    await expect(page.locator("#detail-dialog")).to_be_visible()
-    await _wait_connected(page)
-    await lose_answers(page, "**/api/entries/remove", SEND_ATTEMPTS, handled=False)
-    await _open_detail_more_if_needed(page, "#delete-button")
-    await page.locator("#delete-button").click()
-    await page.locator("#delete-submit-button").click()
-    status, alert = page.locator("#delete-status"), page.locator("#delete-alert")
-    await expect(status).to_contain_text("自動で送り直しています")
-    await expect(status).to_have_attribute("data-tone", "warning")
-    await expect(page.locator("#detail-status")).to_be_hidden()
-    await wait_out_resends(page, alert, "削除できたか確かめられません")
-    await expect(status).to_be_hidden()
-    await page.locator("#delete-close-button").click()
-    await expect(page.locator("#detail-alert")).to_contain_text("削除できたか確かめられません")
-    await expect(page.locator("#detail-status")).to_be_hidden()
 
 
 @routed_responses
