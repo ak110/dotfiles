@@ -121,37 +121,46 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="TIME",
         help="この日時を超える最初の行より前だけを準備する。タイムゾーン付きISO 8601で指定する。",
     )
-    parser.add_argument("--conversation-window", action="store_true", help="会話を少量表示する。候補・統計は更新しない。")
+    parser.add_argument(
+        "--conversation-window",
+        action="store_true",
+        help="会話を少量表示する。候補・統計は更新しない。--conversation-digestとは併用できない。",
+    )
     parser.add_argument(
         "--conversation-digest",
         action="store_true",
-        help="メイン担当の発話と、届いた委譲先の結果、最後の発話より後の操作を示す。会話圧縮後の復元に使う。候補・統計は更新しない。",
+        help="メイン担当の発話と、届いた委譲先の結果、最後の発話より後の操作を示す。会話圧縮後の復元に使う。候補・統計は更新しない。--conversation-windowとは併用できない。",
     )
-    parser.add_argument("--conversation-record", action="append", default=None, help="対象の正規記録ID。複数指定可。")
+    parser.add_argument(
+        "--conversation-record",
+        action="append",
+        default=None,
+        help="対象の正規記録ID。複数指定可。--conversation-windowが必須。",
+    )
     parser.add_argument(
         "--conversation-since",
         type=session_conversation.timestamp,
-        help="開始日時（タイムゾーン付きISO8601、境界を含む）。",
+        help="開始日時（タイムゾーン付きISO8601、境界を含む）。--conversation-windowが必須。",
     )
     parser.add_argument(
         "--conversation-until",
         type=session_conversation.timestamp,
-        help="終了日時（タイムゾーン付きISO8601、境界を含む）。",
+        help="終了日時（タイムゾーン付きISO8601、境界を含む）。--conversation-windowが必須。",
     )
     parser.add_argument(
         "--conversation-recent",
         type=session_conversation.positive_integer,
-        help="全担当の既知時刻から直近の正整数件。同時刻は元の抽出順。未知時刻は件数を示して除外する。",
+        help="全担当の既知時刻から直近の正整数件。同時刻は元の抽出順。未知時刻は件数を示して除外する。--conversation-windowが必須。",
     )
     parser.add_argument(
         "--conversation-after",
         type=session_conversation.nonnegative_integer,
-        help="同じwork-dirの保存バンドルから定まる時系列順のイベント位置より後。未知時刻は末尾の別区分。0は先頭。",
+        help="同じwork-dirの保存バンドルから定まる時系列順のイベント位置より後。未知時刻は末尾の別区分。0は先頭。--conversation-windowと--work-dirが必須。",
     )
     parser.add_argument(
         "--conversation-max-bytes",
         type=session_conversation.positive_integer,
-        help="少量表示・発話要約の文書全体のUTF-8上限（省略時は少量表示16000、発話要約30000。省略時の発話要約は、省いても収まらなければ超えて保存する）。",
+        help="少量表示・発話要約の文書全体のUTF-8上限（省略時は少量表示16000、発話要約30000。省略時の発話要約は、省いても収まらなければ超えて保存する）。--conversation-windowか--conversation-digestが必須。",
     )
     return parser
 
