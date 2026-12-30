@@ -15,7 +15,7 @@ from agent_toolkit._common.rejection import Check
 MAX_AGE_DAYS = 7
 
 PLUGIN_ROOT_MAX_AGE_SECONDS = 24 * 60 * 60
-"""保持配布物の複製を、最終使用（完成マーカーの更新時刻）から日次の掃引で回収するまでの秒数。
+"""保持配布物の複製を、最終使用（完成マーカーの更新時刻）から、新しい複製を作った時か日次の掃引で回収するまでの秒数。
 
 起動したサーバーの世代の終了では消さない。担当はその世代より長く生き、起動の本文が指す実体を使い続けるためである。
 pyfltr: allow-comment(判断の理由)

@@ -80,6 +80,12 @@ class ChildCompletionDelivery:
 
     def fail(self, session: SessionState) -> None:
         unconfirmed = self.outcome == "unconfirmed"
+        # 送っていないと確かめた時は、終えた仕事を失敗にせず、保留した最終の結果を公開する。 pyfltr: allow-comment(判断の理由)
+        if not unconfirmed and self.available(session) and resume_waits.is_final_response_with_unobserved_children(session):
+            self.settled = True
+            session.claude_child_resume_retry_turn = None
+            resume_waits.finalize_pending_result(session)
+            return
         reply_progressed = self.owns_reply(session) and (
             session.turn_start is turn_state.TurnStart.STARTED or session.turn_completed or session.terminal
         )

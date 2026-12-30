@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     configured_model,
     connection_plan,
     result_contract,
+    result_projection,
     state_publication,
     turn_state,
 )
@@ -268,6 +269,19 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
         and not session.codex_live_subagent_thread_ids
         and not session.codex_terminal_subagent_thread_ids
         and not (session.codex_self_message_observed and not session.codex_self_message_repair_consumed)
+    )
+
+
+def ends_without_child_results(session: SessionState) -> bool:
+    """最終の結果を返した担当を、子の結果を渡さずに終えてよいかを返す。
+
+    動いている子だけが残る時は終える。終わった子がいれば、担当が結果を別の方法で読んでいても、先に渡して受領済みにする。
+    交代の返却は同じ会話を続けないため、終わった子の結果も後任が受け取る。 pyfltr: allow-comment(判断の理由)
+    """
+    return is_final_response_with_unobserved_children(session) and (
+        not session.children.ended
+        or session.pending_result is not None
+        and result_projection.has_context_handoff(session.pending_result["agent_message"])
     )
 
 
