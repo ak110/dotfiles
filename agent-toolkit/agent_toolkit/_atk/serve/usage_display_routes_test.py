@@ -19,11 +19,25 @@ from agent_toolkit._common import (
     payg_budget,
     payg_spending,
     usage_allocation,
+    usage_observation,
     usage_settings,
 )
 from agent_toolkit._testing import fixed_responses, limit_policies, usage_routes_support
 
 usage_client = usage_routes_support.usage_client
+
+
+@pytest.mark.asyncio
+async def test_initial_usage_read_reports_a_locked_database(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    def locked(**_kwargs: object) -> None:
+        raise usage_observation._DatabaseLockedError("database is locked")  # noqa: SLF001
+
+    monkeypatch.setattr(usage_observation, "snapshot", locked)
+    response = await usage_client.get("/api/usage")
+    assert response.status_code == 200
+    payload = await response.get_json()
+    assert payload["refresh_failures"] == ["利用枠を取得できません。"]
+    assert payload["refresh_failure_details"][0]["kind"] == "other"
 
 
 @pytest.mark.asyncio

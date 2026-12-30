@@ -273,7 +273,7 @@ function render(payload) {
         values(recovery, [["在庫", `${available}回`]]);
         section.append(recovery);
       }
-      if (section.childElementCount === 1 && engine === "claude" && members.some(member => !member.host)) {
+      if (section.childElementCount === 1 && engine === "claude" && own && payload.windows) {
         section.append(element("p", "利用枠をまだ観測していません。", "empty-state"));
       }
       if (section.childElementCount > 1) {
@@ -358,13 +358,14 @@ function quotaFailure(usage) {
   const unknown = quotas.length < failed.length;
   const engines = new Set(windows.map(window => window.engine));
   if (antigravity?.windows.length) engines.add("agy");
-  const shown = unknown ? engines.size > 0 : quotas.some(quota => engines.has(quota.engine));
+  const shown = unknown ? providers.some(engine => engines.has(engine)) : quotas.some(quota => engines.has(quota.engine));
   const texts = [];
   if (signedOut.length) texts.push(signInText("", signedOut));
   if (failed.length) texts.push(`${unknown ? "" : `${quotas.map(quota => quota.name).join("・")}の`}利用枠を取得できません。`);
+  if (unknown && shown) texts.push("表示は最新でないことがあります。");
   const commands = quotas.map(quota => `「${quota.engine}」`).join("");
-  // 空の`check`は、操作を文に含み、待っても直らない失敗を表す。 pyfltr: allow-comment(連動先)
-  const check = !failed.length ? "" : unknown ? undefined :
+  // 空の`check`は、帯の文と再取得だけで対処でき、通信の確認が要らない失敗を表す。 pyfltr: allow-comment(連動先)
+  const check = !failed.length || unknown ? "" :
     `${SERVE_HOST}で${commands}を起動し、利用枠を表示できるか確かめてください。`;
   return Object.assign(new Error("利用枠を取得できません。"), {quota: texts.join(" "), shown, check});
 }
