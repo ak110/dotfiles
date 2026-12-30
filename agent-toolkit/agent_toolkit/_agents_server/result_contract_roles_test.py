@@ -255,6 +255,16 @@ def test_changed_screens_are_read_from_arrays_lists_and_prose(value: str, expect
         ),
         ("判定: 合格\n```text\n変更画面の実描画: 1 | {capture} | 観測\n変更画面の実描画: 2 | {capture} | 観測\n```", ()),
         ("判定: 合格\nS = {base}\n変更画面の実描画: 1 | E/round1.png | 観測", ("番号1", "番号2")),
+        (
+            "判定: 合格\nA = {base}\nB = {other}\n変更画面の実描画: 1 | A/round1.png\n変更画面の実描画: 2 | …/shots/round1.png",
+            ("番号2",),
+        ),
+        ("判定: 合格\nA = {other}\nA = {base}\n変更画面の実描画: 1 | A/round1.png", ("番号1", "番号2")),
+        (
+            "判定: 合格\n記録: {record}\nS = {base}\n変更画面の実描画: 1 | …/shots/round1.png\n変更画面の実描画: 2 | …/round1.png",
+            (),
+        ),
+        ("判定: 合格\n記録: {record}\n変更画面の実描画: 1 | …/review.md", ("番号1", "番号2")),
         ("判定: 合格\n記録: {capture}", ("番号1", "番号2")),
         ("判定: 合格\n変更画面の実描画: 1 | {capture}.missing | 観測", ("番号1", "番号2")),
         ("判定: 不合格\n使う人が困る点: なし", ()),
@@ -266,7 +276,14 @@ def test_ui_ux_pass_needs_saved_captures_in_any_notation(
     capture = tmp_path / "shots" / "round1.png"
     capture.parent.mkdir()
     capture.write_bytes(b"png")
-    result = {"status": "completed", "agent_message": message.format(capture=capture, base=capture.parent)}
+    other = tmp_path / "other" / "shots"
+    other.mkdir(parents=True)
+    record = tmp_path / "review.md"
+    record.write_text("判定の根拠", encoding="utf-8")
+    result = {
+        "status": "completed",
+        "agent_message": message.format(capture=capture, base=capture.parent, other=other, record=record),
+    }
     reason = result_contract.invalid_result_reason(_ui_ux_session(_SCREENS), result)
     assert [number for number in ("番号1", "番号2") if number in (reason or "")] == list(missing)
 

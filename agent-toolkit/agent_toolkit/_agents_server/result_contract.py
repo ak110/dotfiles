@@ -212,19 +212,19 @@ def _missing_renderings(session: SessionState, document: pathlib.Path, message: 
     )
 
 
-def _capture_bases(lines: list[str]) -> dict[str, pathlib.Path]:
-    bases: dict[str, pathlib.Path] = {}
+def _capture_bases(lines: list[str]) -> dict[str, set[pathlib.Path]]:
+    bases: dict[str, set[pathlib.Path]] = {}
     for line in lines:
         for name, value in re.findall(
             r"(?<![\w.…-])([\w.…-]+)>?\s*[=＝:：]\s*((?:/|[A-Za-z]:[\\/])[^\s|、。（）()「」]+)", line
         ):
             path = pathlib.Path(value)
             if path.is_absolute() and path.is_dir():
-                bases[name] = path
+                bases.setdefault(name, set()).add(path)
     return bases
 
 
-def _shows_saved_file(line: str, bases: dict[str, pathlib.Path]) -> bool:
+def _shows_saved_file(line: str, bases: dict[str, set[pathlib.Path]]) -> bool:
     candidates = [cell.strip() for cell in line.split("|")]
     candidates += re.findall(r"(?:[A-Za-z]:[\\/]|(?<![\w.…-])<?[A-Za-z0-9_.…-]+>?/|/)[^\s|、。（）()「」]+", line)
     for candidate in candidates:
@@ -233,12 +233,15 @@ def _shows_saved_file(line: str, bases: dict[str, pathlib.Path]) -> bool:
             if not path.is_absolute() and len(path.parts) > 1:
                 name, *rest = path.parts
                 if name in {"…", "..."}:
-                    for base in bases.values():
-                        suffix = rest[1:] if rest[0] == base.name else rest
-                        if base.joinpath(*suffix).is_file():
-                            return True
-                elif base := bases.get(name.strip("<>")):
-                    path = base.joinpath(*rest)
+                    choices = {base for paths in bases.values() for base in paths}
+                    matching = {base for base in choices if base.name == rest[0]}
+                    if matching:
+                        choices, rest = matching, rest[1:]
+                else:
+                    choices = bases.get(name.strip("<>"), set())
+                if len(choices) != 1:
+                    continue
+                path = next(iter(choices)).joinpath(*rest)
             if path.is_absolute() and path.is_file():
                 return True
     return False
