@@ -318,15 +318,15 @@ _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrst
 def normalize_start_label(label: str | None) -> str | None:
     if label is None:
         return None
-    return "-".join(label.split()).translate(_ASCII_LOWER)
+    return "-".join(filter(None, re.split(r"[\s_-]+", label))).translate(_ASCII_LOWER)
 
 
 def validate_start_label(label: str | None) -> None:
     if label is not None and not _valid_label(label):
         raise StartInputError(
             Check.MISTAKE.explain(
-                "labelは32文字以内の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
-                "ASCIIの大文字と語の間の空白は受理の前に小文字とハイフンへ変えます。不可視文字や空の語は使えません。"
+                "labelは1〜32文字の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
+                "ASCIIの大文字は小文字へ、空白とアンダースコアはハイフンへ、受理の前に変えます。ほかの記号と不可視文字は使えません。"
             ),
             next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`atk agents start`を再実行する",
             kind="type_mismatch",
