@@ -311,8 +311,8 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
                 messages=[
                     "---\nrun_skill_report: true\n---\n\n"
                     f"# 報告: {definition.title}（{record['slot']}）が{failures}回続けて失敗した\n\n"
-                    f"今回は{trigger}で`atk run-skill`が起動しました。結果はまだ届いていません。"
-                    "自動起動が有効なら、同じ回を1日1回、自動で再実行します。\n\n"
+                    f"今回は{trigger}で`atk run-skill`が起動しましたが、正常に終了しませんでした。"
+                    "自動起動が有効で結果を確認できない場合は、同じ回を1日1回、自動で再実行します。\n\n"
                     f"最後に失敗した段階は `{stage}`、終了コードは{code}です。"
                     "実行元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。\n\n"
                     f"最新回を手動で実行する場合: `atk run-skill --args {definition.mode} review-session`\n"
