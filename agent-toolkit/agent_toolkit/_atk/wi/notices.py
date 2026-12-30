@@ -70,8 +70,11 @@ def hold(
     batch_run_id: str | None = None,
     origin_awi: list[str] | None = None,
     attachment_changes: attachments.Changes | None = None,
-) -> None:
+) -> bool:
     with sync.DEFAULT_STORAGE.mutation(private_notes) as mutation:
+        # 停止時の最終配信と同じロック内で、準備中に終了待ちに入った場合も即時配信に戻す。 pyfltr: allow-comment(判断の理由)
+        if not held_here():
+            return False
         written = []
         for repo, body in items:
             path = private_notes / DIRECTORY / f"{now.astimezone():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}.md"
@@ -94,6 +97,7 @@ def hold(
                 written += attachment_changes.relative_paths(private_notes)
             written.append(path.relative_to(private_notes).as_posix())
         mutation.commit(f"chore: hold {len(items)} notices", written)
+        return True
 
 
 def _read(path: pathlib.Path) -> _Notice:

@@ -228,6 +228,24 @@ def test_the_periodic_job_delivers(notes: pathlib.Path, tmp_path: pathlib.Path) 
     assert len(_delivered(notes)) == 1
 
 
+def test_drain_during_report_preparation_delivers_immediately(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(session_review.BATCH_ENV, "active")
+
+    def record(step, _details):
+        if step == "save-start":
+            monkeypatch.setattr(drain, "read", lambda _directory: object())
+            assert notices.deliver(notes, _MORNING, stopping=True) is None
+
+    writer = types.SimpleNamespace(record_report_step=record)
+    batch = types.SimpleNamespace(report_notes=str(notes), run_id="one")
+    monkeypatch.setattr(add, "_active_batch", lambda: (writer, batch))
+    assert _add(tmp_path, "# 報告: 定例の振り返り\n\n追加なし。", "--notice=findings") == 0
+    assert len(_delivered(notes)) == 1 and not _held(notes)
+    assert add.check_run_report_sync(notes, run_id="one") is None
+
+
 def test_batch_report_is_committed_before_and_after_delivery(
     notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

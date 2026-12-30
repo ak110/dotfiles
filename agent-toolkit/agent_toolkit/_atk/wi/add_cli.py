@@ -230,7 +230,7 @@ def _hold_notices(
     ) as run_id:
         if os.environ.get(session_review.BATCH_ENV) and (not run_id or len(messages) != 1):
             return False
-        notices.hold(
+        if not notices.hold(
             private_notes,
             [
                 (str(data.get("target_repo", prepared.target_repo)), parse_entry_message(message, entry_type=args.type)[1])
@@ -241,7 +241,8 @@ def _hold_notices(
             now=now,
             attachment_changes=attachment_changes,
             batch_run_id=run_id,
-        )
+        ):
+            return False
     _outcome.report_success(
         f"{len(messages)}件を、1日1件の通知に載せる分として保存した（次の{notices.DELIVERY_HOUR}:00の後に届く。それまでWIの一覧には出ない）"
     )
