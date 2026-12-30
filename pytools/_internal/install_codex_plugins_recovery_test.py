@@ -580,6 +580,7 @@ def test_removes_installed_unused_plugin_and_returns_notice(plugin_env: Path, mo
         ]
     }
     calls: list[list[str]] = []
+    (install_codex_plugins.CODEX_HOME / "config.toml").write_text('[plugins."compact-plus@compact-plus"]', encoding="utf-8")
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))
     monkeypatch.setattr(
         codex_processes,
@@ -604,6 +605,7 @@ def test_running_codex_session_defers_unused_plugin_removal(plugin_env: Path, mo
         ]
     }
     calls: list[list[str]] = []
+    (install_codex_plugins.CODEX_HOME / "plugins/cache/compact-plus/compact-plus").mkdir(parents=True)
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))
     monkeypatch.setattr(
         codex_processes, "codex_processes", lambda: (codex_processes.CodexProcess(4321, "codex (pid 4321)", "session"),)
@@ -619,6 +621,7 @@ def test_running_codex_session_defers_unused_plugin_removal(plugin_env: Path, mo
 
 def test_skips_uninstalled_unused_plugin(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
+    (install_codex_plugins.CODEX_HOME / "plugins/cache/compact-plus/compact-plus").mkdir(parents=True)
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))
     _set_json_responses(monkeypatch, [{"installed": []}, _local_marketplace(plugin_env), _installed_state()])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
@@ -632,6 +635,7 @@ def test_skips_uninstalled_unused_plugin(plugin_env: Path, monkeypatch: pytest.M
 
 def test_skips_unused_plugin_when_list_fails(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
+    (install_codex_plugins.CODEX_HOME / "plugins/cache/compact-plus/compact-plus").mkdir(parents=True)
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))
     _set_json_responses(monkeypatch, [None, _local_marketplace(plugin_env), _installed_state()])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
@@ -655,6 +659,7 @@ def test_continues_when_unused_plugin_remove_fails(
         ]
     }
     calls: list[list[str]] = []
+    (install_codex_plugins.CODEX_HOME / "plugins/cache/compact-plus/compact-plus").mkdir(parents=True)
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ("compact-plus@compact-plus",))
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
     _set_json_responses(monkeypatch, [unused_state, _local_marketplace(plugin_env), unused_state])
