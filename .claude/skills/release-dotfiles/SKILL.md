@@ -61,7 +61,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 
 1. 候補を選ぶ。
    本書と同じ世代のチェックアウト（以下、ツールのチェックアウト。統合先など）を使う。
-   そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
+   そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する。
    `candidate`と`prepare`は公開担当の判定を通った時だけ進む。
    originに`release/*`が1本でもあれば新しい便を始めず、表示されたブランチとopen PRの対応を確かめて工程8から再開する。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
@@ -76,13 +76,13 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
      CIで成否が揺れた試験の未終了のAWIは、候補に含まれる変更が原因の製品の不具合と分かったか、その疑いが証拠に出ているものだけを退行に含める。
      原因の調査が終わっていないことだけでは便を止めず、調査は並行して進める。
      候補より後に`origin/develop`へ入った修正（工程1の出力の`fixes_after_candidate`）も読む。
-     再開した便には前回の出力が返るので、`git fetch origin develop`の後に`git log --format='%h %s' <候補>..origin/develop`の`fix`を読む。
+     再開した便（前回の出力が返る）と、`merge-pr`手順4でやり直す時は、`git fetch origin develop`の後に`git log --format='%h %s' <候補>..origin/develop`の`fix`を読む。
      退行を述べる項目は本文を読み、原因のコミットが候補に含まれ、修正のコミットが含まれないかを`git merge-base --is-ancestor`で確かめる。
      該当したら、退行を含まない手前のプッシュ時のCI成功コミットを候補にする、`develop`で退行のコミットを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届けるときは待つ以外の案を先に比べる）。
      報告されていない不具合はプッシュ時のCIと主要な流れの試験が見つける前提とし、この確認で探すのは報告済みの退行だけとする。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
-   判定の材料は`plugin_changes`にプラグインごとにある（差分の量、追加・削除・改名したファイル、Markdownの見出しと`description`の増減、コミット）。
+   判定の材料は`plugin_changes`にプラグインごとにある（差分の量、追加・削除・改名したファイル、Markdownの見出しの増減、`description`を変えたファイル、コミット）。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
    - 完成条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. リリースブランチを作る。

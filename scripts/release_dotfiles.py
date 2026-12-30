@@ -32,7 +32,8 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import release_content, remote
 
 _BUMP_KINDS = ("patch", "minor", "major")
-_SECTION_LINE = re.compile(r"[+-](?:#{2,} |description:).*")
+_SECTION_LINE = re.compile(r"[+-]#{2,} .*")
+_DESCRIPTION = re.compile(r"^description:.*(?:\n[ \t].*)*", re.MULTILINE)
 _WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
 
 
@@ -106,6 +107,19 @@ def _commits(repo: pathlib.Path, *args: str) -> list[str]:
     return _git(repo, "log", "--no-merges", "--format=%h %s", *args).stdout.splitlines()
 
 
+def _description(repo: pathlib.Path, revision: str, path: str) -> str | None:
+    text = _git(repo, "show", f"{revision}:{path}").stdout
+    found = _DESCRIPTION.search(text.partition("\n---\n")[0]) if text.startswith("---\n") else None
+    return found and found[0]
+
+
+def _changed_descriptions(repo: pathlib.Path, master: str, candidate: str, root: str) -> list[str]:
+    names = _git(repo, "diff", "--name-only", "-z", "--diff-filter=M", master, candidate, "--", f"{root}/*.md").stdout
+    return [
+        path for path in names.split("\0") if path and _description(repo, master, path) != _description(repo, candidate, path)
+    ]
+
+
 def _plugin_changes(repo: pathlib.Path, master: str, candidate: str) -> list[dict[str, object]]:
     changes: list[dict[str, object]] = []
     for name, root in check_plugin_version._plugins(repo, candidate):
@@ -120,6 +134,7 @@ def _plugin_changes(repo: pathlib.Path, master: str, candidate: str) -> list[dic
                 "size": _git(repo, "diff", "--shortstat", master, candidate, *paths).stdout.strip(),
                 "added_deleted_renamed": moved.stdout.splitlines(),
                 "sections": [line for line in documents if _SECTION_LINE.fullmatch(line)],
+                "descriptions_changed": _changed_descriptions(repo, master, candidate, root),
                 "commits": _commits(repo, f"{master}..{candidate}", *paths),
             }
         )

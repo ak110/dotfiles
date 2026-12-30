@@ -25,7 +25,7 @@
 ## 毎便の書式と参照先
 
 統合先（ツールのチェックアウト）のルートで次を実行すると、採番の基準、PRのマージ、一時ブランチの片付け、反映の手順を1回で読める。
-後の工程でこれらを読み直さない。
+後の工程でこれらを読み直さず、工程6も、`merge-pr`のスキルを起動せずに読んだ本文に従う。
 
 ```sh
 sed -n '/^## 配布時の採番/,/^## worktreeでの/p' .claude/skills/agent-toolkit-edit/references/distribution.md
@@ -38,7 +38,7 @@ sed -n '/^### 公開単位ごとの反映/,/^### 端末で稼働中/p' docs/deve
 `<記録先>`は今回の記録先とする。
 
 ```sh
-# 工程1
+# 工程1（--receiptは、記録先の名前が`release-`で始まる便だけに付ける）
 uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切> --receipt <記録先>/candidate.json
 atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles
 # 工程3

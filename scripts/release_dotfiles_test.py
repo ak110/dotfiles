@@ -81,11 +81,23 @@ def test_candidate_shows_what_the_bump_and_regression_checks_read(repo):
         (repo / name / ".claude-plugin").mkdir()
         (repo / name / ".claude-plugin/plugin.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
         _commit(repo, f"{name}/README.md")
+    for name in ("folded", "inline", "body"):
+        (repo / f"other/{name}.md").write_text(
+            "---\nname: x\ndescription: >\n  前の説明\n  続き\n---\n\n本文\n", encoding="utf-8"
+        )
+    _commit(repo, "other/skills")
     _git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
     for name in ("demo/new.md", "demo/new_test.py", "outside", "same/only_test.py"):
         _commit(repo, name)
     _git(repo, "rm", "--quiet", "other/old.md")
-    (repo / "other/README.md").write_text("---\ndescription: 用途\n---\n\n## 新しい節\n\n本文\n", encoding="utf-8")
+    (repo / "other/README.md").write_text("## 新しい節\n\n本文\n", encoding="utf-8")
+    for name, old, new in (
+        ("folded", "  続き", "  変えた続き"),
+        ("inline", ">\n  前の説明\n  続き", "1行"),
+        ("body", "本文", "別"),
+    ):
+        document = repo / f"other/{name}.md"
+        document.write_text(document.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", "fix(other): 候補に入った修正")
     candidate = _git(repo, "rev-parse", "HEAD")
@@ -111,7 +123,8 @@ def test_candidate_shows_what_the_bump_and_regression_checks_read(repo):
         ["demo/new.md"],
         ["fix(other): 候補に入った修正"],
     ]
-    assert [change["sections"] for change in changes] == [[], ["+description: 用途", "+## 新しい節"]]
+    assert [change["sections"] for change in changes] == [[], ["+## 新しい節"]]
+    assert [change["descriptions_changed"] for change in changes] == [[], ["other/folded.md", "other/inline.md"]]
     assert "1 file changed" in changes[0]["size"]
     fixes = typing.cast(list[str], result["fixes_after_candidate"])
     assert [line.split(" ", 1)[1] for line in fixes] == [
