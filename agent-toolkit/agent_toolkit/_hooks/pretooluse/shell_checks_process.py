@@ -237,7 +237,10 @@ _ONE_LINE = frozenset({("-1",), ("-n1",), ("-n", "1"), ("--lines=1",)})
 
 
 def _check_bash_waits_on_newest_output(command: str) -> str | None:
-    """Claude Codeは、実行中のコマンド自身の出力も同じ`tasks`に作る。 pyfltr: allow-comment(外部制約)"""
+    """Claude Codeは、実行中のコマンド自身の出力も同じ`tasks`に作る。
+    `PreToolUse`の警告は待機が終わった後に届く。1回だけ止める形では、同じ応答に並べた2本目が、案内を読む前に動く。
+    pyfltr: allow-comment(外部制約)
+    """
     if ".output" not in command or "sleep" not in command:
         return None
     items = extract_bash_effects(command)
@@ -250,7 +253,7 @@ def _check_bash_waits_on_newest_output(command: str) -> str | None:
         if not newest.isdisjoint(item.references) or _selects_newest_output(captured_in(scopes, items)):
             watched.update(item.loops)
     if any(_name(item) == "sleep" and not watched.isdisjoint(item.loops) for item in items):
-        return _llm_notice(NEWEST_OUTPUT_IS_OWN, tag="warn")
+        return _block_notice(NEWEST_OUTPUT_IS_OWN, check=Check.MISTAKE)
     return None
 
 
