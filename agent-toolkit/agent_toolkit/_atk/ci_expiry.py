@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import pathlib
 import re
 import shutil
@@ -13,13 +14,15 @@ import filelock
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import layout
-from agent_toolkit._common import ci_cache, json_file, private_notes, state_paths
+from agent_toolkit._common import ci_cache, json_file, private_notes, state_paths, unused_locks
 from agent_toolkit._git import command
 
 _DAY = 86400
 _OID = re.compile(r"[0-9a-f]{64}|[0-9a-f]{40}")
 _CANDIDATE = re.compile(r"(?:[\w.-]+[-.])?([0-9a-f]{64}|[0-9a-f]{40})(?:[-.][\w.-]+)?\.json(?:\.logs)?")
 _LAST_FAILURE = re.compile(r"last-failure-[0-9a-f]{12}\.json")
+_FAILURE_LOCK = re.compile(r"last-failure-[0-9a-f]{12}\.lock")
+_PREFIX_DIRECTORY = re.compile(r"[0-9a-f]{16}")
 _JOB = re.compile(r"job-\d+\.log")
 _RELEASE = re.compile(r"(?:claude-plugin-validate|function-hooks-types)\.json")
 
@@ -48,6 +51,13 @@ def _directory(path: pathlib.Path) -> bool:
     return not path.is_symlink() and not path.is_junction() and path.is_dir()
 
 
+def _candidate_directories(root: pathlib.Path) -> list[pathlib.Path]:
+    """ブランチの接頭辞別の保存先に加え、分ける前のコードが直下に残した記録も対象にする。 pyfltr: allow-comment(判断の理由)"""
+    if not _directory(root):
+        return []
+    return [root, *(path for path in root.iterdir() if _PREFIX_DIRECTORY.fullmatch(path.name) and _directory(path))]
+
+
 def _expired(path: pathlib.Path, cutoff: float) -> bool:
     return not path.is_symlink() and path.is_file() and path.stat().st_mtime < cutoff
 
@@ -70,22 +80,22 @@ def discard_superseded(repository: str, prefix: str, heads: dict[str, str]) -> N
     """中断した待機の再開にはbaselineが要る。候補の照会でブランチの置換か消滅を確かめた後だけ回収する。
     pyfltr: allow-comment(判断の理由)
     """
-    directory = state_paths.state_dir() / "ci-candidate"
-    if not _directory(directory) or not prefix:
+    root = state_paths.state_dir() / "ci-candidate"
+    if not _directory(root) or not prefix:
         return
     try:
         with ci_cache.sweep_lock().acquire_write(timeout=0):
-            _discard_baselines(directory, repository, prefix, heads)
+            _discard_baselines(root, repository, prefix, heads)
     except filelock.Timeout:
         logging.getLogger(__name__).info("CIの記録が使用中。次の%sの照会でbaselineの回収をやり直す", prefix)
     except OSError, ValueError:
         logging.getLogger(__name__).debug("CIのbaselineの回収に失敗した", exc_info=True)
 
 
-def _discard_baselines(directory: pathlib.Path, repository: str, prefix: str, heads: dict[str, str]) -> None:
+def _discard_baselines(root: pathlib.Path, repository: str, prefix: str, heads: dict[str, str]) -> None:
     cutoff = time.time() - 7 * _DAY
     obsolete = {}
-    for path in directory.glob("*.json"):
+    for path in (path for directory in _candidate_directories(root) for path in directory.glob("*.json")):
         if (match := _CANDIDATE.fullmatch(path.name)) and _expired(path, cutoff):
             record = json_file.read_object(path) or {}
             ref = record.get("ref")
@@ -107,10 +117,10 @@ def _discard_baselines(directory: pathlib.Path, repository: str, prefix: str, he
 
 
 def finish_rerun(sha: str, run: int, attempt: int) -> None:
-    directory = state_paths.state_dir() / "ci-candidate"
-    if not _directory(directory) or not _OID.fullmatch(sha):
+    if not _OID.fullmatch(sha):
         return
-    for path in directory.glob(f"*{sha}*.rerun.json"):
+    directories = _candidate_directories(state_paths.state_dir() / "ci-candidate")
+    for path in (path for directory in directories for path in directory.glob(f"*{sha}*.rerun.json")):
         if (match := _CANDIDATE.fullmatch(path.name)) and match[1] == sha and not path.is_symlink():
             with contextlib.suppress(OSError):
                 record = json_file.read_object(path) or {}
@@ -139,10 +149,10 @@ def _abandoned(record: dict[str, object], *, rerun: str | None = None) -> bool:
     )
 
 
-def _candidate_targets(directory: pathlib.Path, cutoff: float) -> Iterator[tuple[str, pathlib.Path]]:
+def _candidate_targets(root: pathlib.Path, cutoff: float) -> Iterator[tuple[str, pathlib.Path]]:
     groups: dict[str, list[pathlib.Path]] = {}
     protected: set[str] = set()
-    for item in directory.iterdir():
+    for item in (item for directory in _candidate_directories(root) for item in directory.iterdir()):
         if _LAST_FAILURE.fullmatch(item.name):
             record = json_file.read_object(item)
             if record and isinstance(candidate := record.get("candidate"), str) and _OID.fullmatch(candidate):
@@ -164,14 +174,23 @@ def _candidate_targets(directory: pathlib.Path, cutoff: float) -> Iterator[tuple
             and _old_bundle(item, _JOB, float("inf"))
         ):
             shutil.rmtree(item)
+        elif _FAILURE_LOCK.fullmatch(item.name):
+            _remove_failure_lock(item, cutoff)
     for candidate, paths in groups.items():
         if candidate not in protected and all(_old_bundle(path, _JOB, cutoff) for path in paths):
             for path in paths:
                 yield candidate, path
 
 
+def _remove_failure_lock(lock: pathlib.Path, cutoff: float) -> None:
+    with contextlib.suppress(OSError):
+        unused_locks.remove_if_unused(
+            lock, unused=lambda: _expired(lock, cutoff) and not os.path.lexists(lock.with_suffix(".json"))
+        )
+
+
 def _expired_failure(record: dict[str, object]) -> bool:
-    if set(record) != {"branch", "candidate", "prefix", "run_id", "url", "shown_job_ids", "worktree"}:
+    if record.keys() - {"push_id"} != {"branch", "candidate", "prefix", "run_id", "url", "shown_job_ids", "worktree"}:
         return False
     if record["run_id"] is not None and not isinstance(record["run_id"], int):
         return False
@@ -199,8 +218,7 @@ def _targets(
         for path in failures.iterdir():
             if re.fullmatch(r"[0-9a-f]{64}\.json", path.name) and _expired(path, now - 30 * _DAY):
                 yield path.stem, path
-    if _directory(candidates):
-        yield from _candidate_targets(candidates, now - 7 * _DAY)
+    yield from _candidate_targets(candidates, now - 7 * _DAY)
     if _directory(releases):
         for path in releases.iterdir():
             if _OID.fullmatch(path.name) and _old_bundle(path, _RELEASE, now - 30 * _DAY):

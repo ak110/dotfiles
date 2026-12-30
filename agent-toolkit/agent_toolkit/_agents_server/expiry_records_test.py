@@ -15,6 +15,7 @@ from agent_toolkit._testing.git_repository import commit_all, git_output, init_r
 from agent_toolkit._testing.plans_support import _create_saved_plan, _init_local_notes
 
 _DAY = 86400
+_STORE = "0123456789abcdef"
 
 
 def _age(path: pathlib.Path, days: int = 8) -> pathlib.Path:
@@ -127,9 +128,10 @@ def test_only_unused_checkout_expires(tmp_path: pathlib.Path, directory: str) ->
     assert (notes / directory / relative).is_file()
 
 
-def test_ci_expiry_respects_evidence_groups_and_active_checks() -> None:
+@pytest.mark.parametrize("store", ["", _STORE])
+def test_ci_expiry_respects_evidence_groups_and_active_checks(store: str) -> None:
     root = state_paths.state_dir()
-    candidates = root / "ci-candidate"
+    candidates = root / "ci-candidate" / store
     gone = _old(candidates / ("1" * 40 + ".json.logs") / "job-1.log")
     _age(gone.parent)
     kept = _old(candidates / ("2" * 40 + ".json.logs") / "job-2.log")
@@ -159,7 +161,7 @@ def test_ci_expiry_respects_evidence_groups_and_active_checks() -> None:
     assert all(path.exists() for path in (held, kept, recent, pending, baseline, rerun))
 
 
-@pytest.mark.parametrize("prefix", ["", "ci-lane-"])
+@pytest.mark.parametrize("prefix", ["", "ci-lane-", f"{_STORE}/"])
 def test_only_a_confirmed_superseded_baseline_expires(prefix: str) -> None:
     sha = "e" * 40
     path = state_paths.state_dir() / "ci-candidate" / f"{prefix}{sha}.json"
@@ -181,7 +183,7 @@ def test_only_a_confirmed_superseded_baseline_expires(prefix: str) -> None:
     assert not path.exists()
 
 
-@pytest.mark.parametrize("prefix", ["", "ci-lane-"])
+@pytest.mark.parametrize("prefix", ["", "ci-lane-", f"{_STORE}/"])
 def test_only_the_completed_rerun_is_forgotten(prefix: str) -> None:
     sha = "e" * 40
     marker = state_paths.state_dir() / "ci-candidate" / f"{prefix}{sha}.rerun.json"
@@ -225,7 +227,7 @@ def test_no_wi_scan_without_expired_targets(monkeypatch: pytest.MonkeyPatch) -> 
     ci_expiry.sweep(time.time())
 
 
-@pytest.mark.parametrize("prefix", ["", "ci-lane-"])
+@pytest.mark.parametrize("prefix", ["", "ci-lane-", f"{_STORE}/"])
 def test_expired_rerun_only_after_candidate_advanced(tmp_path: pathlib.Path, prefix: str) -> None:
     tree = init_repository(tmp_path / "tree", commit_message="候補")
     sha = git_output(tree, "rev-parse", "HEAD")
@@ -249,10 +251,13 @@ def test_expired_rerun_only_after_candidate_advanced(tmp_path: pathlib.Path, pre
     assert not marker.exists() and not log.exists()
 
 
-def test_failure_log_kept_until_last_worktree_disappears(tmp_path: pathlib.Path) -> None:
-    directory = state_paths.state_dir() / "ci-candidate"
+@pytest.mark.parametrize(("store", "log_store"), [("", ""), (_STORE, _STORE), (_STORE, "")])
+def test_failure_log_kept_until_last_worktree_disappears(tmp_path: pathlib.Path, store: str, log_store: str) -> None:
+    root = state_paths.state_dir() / "ci-candidate"
+    directory = root / store
+    directory.mkdir(parents=True)
     sha = "e" * 40
-    log = _old(directory / f"{sha}.json.logs" / "job-1.log")
+    log = _old(root / log_store / f"{sha}.json.logs" / "job-1.log")
     _age(log.parent)
     tree = tmp_path / "tree"
     tree.mkdir()

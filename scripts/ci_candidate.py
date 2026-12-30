@@ -28,7 +28,7 @@ from agent_toolkit._atk import (
     wait_ci_failed_tests,
     wait_ci_records,
 )
-from agent_toolkit._common import atomic_file, ci_cache, file_lock, process_tree
+from agent_toolkit._common import atomic_file, ci_cache, process_tree, unused_locks
 from agent_toolkit._common.state_paths import state_dir
 
 _PREFIX = "ci-candidate/"
@@ -140,8 +140,7 @@ def _recorded_shown_job_ids(prefix: str, candidate: str, jobs: list[dict[str, ty
 @contextlib.contextmanager
 def _failure_lock(path: pathlib.Path) -> Generator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+b") as lock:
-        file_lock.acquire_until(lock, time.monotonic() + _COMMAND_TIMEOUT, target=str(path))
+    with unused_locks.locked(path.with_suffix(".lock"), deadline=time.monotonic() + _COMMAND_TIMEOUT):
         yield
 
 

@@ -1,10 +1,14 @@
 import json
+import os
 import pathlib
+import time
 import typing
 
 import ci_candidate
 import pytest
 from agent_toolkit import wait_ci
+from agent_toolkit._atk import ci_expiry
+from agent_toolkit._common import unused_locks
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_bare_repository, init_repository
 
 
@@ -129,7 +133,7 @@ def test_rerun_recovers_and_only_removes_own_marker(candidate, monkeypatch, brok
     assert _verify("ci-lane/") == wait_ci.EXIT_TIMEOUT
     assert previous == [broken]
     assert _verify("ci-candidate/") == 0
-    assert json.loads(marker.read_bytes()) == {"run": 7, "attempt": 2}
+    assert json.loads(marker.read_bytes()) == {"run": 7, "attempt": 2, "worktree": str(pathlib.Path.cwd())}
     assert _verify("ci-lane/") == 0
     assert requests == ["7", "8"]
     assert not marker.exists()
@@ -174,3 +178,31 @@ def test_reporting_old_jobs_preserves_concurrent_result(monkeypatch, first, seco
     else:
         assert result == wait_ci.EXIT_CI_FAILED
         assert shown[1] == (first, new, [202] if update == "failure" else [201, 202])
+
+
+@pytest.mark.parametrize("prefix", ["ci-lane/", "ci-candidate/"])
+@pytest.mark.parametrize("pending", [True, False])
+def test_failure_record_and_lock_expire_after_worktree_is_gone(candidate, monkeypatch, tmp_path, prefix, pending):
+    if pending:
+        ci_candidate._record_pending_run(prefix, candidate)
+    else:
+        monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{"databaseId": 7}])
+        monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda *_args: {"jobs": []})
+        ci_candidate._record_last_failure("example/dotfiles", prefix, candidate)
+    record = ci_candidate._last_failure_path(prefix)
+    lock = record.with_suffix(".lock")
+    later = time.time() + 8 * 86400
+    ci_expiry.sweep(later)
+    assert record.is_file() and lock.is_file()
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "repo").rename(tmp_path / "moved")
+    ci_expiry.sweep(time.time())
+    assert record.is_file()
+    ci_expiry.sweep(later)
+    assert not record.exists()
+    with unused_locks.locked(lock):
+        os.utime(lock, (0, 0))
+        ci_expiry.sweep(later)
+        assert lock.is_file()
+    ci_expiry.sweep(later)
+    assert not lock.exists()
