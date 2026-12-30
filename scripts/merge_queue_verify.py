@@ -26,6 +26,7 @@ from agent_toolkit import wait_ci
 from agent_toolkit._atk import lane_records, managed_temp
 from agent_toolkit._common import short_pytest
 from agent_toolkit._git import command as git
+from pyfltr.config import config as pyfltr_config
 
 PASSED, FAILED, UNKNOWN, REBUILD, PENDING = 0, 1, 3, 4, 75
 _PREFIX = "ci-candidate/"
@@ -66,7 +67,18 @@ pyfltr: allow-comment(判断の理由)
 """
 
 
-def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
+def _tests_before_integration(root: pathlib.Path, changed: list[str]) -> tuple[str, ...]:
+    """統合時の検証（`scripts/pyfltr_precommit.py`）が直後に動かす試験を外す。
+    ファイルを消しただけの候補では、統合時の検証は試験を動かさない。 pyfltr: allow-comment(連動先)
+    """
+    if not any((root / path).is_file() for path in changed):
+        return _CROSS_FILE_TESTS
+    patterns = pyfltr_config.load_config(config_dir=root).values.get("pytest-always-targets", [])
+    always = {pathlib.Path(path).relative_to(root).as_posix() for path in pyfltr_precommit._always_tests(root, patterns)}
+    return tuple(test for test in _CROSS_FILE_TESTS if test not in always)
+
+
+def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> list[list[str]]:
     """共有の実行枠は優先しても実行中の検証の終わりを待つため、短い検査はpyfltrとxdistを使わずに枠の外で動かす。
     枠を待った検査で、マージキューの全員が最長20分止まった（2026年12月25日）。 pyfltr: allow-comment(判断の理由)
     """
@@ -80,7 +92,7 @@ def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
         [*python, "scripts/removed_names_check.py", base],
         *(
             [sys.executable, "-m", "pytest", "-q", "-rfE", *batch]
-            for batch in itertools.batched(_CROSS_FILE_TESTS, short_pytest.MAX_TARGETS, strict=False)
+            for batch in itertools.batched(tests, short_pytest.MAX_TARGETS, strict=False)
         ),
         ["bash", _PLUGIN_CHECK, *manifests],
         ["claude", "plugin", "test", "agent-toolkit"],
@@ -144,8 +156,8 @@ def _check_generated_files(argv: list[str], root: pathlib.Path) -> int:
         return _run_check(argv, copy)
 
 
-def _failed_local_check(root: pathlib.Path, base: str) -> bool:
-    for argv in _local_checks(root, base):
+def _failed_local_check(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> bool:
+    for argv in _local_checks(root, base, tests):
         code = _check_generated_files(argv, root) if _SYNC in argv else _run_check(argv, root)
         if code:
             if _PLUGIN_CHECK in argv:
@@ -228,7 +240,7 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     lane_passed = needs_ci and not lane and _passed_as_lane(candidate, base)
     if needs_ci and not lane_passed and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
         return REBUILD
-    if _failed_local_check(root, base):
+    if _failed_local_check(root, base, _CROSS_FILE_TESTS if needs_ci else _tests_before_integration(root, changed)):
         return FAILED
     if result := _function_hooks_result(root, changed):
         return result
