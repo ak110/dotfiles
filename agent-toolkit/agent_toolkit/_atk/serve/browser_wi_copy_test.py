@@ -7,24 +7,14 @@ from collections.abc import AsyncGenerator
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.serve.browser_settings_test import _screenshot
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
-    _observe_screen_requests,
-    _open_filters,
     _pause_clock,
     _shift_click_default_prevented,
     _wait_connected,
-    _wait_screen_requests_consumed,
-    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -208,7 +198,6 @@ async def test_detail_header_actions_are_one_evenly_spaced_group(screen_harness:
             if width >= 1280:
                 assert close["x"] - (last["x"] + last["width"]) > gaps[0]
             assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-            await _screenshot(page, f"wi-detail-actions-{width}")
 
 
 @pytest.mark.asyncio(loop_scope="session")

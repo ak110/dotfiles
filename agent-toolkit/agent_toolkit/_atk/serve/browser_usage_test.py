@@ -16,13 +16,9 @@ import pytest
 from agent_toolkit._atk import antigravity_usage, usage_failures, usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.config_support import _main
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_support import (
     _pause_clock,
     _step_read_retry,
     press_usage_refresh,

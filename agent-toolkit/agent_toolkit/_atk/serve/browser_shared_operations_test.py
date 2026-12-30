@@ -7,19 +7,9 @@ import pytest
 from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _write_orchestrators
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _write_session_records,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _write_session_records
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
-    _BrowserHarness,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _serve
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
 pytestmark = [pytest.mark.browser]

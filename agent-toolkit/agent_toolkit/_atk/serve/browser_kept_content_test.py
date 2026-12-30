@@ -10,12 +10,7 @@ from agent_toolkit._atk.serve import assets, retained
 from agent_toolkit._atk.serve.browser_read_turns_test import _FILENAME, _app
 from agent_toolkit._testing.serve_browser_harness_support import _write_session_records
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (
-    _browser_fixture,  # noqa: F401
-    _serve,
-    _wait_async_condition,
-    browser_timing_records,
-)
+from agent_toolkit._testing.serve_browser_support import _serve, _wait_async_condition, browser_timing_records
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 

@@ -1,6 +1,5 @@
 import argparse
 import json
-import os
 import pathlib
 import re
 
@@ -12,14 +11,9 @@ from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import show, uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _fetch_json,
     _open_filters,
@@ -501,10 +495,6 @@ async def test_awi_without_a_chosen_repository_waits_for_its_destination(browser
     choice, change = detail.locator("#destination-select"), detail.locator("#settings-button")
     await expect(choice).to_have_value(wi_constants.UNDECIDED_REPO)
     await expect(change).to_be_disabled()
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        for width, height in ((1280, 800), (320, 640)):
-            await page.set_viewport_size({"width": width, "height": height})
-            await page.screenshot(path=pathlib.Path(directory) / f"destination-{width}.png")
     await choice.select_option("github.com/example/repo")
     await change.click()
     await expect(row).not_to_contain_text("対象は未定")

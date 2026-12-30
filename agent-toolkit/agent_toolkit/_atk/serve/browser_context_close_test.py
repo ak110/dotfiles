@@ -3,7 +3,6 @@ import asyncio
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]

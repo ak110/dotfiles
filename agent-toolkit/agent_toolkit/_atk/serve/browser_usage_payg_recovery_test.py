@@ -7,11 +7,8 @@ import pytest
 from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing import fixed_responses
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.usage_routes_support import measured_spend
 

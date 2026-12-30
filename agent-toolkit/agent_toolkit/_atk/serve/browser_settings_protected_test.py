@@ -1,17 +1,12 @@
 import json
-import os
-import pathlib
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config, secret_values
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import expect_saved
 
 pytestmark = [pytest.mark.browser]
 
@@ -72,9 +67,3 @@ async def test_registered_names_and_values_are_listed_and_hidden(screen_harness:
     assert secret_values.redact("fx+lit.91", secret_values.collect()) == secret_values.marker("社内キー")
     assert "fx+lit.91" in config.resolve_mutable_setting("protected_values")
     assert not [value for value in ("fx-corp-31", "fx+lit.91") if value in json.dumps(responses)]
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        for width in (1280, 390):
-            await page.set_viewport_size({"width": width, "height": 900})
-            for row, name in ((names, "names"), (values, "values")):
-                await row.locator(":scope > summary").scroll_into_view_if_needed()
-                await page.screenshot(path=pathlib.Path(directory) / f"settings-protected-{name}-{width}.png")

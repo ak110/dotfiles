@@ -19,7 +19,6 @@ from typing import Any
 import hypercorn.asyncio
 import playwright.async_api
 import pytest
-import pytest_asyncio
 
 from agent_toolkit._atk import antigravity_usage, config_settings, config_stage_models, status_resources
 from agent_toolkit._atk import serve_config as config
@@ -465,8 +464,8 @@ async def _wait_for_server(port: int) -> None:
         return
 
 
-@pytest_asyncio.fixture(loop_scope="session", name="browser")
-async def _browser_fixture(
+@contextlib.asynccontextmanager
+async def open_browser(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

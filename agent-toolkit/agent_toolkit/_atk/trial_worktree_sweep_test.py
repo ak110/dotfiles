@@ -15,7 +15,6 @@ from agent_toolkit._common import commit_hook_environment, process_identity
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
 from agent_toolkit._testing.trial_worktree_support import one_retry as _one_retry
 from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture

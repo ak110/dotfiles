@@ -127,9 +127,11 @@ def test_a_test_outside_the_repository_is_isolated_by_the_configuration_alone(tm
     outside = tmp_path / "outside_test.py"
     outside.write_text(
         textwrap.dedent("""\
+            import sys
             from agent_toolkit._common import agents_db_storage
 
             def test_probe(tmp_path):
+                assert "playwright" not in sys.modules and "quart" not in sys.modules
                 with agents_db_storage.connect():
                     pass
                 database = agents_db_storage.database_path()

@@ -10,13 +10,9 @@ from agent_toolkit._atk import config_usage
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
 from agent_toolkit._atk.serve.browser_wi_creation_test import registered_create_targets  # noqa: F401
 from agent_toolkit._atk.wi import attachments, uwi_thread
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _wait_connected, expect_saved
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,

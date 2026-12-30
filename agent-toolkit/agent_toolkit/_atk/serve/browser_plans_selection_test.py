@@ -17,24 +17,15 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve.plans import views as plan_views
 from agent_toolkit._atk.serve.plans.roots import FileEntry
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _valid_diagram_markdown,
-    _write_entries,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _write_entries
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all
 from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
     _browser_app,
-    _browser_fixture,
-    _BrowserOperations,
-    _hold_route,
     _isolate_screen_server,
     _observe_screen_requests,
     _serve,
-    _shift_click_default_prevented,
     retry_pressed,
     watch_retry_presses,
 )

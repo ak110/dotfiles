@@ -1,6 +1,4 @@
 import json
-import os
-import pathlib
 import re
 
 import playwright.async_api
@@ -9,12 +7,9 @@ import pytest
 from agent_toolkit._atk import config, config_settings
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._common import env_values
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, expect_saved  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import expect_saved
 
 pytestmark = [pytest.mark.browser]
 
@@ -57,12 +52,6 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
             .filter(node => node.checkVisibility() && node.textContent.includes("[REDACTED]")).length""",
     )
     assert redaction == 1
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        for width in (1280, 390):
-            await page.set_viewport_size({"width": width, "height": 900})
-            await row.locator(":scope > summary").scroll_into_view_if_needed()
-            await page.screenshot(path=pathlib.Path(directory) / f"settings-claude-payg-env-{width}.png")
-        await page.set_viewport_size({"width": 1280, "height": 720})
     await field.fill((await field.input_value()).replace("us-east-1", "eu-west-1"))
     await row.get_by_role("button", name="保存", exact=True).click()
     await expect_saved(row)

@@ -15,13 +15,7 @@ from agent_toolkit._atk.serve import auth
 from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_layout_support import measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_app,
-    _browser_fixture,
-    _hold_route,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _browser_app, _hold_route, _serve
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]

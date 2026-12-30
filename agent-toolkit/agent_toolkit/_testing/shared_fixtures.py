@@ -4,10 +4,11 @@ import pathlib
 import shutil
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from typing import Any
 
 import pytest
+import pytest_asyncio
 import watchdog.observers
 import watchdog.observers.polling
 
@@ -359,3 +360,50 @@ _wait_environment = agents_server_fixtures._wait_environment
 _restore_session_listeners = agents_server_fixtures._restore_session_listeners
 recovered_previous_generations = agents_server_fixtures.recovered_previous_generations
 leaf_git_commands = _git_repository.leaf_git_commands
+
+
+@pytest_asyncio.fixture(loop_scope="session", name="browser")
+async def _browser_fixture(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    shared_serve_browser: Any,
+    browser_evidence_root: pathlib.Path,
+) -> AsyncGenerator[Any]:
+    from agent_toolkit._testing import serve_browser_support
+
+    async with serve_browser_support.open_browser(
+        request, monkeypatch, tmp_path, tmp_path_factory, shared_serve_browser, browser_evidence_root
+    ) as value:
+        yield value
+
+
+@pytest_asyncio.fixture(loop_scope="session", name="browser_harness")
+async def _browser_harness_fixture(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, browser: Any
+) -> AsyncGenerator[Any]:
+    from agent_toolkit._testing import serve_browser_harness_support
+
+    async with serve_browser_harness_support.open_browser_harness(request, tmp_path, monkeypatch, browser) as value:
+        yield value
+
+
+@pytest_asyncio.fixture(loop_scope="session", name="screen_harness")
+async def _screen_harness_fixture(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, browser: Any, request: pytest.FixtureRequest
+) -> AsyncGenerator[Any]:
+    from agent_toolkit._testing import serve_browser_harness_support
+
+    async with serve_browser_harness_support.open_screen_harness(tmp_path, monkeypatch, browser, request) as value:
+        yield value
+
+
+@pytest_asyncio.fixture(loop_scope="session", name="remote_sessions_harness")
+async def _remote_sessions_harness_fixture(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, browser: Any
+) -> AsyncGenerator[Any]:
+    from agent_toolkit._testing import serve_browser_sessions_support
+
+    async with serve_browser_sessions_support.open_remote_sessions_harness(tmp_path, monkeypatch, browser) as value:
+        yield value

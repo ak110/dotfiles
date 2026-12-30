@@ -1,18 +1,8 @@
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    _BrowserHarness,
-    _open_filters,
-    assert_screen_layout,
-)
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _open_filters, assert_screen_layout
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _open_detail_more_if_needed
 
@@ -64,7 +54,6 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
         await page.set_viewport_size({"width": width, "height": 800})
         if await actions.get_attribute("open") is None:
             await actions.locator("summary").click()
-        await page.screenshot(path=str(harness.root / f"priority-{width}.png"))
         overlaps = await measure(detail.locator("#detail-footer"), _OVERLAPS_SCRIPT)
         assert not overlaps, (width, overlaps)
     await page.set_viewport_size({"width": 1280, "height": 720})

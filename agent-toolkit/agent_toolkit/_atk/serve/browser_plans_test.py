@@ -10,25 +10,15 @@ import pytest
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._testing import plan_fixture
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _valid_diagram_markdown,
-    _write_entries,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _valid_diagram_markdown
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_mermaid_support import route_mermaid
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
-    _BrowserOperations,
     _CountedRoute,
     _hold_event_subscription,
     _hold_route,
-    _isolate_screen_server,
-    _observe_screen_requests,
     _pause_clock,
-    _serve,
     _shift_click_default_prevented,
     _step_read_retry,
     _wait_read_retry,
@@ -219,7 +209,6 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
     bounds = await measured_box(sidebar_status)
     assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320
     assert bounds["y"] >= 0 and bounds["y"] + bounds["height"] <= 720
-    await page.screenshot(path=str(tmp_path / "missing-selection-320-after.png"))
 
     await page.locator("#files .file", has_text="next-plan.md").click()
     await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("次の計画")
@@ -623,8 +612,6 @@ async def test_plan_wi_links_open_here_and_support_middle_click(screen_harness: 
     first = page.locator(".wi-reference-dialog").first
     await expect(first.get_by_role("heading", name=f"{filename} inbox", exact=True)).to_be_visible()
     await expect(first.get_by_text(filename, exact=True)).to_be_visible()
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.screenshot(path=Path(directory) / "005-plan-dialog.png")
     await first.get_by_role("link", name=legacy).click()
     await expect(page.locator(".wi-reference-dialog").last).to_contain_text("旧式の本文")
     await page.keyboard.press("Escape")

@@ -16,13 +16,7 @@ from agent_toolkit._common import state_paths
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _browser_app,
-    _browser_fixture,
-    _fetch_json,
-    _hold_route,
-    _serve,
-)
+from agent_toolkit._testing.serve_browser_support import _browser_app, _fetch_json, _hold_route, _serve
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -173,8 +167,6 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             " const range = document.createRange(); range.selectNodeContents(term);"
             " return range.getClientRects().length; }))})",
         )
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-status.png")
         assert status["scroll"] <= 1
         assert status["height"] <= 0.25
         _assert_status_is_compact(await _status_layout(page))
@@ -332,8 +324,6 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
             ]
         )
         await expect(said.locator("a")).to_have_count(3)
-        if directory := os.environ.get("PROCESS_LOOP_EVIDENCE"):
-            await page.screenshot(path=pathlib.Path(directory) / "log-user-awi.png")
         await page.set_viewport_size({"width": 320, "height": 640})
         await expect(audits.first.locator("summary .event-kind")).to_be_hidden()
         preview = audits.first.locator("summary .event-input-summary")

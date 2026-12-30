@@ -11,14 +11,9 @@ import pytest
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _browser_harness_fixture,
-    _screen_harness_fixture,
-)
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
-    _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
     _open_filters,

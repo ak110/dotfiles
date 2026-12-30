@@ -1,25 +1,16 @@
 import asyncio
 import json
-import os
 import re
-from pathlib import Path
 from urllib.parse import urlencode
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
-    _screen_harness_fixture,
-    _ScreenHarness,
-)
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
-    _at_viewport,
-    _browser_fixture,
-    _isolate_screen_server,
-)
+from agent_toolkit._testing.serve_browser_support import _at_viewport
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [
@@ -226,8 +217,6 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     assert "view=all" in page.url
     await page.get_by_label("会話だけ").check()
     assert "view=" not in page.url
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.screenshot(path=Path(directory) / "002-conversation-search.png")
 
 
 @routed_responses
@@ -393,11 +382,9 @@ async def test_session_detail_permission_error_is_not_retried(screen_harness: _S
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
         await page.clock.run_for(3_000)
         assert len(requests) == 1
-        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            for width in (1280, 320):
-                await page.set_viewport_size({"width": width, "height": 900})
+        for width in (1280, 320):
+            async with _at_viewport(page, width, 900):
                 await playwright.async_api.expect(notice).to_be_visible()
-                await page.screenshot(path=Path(directory) / f"093627-session-permission-{width}.png")
     finally:
         await page.unroute(pattern, denied)
 
@@ -570,20 +557,10 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
                 report.locator(".event-kind"), "nodes => nodes.map(node => node.getBoundingClientRect().left)"
             )
             assert len(lefts) == 2 and abs(lefts[0] - lefts[1]) < 1, lefts
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.set_viewport_size({"width": 1280, "height": 900})
+    async with _at_viewport(page, 1280, 900):
         pricing = page.locator("#detail-usage")
-        await pricing.wait_for()
-        await pricing.evaluate(
-            """price => {
-                const main = price.closest('main');
-                const bar = main.querySelector('#session-reading');
-                main.scrollTop += price.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
-            }"""
-        )
+        await pricing.scroll_into_view_if_needed()
         await expect(pricing).to_be_in_viewport(ratio=1)
-        await page.mouse.move(0, 0)
-        await page.screenshot(path=Path(directory) / "002-user-report.png")
     await expect(page.locator("#detail .kind-tool_call")).to_have_count(1)
     toggle = page.get_by_label("会話だけ")
     await toggle.focus()
@@ -596,10 +573,6 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
         }""",
     )
     assert gap >= 6
-    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-        await page.keyboard.press("Shift+Tab")
-        await page.keyboard.press("Tab")
-        await page.locator("#session-reading").screenshot(path=Path(directory) / "session-conversation-focus.png")
     await page.get_by_label("会話だけ").check()
     await expect(report.locator("strong")).to_have_text("報告の本文")
     await expect(result).to_have_count(0)
