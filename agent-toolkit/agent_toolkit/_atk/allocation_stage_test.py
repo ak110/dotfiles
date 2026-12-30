@@ -75,7 +75,8 @@ def test_commit_drops_only_candidates_outside_the_stage(tmp_path: Path, monkeypa
         result = json.loads(capsys.readouterr().out)
         (reason,) = result["dropped"]
         assert candidate["stage"] in reason and candidate["model"] in reason
-        assert not result["stage_candidates"]
+        saved = store.snapshot().last_decision
+        assert saved and not saved.decision.candidates
     candidates = [
         _candidate("write", "codex", _ASTRA),
         _candidate("review", "agy", "gemini-helium"),

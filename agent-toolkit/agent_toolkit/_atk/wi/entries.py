@@ -198,7 +198,7 @@ def iter_entries(
     entry_type: str | Iterable[str] = "all",
     *,
     texts: EntryTexts | None = None,
-    indexed: bool = False,
+    indexed: bool | entry_index.CliScan = False,
     on_undecodable: Callable[[pathlib.Path], None] | None = None,
     archive_states: Iterable[str],
     archive_filter: Callable[[str, wi_archive.Record], bool] | None = None,
@@ -210,30 +210,10 @@ def iter_entries(
     texts = texts if texts is not None else EntryTexts()
     selected_states = set(states)
     if indexed:
-        index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path(), verify_content=True)
-        verified = index.verified_texts()
-        if verified is not None:
-            rows = (
-                (path, EntryText.from_parsed(text, None if broken else (metadata, text[offset:])))
-                for path, text, metadata, offset, broken in verified
-            )
-        else:
-            cached, warnings = index.scan(selected_states)
-            rows = (
-                (
-                    (
-                        entry.path,
-                        EntryText.from_parsed(
-                            entry.text, None if entry.parsed.frontmatter_broken else (entry.metadata, entry.body)
-                        ),
-                    )
-                    for entry in cached
-                )
-                if not warnings
-                else _read_entries(private_notes, texts, on_undecodable)
-            )
+        scan = entry_index.EntryIndex.scan_cli(private_notes) if indexed is True else indexed
+        rows = _indexed_entries(scan, selected_states, texts, on_undecodable)
     else:
-        rows = _read_entries(private_notes, texts, on_undecodable)
+        rows = _read_entries(iter_entry_paths(private_notes), texts, on_undecodable)
     historical = selected_states.intersection(archive_states, ("adopted", "rejected"))
     if historical:
         items = {
@@ -264,10 +244,27 @@ def iter_entries(
         yield path, target_repo, text, state, actual_type
 
 
-def _read_entries(
-    private_notes: pathlib.Path, texts: EntryTexts, on_undecodable: Callable[[pathlib.Path], None] | None
+def _indexed_entries(
+    scan: entry_index.CliScan,
+    states: set[str],
+    texts: EntryTexts,
+    on_undecodable: Callable[[pathlib.Path], None] | None,
 ) -> Iterator[tuple[pathlib.Path, EntryText]]:
-    for path in iter_entry_paths(private_notes):
+    indexed = {entry.path: entry for entry in scan.rows}
+    for path in scan.paths:
+        entry = indexed.get(path)
+        if entry is None:
+            if scan.warnings:
+                yield from _read_entries((path,), texts, on_undecodable)
+        elif entry.state in states or entry.kind is None:
+            parsed = None if entry.parsed.frontmatter_broken else (entry.metadata, entry.body)
+            yield path, EntryText.from_parsed(entry.text, parsed)
+
+
+def _read_entries(
+    paths: Iterable[pathlib.Path], texts: EntryTexts, on_undecodable: Callable[[pathlib.Path], None] | None
+) -> Iterator[tuple[pathlib.Path, EntryText]]:
+    for path in paths:
         try:
             text = texts.read(path)
         except UnicodeDecodeError as error:

@@ -769,7 +769,7 @@ def test_timeout_report_names_what_async_test_awaits(tmp_path: pathlib.Path) -> 
 
 @pytest.mark.parametrize(
     ("short", "markexpr", "maxprocesses", "expected_numprocesses", "expected_maxprocesses"),
-    [(False, "", None, 4, 3), (False, "browser", None, 4, 1), (False, "", 2, 4, 2), (True, "", None, 0, 3)],
+    [(False, "", None, 4, 3), (False, "browser", None, 4, 1), (False, "", 2, 4, 2), (True, "", None, 0, None)],
 )
 def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     monkeypatch: pytest.MonkeyPatch,
@@ -777,7 +777,7 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     markexpr: str,
     maxprocesses: int | None,
     expected_numprocesses: int,
-    expected_maxprocesses: int,
+    expected_maxprocesses: int | None,
 ) -> None:
     monkeypatch.setattr(pytest_plugin, "_is_short_run", lambda config: short)
     monkeypatch.setattr(screen_test_selection, "select_named_screen_tests", lambda config: None)
@@ -790,8 +790,27 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     config = SimpleNamespace(option=option, stash={}, args_source=pytest.Config.ArgsSource.TESTPATHS)
     hook = pytest_plugin.pytest_cmdline_main(cast(Any, config))
     next(hook)
+    option.tx = ["popen"] * min(option.numprocesses, maxprocesses or 4)
+    pytest_plugin._start_after_slot(cast(Any, config), lambda: None)
     assert (config.option.numprocesses, config.option.maxprocesses) == (expected_numprocesses, expected_maxprocesses)
     assert config.stash[pytest_plugin._SHORT_RUN] is short
+
+
+@pytest.mark.parametrize(("before", "after", "expected"), [(8, 10, 2), (10, 8, 4)])
+def test_worker_limit_uses_load_after_waiting_for_slot(
+    monkeypatch: pytest.MonkeyPatch, before: int, after: int, expected: int
+) -> None:
+    budget = pytest_plugin.worker_budget
+    load = before
+
+    def acquire() -> None:
+        nonlocal load
+        load = after
+
+    monkeypatch.setattr(budget, "host_worker_limit", lambda **kw: budget.worker_limit({}, 12, 2, load=(load, 12), **kw))
+    option = SimpleNamespace(numprocesses=8, tx=["popen"] * 8, maxprocesses=None, markexpr="")
+    pytest_plugin._start_after_slot(cast(Any, SimpleNamespace(option=option)), acquire)
+    assert option.tx == ["popen"] * expected
 
 
 @pytest.mark.parametrize(

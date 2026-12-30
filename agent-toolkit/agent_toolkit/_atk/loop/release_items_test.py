@@ -1,5 +1,6 @@
 import pathlib
 import subprocess
+from unittest import mock
 
 import pytest
 
@@ -35,9 +36,16 @@ def test_pending_adoptions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
             frontmatter=f"target_repo: {name}\ntype: awi\nstate: {state}",
             body=f"# 表題{i}\n\n## 処理結果\n\n- 対応commit: {oid}\n",
         )
+    write_wi(
+        notes / "2026" / "12" / "20261212-192036-003.md",
+        frontmatter=f"target_repo: {name}\ntype: awi\nstate: adopted",
+        body=f"# 例示\n\n## 例\n- 対応commit: {ids[1]}\n\n## 処理結果\n- 対応commit: {ids[0]}\n",
+    )
     entries, warnings = entry_index.EntryIndex(notes, cache_path=None).scan(WI_STATES)
     assert not warnings
-    assert release_items.collect(entries) == {name: [{"filename": "20261212-192036-001.md", "title": "表題1"}]}
+    with mock.patch.object(release_items.sections, "adopted_commits", wraps=release_items.sections.adopted_commits) as parse:
+        assert release_items.collect(entries) == {name: [{"filename": "20261212-192036-001.md", "title": "表題1"}]}
+    assert all("# 表題0" not in call.args[0] for call in parse.call_args_list)
     git(remote, "update-ref", "refs/heads/master", "refs/heads/develop")
     assert release_items.collect(entries) == {name: []}
     pyproject = repo / "pyproject.toml"

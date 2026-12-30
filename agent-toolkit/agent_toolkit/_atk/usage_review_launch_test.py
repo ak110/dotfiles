@@ -59,7 +59,9 @@ def _save(tmp_path, capsys, review, reason, engine, model):
         ],
     }
     source.write_text(json.dumps({"read": review["read"], "decision": decision}), encoding="utf-8")
-    saved = _review(tmp_path, capsys, "commit", "--decision-file", str(source))
+    result = _review(tmp_path, capsys, "commit", "--decision-file", str(source))
+    saved = usage_control.projection()
+    assert result["plan_revision"] == saved["plan_revision"]
     assert saved["current"] and saved["reason"] == reason
     assert saved["stage_candidates"][0]["model"] == model
     assert next(row for row in saved["limits"] if row["engine"] == "claude")["reserve_percent"] == reserve
@@ -171,5 +173,5 @@ def test_standard_team_drops_fable_charged_as_subscription(engine_env, tmp_path,
     source = tmp_path / "decision.json"
     source.write_text(json.dumps({"read": review["read"], "decision": decision}), encoding="utf-8")
     saved = _review(tmp_path, capsys, "commit", "--decision-file", str(source))
-    assert not saved["stage_candidates"] and "Fable" in saved["dropped"][0]
+    assert not usage_control.projection()["stage_candidates"] and "Fable" in saved["dropped"][0]
     assert not _records(engine_env, "session")

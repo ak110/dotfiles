@@ -34,7 +34,7 @@ def _status(
     def query(hosts: tuple[str, ...], **_options: float) -> dict[str, place_status.Answer]:
         asked.append(tuple(hosts))
         given = {host: None if answers[host] is None else (names or {}).get(host, host) for host in hosts}
-        return {host: place_status.Answer(answers[host], name) for host, name in given.items()}
+        return {host: place_status.Answer(answers[host], name, "Linux" if name else None) for host, name in given.items()}
 
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(service, "status_line", lambda: None)
@@ -323,21 +323,31 @@ def test_publisher_status(
     state: str,
     label: str | None,
 ) -> None:
-    from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
+    from agent_toolkit._atk import config_settings, publisher  # noqa: PLC0415
     from agent_toolkit._testing import wi_entry_files  # noqa: PLC0415
 
-    _status(tmp_path, monkeypatch, running=True, answers={})
+    answers = {"dev@peer": None if state == "unknown" else state == "running"}
+    asked = _status(tmp_path, monkeypatch, running=True, answers=answers)
     repo = "github.com/example/project"
     owner = publisher.Publisher("peer", "dev", "Linux")
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {"process_loop": False}})
     monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
-    monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: state)
+    monkeypatch.setattr(config_settings, "resolve_configured_repositories", lambda **_kwargs: ())
+    monkeypatch.setattr(cli.config_usage_view, "stage_models_view", list)
     for index, kind in enumerate(("inbox", "inbox", "adopted")):
         wi_entry_files.entry_path(tmp_path, f"20261201-120000-00{index + 1}.md").write_text(
             f"---\ntype: awi\nstate: {kind}\ntarget_repo: {repo}\nmerge_branch: example\n---\n\n# Changes\n", encoding="utf-8"
         )
     cli.print_status(tmp_path)
     text = capsys.readouterr().out
+    assert asked == [("dev@peer",)]
+    asked.clear()
+    with mock.patch.object(entry_index.EntryIndex, "scan", autospec=True, side_effect=entry_index.EntryIndex.scan) as scan:
+        cli.print_status_json(tmp_path, argparse.Namespace(at=None, local=False))
+    status = json.loads(capsys.readouterr().out)
+    assert asked == [("dev@peer",)]
+    assert scan.call_count == 1
+    assert status["publisher_notices"] == [line for line in text.splitlines() if f"publisher {owner}" in line]
     command = f"atk config repos set {repo} --publisher here"
     if label is None:
         assert command not in text
@@ -370,14 +380,14 @@ def test_publisher_status_groups_repositories_by_owner_and_state(
     }
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {name: {} for name in repos})
     monkeypatch.setattr(publisher, "get_publisher", lambda name: repos[name])
-    monkeypatch.setattr(publisher_gate, "publisher_state", lambda owner: states[owner])
+    monkeypatch.setattr(publisher_gate, "publisher_state", lambda owner, _remotes: states[owner])
     for index, target in enumerate(("github.com/ak110/dotfiles", "github.com/ak110/dotfiles", "github.com/ak110/glatasks")):
         wi_entry_files.entry_path(tmp_path, f"20261221-120000-00{index + 1}.md").write_text(
             f"---\ntype: awi\nstate: inbox\ntarget_repo: {target}\nmerge_branch: feat/x\n---\n\n# Changes\n",
             encoding="utf-8",
         )
 
-    notices = publisher_status.notices(lambda: snapshot.scan_entries(tmp_path))
+    notices = publisher_status.notices(lambda: snapshot.scan_entries(tmp_path), [])
 
     assert len(notices) == 2
     grouped, single = notices

@@ -3,6 +3,7 @@ from __future__ import annotations
 import pathlib
 import sys
 import textwrap
+import threading
 
 import check_entry_imports
 import pytest
@@ -258,3 +259,16 @@ def test_missing_script_of_an_entry_with_dependencies_fails_and_the_rest_is_chec
     assert check_entry_imports.main() == 1
     err = capsys.readouterr().err
     assert "agent-toolkit/scripts/renamed.py" in err and "no_such_module" in err
+
+
+def test_parallel_checks_keep_all_results_with_at_most_two_workers() -> None:
+    barrier = threading.Barrier(min(2, check_entry_imports.os.cpu_count() or 1))
+    workers: set[int] = set()
+
+    def check() -> list[str]:
+        workers.add(threading.get_ident())
+        barrier.wait()
+        return ["problem"]
+
+    assert check_entry_imports._run_together([check] * 8) == ["problem"] * 8
+    assert len(workers) <= 2

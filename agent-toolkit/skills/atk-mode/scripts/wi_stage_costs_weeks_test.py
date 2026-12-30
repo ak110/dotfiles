@@ -82,3 +82,17 @@ def test_unfinished_week_is_marked(tmp_path: pathlib.Path, capsys: pytest.Captur
     ]
     assert main(["weeks", *paths, "--until", until, "--count", "1"]) == 0
     assert list(_tables(capsys.readouterr().out)[0]) == ["2026-12-14（12-19まで）"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["{", '{"kind":"wi-stage-costs-weeks"}', '{"kind":"wi-stage-costs-weeks","host":[]}', '{"kind":"other","host":"there"}'],
+)
+def test_invalid_remote_explains_which_summary_to_supply(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], raw: str
+) -> None:
+    paths = [part for name in ("state-dir", "wi-dir", "claude-home", "codex-home") for part in (f"--{name}", str(tmp_path))]
+    assert main(["weeks", *paths, "--until", start_of(LAST).isoformat(), "--count", "1", "--remote", raw]) == 2
+    result = capsys.readouterr()
+    assert not result.out
+    assert "--remote" in result.err and "weeks --summary" in result.err

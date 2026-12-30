@@ -1,3 +1,4 @@
+import io
 import os
 import pathlib
 import sys
@@ -71,8 +72,10 @@ def test_different_contents_are_kept_and_reported(tmp_path: pathlib.Path, conten
     assert [file.read_text(encoding="utf-8") for file in files] == list(contents)
 
 
-@pytest.mark.parametrize("dry_run", [False, True])
-def test_only_real_deletion_is_logged(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool) -> None:
+@pytest.mark.parametrize(("dry_run", "denied"), [(False, False), (False, True), (True, False)])
+def test_only_real_deletion_is_logged(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool, denied: bool
+) -> None:
     files = [tmp_path / directory / _NAME for directory in ("a", "b")]
     for file in files:
         file.parent.mkdir()
@@ -82,9 +85,39 @@ def test_only_real_deletion_is_logged(tmp_path: pathlib.Path, monkeypatch: pytes
     options = ["--dry-run"] if dry_run else []
     monkeypatch.setattr(sys, "argv", ["delete-homonym", "-f", str(log), *options, "*.jpg", *(str(f.parent) for f in files)])
 
+    if denied:
+
+        def deny(_self: pathlib.Path, *, missing_ok: bool = False) -> None:
+            del missing_ok
+            raise PermissionError
+
+        monkeypatch.setattr(pathlib.Path, "unlink", deny)
+
     with pytest.raises(SystemExit) as exit_info:
         delete_homonym.main()
 
-    assert exit_info.value.code == 0
+    assert exit_info.value.code == int(denied)
     assert log.exists() is not dry_run
-    assert files[1].exists() is dry_run
+    assert files[1].exists() is (dry_run or denied)
+    if not dry_run:
+        assert bool(log.read_bytes()) is not denied
+
+
+def test_log_error_keeps_comparing_against_surviving_file(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    class FullLog(io.StringIO):
+        def write(self, s: str, /) -> int:
+            raise OSError("full")
+
+    files = [tmp_path / directory / _NAME for directory in ("a", "b", "c")]
+    for file, stamp in zip(files, [2000, 1000, 3000], strict=True):
+        file.parent.mkdir()
+        file.touch()
+        os.utime(file, (stamp, stamp))
+    with FullLog() as log:
+        assert delete_homonym.delete_homonym([f.parent for f in files], pattern="*.jpg", log_fp=log) == 2
+    assert list(tmp_path.rglob("*.jpg")) == [files[1]]
+    warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warnings) == 2
+    for warning, deleted in zip(warnings, (files[0], files[2]), strict=True):
+        assert f"{deleted}を削除" in warning and f"{files[1]}を残" in warning
+        assert "ログ" in warning and "full" in warning

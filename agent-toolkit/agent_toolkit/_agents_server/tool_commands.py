@@ -14,9 +14,17 @@ from typing import Any
 
 from agent_toolkit._agents_server import host_observation, logging_config, tool_arguments, tool_call_metrics
 from agent_toolkit._atk import help_text as _help
-from agent_toolkit._common import agents_db, delegated_session, runtime_environment, send_delivery_ids
-from agent_toolkit._common.next_action import with_next_action
-lazy from agent_toolkit._agents_server import agent_operations, direct, operation_results
+from agent_toolkit._common import (
+    agents_db,
+    delegated_session,
+    delivery_class,
+    runtime_environment,
+    send_delivery_ids,
+    session_ids,
+)
+from agent_toolkit._common.next_action import ActionableError, with_next_action
+from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import agent_operations, direct, operation_results, runner_client
 lazy from agent_toolkit._atk import launch_refresh
 
 TOOLS = {
@@ -50,11 +58,38 @@ def build_parsers(sub: argparse._SubParsersAction) -> None:
 _BODY_TOOLS = frozenset({"start", "start_submit", "send_message"})
 
 
+def expand_agent_id(target: str) -> str:
+    suffix = target.removeprefix(agents_db.ID_PREFIX)
+    if suffix == target or len(suffix) >= 36:
+        return target
+    if not session_ids.valid_session_id(target) or not agents_db.exists():
+        raise runner_client.unknown(target)
+    pattern = target + "*" if len(suffix) >= 8 else target
+    with agents_db.connect() as connection:
+        matches = [row["id"] for row in connection.execute("SELECT id FROM agents WHERE id GLOB ? ORDER BY id", (pattern,))]
+    if not matches:
+        raise runner_client.unknown(target)
+    if len(matches) == 1 or matches[0] == target:
+        return matches[0]
+    raise ActionableError(
+        Check.MISTAKE.explain(f"{target}に複数の担当が一致した: {', '.join(matches)}"),
+        next_action="候補から対象を選び、完全なsession_idを指定する",
+    )
+
+
 def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     tool = TOOLS[args.agents_subcommand]
     arguments = _load_arguments(args, tool)
-    if tool != "transfer_ownership" and isinstance(target := arguments.get("session_id"), str):
-        arguments = {**arguments, "session_id": agents_db.seat(target) or target}
+    launch = arguments.get("arguments") if tool == "start_submit" else arguments
+    try:
+        if isinstance(launch, dict) and isinstance(source := launch.get("handoff_from"), str):
+            launch["handoff_from"] = expand_agent_id(source)
+        if isinstance(target := arguments.get("session_id"), str):
+            target = expand_agent_id(target)
+            arguments["session_id"] = target if tool == "transfer_ownership" else agents_db.seat(target) or target
+    except ActionableError as error:
+        print(agent_operations.refused(tool, delivery_class.mark(error, delivery_class.REJECTED)).text, file=sys.stderr)
+        return 1
     conversation = delegated_session.current_conversation_session_id(environment)
     if tool == "send_message" and not arguments.get("delivery_id"):
         reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None

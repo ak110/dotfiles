@@ -14,7 +14,6 @@ TERMINAL_LINE_PREFIX = "終了行: "
 WAIT_BODY_START_PREFIX = "本文開始: session_id="
 WAIT_BODY_END_PREFIX = "本文終了: session_id="
 NOTICE_FILE_PREFIX = "通知本文ファイル: "
-BODY_BUDGET_BYTES = output_file.AUTO_SAVE_THRESHOLD_BYTES
 
 
 _SUMMARY_LEADING_KEYS = ("session_id", "label", "status", "agent_message_path")
@@ -64,7 +63,7 @@ def render(
     required_notices = "" if notice_file_line else "".join(body_block(*entry) for entry in notice_bodies)
     actions = "".join(next_actions) + overview
     remaining = (
-        BODY_BUDGET_BYTES
+        output_file.auto_save_threshold_bytes()
         - reserved_bytes
         - _utf8_size(actions + notice_line + notice_file_line + required_notices + terminal_header)
         - sum(_utf8_size(f"{line}\n") for line, _body in terminal_lines)

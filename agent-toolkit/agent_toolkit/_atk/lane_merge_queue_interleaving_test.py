@@ -106,9 +106,10 @@ class _World:
         return joined
 
     def queue(self, _tree: pathlib.Path, branch: str) -> lane_merge_queue.Queue:
+        modelcheck.step("wis", write=False, label="queue:wis")
+        wis = self.wis.copy()
         modelcheck.step("develop", write=False, label="queue:develop")
         base = self.develop
-        modelcheck.step("wis", write=False, label="queue:wis")
         rows: list[lane_merge_queue.Entry] = [
             {
                 "branch": name,
@@ -121,7 +122,7 @@ class _World:
                 "landed": name in self.contents[base],
             }
             for name, wi in _CHANGES.items()
-            if self.wis[wi] == "inbox"
+            if wis[wi] == "inbox"
         ]
         return {"target_branch": branch, "base": base, "entries": rows, "unfit": [], "waiting": []}
 

@@ -30,7 +30,8 @@ jobs:
     outputs:
       releases: ${{ steps.source.outputs.releases }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-head-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
@@ -44,7 +45,8 @@ jobs:
         if: steps.checkout.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-head-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
@@ -57,7 +59,8 @@ jobs:
         if: steps.checkout-retry.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-head-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
@@ -88,29 +91,11 @@ jobs:
       attestations: read
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
+      - *checkout-head-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
+      - *checkout-head-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
+      - *checkout-head-final
       - name: ビルド来歴を検証して公開
         env:
           GH_TOKEN: ${{ github.token }}

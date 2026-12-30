@@ -115,7 +115,7 @@ def test_remote_url_uses_registered_default_branch(queue: _Queue, monkeypatch: p
     assert not queue.listed()["entries"]
 
 
-def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
+def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
     old = queue.add("old", {"a": "1"})
     high = queue.add("high", {"b": "1"}, priority="high")
     line = re.search("`(取り消すcommit: .*?)`", HELP["atk lane queue"]["description"])
@@ -123,13 +123,68 @@ def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
     revert = queue.add("revert", {"c": "1"}, extra=line[1].replace("<完全OID>", queue.base))
     fetched = pathlib.Path(queue.git("rev-parse", "--absolute-git-dir")) / "FETCH_HEAD"
     fetched.write_text("ほかの担当が取得した結果\n", encoding="utf-8")
-    listed = queue.listed()
+    remote_queries: list[tuple[str, ...]] = []
+    reads: list[str] = []
+    git = lane_records.git
+
+    def record(tree: pathlib.Path, *args: str) -> str:
+        if args[0] == "ls-remote":
+            remote_queries.append(args)
+        return git(tree, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_records, "git", record)
+        patch.setattr(pathlib.Path, "read_text", _recording(pathlib.Path.read_text, reads))
+        listed = queue.listed()
+    assert len(remote_queries) == 1
+    assert reads.count(revert[0]) == 1
     assert fetched.read_text(encoding="utf-8") == "ほかの担当が取得した結果\n", (
         "共用の作業ツリーで読んでも、ほかの担当の取得を変えない"
     )
     assert [item["branch"] for item in listed["entries"]] == [revert[1], high[1], old[1]]
     assert [item["revert"] for item in listed["entries"]] == [True, False, False]
     assert listed["base"] == queue.base and not listed["unfit"] and not listed["waiting"]
+
+
+def test_queue_detects_handoff_update_during_base_fetch(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, branch, _ = queue.add("changed", {"a": "1"})
+    (queue.repo / "a").write_text("2", encoding="utf-8")
+    updated = git_repository.commit_all(queue.repo, "fix: 更新")
+    git = lane_records.git
+
+    def update(tree: pathlib.Path, *args: str) -> str:
+        result = git(tree, *args)
+        if args[0] == "fetch" and args[-1] == "refs/heads/main":
+            queue.git("push", "--quiet", "origin", f"{updated}:refs/heads/{branch}")
+        return result
+
+    monkeypatch.setattr(lane_records, "git", update)
+    listed = queue.listed()
+    assert not listed["entries"] and listed["unfit"][0]["branch"] == branch
+
+
+def test_queue_and_settlement_use_a_base_advanced_after_fetch(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, branch, head = queue.add("changed", {"a": "1"})
+    queue.git("push", "--quiet", "origin", f"{head}:refs/heads/main")
+    writer = queue.flow.tmp / "writer"
+    git_repository.run_git(queue.flow.tmp, "clone", "--quiet", str(queue.origin), str(writer))
+    git = lane_records.git
+    advanced: list[str] = []
+
+    def advance(tree: pathlib.Path, *args: str) -> str:
+        result = git(tree, *args)
+        if args[0] == "fetch" and args[-1] == "refs/heads/main":
+            advanced.append(git_repository.commit_all(writer, "chore: 別ホストから更新"))
+            git_repository.run_git(writer, "push", "--quiet", "origin", "main")
+        return result
+
+    monkeypatch.setattr(lane_records, "git", advance)
+    listed = queue.listed()
+    assert listed["base"] == advanced[-1] and listed["entries"][0]["landed"]
+    code, out, err = queue.land(branch)
+    assert code == 0, err
+    assert json.loads(out)["adopted"] == [wi]
+    assert len(advanced) >= 3
 
 
 def test_batch_lands_together_and_adopts_every_wi(queue: _Queue) -> None:

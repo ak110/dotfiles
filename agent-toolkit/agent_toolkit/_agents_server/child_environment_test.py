@@ -192,7 +192,7 @@ def test_slot_priority_requires_exec_role_and_ci_fix_input_line() -> None:
 @pytest.mark.parametrize(("user", "expected"), [(None, "2"), ("8", "8")], ids=["user-unset", "user-set"])
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
 @pytest.mark.asyncio
-async def test_agents_limit_the_threads_of_their_static_checks(
+async def test_agents_limit_the_threads_of_checks_and_searches(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, user: str | None, expected: str
 ) -> None:
     captured: dict[str, str] = {}
@@ -203,8 +203,10 @@ async def test_agents_limit_the_threads_of_their_static_checks(
 
     if user is None:
         monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+        monkeypatch.delenv("RIPGREP_THREADS", raising=False)
     else:
         monkeypatch.setenv("RAYON_NUM_THREADS", user)
+        monkeypatch.setenv("RIPGREP_THREADS", "3")
     if engine == "claude":
         captured = {**os.environ, **claude._build_options(str(tmp_path), "model", "high").env}
     elif engine == "agy":
@@ -214,6 +216,7 @@ async def test_agents_limit_the_threads_of_their_static_checks(
         with pytest.raises(codex.AppServerError, match="failed to start"):
             await codex.JsonRpcProcess(_ignore_message, _ignore_message).start()
     assert captured["RAYON_NUM_THREADS"] == expected
+    assert captured["RIPGREP_THREADS"] == ("2" if user is None else "3")
 
 
 def test_inherited_drops_a_distribution_pythonpath_from_the_caller(tmp_path: pathlib.Path) -> None:
@@ -253,3 +256,24 @@ def test_provisional_exclusion_comes_only_from_its_own_launch_line(monkeypatch: 
     env = cli_turn._child_env(None, prompt)
     assert env[delegated_session.PROVISIONAL_EXCLUDE_ENV] == expected[delegated_session.PROVISIONAL_EXCLUDE_ENV]
     assert delegated_session.provisional_exclusions(env) == frozenset({"20261221-132149-003.md", "20261220-000000-001.md"})
+
+
+@pytest.mark.asyncio
+async def test_parallel_searches_inherit_separate_thread_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RIPGREP_THREADS", raising=False)
+    first = child_environment.inherited()
+    second = cli_turn._child_env(None, "検索")
+
+    async def search(env: dict[str, str]) -> bytes:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            "import os; print(os.environ['RIPGREP_THREADS'])",
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+        )
+        output, _ = await process.communicate()
+        assert process.returncode == 0
+        return output.strip()
+
+    assert await asyncio.gather(search(first), search(second)) == [b"2", b"2"]

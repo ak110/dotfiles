@@ -76,6 +76,7 @@ def _lightweight_environment(launch_kind: str) -> dict[str, str]:
         "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
         "UV_THREADPOOL_SIZE": "4",
         "RAYON_NUM_THREADS": "2",
+        "RIPGREP_THREADS": "2",
     }
 
 
