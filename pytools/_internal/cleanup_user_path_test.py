@@ -15,6 +15,7 @@ _REG_EXPAND_SZ = 2
 _USERPROFILE = r"C:\Users\test"
 _LOCALAPPDATA = r"C:\Users\test\AppData\Local"
 _APPDATA = r"C:\Users\test\AppData\Roaming"
+_SYSTEM = r"C:\Windows\System32"
 
 
 @pytest.fixture(autouse=True)
@@ -43,111 +44,92 @@ def test_missing_winget_paths_are_removed_for_any_package(monkeypatch: pytest.Mo
     assert result == ";".join([current, unreadable, *outside])
 
 
-class TestFilterUserPath:
-    def test_separator_direction_is_absorbed(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"C:/Windows/System32;D:\mybin",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"D:\mybin", _REG_EXPAND_SZ)]
+@pytest.mark.parametrize(
+    ("user", "system", "expected"),
+    [
+        pytest.param(r"C:/Windows/System32;D:\mybin", _SYSTEM, r"D:\mybin", id="separator-direction"),
+        pytest.param(r"C:\Windows\System32\;D:\app", _SYSTEM, r"D:\app", id="trailing-separator"),
+        pytest.param(r"c:\windows\SYSTEM32;D:\app", _SYSTEM, r"D:\app", id="case"),
+        pytest.param(r"%USERPROFILE%\foo;D:\other", r"C:\Users\test\foo", r"D:\other", id="placeholder-matches-expanded"),
+        pytest.param(r"%USERPROFILE%\bar;C:\Windows\System32", _SYSTEM, r"%USERPROFILE%\bar", id="kept-placeholder"),
+        pytest.param(r"D:\app;D:\mybin", _SYSTEM, None, id="no-duplicate"),
+        pytest.param(r"%USERPROFILE%\bin", _SYSTEM, None, id="placeholder-only"),
+        pytest.param(r"D:\Tools\bin", _SYSTEM, None, id="outside-profile"),
+        pytest.param(r"D:\app;D:\mybin", "", None, id="empty-system"),
+        pytest.param(r"D:\app;D:\tools;D:\app;D:\app", "", r"D:\app;D:\tools", id="user-duplicates"),
+        pytest.param(r"D:\Apps\bin;d:/apps/bin/;D:\other", "", r"D:\Apps\bin;D:\other", id="normalized-user-duplicates"),
+        pytest.param(
+            rf"%USERPROFILE%\bin;{_USERPROFILE}\bin;D:\other", "", r"%USERPROFILE%\bin;D:\other", id="placeholder-duplicates"
+        ),
+        pytest.param(rf"{_USERPROFILE}\foo;C:\Windows\System32", _SYSTEM, r"%USERPROFILE%\foo", id="replace-and-dedup"),
+        pytest.param(rf"{_USERPROFILE}\foo", _SYSTEM, r"%USERPROFILE%\foo", id="replace-only"),
+        pytest.param(r"C:\Users\test\Documents", _SYSTEM, r"%USERPROFILE%\Documents", id="documents"),
+        pytest.param(r"C:\Users\test\AppData\Local\Programs", _SYSTEM, r"%LOCALAPPDATA%\Programs", id="longest-local"),
+        pytest.param(r"C:\Users\test\AppData\Roaming\Code", _SYSTEM, r"%APPDATA%\Code", id="longest-roaming"),
+        pytest.param(r"%USERPROFILE%\AppData\Local\foo", _SYSTEM, r"%LOCALAPPDATA%\foo", id="longer-placeholder"),
+        pytest.param(r"C:\Users\test", _SYSTEM, r"%USERPROFILE%", id="profile-itself"),
+        pytest.param(r"c:\USERS\Test\Documents", _SYSTEM, r"%USERPROFILE%\Documents", id="replace-case"),
+        pytest.param(r"C:/Users/test/Documents", _SYSTEM, r"%USERPROFILE%\Documents", id="replace-separator"),
+    ],
+)
+def test_run_writes_only_the_cleaned_path(
+    monkeypatch: pytest.MonkeyPatch, user: str, system: str, expected: str | None
+) -> None:
+    writes, broadcasts = _stub_winutils(monkeypatch, user_value=user, system_value=system)
+    assert cleanup_user_path.run().changed is (expected is not None)
+    assert writes == ([] if expected is None else [("Path", expected, _REG_EXPAND_SZ)])
+    assert broadcasts == ([] if expected is None else [True])
 
-    def test_trailing_separator_is_absorbed(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"C:\Windows\System32\;D:\app",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"D:\app", _REG_EXPAND_SZ)]
 
-    def test_case_difference_is_absorbed(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"c:\windows\SYSTEM32;D:\app",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"D:\app", _REG_EXPAND_SZ)]
+@pytest.mark.parametrize(
+    ("environment", "user", "expected"),
+    [
+        pytest.param(
+            {"LOCALAPPDATA": None},
+            r"C:\Users\test\AppData\Local\foo",
+            r"%USERPROFILE%\AppData\Local\foo",
+            id="undefined",
+        ),
+        pytest.param(
+            {"LOCALAPPDATA": "", "APPDATA": None},
+            r"C:\Users\test\AppData\Local\foo",
+            r"%USERPROFILE%\AppData\Local\foo",
+            id="empty",
+        ),
+        pytest.param(
+            {"USERPROFILE": None, "LOCALAPPDATA": None, "APPDATA": None}, r"C:\Users\test\foo", None, id="none-defined"
+        ),
+    ],
+)
+def test_undefined_variables_are_not_used_as_placeholders(
+    monkeypatch: pytest.MonkeyPatch, environment: dict[str, str | None], user: str, expected: str | None
+) -> None:
+    for name, value in environment.items():
+        if value is None:
+            monkeypatch.delenv(name)
+        else:
+            monkeypatch.setenv(name, value)
+    writes, broadcasts = _stub_winutils(monkeypatch, user_value=user)
+    assert cleanup_user_path.run().changed is (expected is not None)
+    assert writes == ([] if expected is None else [("Path", expected, _REG_EXPAND_SZ)])
+    assert broadcasts == ([] if expected is None else [True])
 
-    def test_placeholder_matches_expanded_form(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"%USERPROFILE%\foo;D:\other",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Users\test\foo",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"D:\other", _REG_EXPAND_SZ)]
 
-    def test_kept_entries_preserve_original_placeholder_string(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"%USERPROFILE%\bar;C:\Windows\System32",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"%USERPROFILE%\bar", _REG_EXPAND_SZ)]
-
-    def test_no_duplicates_means_no_change(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"D:\app;D:\mybin",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is False
-        assert not write_calls
-        assert not broadcast_calls
-
-    def test_empty_system_value(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"D:\app;D:\mybin",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value="",
-        )
-        assert cleanup_user_path.run().changed is False
-        assert not write_calls
-        assert not broadcast_calls
-
-    def test_duplicate_user_entries_keep_first(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"D:\app;D:\tools;D:\app;D:\app",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value="",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"D:\app;D:\tools", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
-
-    def test_normalized_duplicate_user_entries_keep_first(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"D:\Apps\bin;d:/apps/bin/;D:\other",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value="",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"D:\Apps\bin;D:\other", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
-
-    def test_placeholder_and_expanded_user_entries_are_deduplicated(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=rf"%USERPROFILE%\bin;{_USERPROFILE}\bin;D:\other",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value="",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"%USERPROFILE%\bin;D:\other", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
+@pytest.mark.parametrize(
+    ("user", "expected", "expected_type"),
+    [
+        pytest.param(rf"{_USERPROFILE}\foo", r"%USERPROFILE%\foo", _REG_EXPAND_SZ, id="promoted-by-replacement"),
+        pytest.param(r"C:\app;C:\Windows\System32", r"C:\app", _REG_SZ, id="preserved-without-placeholder"),
+        pytest.param(r"%USERPROFILE%\bin", r"%USERPROFILE%\bin", _REG_EXPAND_SZ, id="promotion-only"),
+    ],
+)
+def test_reg_sz_is_promoted_only_when_value_has_placeholder(
+    monkeypatch: pytest.MonkeyPatch, user: str, expected: str, expected_type: int
+) -> None:
+    writes, broadcasts = _stub_winutils(monkeypatch, user_value=user, user_reg_type=_REG_SZ)
+    assert cleanup_user_path.run().changed is True
+    assert writes == [("Path", expected, expected_type)]
+    assert broadcasts == [True]
 
 
 class TestOwnVariables:
@@ -221,95 +203,6 @@ class TestOwnVariables:
         assert registry.user_path() == r"D:\app"
 
 
-class TestReplacePlaceholders:
-    @pytest.mark.parametrize(
-        ("entry", "expected"),
-        [
-            (r"C:\Users\test\Documents", r"%USERPROFILE%\Documents"),
-            (r"C:\Users\test\AppData\Local\Programs", r"%LOCALAPPDATA%\Programs"),
-            (r"C:\Users\test\AppData\Roaming\Code", r"%APPDATA%\Code"),
-            (r"%USERPROFILE%\AppData\Local\foo", r"%LOCALAPPDATA%\foo"),
-            (r"C:\Users\test", r"%USERPROFILE%"),
-            (r"c:\USERS\Test\Documents", r"%USERPROFILE%\Documents"),
-            (r"C:/Users/test/Documents", r"%USERPROFILE%\Documents"),
-        ],
-    )
-    def test_replaces_with_longest_match(self, monkeypatch: pytest.MonkeyPatch, entry: str, expected: str):
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=entry,
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-        assert write_calls[0][1] == expected
-
-    def test_no_match_entry_is_unchanged(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"D:\Tools\bin",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is False
-        assert not write_calls
-        assert not broadcast_calls
-
-    def test_skips_undefined_environment_variable(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.delenv("LOCALAPPDATA", raising=False)
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"C:\Users\test\AppData\Local\foo",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-
-        assert write_calls[0][1] == r"%USERPROFILE%\AppData\Local\foo"
-
-    def test_empty_env_map_leaves_entry_unchanged(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.delenv("USERPROFILE", raising=False)
-        monkeypatch.delenv("LOCALAPPDATA", raising=False)
-        monkeypatch.delenv("APPDATA", raising=False)
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"C:\Users\test\foo",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is False
-        assert not write_calls
-        assert not broadcast_calls
-
-
-class TestCollectUserprofileEnv:
-    def test_returns_longest_first_order(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"C:\Users\test\AppData\Local\Programs",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-
-        assert write_calls[0][1] == r"%LOCALAPPDATA%\Programs"
-
-    def test_skips_empty_or_missing_variables(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("LOCALAPPDATA", "")
-        monkeypatch.delenv("APPDATA", raising=False)
-        write_calls, _ = _stub_winutils(
-            monkeypatch,
-            user_value=r"C:\Users\test\AppData\Local\foo",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-        assert cleanup_user_path.run().changed is True
-
-        assert write_calls[0][1] == r"%USERPROFILE%\AppData\Local\foo"
-
-
 class TestFindMissingPaths:
     def test_existing_entry_is_not_reported(self, monkeypatch: pytest.MonkeyPatch, tmp_path):
         existing = tmp_path / "bin"
@@ -317,8 +210,6 @@ class TestFindMissingPaths:
         _stub_winutils(
             monkeypatch,
             user_value=str(existing),
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
             stub_find_missing=False,
         )
 
@@ -329,8 +220,6 @@ class TestFindMissingPaths:
         _stub_winutils(
             monkeypatch,
             user_value=r"%USERPROFILE%\missing",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
             stub_find_missing=False,
         )
 
@@ -361,8 +250,6 @@ class TestFindMissingPaths:
         _stub_winutils(
             monkeypatch,
             user_value=r"%UNDEFINED_VAR%\foo",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
             stub_find_missing=False,
         )
 
@@ -389,38 +276,12 @@ class TestRun:
 
         monkeypatch.setattr(Path, "exists", exists)
         user_value = r"%USERPROFILE%\dotfiles\agent-toolkit\bin;%USERPROFILE%\missing"
-        writes, broadcasts = _stub_winutils(monkeypatch, user_value=user_value, user_reg_type=_REG_EXPAND_SZ, system_value="")
+        writes, broadcasts = _stub_winutils(monkeypatch, user_value=user_value, system_value="")
         assert cleanup_user_path.run().changed is (case == "missing")
         assert writes == ([("Path", r"%USERPROFILE%\missing", _REG_EXPAND_SZ)] if case == "missing" else [])
         assert broadcasts == ([True] if case == "missing" else [])
 
-    def test_removes_duplicates_and_broadcasts(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"%USERPROFILE%\bar;C:\Windows\System32",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is True
-
-        assert write_calls == [("Path", r"%USERPROFILE%\bar", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
-
-    def test_no_duplicates_does_not_write(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"%USERPROFILE%\bin",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is False
-        assert not write_calls
-        assert not broadcast_calls
-
     def test_user_path_empty_returns_false(self, monkeypatch: pytest.MonkeyPatch):
-
         def _fail(name: str) -> tuple[str | None, int]:
             raise AssertionError("system 側読み込みは呼ばれてはならない")
 
@@ -457,73 +318,10 @@ class TestRun:
         assert f"{side} PATH の読み込みに失敗" in outcome.failure
         assert not write_calls
 
-    def test_placeholder_replacement_and_dedup_together(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=rf"{_USERPROFILE}\foo;C:\Windows\System32",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"%USERPROFILE%\foo", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
-
-    def test_placeholder_only_triggers_write(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=rf"{_USERPROFILE}\foo",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"%USERPROFILE%\foo", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
-
-    def test_reg_sz_is_promoted_when_value_contains_placeholder(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=rf"{_USERPROFILE}\foo",
-            user_reg_type=_REG_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"%USERPROFILE%\foo", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
-
-    def test_reg_type_is_preserved_without_placeholder(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"C:\app;C:\Windows\System32",
-            user_reg_type=_REG_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is True
-        assert write_calls == [("Path", r"C:\app", _REG_SZ)]
-        assert broadcast_calls == [True]
-
-    def test_value_type_promotion_only_triggers_write(self, monkeypatch: pytest.MonkeyPatch):
-        write_calls, broadcast_calls = _stub_winutils(
-            monkeypatch,
-            user_value=r"%USERPROFILE%\bin",
-            user_reg_type=_REG_SZ,
-            system_value=r"C:\Windows\System32",
-        )
-
-        assert cleanup_user_path.run().changed is True
-
-        assert write_calls == [("Path", r"%USERPROFILE%\bin", _REG_EXPAND_SZ)]
-        assert broadcast_calls == [True]
-
     def test_missing_path_emits_warning_without_write(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
         write_calls, broadcast_calls = _stub_winutils(
             monkeypatch,
             user_value=r"%USERPROFILE%\missing",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
         )
         monkeypatch.setattr(
             cleanup_user_path,
@@ -548,8 +346,6 @@ class TestRun:
         write_calls, broadcast_calls = _stub_winutils(
             monkeypatch,
             user_value=failing + r";C:\Windows\System32",
-            user_reg_type=_REG_EXPAND_SZ,
-            system_value=r"C:\Windows\System32",
             stub_find_missing=False,
         )
         real_exists = Path.exists
@@ -574,8 +370,8 @@ def _stub_winutils(
     monkeypatch: pytest.MonkeyPatch,
     *,
     user_value: str,
-    user_reg_type: int,
-    system_value: str,
+    user_reg_type: int = _REG_EXPAND_SZ,
+    system_value: str = _SYSTEM,
     stub_find_missing: bool = True,
 ) -> tuple[list[tuple[str, str, int]], list[bool]]:
     write_calls: list[tuple[str, str, int]] = []
