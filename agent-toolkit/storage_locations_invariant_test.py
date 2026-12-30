@@ -280,7 +280,7 @@ _RETENTION = {
     "lane-workers": "担当別の起動状態を照合するため再利用",
     "retired-lane-metrics": "retired_lane_metrics: 24時間",
     "run-skill": "run_skill: 30日、未処理は完了まで",
-    "process-loop": "常駐処理の再開と実行状況の照合",
+    "process-loop": "再開と実行状況の照合",
     "serve": "画面の認証・購読・参照用索引を再起動後も使用",
     "payg-budget": "課金の重複防止と予算の照合",
     "public-posts": "同じ投稿の再通知を防ぐためリポジトリ単位で上書き",
