@@ -21,7 +21,7 @@ def _source_filter_type(value: str) -> str:
     if value.startswith("!") and remainder in _wi_filters.SOURCE_CATEGORIES:
         raise _cli_support.argument_type_error(
             Check.MISTAKE.explain(f"`{value}`は指定できません（{remainder}は分類の予約語で否定できない）"),
-            "人が書いた項目は--source=human、エージェントが起票した項目は--source=agentで指定する",
+            "人が直接起票した項目は--source=human、エージェントが起票した項目は--source=agentで指定する",
         )
     return value
 
@@ -34,8 +34,9 @@ def add_source_arg(parser: argparse.ArgumentParser, *, multiple: bool = False) -
         action="append" if multiple else "store",
         default=None,
         help=(
-            "投入元（frontmatterのsource）で絞る。humanは人が作った項目、agentはエージェントが作った項目、allは限定なし。"
-            "ほかは完全一致の名前か、先頭に!を付けた否定（例: --source=!session-review）。"
+            "起票元で絞る。humanは人の直接起票（sourceなし・空）、agentはエージェント起票（旧値human・userを含む非空）、"
+            "allは全件。作業名は完全一致。指定したどれか（省略時は全件）から、!付きの名前をすべて除く。"
+            "例: --source=agent '--source=!implement' '--source=!session-review'"
         ),
     )
     parser.set_defaults(_source_filter=True)

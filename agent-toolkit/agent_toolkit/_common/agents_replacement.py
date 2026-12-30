@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
-from agent_toolkit._common import agents_db, agents_replies, connection_limit
+from agent_toolkit._common import agents_db, agents_replies, connection_limit, delegated_session
 
 
 def _accepts_replacement(connection: sqlite3.Connection, selected: sqlite3.Row, *, fresh: bool) -> bool:
@@ -49,7 +49,10 @@ def request_replacement(
             return None
         if caller is not None:
             saved = json.loads(selected["caller"])["environment"]
-            caller = {**caller, "environment": connection_limit.preserve(saved, caller["environment"])}
+            environment = connection_limit.preserve(saved, caller["environment"])
+            if not fresh and (work := saved.get(delegated_session.WI_SOURCE_ENV)):
+                environment[delegated_session.WI_SOURCE_ENV] = work
+            caller = {**caller, "environment": environment}
         place = agents_db.hand_over(
             connection,
             selected,

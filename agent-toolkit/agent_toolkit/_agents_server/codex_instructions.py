@@ -200,6 +200,11 @@ class CodexInstructionsMixin:
                     ],
                     "env": {
                         _delegated_session.OWNER_SESSION_ENV: owner_session_id,
+                        **(
+                            {_delegated_session.WI_SOURCE_ENV: work}
+                            if (work := parent_environment.get(_delegated_session.WI_SOURCE_ENV))
+                            else {}
+                        ),
                         "AGENT_TOOLKIT_STATUS_HOST_SESSION": writer_session_id,
                         _delegated_session.PLUGIN_ROOT_ENV: str(plugin_root),
                         plugin_environment.RUNTIME_DATA_ENV: str(

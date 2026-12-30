@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import hashlib
 import json
 import os
 import pathlib
@@ -14,17 +13,15 @@ import uuid
 from collections.abc import Callable, Collection, Generator, Mapping
 from typing import Any
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, lane_worker_locks
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
     connection_limit,
     delivery_class,
     diagnostic_redaction,
-    file_lock,
     registry_index,
     session_registry,
-    state_paths,
     task_documents,
     work_holder,
 )
@@ -93,28 +90,12 @@ def lane_of(launch: Launch, lanes: list[Lane] | None = None) -> Lane | None:
     return lane
 
 
-def _reservation(lane: Lane) -> pathlib.Path:
-    name = hashlib.sha256(str(lane.record_path).encode()).hexdigest()[:32]
-    return state_paths.state_dir() / "lane-workers" / f"{name}.json"
-
-
 def _read(path: pathlib.Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError, UnicodeError, ValueError:
         return {}
     return value if isinstance(value, dict) else {}
-
-
-@contextlib.contextmanager
-def _locked(path: pathlib.Path) -> Generator[None]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+", encoding="utf-8") as stream:
-        file_lock.acquire_lock(stream)
-        try:
-            yield
-        finally:
-            file_lock.release_lock(stream)
 
 
 def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
@@ -230,7 +211,7 @@ def is_working(lane: Lane) -> bool | None:
 
 def _activity(lane: Lane) -> bool | None:
     record = dict(lane.record)
-    if any(process.exists() for process in recorded_processes(_read(_reservation(lane)))):
+    if any(process.exists() for process in recorded_processes(_read(lane_worker_locks.reservation(lane.record_path)))):
         return True
     phases = _owner_phases(record).values()
     if session_registry.ACTIVE_PHASES.intersection(phases):
@@ -278,9 +259,9 @@ def _require_lane_engine(lane: Lane) -> None:
 
 @contextlib.contextmanager
 def reserve(lane: Lane, *, excluded: Collection[str] = (), moving: bool = False) -> Generator[None]:
-    path = _reservation(lane)
+    path = lane_worker_locks.reservation(lane.record_path)
     token = uuid.uuid4().hex
-    with _locked(path):
+    with lane_worker_locks.locked(path):
         if not moving:
             _require_lane_engine(lane)
         held = _read(path)
@@ -316,7 +297,7 @@ def reserve(lane: Lane, *, excluded: Collection[str] = (), moving: bool = False)
     try:
         yield
     finally:
-        with _locked(path):
+        with lane_worker_locks.locked(path):
             if _read(path).get("token") == token:
                 path.unlink(missing_ok=True)
 

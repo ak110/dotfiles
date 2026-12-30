@@ -182,7 +182,7 @@ def _normalize_source_filter(args: argparse.Namespace) -> None:
         return
     values = [args.source] if isinstance(args.source, str) else args.source
     if _wi_filters.SOURCE_ALL in values:
-        args.source = None
+        args.source = [value for value in values if value.startswith("!")] or None
 
 
 def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:

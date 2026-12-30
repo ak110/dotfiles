@@ -56,7 +56,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "WI",
             "処理中のまま同じレーンで続けるWI。ブランチで渡す時はコミットのないWIだけ。",
         ),
-        ("--leave", "leave", "WI", "今回は扱わないWI。"),
+        ("--leave", "leave", "WI", "手放して`inbox`へ戻すWI。"),
         ("--note", "note", "WI=TEXT", "採用のメモ。採用に決まるWIなら--adoptなしで付けられる。省くと定型の文を記録する。"),
         ("--note-file", "note_file", "WI=PATH", "採用のメモか不採用の理由を書いたファイル。"),
     ):

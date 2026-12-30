@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from agent_toolkit._agents_server import session_errors, state
-from agent_toolkit._atk import lane_records, lane_workers
+from agent_toolkit._atk import lane_records, lane_worker_locks, lane_workers
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import connection_limit, delivery_class, session_registry, task_documents
 from agent_toolkit._testing import legacy_registry
@@ -148,8 +148,8 @@ def test_a_lane_is_not_vacant_while_a_child_of_its_worker_remains(
         pass
     monkeypatch.setattr(lane_workers.worktree_usage, "running_sessions", lambda _tree: [])
     with lane_workers.vacate(lane):
-        assert lane_workers._read(lane_workers._reservation(lane))
-    assert not lane_workers._read(lane_workers._reservation(lane))
+        assert lane_workers._read(lane_worker_locks.reservation(lane.record_path))
+    assert not lane_workers._read(lane_worker_locks.reservation(lane.record_path))
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])

@@ -48,6 +48,8 @@ dotfilesの画面と通知（`atk serve`の画面とWeb Push、Claude Codeのフ
   - `atk wi show --all --skip-pull <FILTER>`
   - `atk wi rm --all --skip-pull <FILTER>`
 
+WI一覧と一括操作の`source`を扱うときは、[投入元と依頼者](design-wi.md#投入元と依頼者)で分類の原決定と移行範囲を、[複数指定の除外](design-wi.md#複数指定の除外)で検索・削除の対象を確かめる。
+
 ## 画面の表示
 
 - `atk serve`で設定を編集する場所は設定画面にまとめる。

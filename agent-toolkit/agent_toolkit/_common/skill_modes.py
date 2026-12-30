@@ -1,3 +1,4 @@
+import json
 import re
 
 from agent_toolkit._common import weekly_work
@@ -104,3 +105,14 @@ def accepted_scopes(skill: str, arguments: str | None) -> tuple[str, ...]:
         if entry_work(name) is not None and name.startswith("agent-toolkit:")
     )
     return (*candidates, *unqualified)
+
+
+def launched_scope(raw: str) -> str | None:
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(skill := data.get("skill"), str) or not skill:
+        return None
+    arguments = data.get("arguments")
+    return invocation_scope(skill, arguments if isinstance(arguments, str) else None)

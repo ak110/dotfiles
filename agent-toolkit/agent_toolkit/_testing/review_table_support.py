@@ -16,6 +16,7 @@ _COMPAT_TRACK = "implementation-review"
 _ADD_NAMESPACE_DEFAULTS = {
     "command": "review-table",
     "review_table_subcommand": "add",
+    "new_wi": None,
     "_help_parser": None,
     "path": "review.tsv",
     "round": "1",

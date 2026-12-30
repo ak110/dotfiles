@@ -19,7 +19,7 @@ description: >
    - 宛先ブランチの完全OIDを基点に現物と既存WIを調査し、`agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」に従い、必要な時だけ`方針確認`をする。
 2. **起草・投入前レビュー・保存**:
    - `agent-toolkit:draft-wi`に従い粒度を自律決定して原稿を作成し（不具合は`agent-basics:bugfix`で原因と再発防止を整理）、`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の`投入前レビュー`を通す。
-   - 合格後に`atk wi add`または`atk wi edit`で保存し、起動以降の全発話が漏れなく反映または回答されていることを確かめて報告する。
+   - 合格後に`atk wi add --source=add-awi-by-user`または`atk wi edit`で保存し、起動以降の全発話が漏れなく反映または回答されていることを確かめて報告する。
 
 ### 起草の調査と判断の共通定義
 

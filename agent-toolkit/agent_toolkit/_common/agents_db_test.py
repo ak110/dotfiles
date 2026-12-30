@@ -246,6 +246,27 @@ _OTHER: dict[str, Any] = {
 }
 
 
+@pytest.mark.parametrize("work", ["process-wi", "user-reply", "process-loop-audit"])
+@pytest.mark.parametrize(
+    ("fresh", "parent"),
+    [(False, {}), (False, {"AGENT_TOOLKIT_WI_SOURCE": "process-loop"}), (True, {"AGENT_TOOLKIT_WI_SOURCE": "process-loop"})],
+)
+def test_handoff_keeps_the_workers_wi_source(tmp_path: pathlib.Path, work: str, fresh: bool, parent: dict[str, str]) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        agents_db.answer(connection, _create(connection), {})
+        agents_db.update(
+            connection, "a2-one", state="done", conv_id="before", caller={"environment": {"AGENT_TOOLKIT_WI_SOURCE": work}}
+        )
+        request = agents_replacement.request_replacement(
+            connection, "a2-one", {}, caller={"environment": parent}, fresh=fresh, **_OTHER
+        )
+        assert request is not None
+        selected = agents_db.agent(connection, "a2-one")
+        assert selected is not None
+        environment = json.loads(selected["caller"])["environment"]
+        assert environment.get("AGENT_TOOLKIT_WI_SOURCE") == ("process-loop" if fresh else work)
+
+
 def _handed_over(connection: sqlite3.Connection, request_id: str, *, awaited: bool = False) -> int:
     agents_db.answer(connection, _create(connection), {})
     agents_db.update(connection, "a2-one", state="done", conv_id="before", resume={})

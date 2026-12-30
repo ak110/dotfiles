@@ -48,35 +48,35 @@ def commit_plan(
             next_action=f"同名のファイルがないことを確かめて{_plan_file.working_lists_root(home, directory)}の直下へ移し、"
             "その絶対パスで再実行する",
         )
-    directory = _commit_directory(private_notes, home, requested, directory)
-    kind: Literal["ci-review", "list"] = "ci-review" if _bundle_kinds.EXEC_REVIEW.matches(requested.name) else "list"
-    checkout_record = _plans_checkout.read_checkout_record(requested, directory=directory, home=home)
-    working = _plan_file.working_lists_root(home, directory) / requested.name
-    working_files = _plans_bundle.member_files(working)
-    relative, recorded = checkout_record if checkout_record is not None else (None, None)
-    if relative is not None:
-        if requested.parent not in (pathlib.Path(), relative.parent):
-            raise _wi_web_input.WebInputError(
-                f"指定した保存元と取得記録が一致しません: {requested}",
-                next_action="取得した作業ファイルの絶対パスを指定してください",
-            )
-        if not os.path.lexists(working):
-            _release(requested, working, directory)
-            return {"plan_file": relative.as_posix(), "paths": (), "message": "", "kind": kind}
-    if not working_files:
-        raise _wi_web_input.WebInputError(
-            f"指定した作業中の記録が見つかりません: {requested}",
-            next_action=(
-                "作業中の記録は`atk review-records list`で確認し、絶対パスで指定し直す。"
-                "保存済みの記録は`atk review-records checkout <保存元の絶対パス>`で取得してから編集する"
-            ),
-        )
-    if relative is None:
-        relative = _new_relative(working, requested, kind)
-    names = _plans_bundle.member_names(working.name)
-    snapshots = _plans_storage.working_snapshots(working_files)
-    contents = {source.name: snapshots[source][1] for source in working_files}
     with _atk_git_sync.repo_lock(private_notes, timeout=lock_timeout):
+        directory = _commit_directory(private_notes, home, requested, directory)
+        kind: Literal["ci-review", "list"] = "ci-review" if _bundle_kinds.EXEC_REVIEW.matches(requested.name) else "list"
+        checkout_record = _plans_checkout.read_checkout_record(requested, directory=directory, home=home)
+        working = _plan_file.working_lists_root(home, directory) / requested.name
+        working_files = _plans_bundle.member_files(working)
+        relative, recorded = checkout_record if checkout_record is not None else (None, None)
+        if relative is not None:
+            if requested.parent not in (pathlib.Path(), relative.parent):
+                raise _wi_web_input.WebInputError(
+                    f"指定した保存元と取得記録が一致しません: {requested}",
+                    next_action="取得した作業ファイルの絶対パスを指定してください",
+                )
+            if not os.path.lexists(working):
+                _release(requested, working, directory)
+                return {"plan_file": relative.as_posix(), "paths": (), "message": "", "kind": kind}
+        if not working_files:
+            raise _wi_web_input.WebInputError(
+                f"指定した作業中の記録が見つかりません: {requested}",
+                next_action=(
+                    "作業中の記録は`atk review-records list`で確認し、絶対パスで指定し直す。"
+                    "保存済みの記録は`atk review-records checkout <保存元の絶対パス>`で取得してから編集する"
+                ),
+            )
+        if relative is None:
+            relative = _new_relative(working, requested, kind)
+        names = _plans_bundle.member_names(working.name)
+        snapshots = _plans_storage.working_snapshots(working_files)
+        contents = {source.name: snapshots[source][1] for source in working_files}
         saved = _plan_file.saved_plan_path(private_notes, directory, relative)
         saved_files = tuple(saved.with_name(name) for name in sorted(names))
         _wi_sync.ensure_mutation_allowed(private_notes)

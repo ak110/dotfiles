@@ -311,11 +311,13 @@ MAIN_OPTIONS: dict[str, tuple[str, ...]] = {
 _FORM_WIDTH = 150
 
 
-def _argument_text(action: argparse.Action) -> str:
+def _argument_text(action: argparse.Action, *, grouped: bool = False) -> str:
     choices = [str(value) for value in action.choices or ()]
     name = action.metavar or ("|".join(choices) if 0 < len(choices) <= 4 else action.dest.upper())
     name = name if isinstance(name, str) else " ".join(name)
     if not action.option_strings:
+        if grouped:
+            return f"<{name}>"
         return f"[{name}...]" if action.nargs == "*" else f"[{name}]" if action.nargs == "?" else f"<{name}>"
     option = next((value for value in action.option_strings if value.startswith("--")), action.option_strings[0])
     return option if action.nargs == 0 else f"{option} {name}"
@@ -332,10 +334,10 @@ def argument_form(parser: argparse.ArgumentParser) -> str:
         for group in parser._mutually_exclusive_groups
         if group.required
     ]
-    parts = [_argument_text(action) for action in shown if not action.option_strings]
-    parts += ["(" + " | ".join(map(_argument_text, group)) + ")" for group in grouped if group]
-    parts += [_argument_text(action) for action in shown if action.option_strings and action.required]
     exclusive = [action for group in grouped for action in group]
+    parts = [_argument_text(action) for action in shown if not action.option_strings and action not in exclusive]
+    parts += ["(" + " | ".join(_argument_text(action, grouped=True) for action in group) + ")" for group in grouped if group]
+    parts += [_argument_text(action) for action in shown if action.option_strings and action.required]
     optional = [action for action in shown if action.option_strings and not action.required and action not in exclusive]
     main = MAIN_OPTIONS.get(parser.prog, ())
     optional.sort(key=lambda action: next((main.index(name) for name in action.option_strings if name in main), len(main)))

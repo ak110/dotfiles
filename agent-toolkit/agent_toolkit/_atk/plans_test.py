@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import pathlib
 import types
 
@@ -176,7 +177,9 @@ def test_plan_saved_beside_a_concurrent_edit_keeps_both_versions(
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(notes, "rev-parse", "@{u}")
 
 
+@pytest.mark.parametrize("legacy", [True, False])
 def test_commit_recovers_checkout_record_without_working_bundle(
+    legacy: bool,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -187,6 +190,9 @@ def test_commit_recovers_checkout_record_without_working_bundle(
     relative = pathlib.Path("2026/08/30-取得取消-d4f9.md")
     saved_main, saved_detail = _create_saved_plan(notes, relative)
     copied = _plans_checkout.checkout_plan(notes, relative.as_posix(), home=home)
+    if legacy:
+        metadata = _plans_checkout.checkout_record_root(relative) / "meta.json"
+        metadata.write_text(json.dumps({"relative_main": relative.as_posix()}), encoding="utf-8")
     for path in copied:
         path.unlink()
     saved_before = {path.name: path.read_bytes() for path in (saved_main, saved_detail)}
@@ -194,7 +200,7 @@ def test_commit_recovers_checkout_record_without_working_bundle(
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
 
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["review-records", "commit", saved_main.name], home=home)
+        atk.main(["review-records", "commit", str(copied[0]) if legacy else saved_main.name], home=home)
 
     output = capsys.readouterr().out
     assert "取得記録だけを回収した" in output and "移動" not in output
