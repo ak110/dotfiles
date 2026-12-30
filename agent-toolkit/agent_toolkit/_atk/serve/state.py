@@ -1,6 +1,7 @@
 import asyncio
 import collections.abc
 import logging
+import os
 import pathlib
 import threading
 import time
@@ -11,6 +12,7 @@ import watchdog.observers
 import watchdog.observers.api
 
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
+from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import watch_observer as _watch_observer
 from agent_toolkit._common.async_operations import run_sync_operation
 
@@ -52,7 +54,7 @@ class ServeState(watchdog.events.FileSystemEventHandler):
 
         self.publish_listener: collections.abc.Callable[[str], None] | None = None
 
-        self.change_listener: collections.abc.Callable[[], None] | None = None
+        self.change_listener: collections.abc.Callable[[tuple[pathlib.Path, ...]], None] | None = None
 
     async def __aenter__(self) -> ServeState:
         await self.start_async(asyncio.get_running_loop())
@@ -129,22 +131,30 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         self.publish()
 
     def _publish_markdown_change(self, event: watchdog.events.FileSystemEvent) -> None:
-        paths = (event.src_path, getattr(event, "dest_path", ""))
-        if event.is_directory or not any(str(path).endswith(".md") for path in paths):
+        if event.is_directory:
             return
-
-        self._schedule_change()
+        paths = []
+        for value in (event.src_path, event.dest_path):
+            path = pathlib.Path(os.fsdecode(value))
+            if path.is_relative_to(self.root):
+                relative = path.relative_to(self.root)
+                if relative.full_match("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md") or (
+                    relative.parent.name in WI_STATES and len(relative.parts) == 2 and relative.match("*.md")
+                ):
+                    paths.append(path)
+        if paths:
+            self._schedule_change(tuple(paths))
 
     @typing.override
     def on_events_lost(self, event: watchdog.events.EventsLostEvent) -> None:
         self._schedule_change()
 
-    def _schedule_change(self) -> None:
+    def _schedule_change(self, paths: tuple[pathlib.Path, ...] = ()) -> None:
         with self._lock:
             if self._stopped or self.stop_requested.is_set():
                 return
             if self.change_listener is not None:
-                self.change_listener()
+                self.change_listener(paths)
         if self.debounce_seconds <= 0:
             with self._lock:
                 if self._stopped:
