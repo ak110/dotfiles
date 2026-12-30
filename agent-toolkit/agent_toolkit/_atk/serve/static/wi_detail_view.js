@@ -110,6 +110,27 @@ function syncDialogHeight(dialog, entry) {
   dialog?.toggleAttribute("data-stable-height", Boolean(commenting || entry?.origin_parents?.length));
 }
 
+function rememberOriginReadingPosition(content) {
+  const restore = rememberReadingPosition(false, content);
+  const panel = scrollAreaOf(content);
+  const bounds = panel.getBoundingClientRect();
+  const visible = [];
+  for (const node of content.querySelectorAll("p, li:not(.uwi-post), h1, h2, h3, h4, h5, h6, pre, tr")) {
+    const rect = node.getBoundingClientRect();
+    if (rect.height && rect.top < bounds.bottom && rect.bottom > bounds.top) visible.push([node, rect.top]);
+  }
+  return () => {
+    for (const [node, top] of visible) {
+      const rect = node.getBoundingClientRect();
+      if (rect.height) {
+        scrollAreaOf(content).scrollTop += rect.top - top;
+        return;
+      }
+    }
+    restore();
+  };
+}
+
 export function renderOrigins(entry, content, reopened = false) {
   const body = content.parentElement.querySelector(".wi-origins");
   const error = content.parentElement.querySelector(".origin-error");
@@ -136,7 +157,7 @@ export function renderOrigins(entry, content, reopened = false) {
     const result = await request;
     if (body.load !== request || !body.isConnected) return;
     setBusy(retry, false);
-    const restore = body.editing ? null : rememberReadingPosition(false, content);
+    const restore = body.editing ? null : rememberOriginReadingPosition(content);
     const missing = result?.missing ?? entry.origin_parents;
     const failed = missing.length > 0;
     if (!failed && document.activeElement === retry) content.closest(".dialog-body").focus({preventScroll: true});
