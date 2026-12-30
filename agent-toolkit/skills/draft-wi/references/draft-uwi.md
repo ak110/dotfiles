@@ -18,14 +18,15 @@
   担当がいれば、未解決の判断を伝えて投稿を任せる。
   終了済みのスレッドは状態と担当を確かめ、`atk wi return-to-inbox <UWI> --state=<元の状態>`で戻してから`atk wi start-processing <UWI>`で引き受ける。
   直近の問いへの回答だけが有効なので、前の回答を処理してから次を尋ねる。
-  独立した判断、別途の操作依頼、日ごとの通知、実行全体の完了報告は別のUWIにする。
+  独立した判断と別途の操作依頼は別のUWIにし、完了報告は「通知UWIの届け方」に従う。
   完了時は`atk wi adopt <UWI> --reply "<一言>" --answer-dispositions <JSON>`で閉じる。
   ユーザーの質問への答えは、残る判断がなければ閉じる時の`--reply`で返す。
   詳細は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
 
 ## 通知UWIの届け方
 
-process-loopが動く場所では、`--question-type=report`の通知をコマンドがためて、毎朝1件にまとめて届ける（ほかの場所ではすぐ届く）。
+process-loopが動く場所では、`--question-type=report`の通知をコマンドがためて、毎朝1件にまとめて届ける（停止中・終了待ちならすぐ届く）。
+`atk run-skill`の完了報告は、`agent-toolkit:review-session/references/batch.md`「報告と終了」でまとめに載せる回を除き、すぐ届く。
 内容に合う`--notice`を選ぶ。
 
 - `change`（省略時）: 使い方や見た目の変更（製品ごとに並ぶ）。
