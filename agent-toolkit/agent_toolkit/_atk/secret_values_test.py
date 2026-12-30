@@ -512,3 +512,12 @@ console.log(JSON.stringify([await send(), await send(), notices]));
     else:
         assert len(notices) == 1 and "終了コード1" in notices[0]
         assert first == f"{second}\n{notices[0]}"
+
+
+@pytest.mark.parametrize("invalid", [{"edit": "allow", "github_issues": 1}, {"edit": "allow", "branches": ["main"]}])
+def test_broken_shared_repository_is_reported_during_collection(tmp_path, monkeypatch, invalid):
+    shared = tmp_path / "shared.json"
+    settings = {"repositories": json.dumps({"example.test/team/repo": invalid})}
+    shared.write_text(json.dumps(settings), encoding="utf-8")
+    monkeypatch.setattr(config_settings, "shared_settings_path", lambda: shared)
+    assert secret_values.collect().problems == ("atk configの共有設定",)
