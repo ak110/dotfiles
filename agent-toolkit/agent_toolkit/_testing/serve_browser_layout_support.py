@@ -126,3 +126,44 @@ async def assert_identifiers_unbroken(
 
 def _rect(box: dict[str, typing.Any]) -> str:
     return f"x={box['left']:.1f} y={box['top']:.1f} w={box['width']:.1f} h={box['height']:.1f}"
+
+
+_EVIDENCE = "記録したコマンドの出力と画面の表示を照らし合わせた。" * 8
+SHORT_COLUMN_TABLES = f"""\
+| 確かめたこと | 判定 | 観測した根拠と残る範囲 | 扱い |
+| --- | --- | --- | --- |
+| {"保存した直後に画面を読み直しても、入力した内容が残る。" * 3} | 合格 | {_EVIDENCE} | 対応状況 |
+
+段落
+
+| 番号 | 判定 | 状態 | 担当 | 時期 | 根拠 |
+| --- | --- | --- | --- | --- | --- |
+| A211 | 合格 | 対応状況 | レーン | 公開後 | {_EVIDENCE} |
+
+段落
+
+| コミット | 要点 | 根拠 |
+| --- | --- | --- |
+| `dd9e975b` | {_EVIDENCE} | {_EVIDENCE} |
+
+段落
+
+| 試験 | 判断 | 根拠 |
+| --- | --- | --- |
+| test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves | 再試行 | \
+`agent_toolkit/_atk/serve/browser_wi_layout_test.py`{_EVIDENCE} |
+"""
+SHORT_CELLS = ["合格", "対応状況", "A211", "合格", "対応状況", "レーン", "公開後", "dd9e975b", "再試行"]
+
+
+async def short_cell_lines(body: playwright.async_api.Locator) -> list[tuple[str, int]]:
+    measured = await measure_all(
+        body.locator(".table-scroll td"),
+        """cells => cells.filter(cell => cell.textContent.trim().length <= 8).map(cell => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            const rects = [...range.getClientRects()];
+            return [cell.textContent.trim(), rects.filter(rect => rect.top >= rects[0].bottom).length + 1];
+        })""",
+    )
+    return [(word, lines) for word, lines in measured if word in SHORT_CELLS]

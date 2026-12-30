@@ -6,7 +6,14 @@ import pytest
 
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import _LONG_UNKNOWN_FRONTMATTER_KEY, _ScreenHarness
-from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
+from agent_toolkit._testing.serve_browser_layout_support import (
+    SHORT_CELLS,
+    SHORT_COLUMN_TABLES,
+    measure,
+    measure_all,
+    measured_box,
+    short_cell_lines,
+)
 from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
     _BrowserHarness,
@@ -756,38 +763,6 @@ _FITTING_TABLE = """\
 | --- | --- | --- | --- |
 | 正本 | 259 | 6 | 1 |
 """
-_EVIDENCE = "記録したコマンドの出力と画面の表示を照らし合わせた。" * 8
-_REVIEW_TABLE = f"""\
-| 確かめたこと | 判定 | 観測した根拠と残る範囲 | 扱い |
-| --- | --- | --- | --- |
-| {"保存した直後に画面を読み直しても、入力した内容が残る。" * 3} | 合格 | {_EVIDENCE} | 対応状況 |
-
-段落
-
-| 番号 | 判定 | 状態 | 担当 | 時期 | 根拠 |
-| --- | --- | --- | --- | --- | --- |
-| A211 | 合格 | 対応状況 | レーン | 公開後 | {_EVIDENCE} |
-
-段落
-
-| コミット | 要点 | 根拠 |
-| --- | --- | --- |
-| `dd9e975b` | {_EVIDENCE} | {_EVIDENCE} |
-"""
-_SHORT_CELLS = ["合格", "対応状況", "A211", "合格", "対応状況", "レーン", "公開後", "dd9e975b"]
-
-
-async def _short_cell_lines(body: playwright.async_api.Locator) -> list[tuple[str, int]]:
-    measured = await measure_all(
-        body.locator(".table-scroll td"),
-        """cells => cells.filter(cell => cell.textContent.trim().length <= 8).map(cell => {
-            const range = document.createRange();
-            range.selectNodeContents(cell);
-            const rects = [...range.getClientRects()];
-            return [cell.textContent.trim(), rects.filter(rect => rect.top >= rects[0].bottom).length + 1];
-        })""",
-    )
-    return [(word, lines) for word, lines in measured if word in _SHORT_CELLS]
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -795,7 +770,7 @@ async def _short_cell_lines(body: playwright.async_api.Locator) -> list[tuple[st
 async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
     screen_harness: _ScreenHarness, place: str
 ) -> None:
-    text = f"{_FITTING_TABLE}\n段落\n\n{_REVIEW_TABLE}\n段落\n\n{_WIDE_TABLE}"
+    text = f"{_FITTING_TABLE}\n段落\n\n{SHORT_COLUMN_TABLES}\n段落\n\n{_WIDE_TABLE}"
     page = screen_harness.page
     if place == "review":
         screen_harness.plan_path.write_text(f"# 記録\n\n{text}", encoding="utf-8")
@@ -831,7 +806,7 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
                 assert await measure(fitting, "element => element.scrollWidth <= element.clientWidth")
     async with _at_viewport(page, 1280, 800):
         assert await measure(wide, "element => element.scrollWidth <= element.clientWidth")
-        assert await _short_cell_lines(body) == [(word, 1) for word in _SHORT_CELLS]
+        assert await short_cell_lines(body) == [(word, 1) for word in SHORT_CELLS]
         scrolls = await measure_all(
             body.locator(".table-scroll"), "all => all.filter(e => e.scrollWidth > e.clientWidth).length"
         )

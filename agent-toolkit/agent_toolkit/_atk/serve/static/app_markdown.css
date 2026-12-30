@@ -164,6 +164,7 @@
 /* 希望の幅は、最小の幅や折り返しの禁止と違い、収まらない時に表を広げず横スクロールを増やさない。 pyfltr: allow-comment(判断の理由) */
 @media (width > 48rem) {
   .table-scroll { container-type: inline-size; }
+  .table-scroll:has([data-fit-30], [data-fit-38], [data-fit-47]) { overflow-wrap: anywhere; }
   /* 中身に合わせて幅が決まる枠では、コンテナーにすると表の幅が枠の幅に数えられない。 pyfltr: allow-comment(外部制約) */
   .uwi-post-user .table-scroll { container-type: normal; }
   @container (inline-size >= 30em) and (inline-size < 38em) {

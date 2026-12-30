@@ -4,7 +4,7 @@ from pathlib import Path
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_layout_support import measure
+from agent_toolkit._testing.serve_browser_layout_support import SHORT_CELLS, SHORT_COLUMN_TABLES, measure, short_cell_lines
 from agent_toolkit._testing.serve_browser_sessions_support import (
     _MARKDOWN_REMOTE_HOST,
     _MARKDOWN_REMOTE_PATH,
@@ -40,6 +40,17 @@ async def test_session_assistant_markdown_rendered(
             assert "## " not in text
             assert "| ---" not in text
             assert await page.locator("#detail .event.kind-assistant > pre").count() == 0
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_tables_keep_short_columns_on_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: playwright.async_api.Browser
+) -> None:
+    path = _write_local_session(tmp_path, "tables", _assistant_record(SHORT_COLUMN_TABLES))
+    async with _markdown_sessions_page(tmp_path, monkeypatch, browser) as (page, base_url):
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        await _open_session(page, base_url, "browser-test", path)
+        assert await short_cell_lines(page.locator("#detail")) == [(word, 1) for word in SHORT_CELLS]
 
 
 @pytest.mark.asyncio(loop_scope="session")

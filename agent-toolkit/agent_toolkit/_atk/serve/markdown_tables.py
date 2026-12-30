@@ -24,12 +24,12 @@ _CROWDED_LINES = 2.5
 # 本文の幅（文字数）の区切り。`static/app_markdown.css`の`@container`と合わせる。 pyfltr: allow-comment(連動先)
 _FRAME_EMS = (30, 38, 47)
 _READABLE_EMS = (6, 4)
-_KEPT_SHARE = 0.7
+_KEPT_SHARE = 0.75
 _KEPT_EM = 10.0
 # 英大文字・数字とコードの書体は、半角でも0.5文字分より広い。 pyfltr: allow-comment(外部制約)
 _LATIN_EXTRA_EM = 0.05
 _ESTIMATE_SLACK = 1.1
-_UNBROKEN = re.compile(r"[!-,.0-~]+[-/]*")
+_LATIN = re.compile(r"[!-~]")
 
 
 def plugin(md: markdown_it.MarkdownIt) -> None:
@@ -44,13 +44,12 @@ def plugin(md: markdown_it.MarkdownIt) -> None:
 def _mark_widths(state: markdown_it.rules_core.StateCore) -> None:
     table: markdown_it.token.Token | None = None
     columns: list[float] = []
-    words: list[float] = []
     longest: list[float] = []
     cells: list[tuple[int, markdown_it.token.Token]] = []
     column = 0
     for index, token in enumerate(state.tokens):
         if token.type == "table_open":
-            table, columns, words, longest, cells = token, [], [], [], []
+            table, columns, longest, cells = token, [], [], []
         elif token.type == "tr_open":
             column = 0
         elif token.type in {"th_open", "td_open"}:
@@ -60,27 +59,24 @@ def _mark_widths(state: markdown_it.rules_core.StateCore) -> None:
             if column == len(columns):
                 columns.append(0.0)
                 longest.append(0.0)
-                words.append(1.0)
             columns[column] = max(columns[column], width)
-            unbroken = [len(word) for word in _UNBROKEN.findall(text)]
-            longest[column] = max(longest[column], width + _LATIN_EXTRA_EM * sum(unbroken))
-            words[column] = max(words[column], (0.5 + _LATIN_EXTRA_EM) * max(unbroken, default=0))
+            longest[column] = max(longest[column], width + _LATIN_EXTRA_EM * len(_LATIN.findall(text)))
             cells.append((column, token))
             column += 1
         elif token.type == "table_close" and table is not None:
             table.meta["crowded"] = sum(columns) > _CROWDED_LINES * (_PHONE_EM - _CELL_PADDING_EM * len(columns))
             for frame in _FRAME_EMS:
-                reserved = _reserved_widths(longest, words, frame - _CELL_PADDING_EM * len(columns))
+                reserved = _reserved_widths(longest, frame - _CELL_PADDING_EM * len(columns))
                 for number, cell in cells:
                     if number in reserved:
                         cell.attrSet(f"data-fit-{frame}", str(reserved[number]))
 
 
-def _reserved_widths(columns: list[float], words: list[float], available: float) -> dict[int, int]:
+def _reserved_widths(columns: list[float], available: float) -> dict[int, int]:
     """長い列に幅を取られて読みにくくなる列へ、短い列から順に、ほかの列を狭めすぎない範囲で幅を割り当てる。
     pyfltr: allow-comment(判断の理由)
     """
-    natural = _laid_out(columns, words, available, {})
+    natural = _laid_out(columns, available, {})
     reserved: dict[int, int] = {}
     for number in sorted(range(len(columns)), key=columns.__getitem__):
         for readable in _READABLE_EMS:
@@ -88,7 +84,7 @@ def _reserved_widths(columns: list[float], words: list[float], available: float)
             if columns[number] > _LONG_EM or natural[number] >= width + 0.5:
                 continue
             trial = reserved | {number: max(2, math.ceil(width))}
-            laid = _laid_out(columns, words, available, trial)
+            laid = _laid_out(columns, available, trial)
             if sum(laid) <= available * _ESTIMATE_SLACK and all(
                 laid[other] >= min(columns[other], _KEPT_EM, _KEPT_SHARE * natural[other])
                 for other in range(len(columns))
@@ -99,9 +95,9 @@ def _reserved_widths(columns: list[float], words: list[float], available: float)
     return reserved
 
 
-def _laid_out(columns: list[float], words: list[float], available: float, reserved: dict[int, int]) -> list[float]:
+def _laid_out(columns: list[float], available: float, reserved: dict[int, int]) -> list[float]:
     """ブラウザーの表と同じく、最小の幅を配った残りを文字数の比で分ける。 pyfltr: allow-comment(外部制約)"""
-    least = [max(word, reserved[number] + 0.5) if number in reserved else word for number, word in enumerate(words)]
+    least = [reserved[number] + 0.5 if number in reserved else 1.0 for number in range(len(columns))]
     growth = [0.0 if number in reserved else max(0.0, width - least[number]) for number, width in enumerate(columns)]
     share = max(0.0, available - sum(least)) / (sum(growth) or 1.0)
     return [low + more * share for low, more in zip(least, growth, strict=True)]
