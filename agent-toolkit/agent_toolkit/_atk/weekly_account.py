@@ -82,9 +82,9 @@ def skip(reason: str) -> None:
                 "（例: `atk config set weekly_meta_auto_start false`）。\n\n"
                 f"同じ見送りが続く間は、この報告を1回だけ出します。\n\n{marker}\n"
             )
-            if notices.held_here():
-                notices.hold(notes, [(resolve_repo_id_or_raise(repo), message)], kind=NOTICE_ACTION, now=now_utc)
-            else:
+            if not notices.held_here() or not notices.hold(
+                notes, [(resolve_repo_id_or_raise(repo), message)], kind=NOTICE_ACTION, now=now_utc
+            ):
                 add.add_entries(
                     notes,
                     messages=[message],

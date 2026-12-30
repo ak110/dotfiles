@@ -47,6 +47,9 @@ def _plugin_root_is_versioned(plugin_root: Path) -> bool:
 
 def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: bool = False) -> Path:
     root = Path(__file__).resolve().parents[2] if plugin_root is None else plugin_root
+    # Claudeが再読込で同じパスを別の世代へ切り替え、切断時に消す。 pyfltr: allow-comment(判断の理由)
+    if root.parent.name.startswith("claude-plugin-input-"):
+        independent = True
     cached = None if independent else _stable_plugin_roots.get(root)
     if cached is not None:
         return cached
