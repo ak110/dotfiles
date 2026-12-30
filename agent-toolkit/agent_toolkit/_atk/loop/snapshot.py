@@ -180,7 +180,7 @@ def scan_entries(notes: pathlib.Path, *, cache_path: pathlib.Path | None = None)
         index = entry_index.EntryIndex(
             notes,
             cache_path=cache_path or entry_index.default_cache_path(),
-            verify_content=True,
+            use_saved_text=True,
             save=cache_path is not None,
         )
         entries, warnings = index.scan(wi_constants.WI_STATES)

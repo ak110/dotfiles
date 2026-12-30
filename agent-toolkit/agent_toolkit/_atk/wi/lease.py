@@ -11,8 +11,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import entry_index, waits
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi import waits
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.frontmatter import (
     normalize_newlines,
@@ -243,8 +243,14 @@ class Result:
 type _Entries = list[tuple[pathlib.Path, dict[str, object]]]
 
 
-def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dict[str, object]]]:
+def _processing(
+    private_notes: pathlib.Path, index: entry_index.EntryIndex | None = None
+) -> Iterable[tuple[pathlib.Path, dict[str, object]]]:
+    if index is None:
+        index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path())
     for path in iter_entry_paths(private_notes):
+        if (metadata := index.unchanged_metadata(path)) is not None and metadata.get("state") != WI_STATE_PROCESSING:
+            continue
         try:
             text = normalize_newlines(path.read_bytes().decode("utf-8"))
         except OSError, UnicodeDecodeError:
@@ -439,11 +445,18 @@ def _commit_message(changes: list[Change]) -> str:
     return f"chore: {' and '.join(part for part in parts if part)} processing owner(s)"
 
 
-def _reconcile(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer, storage: _wi_sync.Storage) -> Result:
-    entries = list(_processing(private_notes))
+def _reconcile(
+    private_notes: pathlib.Path,
+    *,
+    now: datetime.datetime,
+    observer: Observer,
+    storage: _wi_sync.Storage,
+    index: entry_index.EntryIndex | None,
+) -> Result:
+    entries = list(_processing(private_notes, index))
     if _plan(private_notes, entries, now=now, observer=observer):
         result = _apply_changes(private_notes, now=now, observer=observer, storage=storage)
-        entries = list(_processing(private_notes))
+        entries = list(_processing(private_notes, index))
     else:
         result = Result()
     return dataclasses.replace(result, unleased=_unleased(private_notes, entries))
@@ -472,9 +485,10 @@ def reconcile(
     now: datetime.datetime,
     observer: Observer,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+    index: entry_index.EntryIndex | None = None,
 ) -> Result | None:
     try:
-        result = _reconcile(private_notes, now=now, observer=observer, storage=storage)
+        result = _reconcile(private_notes, now=now, observer=observer, storage=storage, index=index)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         _outcome.report_warning(
             f"processingの所有を確かめられなかった（{type(error).__name__}: {error}）",

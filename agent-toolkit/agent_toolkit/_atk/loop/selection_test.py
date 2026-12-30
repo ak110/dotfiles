@@ -3,6 +3,7 @@ import json
 import pathlib
 import shlex
 import time
+import types
 from collections.abc import Callable
 from typing import Any
 
@@ -12,7 +13,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import output_file, place
 from agent_toolkit._atk.loop import cli, lane_presence, runner, selection, snapshot, surplus
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.wi import assignments, constants, lease, listing_candidates
+from agent_toolkit._atk.wi import assignments, constants, entry_index, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import file_lock, session_launchers, session_registry
 from agent_toolkit._testing import git_repository
@@ -536,3 +537,44 @@ def test_repositories_without_work_are_gathered_into_one_line(
         assert "github.com/example/foo: 未割当1件" in text
         assert "ほか2リポジトリは未割当0件・稼働なし" in text
         assert "example/quiet" not in text and "example/calm" not in text
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("list", "--count"),
+        ("list", "--count", "--closed-since", "2026-01-01T00:00:00+09:00", "--state", "adopted"),
+        ("process-loop", "candidates"),
+        ("process-loop", "snapshot"),
+        ("process-loop", "status"),
+        ("process-loop", "status", "--json"),
+    ],
+)
+def test_queue_queries_reuse_unchanged_bodies(
+    tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+) -> None:
+    name = _name(1)
+    _write_awi_file(notes, name)
+    path = entry_path(notes, name)
+    monkeypatch.setattr(
+        entry_index, "time", types.SimpleNamespace(time_ns=lambda: time.time_ns() + 10_000_000_000, monotonic=time.monotonic)
+    )
+    monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda *_args: notes)
+    monkeypatch.setattr(cli, "_own_session", lambda: "first")
+    monkeypatch.setattr(cli.place_status, "remote_states", list)
+    monkeypatch.setattr(cli.service, "status_line", lambda: None)
+    entry_index.EntryIndex.scan_cli(notes)
+    reads = []
+    for method in ("read_text", "read_bytes"):
+        original = getattr(pathlib.Path, method)
+
+        def read(self, *args, original=original, **kwargs):
+            if self == path:
+                reads.append(self)
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(pathlib.Path, method, read)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", *command], home=tmp_path)
+    assert result.value.code == 0
+    assert not reads
