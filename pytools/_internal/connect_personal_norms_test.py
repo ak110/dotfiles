@@ -72,6 +72,22 @@ def _opencode(home: Path) -> Path:
 
 
 @pytest.mark.usefixtures("opencode")
+def test_unreadable_rule_preserves_all_delivered_copies(home: Path) -> None:
+    rules = home / connect_personal_norms.RULES
+    first = _write(rules / "first.md", "目印Aの文")
+    second = _write(rules / "second.md", "目印Bの文")
+    _connect(changed=True)
+    _assert_received(home, A=1, B=1)
+    first.write_text("目印Cの文", encoding="utf-8")
+    second.write_bytes(b"\xff")
+    outcome = connect_personal_norms.run()
+    assert outcome.failure and "second.md" in outcome.failure
+    second.write_text("目印Bの文", encoding="utf-8")
+    first.write_text("目印Aの文", encoding="utf-8")
+    _assert_received(home, A=1, B=1, C=0)
+
+
+@pytest.mark.usefixtures("opencode")
 def test_nested_and_linked_rules_reach_each_cli_once_and_disappear_with_the_source(home: Path) -> None:
     rules = home / connect_personal_norms.RULES
     _write(rules / "same.md", "目印Aの文\n")
@@ -271,11 +287,15 @@ def test_distributed_rules_move_without_a_duplicate(home: Path, monkeypatch: pyt
     _connect(changed=False)
 
 
-def test_unreadable_rule_is_reported_and_others_are_connected(home: Path) -> None:
-    (home / connect_personal_norms.RULES / "broken.md").write_bytes(b"\xff")
+def test_first_delivery_waits_for_all_rules_to_be_readable(home: Path) -> None:
+    broken = home / connect_personal_norms.RULES / "broken.md"
+    broken.write_bytes(b"\xff")
     _write(home / connect_personal_norms.RULES / "good.md", "読める規範\n")
     outcome = connect_personal_norms.run()
     assert outcome.failure is not None and "broken.md" in outcome.failure
+    assert not (home / ".codex/AGENTS.md").exists()
+    _write(broken, "修復した規範")
+    _connect(changed=True)
     assert "読める規範" in (home / ".codex/AGENTS.md").read_text(encoding="utf-8")
 
 

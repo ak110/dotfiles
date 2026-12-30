@@ -42,8 +42,6 @@ def test_install_uses_one_published_revision(manifest_root: Path, monkeypatch: p
     monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(destination))
     registry = Path.home() / ".gemini/config/plugins.json"
     for plugin in subject.PLUGIN_NAMES:
-        for name in ("README.md", "LICENSE"):
-            (root / plugin / name).write_text(name)
         skill = root / plugin / "skills/atk-mode/SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("---\nname: atk-mode\n---\nA\n")
@@ -103,6 +101,34 @@ def test_install_uses_one_published_revision(manifest_root: Path, monkeypatch: p
     for script, value in ((old, "A"), (current, "B")):
         result = subprocess.run([sys.executable, "-I", str(script)], cwd=script.parent, check=True, capture_output=True)
         assert result.stdout.strip() == value.encode()
+
+
+@pytest.mark.windows
+@pytest.mark.usefixtures("own_process_tree")
+def test_projection_change_publishes_before_registration(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: manifest_root)
+    monkeypatch.setattr(subject.common, "resolve_executable", lambda _name: Path("agy"))
+    git_repository.commit_all(manifest_root, "initial")
+    assert codex_plugin_manifests.sync_install(manifest_root).changed
+    original = local_plugin_release.local_release(manifest_root)
+    assert original is not None
+    hooks = original / "agent-toolkit-agy/hooks.json"
+    before = hooks.read_bytes()
+    assert subject.run().changed
+    monkeypatch.setattr(subject, "EVENTS", (*subject.EVENTS, "NewEvent"))
+    assert not subject.run().changed
+    assert hooks.read_bytes() == before
+    assert codex_plugin_manifests.sync_install(manifest_root).changed
+    updated = local_plugin_release.local_release(manifest_root)
+    assert updated is not None and original != updated
+    assert hooks.read_bytes() == before
+    for name in subject.PLUGIN_NAMES:
+        assert not subject.check_diagnostics(updated, name)
+    assert "NewEvent" in json.loads((updated / "agent-toolkit-agy/hooks.json").read_bytes())["agent-toolkit"]
+    outcome = subject.run()
+    assert outcome.changed and [notice.message for notice in outcome.notices] == [subject.UPDATED_NOTICE]
+    assert not outcome.notices[0].warning
+    assert not codex_plugin_manifests.sync_install(manifest_root).changed
 
 
 @pytest.fixture(name="source")
@@ -167,8 +193,14 @@ def _source(tmp_path: Path) -> Path:
     return root
 
 
+@pytest.fixture
+def projected(source: Path) -> None:
+    for name in subject.PLUGIN_NAMES:
+        subject.sync(source, name)
+
+
 @pytest.mark.windows
-@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.usefixtures("own_process_tree", "projected")
 def test_failed_registrations_keep_only_the_registered_release(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     checkout = source.parents[2]
     monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: checkout)
@@ -181,6 +213,7 @@ def test_failed_registrations_keep_only_the_registered_release(source: Path, mon
         root = _publish_release(checkout, version).parent
         for plugin in subject.PLUGIN_NAMES:
             shutil.copytree(source / plugin, root / plugin, dirs_exist_ok=True)
+            subject.sync(root, plugin)
         local_plugin_release._remove_unused_releases(root.parent.parent, root)  # noqa: SLF001
         return root
 
@@ -278,6 +311,7 @@ def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
     assert (target / _CHECK_SKILL).read_text() == "新しい定義"
 
 
+@pytest.mark.usefixtures("projected")
 def test_post_apply_preserves_other_registrations_and_updates(source: Path, tmp_path: Path, monkeypatch) -> None:
     home = tmp_path / "home"
     registry = home / ".gemini/config/plugins.json"
@@ -301,11 +335,7 @@ def test_post_apply_preserves_other_registrations_and_updates(source: Path, tmp_
     assert not subject.check_diagnostics(source)
     unchanged = subject.run()
     assert not unchanged.changed and not unchanged.notices
-    (source / "agent-toolkit" / _GUIDE).write_text("更新後のメイン指針")
-    updated = subject.run()
-    assert updated.changed and [notice.message for notice in updated.notices] == [subject.UPDATED_NOTICE]
-    assert not updated.notices[0].warning
-    assert (source / "agent-toolkit-agy" / _GUIDE).read_text() == "更新後のメイン指針"
+    assert (cache / "hook.cpython-315.pyc").read_bytes() == b"runtime cache"
     assert len(json.loads(registry.read_text())["entries"]) == 2
 
 
@@ -346,6 +376,7 @@ def test_sync_includes_readme_and_license(source: Path, plugin_name: str) -> Non
 
 
 @pytest.mark.parametrize("platform", ["linux", "win32"])
+@pytest.mark.usefixtures("projected")
 def test_registration_upgrades_managed_entry_and_preserves_preferences(
     source: Path, tmp_path: Path, monkeypatch, platform: str
 ) -> None:
@@ -388,6 +419,7 @@ def test_registration_upgrades_managed_entry_and_preserves_preferences(
 
 def test_standalone_registration_does_not_require_toolkit(source: Path, tmp_path: Path, monkeypatch) -> None:
     shutil.rmtree(source / "agent-toolkit")
+    subject.sync(source, "agent-basics")
     home = tmp_path / "home"
     monkeypatch.setattr(Path, "home", lambda: home)
     monkeypatch.setattr(subject.common, "find_dotfiles_root", lambda: source.parents[2])

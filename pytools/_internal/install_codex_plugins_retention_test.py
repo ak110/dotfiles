@@ -95,16 +95,19 @@ def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monk
     assert _remaining() == {"1.2.2", "1.2.3"}
 
 
-@pytest.mark.parametrize("running", [False, True], ids=["unused", "in-use"])
+@pytest.mark.parametrize("usage", ["unused", "session", "reference"])
 def test_removes_version_that_codex_selects_by_name_over_target(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, running: bool
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, usage: str
 ) -> None:
     target = "2.326.0.10035"
     (plugin_env / "agent-toolkit-codex/.codex-plugin/plugin.json").write_text(
         json.dumps({"name": "agent-toolkit", "version": target}), encoding="utf-8"
     )
-    monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,) if running else ())
-    _version("2.326.0.9995", 1)
+    running = usage != "unused"
+    monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,) if usage == "session" else ())
+    old = _version("2.326.0.9995", 1)
+    reference = claude_plugin_references.ReferencingProcess(42, "python", False, (str(old / "script.py"),), True)
+    monkeypatch.setattr(claude_plugin_references, "scan", lambda: (reference,) if usage == "reference" else ())
 
     def selected() -> str:
         return max(path.name for path in _cache().iterdir() if codex_plugin_cache.valid_version_name(path.name))
@@ -135,6 +138,14 @@ def test_removes_version_that_codex_selects_by_name_over_target(
     deferral = [notice for notice in outcome.notices if "2.326.0.9995" in notice.message]
     assert len(deferral) == (1 if running else 0)
     assert "/hooks" not in [notice.command for notice in outcome.notices]
+    if running:
+        monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
+        monkeypatch.setattr(claude_plugin_references, "scan", lambda: ())
+        monkeypatch.setattr(install_codex_plugins, "_command", _recording_success([]))
+        retry = install_codex_plugins.run()
+        assert not retry.failure
+        assert selected() == target
+        assert not old.exists()
 
 
 @pytest.mark.parametrize(

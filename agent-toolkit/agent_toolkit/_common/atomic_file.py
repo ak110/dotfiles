@@ -11,8 +11,10 @@ from pathlib import Path
 _REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 
 
-def replace_file(source: str | Path, destination: Path) -> None:
+def replace_file(source: str | Path, destination: Path, *, before_replace: Callable[[], None] | None = None) -> None:
     for attempt in range(len(_REPLACE_RETRY_DELAYS) + 1):
+        if before_replace is not None:
+            before_replace()
         try:
             os.replace(source, destination)
             return
@@ -47,9 +49,10 @@ def atomic_write(
                     os.fsync(handle.fileno())
         if mode is not None and sys.platform != "win32":
             os.chmod(tmp_name, mode)
-        if before_replace is not None:
-            before_replace()
-        replace_file(tmp_name, path)
+        if before_replace is None:
+            replace_file(tmp_name, path)
+        else:
+            replace_file(tmp_name, path, before_replace=before_replace)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
