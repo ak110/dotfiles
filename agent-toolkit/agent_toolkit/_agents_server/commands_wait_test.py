@@ -517,6 +517,22 @@ def test_wait_frontloads_recovery_without_changing_saved_and_terminal_results(
     assert [row["next_action"] for row in human] == [row["next_action"] for row in rows]
 
 
+def test_antigravity_wait_limits_the_body_without_other_agent_markers(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "conversation")
+    body = tmp_path / "body.md"
+    text = "本文" * 3000
+    body.write_text(text, encoding="utf-8")
+    wait_output.print_rows(
+        [{"session_id": "session-1", "status": "completed", "agent_message_path": str(body), "agent_message": text}]
+    )
+    output = capsys.readouterr().out
+    assert str(body) in output and len(output.encode()) < 10240
+    assert wait_summary.terminal_session_ids(output) == {"session-1"}
+
+
 def test_wait_summary_shows_all_fields_except_body_and_notices() -> None:
     row: dict[str, Any] = {
         "new_field": "追加の値",
@@ -634,6 +650,18 @@ def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
     assert "lane-04-id(" in started and "→succ-4" in started and "→succ-5" in started
     assert len("\n".join(lines[:7]).encode("utf-8")) < 8000
     assert "長い本文" not in "\n".join(lines[:7]) and "長い属性" not in "\n".join(lines[:7])
+
+    with monkeypatch.context() as patch:
+        patch.setenv("ANTIGRAVITY_CONVERSATION_ID", "conversation")
+        for extra in ([], [{"session_id": "active", "status": "running", "label": "実行中" * 2000}]):
+            wait_output.print_rows([*rows, *extra])
+            output = capsys.readouterr().out
+            assert len(output.encode()) < 10240
+            saved = pathlib.Path(output.splitlines()[0].removeprefix("保存先: "))
+            text = saved.read_text(encoding="utf-8")
+            assert text.splitlines()[: len(lines)] == lines
+            assert ('"session_id":"active"' in text) == bool(extra)
+            assert wait_output_tracking._collected_from_wait_output(output) == {row["session_id"] for row in rows}  # noqa: SLF001
 
     monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     wait_output.print_rows(rows)

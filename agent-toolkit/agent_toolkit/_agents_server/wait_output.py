@@ -18,7 +18,8 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk import output_file
+from agent_toolkit._atk.environment import is_agent_environment, is_antigravity_shell
 from agent_toolkit._common import delegated_session, display_time, private_directory
 
 _NOTICE_NEXT_ACTION = "`notices`の通知を読んで対処し、終了を待つ場合は`atk agents wait`を再実行する"
@@ -136,7 +137,7 @@ def print_rows(rows: list[dict[str, Any]]) -> None:
     public = [
         public_wait_response(row) | ({"agent_message": row["agent_message"]} if "agent_message" in row else {}) for row in rows
     ]
-    if not is_agent_environment():
+    if not (is_agent_environment() or is_antigravity_shell()):
         print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in public), flush=True)
         return
     others = "".join(
@@ -153,7 +154,10 @@ def print_rows(rows: list[dict[str, Any]]) -> None:
     if warning is not None:
         print(warning, file=sys.stderr, flush=True)
     summary = wait_summary.render(public, reserved_bytes=len(others.encode("utf-8")), notices_reference=notices_reference)
-    sys.stdout.write(summary + others)
+    text = summary + others
+    if is_antigravity_shell() and len(text.encode("utf-8")) > output_file.auto_save_threshold_bytes():
+        text = output_file.saved_report_text(BodyFileWriter().write("summary", text))
+    sys.stdout.write(text)
     sys.stdout.flush()
 
 

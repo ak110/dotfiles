@@ -140,7 +140,7 @@ def _is_wi_draft_preview(args: argparse.Namespace) -> bool:
 
 def _auto_saves_output(args: argparse.Namespace) -> bool:
     if _is_wi_draft_preview(args):
-        return False
+        return is_antigravity_shell()
     if args.command == "serve":
         return False
     if (
