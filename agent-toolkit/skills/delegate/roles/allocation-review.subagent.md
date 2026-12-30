@@ -33,9 +33,10 @@ skills: []
 ## 手順
 
 1. `atk config allocation claim --save-claim`で、材料（`materials`）と提出用（`submission`）のファイルを作る。
-   材料の欄の意味は`materials`の`field_notes`、判断の欄の意味は`decision_schema`にある。
+   `materials`だけを読む。
+   材料の欄の意味は`field_notes`、判断の欄の意味は`decision_schema`にある。
    候補にできる接続が1つも残らないか、判断に要る観測（`codex_global_resets`は含まない）が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
-2. `submission`の`decision`にある直前の判断と比べ、変える項目を決める（`reason`は毎回書く）。
+2. 直前の判断を引き継いだ原稿（`decision_draft`）と前回の理由（`previous_reason`）を見て、変える項目を決める（`reason`は毎回書く）。
    - `agent-toolkit:delegate/references/model-reputation.md`でモデルごとの向き不向きを確かめる。
      「配分の基準」に従い、枠の残量、従量課金の週予算、`active_wis`の締切、`demand`、`pacing`、`user_instructions`から、工程別の`candidates`の順を決める。
      候補は`materials`の`candidate_choices`から写す。
@@ -47,9 +48,9 @@ skills: []
 4. `submission`はそのまま使い、例えば`atk config allocation commit --decision-file <submission> --decision-json '{"reason":"締切までに枠が戻るため温存","reset_hold":true}'`で保存する。
    省いた項目は原稿の値を使う。
    `candidates`や`limits`を変える時は、その配列を丸ごと指定する。
-   保存の応答を確かめた後に両ファイルを消す。
    使えない候補は外して保存され、`dropped`に理由が出る。
    保存し直すのは、`dropped`が`reset_hold`の保存し直しを求めた時だけとする。
+   保存し直す場合も含め、保存の応答を確かめてから両ファイルを消す。
 
 ## 出力
 

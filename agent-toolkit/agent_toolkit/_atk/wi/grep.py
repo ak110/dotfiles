@@ -29,7 +29,7 @@ class _MatchSummary(SummaryRecord):
 
 class _DefaultLines:
     def __init__(self) -> None:
-        self.remaining = output_file.AUTO_SAVE_THRESHOLD_BYTES
+        self.remaining = output_file.auto_save_threshold_bytes()
         self.lines: list[str] = []
 
     def add(self, filename: str, number: int, line: str) -> None:
@@ -161,11 +161,12 @@ def _rarity_keys(records: Sequence[Mapping[str, Any]]) -> list[tuple[int, str]]:
 
 def _write_by_rarest_pattern(patterns: list[str], records: list[_MatchSummary]) -> None:
     totals = {pattern: sum(pattern in record.get("patterns", []) for record in records) for pattern in patterns}
-    output_file.write_progress(f"語ごとの該当WI数: {_json_text(totals)}")
+    print(f"語ごとの該当WI数: {_json_text(totals)}", file=sys.stderr)
     for _key, record in sorted(zip(_rarity_keys(records), records, strict=True), key=lambda pair: pair[0]):
         print(_json_text(record))
 
 
+_CLOSED_PREVIEW_BYTES = 2 * 1024
 _ACTIVE_STATES = frozenset({"inbox", "processing", "hold"})
 
 
@@ -190,15 +191,20 @@ def _report_saved_patterns(path: pathlib.Path, remaining: int) -> None:
     if remaining < 0:
         return
     shown: set[int] = set()
+    closed_remaining = _CLOSED_PREVIEW_BYTES
     half = remaining // 2
     keys = _rarity_keys(records)
     for _key, group in itertools.groupby(range(len(rows)), key=keys.__getitem__):
         indexes = list(group)
         size = sum(sizes[index] for index in indexes)
+        closed_size = sum(sizes[index] for index in indexes if records[index]["state"] not in _ACTIVE_STATES)
+        if closed_size > closed_remaining:
+            continue
         waiting_active = sum(sizes[index] for index in active if index not in shown and index not in indexes)
         if remaining - size < min(waiting_active, half):
             continue
         remaining -= size
+        closed_remaining -= closed_size
         shown.update(indexes)
     for index in active:
         if index in shown:

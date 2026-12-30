@@ -155,13 +155,12 @@ class TestCheckRunsSuccess:
 
 @pytest.mark.usefixtures("_mock_gh_read_entry")
 class TestWatchRun:
-    @pytest.mark.parametrize("conclusion", ["success", "skipped", "neutral"])
-    def test_transient_view_failure_recovers_completed_success(self, conclusion: str) -> None:
+    def test_transient_view_failure_recovers_completed_success(self) -> None:
         sleeps: list[float] = []
         results = [
             _completed_process(returncode=1),
             _completed_process(returncode=1, stderr="HTTP 500"),
-            _completed_process(stdout=f'{{"status": "completed", "conclusion": "{conclusion}"}}'),
+            _completed_process(stdout='{"status": "completed", "conclusion": "success"}'),
         ]
         with (
             patch("pytools.releaser.subprocess.run", side_effect=results) as run,
@@ -196,18 +195,23 @@ class TestWatchRun:
         assert run.call_count == 3
         assert sleeps == [1.5]
 
-    def test_completed_failure_guides_job_logs_with_escape_sequences(self) -> None:
+    @pytest.mark.parametrize("conclusion", ["failure", "skipped", "neutral"])
+    @pytest.mark.parametrize("watch_status", [0, 1])
+    def test_completed_failure_guides_job_logs_with_escape_sequences(self, conclusion: str, watch_status: int) -> None:
         expected_command = "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs --allow-escape-sequences"
         results = [
-            _completed_process(returncode=1),
-            _completed_process(stdout='{"status": "completed", "conclusion": "failure"}'),
+            _completed_process(returncode=watch_status),
+            _completed_process(stdout=f'{{"status": "completed", "conclusion": "{conclusion}"}}'),
         ]
         with (
             patch("pytools.releaser.subprocess.run", side_effect=results),
-            pytest.raises(_ReleaserError, match="conclusion=failure") as exc_info,
+            pytest.raises(_ReleaserError, match=f"conclusion={conclusion}") as exc_info,
         ):
             _watch_run(_REPO, 42)
         assert expected_command in str(exc_info.value)
+        if conclusion != "failure":
+            assert f"gh run view 42 --repo={_REPO} --web" in str(exc_info.value)
+            assert "失敗ジョブのID" not in str(exc_info.value)
 
     def test_incomplete_run_restarts_watch(self) -> None:
         sleeps: list[float] = []
@@ -215,6 +219,7 @@ class TestWatchRun:
             _completed_process(returncode=1),
             _completed_process(stdout='{"status": "in_progress", "conclusion": null}'),
             _completed_process(),
+            _completed_process(stdout='{"status": "completed", "conclusion": "success"}'),
         ]
         with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
             _watch_run(_REPO, 42, sleep=sleeps.append, random_uniform=_upper_bound)

@@ -49,7 +49,8 @@ jobs:
     # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、コンテナーで動かせない試験（上限5分）を順に実行する。
     timeout-minutes: 26
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-dotfiles-full-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
@@ -63,7 +64,8 @@ jobs:
         if: steps.checkout.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-dotfiles-full-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
@@ -76,7 +78,8 @@ jobs:
         if: steps.checkout-retry.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-dotfiles-full-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
@@ -90,29 +93,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-          path: dotfiles
+      - *checkout-dotfiles-full-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-          path: dotfiles
+      - *checkout-dotfiles-full-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          fetch-depth: 0
-          path: dotfiles
+      - *checkout-dotfiles-full-final
       - uses: ./dotfiles/.github/actions/ci-update-dotfiles-upgrade-windows
   test-windows-tests:
     if: inputs.platform != 'false'
@@ -126,14 +111,16 @@ jobs:
           - 1/2
           - 2/2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-dotfiles-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
         with:
           path: dotfiles
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-dotfiles-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
@@ -141,7 +128,8 @@ jobs:
         with:
           path: dotfiles
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-dotfiles-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
@@ -155,26 +143,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 16
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: dotfiles
+      - *checkout-dotfiles-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: dotfiles
+      - *checkout-dotfiles-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          path: dotfiles
+      - *checkout-dotfiles-final
       - uses: ./dotfiles/.github/actions/ci-codex-windows
       # Codexの検査が失敗しても、どちらの失敗かを分けて示すために実行する。
       - name: atk-launcherの検証
@@ -199,29 +172,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-          path: dotfiles
+      - *checkout-dotfiles-full-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          fetch-depth: 0
-          path: dotfiles
+      - *checkout-dotfiles-full-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          fetch-depth: 0
-          path: dotfiles
+      - *checkout-dotfiles-full-final
       - uses: ./dotfiles/.github/actions/ci-install-windows
   browser-e2e-shards:
     if: inputs.browser != 'false'
@@ -241,18 +196,21 @@ jobs:
       UV_FROZEN: '1'
       UV_PYTHON: '3.15'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
         continue-on-error: true
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
       - name: ブラウザーE2Eの実行
@@ -269,20 +227,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
       - name: Rust検証の実行
         uses: ./.github/actions/ci-rust-lint
       # statuslineの検証が失敗しても、どちらの失敗かを分けて示すために実行する。
@@ -313,20 +262,11 @@ jobs:
       UV_PYTHON: '3.15'
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
       - name: 直下の仮想環境をメモリーに置く
         run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
@@ -385,20 +325,11 @@ jobs:
       UV_PYTHON: '3.15'
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
       - name: 直下の仮想環境をメモリーに置く
         run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
@@ -457,20 +388,11 @@ jobs:
       UV_PYTHON: '3.15'
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: 'false'
@@ -500,20 +422,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
       - name: どのjobでも動かなかった試験の検出
         env:
           GH_TOKEN: ${{ github.token }}

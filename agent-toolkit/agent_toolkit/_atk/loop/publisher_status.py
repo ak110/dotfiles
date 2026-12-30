@@ -12,10 +12,11 @@ lazy from agent_toolkit._atk import publisher_gate
 lazy from agent_toolkit._git import remote
 
 if TYPE_CHECKING:
+    from agent_toolkit._atk.loop_state import place_status
     from agent_toolkit._atk.wi.entry_index import IndexedEntry
 
 
-def notices(read: Callable[[], Iterable[IndexedEntry] | None]) -> list[str]:
+def notices(read: Callable[[], Iterable[IndexedEntry] | None], remotes: list[place_status.RemoteState]) -> list[str]:
     try:
         repos = config_settings.repository_settings(check_paths=False, read_only=True)
     except OSError, ValueError:
@@ -45,7 +46,7 @@ def notices(read: Callable[[], Iterable[IndexedEntry] | None]) -> list[str]:
             if owner is None:
                 continue
             if owner not in states:
-                states[owner] = publisher_gate.publisher_state(owner)
+                states[owner] = publisher_gate.publisher_state(owner, remotes)
         except OSError, ValueError:
             messages.append(f"{repo}: 公開担当を確認できません。atk config repos listで登録を確認してください。")
             continue

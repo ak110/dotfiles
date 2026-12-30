@@ -56,6 +56,32 @@ async def _operate(capsys: pytest.CaptureFixture[str], command: str, **arguments
 
 
 @pytest.mark.asyncio
+async def test_agent_prefix_must_identify_one_agent_before_acting(capsys: pytest.CaptureFixture[str]) -> None:
+    first = "a2-12345678-1111-4111-8111-111111111111"
+    second = "a2-12345678-2222-4222-8222-222222222222"
+    add_child(first, None, status="completed", label="先")
+    for target in ("a2-1234567", "a2-12345679", "a2-1234567?"):
+        code, out, err = await _atk(capsys, "show", target)
+        assert code == 2 and not out and "unknown session" in err
+    add_child(second, None, status="completed", label="後", received=True)
+    for command in (
+        ("wait", first, "a2-12345678"),
+        ("effort", "up", "a2-12345678"),
+        ("stop", "a2-12345678"),
+        ("transfer-ownership", "--session-id", "a2-12345678"),
+        ("start", "--handoff-from", "a2-12345678"),
+        ("start-submit", "12345678-3333-4333-8333-333333333333", "--handoff-from", "a2-12345678"),
+    ):
+        code, out, err = await _atk(capsys, *command)
+        assert code in (1, 2) and not out and first in err and second in err
+    with agents_db.connect() as connection:
+        assert [row["agent_id"] for row in agents_db.pending_reports(connection, [first, second])] == [first]
+        assert not any(agents_db.stop_requested(connection, target) for target in (first, second))
+    code, out, _ = await _atk(capsys, "show", "a2-12345678-2")
+    assert code == 0 and json.loads(out)["session_id"] == second
+
+
+@pytest.mark.asyncio
 async def test_same_text_sent_again_after_success_is_a_new_request(
     caller: pathlib.Path,
     place: Place,
@@ -108,11 +134,11 @@ async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery
 ) -> None:
     async with conversation(tmp_path, monkeypatch):
         agent_id = await _ended_agent(caller, place)
-        assert (await _operate(capsys, "kill", session_id=agent_id, stop="false"))[0] == 0
+        assert (await _operate(capsys, "kill", session_id=agent_id[:11], stop="false"))[0] == 0
         await ended(agent_id)
         assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
         await ended(agent_id)
-        assert (await _operate(capsys, "stop", session_id=agent_id))[0] == 0
+        assert (await _operate(capsys, "stop", session_id=agent_id[:11]))[0] == 0
         await ended(agent_id)
         code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
     assert code == 1 and delivery_class.parse(err) == delivery_class.REJECTED
@@ -128,10 +154,10 @@ async def test_show_tells_whether_a_message_reached_the_agent(
 ) -> None:
     async with conversation(tmp_path, monkeypatch):
         agent_id = await _ended_agent(caller, place)
-        assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて", delivery_id="sent"))[0] == 0
+        assert (await _operate(capsys, "send-message", session_id=agent_id[:11], prompt="続けて", delivery_id="sent"))[0] == 0
         await ended(agent_id)
         for delivery_id, mark in (("sent", "accepted"), ("never", "not_delivered")):
-            _code, out, _err = await _atk(capsys, "show", agent_id, "--delivery-id", delivery_id)
+            _code, out, _err = await _atk(capsys, "show", agent_id[:11], "--delivery-id", delivery_id)
             by_tool = (await agent_calls.show(agent_id, delivery_id=delivery_id))["delivery"]
             assert json.loads(out)["delivery"] == by_tool
             assert (by_tool["delivery_id"], by_tool["mark"]) == (delivery_id, mark)
@@ -150,7 +176,7 @@ async def test_undelivered_message_can_be_sent_again_with_the_same_delivery_id(
 
     async with conversation(tmp_path, monkeypatch):
         agent_id = await _ended_agent(caller, place)
-        code, out, _ = await _atk(capsys, "wait", agent_id)
+        code, out, _ = await _atk(capsys, "wait", agent_id[:11])
         assert code == 0
         previous = json.loads(out)
         with monkeypatch.context() as unavailable:

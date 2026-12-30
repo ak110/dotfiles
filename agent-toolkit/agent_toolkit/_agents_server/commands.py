@@ -163,6 +163,14 @@ def _dump(payload: Any, environment: Mapping[str, str]) -> str:
 def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None = None) -> int:
     if args.agents_subcommand not in tool_commands.TOOLS and (broken := tool_arguments.check_text(vars(args), ())) is not None:
         args.error_parser.error(broken)
+    try:
+        if args.agents_subcommand == "wait":
+            args.session_id = [tool_commands.expand_agent_id(target) for target in args.session_id]
+        elif args.agents_subcommand in {"show", "logs", "effort"} and args.session_id is not None:
+            args.session_id = tool_commands.expand_agent_id(args.session_id)
+    except ActionableError as error:
+        outcome.report_failure(str(error), next_action=error.next_action)
+        return 1 if args.agents_subcommand == "effort" else 2
     if args.agents_subcommand == "wait":
         return agents_wait.wait_for_result(
             environment=environment,

@@ -11,7 +11,7 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import entry_index, filters
+from agent_toolkit._atk.wi import entries, entry_index, filters
 
 
 def _write_entry(root: pathlib.Path, state: str, filename: str, body: str) -> pathlib.Path:
@@ -546,3 +546,32 @@ def test_preloaded_texts_let_first_search_after_restart_skip_reading_bodies(
     found, _warnings = restarted.entries_with_warnings({"q": "検索語1"})
     assert [item["filename"] for item in found] == ["entry-1.md"]
     assert not read
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("states", [("inbox",), ("inbox", "adopted")])
+def test_cli_index_reads_only_changed_wis(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, states: tuple[str, ...]
+) -> None:
+    stable = _write_entry(tmp_path, "inbox", "a.md", "検索語")
+    changed = _write_entry(tmp_path, "inbox", "b.md", "変更前")
+    closed = _write_entry(tmp_path, "adopted", "c.md", "終了")
+    _report_scans_at(monkeypatch, time.time_ns() + 10_000_000_000)
+
+    def search() -> list[pathlib.Path]:
+        return [
+            path
+            for path, _, text, _, _ in entries.iter_entries(tmp_path, states, None, indexed=True, archive_states=())
+            if "検索語" in text
+        ]
+
+    assert search() == [stable]
+    _write_entry(tmp_path, "inbox", "b.md", "検索語に更新")
+    reads = _count_reads(monkeypatch)
+    assert search() == [stable, changed]
+    assert reads == [changed]
+    closed.unlink()
+    stable.unlink()
+    reads.clear()
+    assert search() == [changed]
+    assert not reads

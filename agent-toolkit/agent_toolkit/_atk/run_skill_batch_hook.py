@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import pathlib
 import sys
@@ -131,18 +132,16 @@ def _launch(mode: str, *, host: str, event: str, now: float) -> None:
         if session_review.launching(mode):
             return
         owner = session_registry.ProcessIdentity.of(os.getpid())
-        value = session_review.LaunchAttempt.model_validate(
-            {
-                "host": host,
-                "event": event,
-                "mode": mode,
-                "status": "starting",
-                "launched_at": now,
-                "log_path": str(log_path),
-                "owner": owner.payload() if owner else None,
-            }
-        )
-        value.save(launch_path)
+        value = {
+            "host": host,
+            "event": event,
+            "mode": mode,
+            "status": "starting",
+            "launched_at": now,
+            "log_path": str(log_path),
+            "owner": dataclasses.asdict(owner) if owner else None,
+        }
+        session_review.write(launch_path, value)
         with log_path.open("ab") as log:
             try:
                 process = windows_job.start_independent_process(
@@ -155,7 +154,9 @@ def _launch(mode: str, *, host: str, event: str, now: float) -> None:
                 )
             except OSError as error:
                 log.write(redact_secrets(f"独立起動に失敗: {error}\n").encode("utf-8"))
-                value.attach(None).save(launch_path)
-                return
-        identity = session_registry.ProcessIdentity.of(process.pid)
-        value.attach(identity).save(launch_path)
+                identity = None
+            else:
+                identity = session_registry.ProcessIdentity.of(process.pid)
+        session_review.write(
+            launch_path, {**value, "process": dataclasses.asdict(identity) if identity else None, "exited": identity is None}
+        )

@@ -2,7 +2,7 @@
 name: query-session-records
 user-invocable: false
 description: >
-  Claude Code・Codex・OpenCode・Antigravityのセッション記録の所在と形式を調べる時、
+  WIや投稿の書き手と使用モデルを調べる時、Claude Code・Codex・OpenCode・Antigravityのセッション記録の所在と形式を調べる時、
   `session-review-evidence`などで記録の本文を照会する時、トークン・所要時間・費用・初回品質を集計して判断の根拠にする時に使う。
 ---
 
@@ -13,6 +13,25 @@ description: >
 必要な範囲だけを安全に照会し、記録を根拠に分析・集計する。
 
 ## 本文の検索
+
+WIや投稿の書き手を調べる時は、`private-notes`の`git log -p -- <WIの相対パス>`で対象の文を追加・編集した差分と保存時刻を確かめる。
+UWIの`submitter_session`は回答の通知先で、委譲時は依頼元をたどった大元の会話を指すことがある。
+保存時刻の前後に活動した会話を探す。
+保存後も続いた会話を含めるため、検索期間は保存の少し前から現在までとし、期間中に更新されたJSONLファイルを`rg -l -F '<WIのファイル名>' <記録ファイル...>`に渡す。
+既定の保存先は次のとおり。
+
+- Claude Code: `~/.claude/projects/`の下（委譲先の`subagents/`を含む）。
+- Codex: `~/.codex/sessions/`の日付階層と`~/.codex/archived_sessions/`の直下。
+- Antigravity: `~/.gemini/antigravity-cli/brain/<会話ID>/.system_generated/logs/transcript_full.jsonl`（なければ同じ場所の`transcript.jsonl`）。
+  隠しディレクトリの中にあるため、ファイルを直接渡す。
+- OpenCode: JSONLの代わりに`~/.local/share/opencode/opencode.db`を読み取り専用で開き、保存時刻付近の`part.data`からWI名を探す。
+
+保存に成功した操作の記録が差分と一致するか確かめる。
+手元でその操作が見つからない時は、`atk config get remote_hosts`にあるホストのうち、接続と記録の閲覧が認められた所で同じ手順を使う。
+調べられなかったホストは名前と理由を示す。
+保存した会話から原稿の作成・修正をたどり、別担当に頼んだ場合は委譲先の記録も読む。
+初稿を書いた担当、対象の文を仕上げた担当、審査担当を分け、各作業時の会話IDと記録上の使用モデルを示す。
+裏付けのない項目は不明とする。
 
 このホストのClaude CodeとCodexの全会話（保管済みを含む）からユーザーの発話と確認への回答を探す時は、次を使う。
 初回は全記録を読むため数分以上かかることがあり、次からは変更分だけを読む。
@@ -46,7 +65,6 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 ```
 
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
-Codexの記録のファイルを探す時は、`sessions`の日付階層と`archived_sessions`の直下の両方を見る。
 担当のID（`a2-`で始まる）は`atk agents logs`に渡す。
 交代の前の会話も含むため、`--since <時刻>`と`--until <時刻>`で範囲を絞る。
 応答だけを読むなら`--responses`、操作と結果も読むなら`--verbose`を足す。

@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import ctypes
 import dataclasses
 import io
 import logging
@@ -318,10 +319,22 @@ def _convert_one(
 ) -> tuple[ConvertEvent | None, bool]:
     save_path = path.with_suffix(suffix)
     temp_path = path.parent / f"{secrets.token_urlsafe(8)}{suffix}"
-    temp_png_path = path.parent / f"{secrets.token_urlsafe(8)}.png"
+
+    def collision() -> tuple[ConvertEvent, bool]:
+        message = (
+            f"変換後の名前の{save_path.name}が既にあるため変換していない。"
+            "両方を保持します。"
+            "変換が必要ならどちらかの名前を変えて再実行してください。"
+        )
+        tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
+        return (path, "warning", message), False
+
+    source = path
     repacking = loading = False
     try:
         in_place = save_path.exists() and save_path.samefile(path)
+        if not in_place and path.suffix.lower() in _IMAGE_SUFFIXES and save_path.exists():
+            return collision()
         multiple, needs_color_data = _inspect_image(path)
         if multiple and in_place:
             message = (
@@ -333,13 +346,13 @@ def _convert_one(
             return (path, "warning", message), False
         if repack_png and not multiple and not needs_color_data and path.suffix.lower() == ".png" and not _is_cgbi_png(path):
             repacking = True
-            _repack_png(path, temp_png_path)
-            temp_png_path.replace(path)
+            source = path.parent / f"{secrets.token_urlsafe(8)}.png"
+            _repack_png(path, source)
             repacking = False
 
         loading = True
         try:
-            img, used_fallback = open_image_with_exif(path)
+            img, used_fallback = open_image_with_exif(source)
         except PIL.UnidentifiedImageError:
             if path.suffix.lower() not in _IMAGE_SUFFIXES:
                 return None, False
@@ -353,15 +366,7 @@ def _convert_one(
         loading = False
         with contextlib.ExitStack() as images:
             images.enter_context(img)
-            if save_path.exists() and not in_place:
-                message = (
-                    f"変換後の名前の{save_path.name}が既にあるため変換していない。"
-                    "両方を保持します。"
-                    "変換が必要ならどちらかの名前を変えて再実行してください。"
-                )
-                tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
-                return (path, "warning", message), False
-            normalized = _normalize_mode(img, output_type, path)
+            normalized = _normalize_mode(img, output_type, source)
             if normalized is not img:
                 images.enter_context(normalized)
             img = normalized
@@ -375,10 +380,15 @@ def _convert_one(
                     img2.save(temp_path, format="JPEG", quality=jpeg_quality)
                 else:
                     img2.save(temp_path)
+        if in_place:
+            temp_path.replace(save_path)
+        else:
+            try:
+                _rename_output(temp_path, save_path)
+            except FileExistsError:
+                return collision()
     except Exception as e:  # noqa: BLE001  # 変換失敗を記録して失敗件数へ数える
-        temp_path.unlink(missing_ok=True)
-        temp_png_path.unlink(missing_ok=True)
-        corrupt = _is_corrupt_png(e) if repacking else loading and _is_corrupt_image(e, path)
+        corrupt = _is_corrupt_png(e) if repacking else loading and source == path and _is_corrupt_image(e, path)
         remove_failed = remove_failed and corrupt
         if remove_failed:
             disposition = (
@@ -399,8 +409,11 @@ def _convert_one(
         if remove_failed:
             path.unlink()
         return (path, severity, message), False
+    finally:
+        temp_path.unlink(missing_ok=True)
+        if source != path:
+            source.unlink(missing_ok=True)
 
-    temp_path.replace(save_path)
     if not in_place and not multiple:
         path.unlink()
     tqdm.tqdm.write(_format_log_path(save_path, log_root))
@@ -422,6 +435,18 @@ def _convert_one(
         tqdm.tqdm.write(f"{_format_log_path(save_path, log_root)}: warning ({message})")
         return (save_path, "warning", message), True
     return None, True
+
+
+def _rename_output(source: pathlib.Path, target: pathlib.Path) -> None:
+    if os.name == "nt":
+        source.rename(target)
+        return
+    at_fdcwd = -100
+    rename_noreplace = 1
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    if rename(at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(target), rename_noreplace):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), target)
 
 
 def _inspect_image(path: pathlib.Path) -> tuple[bool, bool]:

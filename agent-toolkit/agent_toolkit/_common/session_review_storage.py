@@ -6,8 +6,18 @@ import pathlib
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import atomic_file, session_launchers, state_paths
 from agent_toolkit._common.process_identity import ProcessPayload
+
+
+def key(host: str, session_id: str) -> str:
+    if host not in {"claude", "codex", "agy", "opencode"} or session_launchers.valid_launcher(session_id) is None:
+        raise ValueError("振り返り対象のホストまたは会話IDが不正")
+    return f"{host}-{session_id}"
+
+
+def write(path: pathlib.Path, value: Mapping[str, object]) -> None:
+    atomic_file.atomic_write(path, json.dumps(value, ensure_ascii=False) + "\n")
 
 
 def directory() -> pathlib.Path:

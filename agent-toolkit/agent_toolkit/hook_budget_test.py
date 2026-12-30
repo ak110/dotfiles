@@ -7,6 +7,8 @@ import sys
 import pytest
 
 from agent_toolkit._atk.loop_state import orchestrator_identity
+from agent_toolkit._common import private_notes
+from agent_toolkit._testing import git_repository as git
 
 _HOOK = pathlib.Path(__file__).resolve().parent / "hook.py"
 _MODULE_BUDGETS = {"PreToolUse": 250, "PostToolUse": 250, "UserPromptSubmit": 410, "Stop": 480}
@@ -132,3 +134,35 @@ def test_plain_user_prompt_and_stop_stay_within_module_budget(
     stop_modules = _loaded_modules(tmp_path, ["stop"], stop_payload, variables)
     stop_budget = _MODULE_BUDGETS["Stop"]
     assert len(stop_modules) <= stop_budget, f"Stopの読込{len(stop_modules)}件が予算{stop_budget}件を超えた"
+
+
+@pytest.mark.parametrize("event", ["PostToolUse", "Edit", "commit", "SessionStart"])
+def test_normal_repository_hooks_avoid_schema_startup(tmp_path, monkeypatch, event):
+    repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
+    notes = private_notes.default_private_notes()
+    notes.mkdir(parents=True, exist_ok=True)
+    settings = {"example.test/team/repo": {"edit": "allow", "platforms": ["linux"]}}
+    (notes / "atk-config.json").write_text(
+        json.dumps({"repositories": json.dumps(settings), "session_review_auto_start": "false"}), encoding="utf-8"
+    )
+    payload, variables = _conversation("codex" if event == "PostToolUse" else "interactive", tmp_path, monkeypatch)
+    payload.update(cwd=str(repository), hook_event_name=event)
+    if event == "PostToolUse":
+        hook = "posttooluse"
+        payload.update(tool_name="Bash", tool_input={"command": "ls"}, tool_response="command output for redaction")
+    elif event == "SessionStart":
+        hook = "rules_context"
+        payload.update(source="startup")
+        payload["transcript_path"] = str(tmp_path / f"{_SESSION}.jsonl")
+    else:
+        hook = "pretooluse"
+        payload.update(hook_event_name="PreToolUse")
+        if event == "Edit":
+            payload.update(
+                tool_name="Edit", tool_input={"file_path": str(repository / "a"), "old_string": "", "new_string": "a"}
+            )
+        else:
+            payload.update(tool_name="Bash", tool_input={"command": "git commit -m test"})
+    modules = _loaded_modules(tmp_path, [hook], payload, variables)
+    assert "agent_toolkit._atk.config_repositories" in modules
+    assert "pydantic" not in modules

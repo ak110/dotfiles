@@ -97,6 +97,7 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
     places = [
         {"place": str(place.current()), "local": True, "state": place_status.RUNNING if running else place_status.STOPPED}
     ]
+    remotes: list[place_status.RemoteState] = []
     if not args.local:
         try:
             remotes = place_status.remote_states()
@@ -108,15 +109,28 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
         else:
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
     result: dict[str, Any] = {**data, "places": places}
+    entries: list[entry_index.IndexedEntry] | None = None
+
+    def scan() -> tuple[list[entry_index.IndexedEntry], list[dict[str, str]]]:
+        nonlocal entries
+        index = entry_index.EntryIndex(
+            private_notes, cache_path=entry_index.default_cache_path(), verify_content=not args.local
+        )
+        rows, warnings = index.scan(constants.WI_STATES)
+        if not warnings and private_notes.is_dir():
+            entries = rows
+        return rows, warnings
+
     if args.at is None:
         result["directory"] = str(runner.root())
-        index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path())
-        result["repositories"] = repository_counts.repositories(private_notes, lambda: index.scan(constants.WI_STATES), now)
+        result["repositories"] = repository_counts.repositories(private_notes, scan, now)
         result["stages"] = config_usage_view.stage_models_view()
     if not args.local:
         from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
 
-        result["publisher_notices"] = publisher_status.notices(lambda: snapshot.scan_entries(private_notes))
+        result["publisher_notices"] = publisher_status.notices(
+            lambda: snapshot.scan_entries(private_notes) if args.at is not None else entries, remotes
+        )
     print(json.dumps(result, ensure_ascii=False))
 
 
@@ -177,8 +191,15 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(f"スーパーバイザー: 稼働中（このホスト {place.current()}、PID {pid}）")
     else:
         print(f"スーパーバイザー: このホスト（{place.current()}）では停止")
+    remotes: list[place_status.RemoteState] = []
     if not local:
-        print(f"別の場所のスーパーバイザー: {place_status.remote_text(local_running=running)}")
+        try:
+            remotes = place_status.remote_states()
+        except (OSError, ValueError) as error:
+            text = f"remote_hostsの設定を読めず、稼働を確かめていない（{error}）"
+        else:
+            text = place_status.remote_text(remotes, local_running=running)
+        print(f"別の場所のスーパーバイザー: {text}")
     if (line := service.status_line()) is not None:
         print(line)
     state = state_file.read(directory) or {}
@@ -222,7 +243,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         if not local:
             from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
 
-            for notice in publisher_status.notices(lambda: entries):
+            for notice in publisher_status.notices(lambda: entries, remotes):
                 print(notice)
         ready: set[str] = set()
         rows, incomplete = lane_presence.resources()
@@ -606,12 +627,20 @@ def build_candidates_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
-    from agent_toolkit._atk.wi import listing  # noqa: PLC0415
+    from agent_toolkit._atk import config  # noqa: PLC0415
+    from agent_toolkit._atk.wi import constants, entries, entry_index, listing  # noqa: PLC0415
 
     notes = wi_sync.ensure_environment(home)
     listing.refresh(notes, skip_pull=False, force_pull=args.pull)
-    snapshots = listing_candidates.configured_repo_snapshot(notes)
-    if not snapshots:
+    targets = config.resolve_configured_repositories()
+    if targets:
+        scan = entry_index.EntryIndex.scan_cli(notes)
+        records = entries.iter_entries(notes, constants.WI_STATES, None, indexed=scan, archive_states=())
+        snapshots = listing_candidates.configured_repo_snapshot(notes, targets, entries=tuple(records))
+        rows = [] if scan.warnings else scan.rows
+    else:
+        snapshots = ()
+        rows = snapshot.scan_entries(notes) or []
         outcome.report_warning(
             "process-loopの対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる"
         )
@@ -630,9 +659,7 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
             assigned,
             datetime.datetime.now().astimezone(),
             show_all=args.show_all,
-            undecided=snapshot.undecided_names(
-                snapshot.scan_entries(notes) or [], selection.observer(runner.root()).supervisor_id
-            ),
+            undecided=snapshot.undecided_names(rows, selection.observer(runner.root()).supervisor_id),
         )
     )
     unattended_returns.warn(snapshots, assigned)

@@ -145,6 +145,12 @@ class LimitPolicy(_Record):
         return self
 
 
+INITIAL_LIMIT_POLICIES = {
+    "claude": LimitPolicy(engine="claude", wait="always", reserve_percent=None),
+    "codex": LimitPolicy(engine="codex", wait="five-hour", reserve_percent=None),
+}
+
+
 NO_REVIEW_TIME = 4_102_444_800.0
 
 

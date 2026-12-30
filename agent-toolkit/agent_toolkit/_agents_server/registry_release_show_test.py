@@ -9,10 +9,10 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import commands, session_listing, state
-from agent_toolkit._common import session_registry, session_registry_state
+from agent_toolkit._common import delegated_session, session_registry, session_registry_state
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._testing import legacy_registry, manager_conversation
+from agent_toolkit._testing import legacy_registry, manager_conversation, runner_support
 from agent_toolkit._testing.agents_server_commands_support import _human_environment
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -209,3 +209,22 @@ async def test_a_released_claude_session_continues_by_send_message(
         assert response["delivery"] == "reply_started"
         assert backend.resume_calls == [RELEASED] and backend.connections == ["subscription"]
         await manager.close()
+
+
+def test_subject_sees_only_its_own_sessions(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    runner_support.add_child("a2-child", None, status="completed", label="親の結果")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "subject")
+    with monkeypatch.context() as subject:
+        subject.setenv(delegated_session.EVALUATION_SUBJECT_ENV, "1")
+        with pytest.raises(SystemExit, match="^0$"):
+            atk.main(["agents", "list", "--include-terminated"])
+        assert "a2-child" not in capsys.readouterr().out
+        with pytest.raises(SystemExit, match="^2$"):
+            atk.main(["agents", "show", "a2-child"])
+        assert not capsys.readouterr().out
+        with pytest.raises(SystemExit, match="^4$"):
+            atk.main(["agents", "wait", "--root-session-id", "root-session"])
+        assert "評価の被験" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="^0$"):
+        atk.main(["agents", "show", "a2-child"])
+    assert json.loads(capsys.readouterr().out)["result_available"]
