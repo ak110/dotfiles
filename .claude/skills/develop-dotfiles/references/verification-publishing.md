@@ -289,7 +289,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 `handoff/*`と`audit/*`へのプッシュではCIが動かない。
 Windows・更新・導入・Rust・CIの定義など、省くジョブだけが確かめるものを変えたレーンは、`ci-candidate/*`で全部を動かす（条件は`scripts/ci_candidate.py`の`platform_reasons`）。
 マージキューに未完了のブランチがなく、レーンが最新の`develop`を含む時も、マージキューが結果を使えるように全部を動かす。
-結果を再利用する時は、`common-ci-owner`のログが示すrun（採番を戻したプッシュでは2つ）の全部の結果を、検証済みの根拠として読む。
+結果を再利用する時は、`common-ci-owner`のログが示すrun全部の結果を、検証済みの根拠として読む。
 
 下の名前のうち、`plugin-version`以外は、CIでは前に`common-checks /`が付く。
 `master`の必須チェックは`common-checks / required / result`、`plugin-version`、`Dependency Review`である。
