@@ -340,7 +340,8 @@ def test_claude_code_mode_is_passed_in_settings_layer(
     commands: list[list[str]] = []
     settings: dict[str, Any] = {}
     runtime = tmp_path / "claude.exe"
-    arguments = ["--settings", str(user_settings), "-n", "name", "hello"]
+    extra = {"enabledPlugins": {"custom@example": True}, "env": {"SECOND": "added"}}
+    arguments = ["--settings", str(user_settings), f"--settings={json.dumps(extra)}", "-n", "name", "hello"]
 
     def read_child_settings(command: list[str]) -> int:
         commands.append(command)
@@ -361,9 +362,15 @@ def test_claude_code_mode_is_passed_in_settings_layer(
     settings_arguments = [argument for argument in commands[0] if argument.startswith("--settings")]
     assert len(settings_arguments) == 1
     assert not pathlib.Path(settings_arguments[0].partition("=")[2]).exists()
-    assert settings["env"] == {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": expected, "USER_ONLY": "kept"}
+    assert settings["env"] == {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": expected, "USER_ONLY": "kept", "SECOND": "added"}
     assert settings["theme"] == "dark"
     assert settings["enabledPlugins"]["pstack@pstack-claude"] is True
+    assert settings["enabledPlugins"]["agent-toolkit@synced"] is False
+    assert settings["enabledPlugins"]["custom@example"] is True
+    if full:
+        assert "playwright@claude-plugins-official" not in settings["enabledPlugins"]
+    else:
+        assert settings["enabledPlugins"]["playwright@claude-plugins-official"] is False
     assert ("syncClaudeAiPlugins" in settings) is not full
     assert commands[0][-3:] == ["-n", "name", "hello"]
 

@@ -21,6 +21,7 @@ _PAGE = """<!doctype html><html lang="ja"><head><meta charset="utf-8">
   </div>
   <p class="ui-split" id="split"><span>alpha: 取得に失敗しました</span><button type="button" id="retry">再取得</button></p>
   <div class="ui-stack" id="hidden-stack" hidden>隠す</div>
+  <button type="button" id="hidden-action" hidden><svg class="app-icon"></svg>再取得</button>
   <button type="button" id="open">保存ダイアログを開く</button>
 </main>
 <dialog class="ui-dialog" id="dialog" aria-labelledby="dialog-title">
@@ -59,6 +60,7 @@ async def test_nested_action_groups_are_evenly_spaced(browser: playwright.async_
             assert actions[0]["labels"] == ["ファイル名をコピー", "先頭へ", "末尾へ", "閉じる"]
             assert actions[0]["gaps"] and set(actions[0]["gaps"]) == {8}, actions
             assert await page.locator("#hidden-stack").is_hidden()
+            assert await page.locator("#hidden-action").is_hidden()
             assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 

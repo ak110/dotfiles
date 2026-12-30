@@ -532,12 +532,15 @@ def test_weekly_restarts_from_the_observed_reset_when_claude_does_not_report_pla
     assert not claude_usage_refresh.claude_account_matches(selected, None)
 
 
-def test_claude_account_key_ignores_the_config_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("field", ["orgId", "organization"])
+def test_claude_account_key_ignores_the_config_directory(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    auth = {"email": "same@example.test", field: "test", "subscriptionType": "pro"}
+
     def run(argv, **_kwargs):
         if "auth" in argv:
-            return SimpleNamespace(
-                returncode=0, stdout='{"email":"same@example.test","organization":"test","subscriptionType":"pro"}'
-            )
+            return SimpleNamespace(returncode=0, stdout=json.dumps(auth))
         return SimpleNamespace(returncode=0, stdout=claude_usage.usage_output({"limits": []}))
 
     monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
@@ -547,6 +550,10 @@ def test_claude_account_key_ignores_the_config_directory(tmp_path: pathlib.Path,
         profiles.append(usage_settings.read_metadata("claude"))
     assert profiles[0]["account"] != profiles[1]["account"]
     assert profiles[0]["account_key"] == profiles[1]["account_key"]
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    login = {"emailAddress": auth["email"], "organizationUuid": "test"}
+    (tmp_path / ".claude.json").write_text(json.dumps({"oauthAccount": login}), encoding="utf-8")
+    assert claude_usage_refresh.same_login(profiles[0])
 
 
 def test_claude_report_fetches_keep_each_accounts_latest_in_every_save_order(

@@ -127,7 +127,7 @@ def _json_arguments(args: argparse.Namespace) -> dict[str, Any]:
     text = args.arguments
     if args.arguments_file is not None:
         try:
-            text = args.arguments_file.read_text(encoding="utf-8")
+            text = args.arguments_file.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError) as error:
             args.error_parser.error(
                 with_next_action(f"--arguments-fileをUTF-8で読めません: {error}", "UTF-8で保存した引数のファイルを指定する")

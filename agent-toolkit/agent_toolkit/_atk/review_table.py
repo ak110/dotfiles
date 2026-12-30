@@ -573,6 +573,11 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
                 carried_id = len(updated)
             else:
                 updated[carried_id - 1][3:7] = [issue, row[4], "", ""]
+            if not _is_carried_row(updated, carried_id, row_id, round_number, row[1]):
+                raise _ActionableError(
+                    Check.DATA.explain("再確認の引き継ぎ行を識別できない"),
+                    next_action="--issue-fileから区分と元の指摘の行を外し、残る問題だけで再実行する",
+                )
             block += f" 行{carried_id}"
         receipt = bind_recheck(block, row_id, row[column])
         updated[index][column] = f"{row[column]}\n{receipt}"
