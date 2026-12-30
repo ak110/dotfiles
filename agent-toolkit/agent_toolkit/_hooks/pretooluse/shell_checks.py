@@ -92,7 +92,17 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
             redirected = invocation.variable_outputs[0] == "/dev/null"
         else:
             output_pipe = invocation.output_pipe
-            redirected = invocation.outputs_without_pipes != (1, 2) and not _is_atk_resident_display(tokens)
+            stdout, stderr = invocation.variable_outputs
+            verification_files = (
+                tokens[1:5] == ("run-script", "verification", "--", "run")
+                and isinstance(stdout, str)
+                and isinstance(stderr, str)
+                and stdout != stderr
+                and "/dev/null" not in (stdout, stderr)
+            )
+            redirected = invocation.outputs_without_pipes != (1, 2) and not (
+                _is_atk_resident_display(tokens) or verification_files
+            )
         if not (shell_background or output_pipe or redirected):
             continue
         return _llm_notice(
