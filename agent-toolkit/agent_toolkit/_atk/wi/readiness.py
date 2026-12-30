@@ -305,14 +305,20 @@ def active_dependency_names(
     return names
 
 
+def dependency_names(entries: list[IndexedEntry], *, resolver_cache: dict[str, str | None] | None = None) -> set[str]:
+    active = (entry.metadata for entry in entries if entry.state in WI_PROCESSABLE_STATES)
+    names = active_dependency_names(active, resolver_cache=resolver_cache)
+    metadata = {entry.path.name: entry.metadata for entry in entries}
+    names.update(_release_checks(names, lambda name: metadata.get(name, {})))
+    return names
+
+
 def snapshot_from_index(
     entries: list[IndexedEntry], *, resolver_cache: dict[str, str | None] | None = None
 ) -> tuple[_wi_entries.EntryRecord, ...]:
     active = [entry for entry in entries if entry.state in WI_PROCESSABLE_STATES]
-    dependency_names = active_dependency_names((entry.metadata for entry in active), resolver_cache=resolver_cache)
-    metadata = {entry.path.name: entry.metadata for entry in entries}
-    dependency_names.update(_release_checks(dependency_names, lambda name: metadata.get(name, {})))
-    others = (entry for entry in entries if entry.state not in WI_PROCESSABLE_STATES and entry.path.name in dependency_names)
+    needed = dependency_names(entries, resolver_cache=resolver_cache)
+    others = (entry for entry in entries if entry.state not in WI_PROCESSABLE_STATES and entry.path.name in needed)
     return tuple(_indexed_record(entry) for entry in (*active, *others))
 
 

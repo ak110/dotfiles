@@ -30,6 +30,7 @@ from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
+    WI_CLOSED_STATES,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_PROCESSABLE_STATES,
@@ -414,18 +415,21 @@ def _filter_dates(
     return [entry for entry in selected if _wi_filters.closed_matches(entry[2], entry[3], entry[4], since, until)]
 
 
-def refresh(private_notes: pathlib.Path, *, skip_pull: bool, force_pull: bool) -> entry_index.EntryIndex | None:
+def refresh(
+    private_notes: pathlib.Path, *, skip_pull: bool, force_pull: bool, closed_text: bool = False
+) -> entry_index.CliScan | None:
     background_sync.prepare_read(private_notes, skip=skip_pull, force=force_pull)
     if skip_pull:
         return None
-    index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path(), use_saved_text=True)
-    if (
-        reconciled := _lease.reconcile(
-            private_notes, index=index, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()
-        )
-    ) and (guidance := _lease.unleased_guidance(reconciled.unleased)):
+    index = entry_index.EntryIndex(
+        private_notes, cache_path=entry_index.default_cache_path(), use_saved_text=True, closed_text=closed_text
+    )
+    reconciled = _lease.reconcile(
+        private_notes, index=index, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()
+    )
+    if reconciled and (guidance := _lease.unleased_guidance(reconciled.unleased)):
         _outcome.report_warning(guidance[0], next_action=guidance[1])
-    return index
+    return reconciled.scan if reconciled and reconciled.scan is not None else index.scan_with_paths()
 
 
 def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
@@ -465,12 +469,21 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
     force_pull = getattr(args, "pull", False)
     skip_pull = args.skip_pull or (ranged and not force_pull)
-    index = refresh(private_notes, skip_pull=skip_pull, force_pull=force_pull)
+    output = getattr(args, "snapshot_output", None)
+    candidate_list = not ranged and baseline is None and "processable" in args.status
+    closed_text = (
+        ranged
+        or not set(_wi_filters.resolve_states(args.status)).isdisjoint(WI_CLOSED_STATES)
+        or _wi_snapshot.records_list_start(candidate_list=candidate_list, output=output)
+    )
+    scan = refresh(private_notes, skip_pull=skip_pull, force_pull=force_pull, closed_text=closed_text)
     if filenames:
         _print_named_staleness(args, private_notes, filenames)
         return
-    if ranged and index is None and (cache := entry_index.default_cache_path()).is_file():
-        index = entry_index.EntryIndex(private_notes, cache_path=cache, use_saved_text=True, save=False)
+    if scan is None and not ranged:
+        scan = entry_index.EntryIndex.scan_cli(private_notes, closed_text=closed_text)
+    elif scan is None and (cache := entry_index.default_cache_path()).is_file():
+        scan = entry_index.EntryIndex(private_notes, cache_path=cache, use_saved_text=True, save=False).scan_with_paths()
     texts = EntryTexts()
     undecodable: list[pathlib.Path] = []
     targets = getattr(args, "target_repo", None)
@@ -484,7 +497,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             WI_STATES,
             None,
             texts=texts,
-            indexed=index.scan_with_paths() if index is not None else not ranged,
+            indexed=scan if scan is not None else False,
             on_undecodable=undecodable.append,
             archive_states=_wi_filters.resolve_states(args.status),
             archive_filter=lambda _, item: (
@@ -518,9 +531,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             ),
         )
 
-    output = getattr(args, "snapshot_output", None)
     snapshots = configured_repo_snapshot(private_notes, repositories, entries=all_entries) if configured else ()
-    candidate_list = not ranged and baseline is None and "processable" in args.status
     recorded = (not ranged or output is not None) and _wi_snapshot.record_list_start(
         private_notes,
         all_entries,
