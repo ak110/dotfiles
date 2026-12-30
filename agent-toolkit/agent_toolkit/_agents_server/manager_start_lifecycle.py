@@ -168,7 +168,7 @@ async def check_model_override(
         and await run_file_operation(_selects_configured_candidates, model_type, default_type, launch_kind)
     ):
         return []
-    next_action = "該当する工程名で起動し直す。タスクではmodel_typeを省略できる。"
+    next_action = "該当する工程名で起動し直す。役割を指定した起動では`--step`を省略できる。"
     if reason == "user_instruction":
         if len(model_type.splitlines()) != 1 or "\r" in model_type or "\n" in model_type:
             raise ActionableError(
@@ -392,7 +392,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 Check.MISTAKE.explain(
                     "コマンド実行の前任の引き継ぎには追加の指示を渡せません。後任の起動の本文は前任のコマンドです。"
                 ),
-                next_action="本文を省いて引き継ぐか、別のコマンドは`role=shell`の新規起動で実行する",
+                next_action="本文を省いて引き継ぐか、別のコマンドは`--role=shell`の新規起動で実行する",
             )
         if cwd is None:
             require_working_directory(predecessor.cwd, session_id)

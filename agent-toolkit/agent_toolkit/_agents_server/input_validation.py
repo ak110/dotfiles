@@ -38,7 +38,7 @@ def validate_shell_request(command: str, summary_policy: str) -> None:
     if not isinstance(summary_policy, str) or not summary_policy.strip():
         raise ActionableError(
             Check.MISTAKE.explain("summary_policy must be a non-empty string"),
-            next_action="報告へ含める値と粒度を書いた空でない要約方針を`summary_policy`へ指定する",
+            next_action="報告へ含める値と粒度を書いた空でない要約方針を`--param summary_policy=<方針>`で渡す",
         )
 
 

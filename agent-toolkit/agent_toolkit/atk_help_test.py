@@ -666,7 +666,7 @@ def test_agent_operation_help_names_arguments_as_the_cli_accepts_them(operation,
         atk.main(["agents", operation.replace("_", "-"), "--help"])
     text = "".join(capsys.readouterr().out.split())
     assert "model_override=" not in text
-    assert "handoff-<前任のsession_id>" not in text
+    assert "handoff-<" not in text
     written = {item.name for item in tool_arguments.OPERATIONS[operation] if item.flags}
     assert not [name for name in written if f"`{name}`" in text]
 

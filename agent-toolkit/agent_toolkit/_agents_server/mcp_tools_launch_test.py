@@ -257,8 +257,8 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
         await agent_calls.call("start", {"cwd": str(tmp_path), "mode": mode, **inputs, "model_type": model_type})
 
     body = str(raised.value)
-    assert ("役割のない委譲" if mode == "delegate" else f"`role={mode}`") in body
-    assert f"`step={model_type.strip()}`" in body
+    assert ("役割のない委譲" if mode == "delegate" else f"`--role={mode}`") in body
+    assert f"`--step={model_type.strip()}`" in body
     assert "委譲先は起動していない" in body
     for name in (
         "`review`",

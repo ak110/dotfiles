@@ -265,7 +265,7 @@ def validate_model_type_for_mode(mode: StartMode, model_type: Any, *, label: str
         return
     raise StartInputError(
         Check.MISTAKE.explain(
-            f"{_ROLE_NAMES.get(mode, f'`role={mode}`')}では`step={model_type.strip()}`を指定できない。委譲先は起動していない。"
+            f"{_ROLE_NAMES.get(mode, f'`--role={mode}`')}では`--step={model_type.strip()}`を指定できない。委譲先は起動していない。"
         ),
         next_action=(
             "実装・修正は、`--role`を省いて`--step=execute`で起動する。"
@@ -286,7 +286,8 @@ def validate_start_inputs(mode: StartMode, **inputs: Any) -> None:
     if missing:
         details.append("依頼の本文がありません")
     if unexpected:
-        details.append(f"`{'`・`'.join(unexpected)}`は`role=shell`でだけ使えます")
+        options = "・".join(f"`--{name.replace('_', '-')}`" for name in unexpected)
+        details.append(f"{options}は`--role=shell`でだけ使えます")
     raise StartInputError(
         Check.MISTAKE.explain(f"{'。'.join(details)}。委譲先は起動していない。"),
         next_action=f"入力を直して`atk agents start`を再発行する。呼び出しの例: {START_EXAMPLE}",
@@ -433,7 +434,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
     reason = "現在の役割の工程を確認できない" if current is None else None
     if current is not None:
         if current != session.model_type and not role_model_was_explicit(session):
-            reason = f"役割のmodel_typeが{session.model_type}から{current}へ変更された"
+            reason = f"役割の工程が{session.model_type}から{current}へ変更された"
         else:
             try:
                 if not model_override.user_instruction_was_recorded(session, phase=current) and not await run_file_operation(
@@ -641,7 +642,7 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
     if reason is not None:
         raise LaunchInputError(
             Check.MISTAKE.explain(
-                f"whole_contract_pathの全体作業契約を使えません: {value}: {reason}。委譲先は起動していない。"
+                f"`--whole-contract-path`の全体作業契約を使えません: {value}: {reason}。委譲先は起動していない。"
             ),
             next_action=(
                 "既存の全体作業契約の絶対パスを`--whole-contract-path`へ指定するか、"

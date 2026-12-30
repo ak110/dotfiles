@@ -310,7 +310,7 @@ TRANSFER = (
 REQUEST_ID = Argument(
     "request_id",
     str,
-    "呼出元が起動の前に作って持つUUID v4（標準形式）。`a2-`以外の前任の引き継ぎは`handoff-<前任ID>`",
+    "呼出元が起動の前に作って持つUUID v4（標準形式）。引き継ぎでも同じ",
     default=REQUIRED,
     metavar="REQUEST_ID",
 )
