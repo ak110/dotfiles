@@ -3,7 +3,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import session_state, skill_modes
+from agent_toolkit._common import session_state, skill_modes, wi_origin
 from agent_toolkit._hooks import posttooluse, rules_context, user_prompt_submit
 
 
@@ -96,6 +96,41 @@ def test_user_typed_entry_starts_submission(prompt, codex, capsys):
     assert state["add_awi_skill_invoked"] is True
     assert "session_title_kind" not in state
     assert not output or "sessionTitle" not in json.loads(output).get("hookSpecificOutput", {})
+
+
+def test_first_work_of_a_new_request_replaces_the_wi_source() -> None:
+    session = "switch-work"
+    environment = {"CLAUDE_CODE_SESSION_ID": session}
+
+    def prompt(text: str) -> None:
+        user_prompt_submit.main(json.dumps({"session_id": session, "prompt": text}))
+
+    def skill(name: str) -> None:
+        posttooluse.main(
+            json.dumps(
+                {
+                    "hook_event_name": "PostToolUse",
+                    "session_id": session,
+                    "tool_name": "Skill",
+                    "tool_input": {"skill": f"agent-toolkit:{name}"},
+                }
+            )
+        )
+
+    prompt("/atk-mode add-awi-by-user")
+    skill("process-wi")
+    assert wi_origin.current(environment) == "add-awi-by-user"
+    prompt("続けて")
+    skill("draft-wi")
+    assert wi_origin.current(environment) == "add-awi-by-user"
+    prompt("次は実装を頼む")
+    skill("implement")
+    assert wi_origin.current(environment) == "implement"
+    prompt("<task-notification>完了</task-notification>")
+    skill("review-session")
+    assert wi_origin.current(environment) == "implement"
+    prompt("/atk-mode process-wi")
+    assert wi_origin.current(environment) == "process-wi"
 
 
 def test_user_typed_entry_starts_autonomous_work(capsys):
