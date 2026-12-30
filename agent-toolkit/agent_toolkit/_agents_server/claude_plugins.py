@@ -358,6 +358,7 @@ class ClaudePluginReloader:
         self._generation = 0
         self._applied_generation = 0
         self._closed = False
+        self.skill_invoked = False
 
         self._watch_keys: set[_WatchKey] | None = None
         self._roots: set[Path] = set()
@@ -476,7 +477,8 @@ class ClaudePluginReloader:
         source = self._select_source(installed)
         if self._follow_installation:
             if self._area is None:
-                self._area = managed_temp.create_output_temp("claude-plugin-input")
+                self._area = managed_temp.create_managed_temp("claude-plugin-input")
+                (self._area / managed_temp.OWNER_FILE).write_text(managed_temp.owner_token(), encoding="ascii")
             self._mirror = self._area / "agent-toolkit"
             assert source is not None
             self.prepare_stage = "fingerprint"
@@ -910,6 +912,21 @@ class ClaudePluginReloader:
             error,
         )
 
+    def _discard_input(self, area: Path) -> None:
+        # ClaudeのSkillが会話に残した基点は再開後も使う。参照資料と役割判定用のマニフェストは掃引に任せる。
+        # pyfltr: allow-comment(判断の理由)
+        if not self.skill_invoked or self._mirror is None:
+            shutil.rmtree(area)
+            return
+        for directory in (area, self._mirror):
+            for item in directory.iterdir():
+                if item == self._mirror or item.name in {managed_temp.OWNER_FILE, "skills", ".claude-plugin"}:
+                    continue
+                if item.is_dir() and not item.is_symlink():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
+
     async def close(self, *, retain_input: bool = False) -> None:
         self._closed = True
         try:
@@ -918,7 +935,7 @@ class ClaudePluginReloader:
         finally:
             if self._area is not None and not retain_input:
                 try:
-                    await run_file_operation(shutil.rmtree, self._area)
+                    await run_file_operation(self._discard_input, self._area)
                 except OSError:
                     _LOG.warning("会話のプラグインの写しを消せません。期限後の回収に任せます: %s", self._area, exc_info=True)
                 self._area = None

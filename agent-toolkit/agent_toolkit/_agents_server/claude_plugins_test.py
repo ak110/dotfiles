@@ -702,3 +702,20 @@ async def test_selected_installation_path_remains_required(tmp_path: Path, inven
     with pytest.raises(ValidationError):
         async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()):
             pytest.fail("不正な利用対象が受理された")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_resumed_skill_can_read_its_previous_base(tmp_path: Path, inventory: SimpleNamespace) -> None:
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    inventory.items = [_installed(root)]
+    options = _options(tmp_path, root)
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        base = Path(options["plugins"][0]["path"]) / "skills"
+        reloader.skill_invoked = True
+        generation = reloader.resource_root
+    (root / "skills/content.md").write_text("次の版", encoding="utf-8")
+    async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()):
+        assert (base / "content.md").read_text(encoding="utf-8") == "初期内容"
+        assert (base.parent / ".claude-plugin/plugin.json").is_file()
+        assert generation is not None and not generation.exists()
