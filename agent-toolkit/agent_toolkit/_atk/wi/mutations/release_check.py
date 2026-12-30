@@ -31,6 +31,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_PRIORITY_KEY,
     WI_STATE_INBOX,
     WI_TYPE_AWI,
+    priority_of,
 )
 from agent_toolkit._atk.wi.mutations.targets import resolve_active_targets
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -38,7 +39,7 @@ from agent_toolkit._common import markdown_headings
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING, current_heading
 from agent_toolkit._common.rejection import Check
 
-_INHERITED_KEYS = ("target_branch", "source", "kind", WI_PRIORITY_KEY)
+_INHERITED_KEYS = ("target_branch", "source", "kind")
 
 
 def _rejected(reason: str, next_action: str) -> WebInputError:
@@ -143,6 +144,8 @@ def split(
         created: dict[str, object] = {
             "target_repo": data.get("target_repo"),
             **{key: data[key] for key in _INHERITED_KEYS if key in data},
+            # 確認を急ぐかは元のAWIと別に決まる。 pyfltr: allow-comment(判断の理由)
+            **({WI_PRIORITY_KEY: "low"} if priority_of(data) == "low" else {}),
             "type": WI_TYPE_AWI,
             "state": WI_STATE_INBOX,
             DETAILED_KEY: True,

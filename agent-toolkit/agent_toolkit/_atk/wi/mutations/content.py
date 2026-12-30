@@ -19,7 +19,7 @@ from agent_toolkit._atk.wi import attachment_references as _attachment_reference
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import constants as _constants
-from agent_toolkit._atk.wi import defect_origin, prevention
+from agent_toolkit._atk.wi import defect_origin, high_reason, prevention
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -397,6 +397,8 @@ def _cmd_edit(
             if not is_uwi:
                 prevention.warn(path.name, metadata, body)
                 defect_origin.warn(path.name, metadata, body)
+                previous, _ = _frontmatter.parse_frontmatter(original) or ({}, "")
+                high_reason.warn(path.name, metadata, body, previous=previous)
             _add_validation.warn_unfilled_placeholders(
                 body,
                 metadata,
