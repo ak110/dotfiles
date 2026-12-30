@@ -22,7 +22,7 @@ async def test_external_links_open_in_new_window_across_screens(tmp_path: pathli
     path.write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n\n"
         "# 外部リンクの確認\n\n"
-        "[外部サイト](https://example.org/ext) と [設定画面](/settings)\n",
+        "[外部サイト](https://example.org/ext)\n",
         encoding="utf-8",
     )
 
@@ -36,10 +36,6 @@ async def test_external_links_open_in_new_window_across_screens(tmp_path: pathli
         await expect(external).to_be_visible()
         await expect(external).to_have_attribute("target", "_blank")
         await expect(external).to_have_attribute("rel", "noopener noreferrer")
-
-        internal = page.get_by_role("link", name="設定画面")
-        await expect(internal).to_be_visible()
-        assert await internal.get_attribute("target") is None
 
         before_url = page.url
         async with page.expect_popup() as popup_info:

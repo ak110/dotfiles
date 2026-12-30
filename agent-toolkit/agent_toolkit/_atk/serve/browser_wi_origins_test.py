@@ -1,5 +1,6 @@
 import asyncio
 import pathlib
+import re
 
 import playwright.async_api
 import pytest
@@ -341,7 +342,7 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
             text = path.stem
             if name == "notes.MD":
                 text = (
-                    f"# {path.name}\n\n- 項目\n- [相対](other.md)と[節](#top)\n\n| 列 |\n| --- |\n| 値 |\n\n<button>{name}</button>\n"
+                    f"# {path.name}\n\n- 項目\n- [相対](other.md)と[節](#top)[^1]\n\n[^1]: 脚注の文\n\n| 列 |\n| --- |\n| 値 |\n\n<button>{name}</button>\n"
                     + ("a" * 300 + "\n") * 16
                 )
             (folder / name).write_bytes(text.encode())
@@ -361,8 +362,10 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
             await expect(body).to_have_js_property("textContent", text)
         else:
             await expect(body.get_by_role("heading", level=1)).to_have_text(path.name)
-            await expect(body.get_by_role("listitem")).to_have_text(["項目", "相対と節"])
-            await expect(body.get_by_role("listitem").get_by_role("link")).to_have_count(0)
+            await expect(body.locator("ul > li")).to_have_text(["項目", "相対と節[1]"])
+            await expect(body.get_by_role("link", name=re.compile("相対|節"))).to_have_count(0)
+            await body.get_by_role("link", name="[1]").click()
+            await expect(body.get_by_text("脚注の文")).to_be_in_viewport()
             await expect(body.get_by_role("cell")).to_have_text("値")
             await expect(body).to_contain_text(f"<button>{name}</button>")
         assert await measure(body, "e => e.scrollWidth <= e.clientWidth")

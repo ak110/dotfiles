@@ -11,34 +11,29 @@ def _is_external_url(href: str) -> bool:
     return lowered.startswith(("http://", "https://"))
 
 
-def _has_destination(href: str) -> bool:
-    return href.startswith(("/", "?")) or bool(urllib.parse.urlsplit(href).scheme)
-
-
 def plugin(md: markdown_it.MarkdownIt) -> None:
     md.core.ruler.push("link_destinations", _mark_links)
 
 
 def _mark_links(state: markdown_it.rules_core.StateCore) -> None:
-    """相対パスと`#`のリンクは、元のファイルの場所や見出しのIDがない画面では開けず、押すと読んでいた本文が閉じるため、文字にする。
+    """ファイルのパスや`#`のリンクは、画面に行き先がなく、押すと読んでいた本文が閉じるため、行き先を添えた文字にする。
     pyfltr: allow-comment(判断の理由)
     """
     for token in state.tokens:
         if token.type != "inline" or not token.children:
             continue
-        kept = []
-        dropping = False
+        to_text = False
         for child in token.children:
-            if child.type == "link_close" and dropping:
-                dropping = False
+            if child.type == "link_close" and to_text:
+                child.tag = "span"
+                to_text = False
+            if child.type != "link_open":
                 continue
-            if child.type == "link_open":
-                href = str(child.attrGet("href") or "")
-                if not _has_destination(href):
-                    dropping = True
-                    continue
-                if _is_external_url(href):
-                    child.attrSet("target", "_blank")
-                    child.attrSet("rel", "noopener noreferrer")
-            kept.append(child)
-        token.children = kept
+            href = str(child.attrGet("href") or "")
+            if _is_external_url(href):
+                child.attrSet("target", "_blank")
+                child.attrSet("rel", "noopener noreferrer")
+            elif not href.lower().startswith("mailto:"):
+                child.tag = "span"
+                child.attrs = {"title": urllib.parse.unquote(href)}
+                to_text = True
