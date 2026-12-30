@@ -73,6 +73,15 @@ from agent_toolkit._testing.git_repository import init_repository, run_git
             "condition@1",
             "constant-only",
         ),
+        *[
+            (
+                "sample.test.ts",
+                f'test("ratio", () => {{ {prefix} expect(module.REGISTRY).toEqual(["a"]); const y = 6 / 3; }});',
+                "ratio@1",
+                "constant-only",
+            )
+            for prefix in ("const n = 1. / 2;", "const n = 1. / 2; // )\n", "if(ok) {} /[)]/.test(text);", "const n = {} / 2;")
+        ],
         (
             "sample.test.tsx",
             'it("registry", () => { expect(module.REGISTRY).toEqual(["a"]); });',
