@@ -1,11 +1,13 @@
+import asyncio
 import json
 import pathlib
 import subprocess
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 
-from agent_toolkit._agents_server import caller_credentials
+from agent_toolkit._agents_server import caller_credentials, runner_client
 from agent_toolkit._atk.loop import children, launches, supervisor_records
 from agent_toolkit._common import delegated_session, runtime_environment
 from agent_toolkit._hooks import user_prompt_submit
@@ -63,3 +65,40 @@ def test_supervised_work_reaches_add(
     (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
     expected = source if source == "surplus-improvement" else work
     assert f"source: {expected}" in saved.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("parent", [None, "process-loop"])
+@pytest.mark.parametrize("source", [None, "agent", "human", "user", "surplus-improvement"])
+def test_publication_overrides_the_launchers_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, parent: str | None, source: str | None
+) -> None:
+    notes = _setup_notes(tmp_path)
+    inherited = {delegated_session.WI_SOURCE_ENV: parent} if parent else {}
+    caller = runtime_environment.CallerContext(inherited, tmp_path)
+    payload, withheld = caller_credentials.split(caller)
+    monkeypatch.setattr(caller_credentials, "split", lambda _: (payload, withheld))
+    monkeypatch.setattr(runner_client, "_place", lambda *_: runner_client._Place("supervisor", "root.json", None, None))
+    monkeypatch.setattr(runner_client, "_require_credentials_of", lambda *_: None)
+    monkeypatch.setattr(runner_client, "_first_engine", Mock(side_effect=StopBeforeLaunchError))
+    with runtime_environment.bind(caller), pytest.raises(StopBeforeLaunchError):
+        asyncio.run(
+            runner_client.start(
+                Mock(),
+                "delegate",
+                "公開",
+                str(tmp_path),
+                label=None,
+                model_type="execute",
+                startup_document=tmp_path / "publication.subagent.md",
+            )
+        )
+    monkeypatch.setenv(delegated_session.WI_SOURCE_ENV, payload["environment"][delegated_session.WI_SOURCE_ENV])
+    _patch_cmd_add_operations(monkeypatch)
+    _run_public_add(_cmd_add_args(tmp_path, _AGENT_AWI_BODY, source=source), notes, _FIXED_DT, tmp_path)
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    expected = source if source == "surplus-improvement" else "publication"
+    assert f"source: {expected}" in saved.read_text(encoding="utf-8")
+
+
+class StopBeforeLaunchError(Exception):
+    pass
