@@ -228,6 +228,7 @@ def test_lock_distributions_follow_project_extras_without_dev_dependencies(tmp_p
 def test_external_package_that_breaks_under_deferral_is_rejected(
     _isolate_repo_root: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     source: str,
     probes: dict[str, str],
     expected: str | None,
@@ -244,9 +245,14 @@ def test_external_package_that_breaks_under_deferral_is_rejected(
     (root / "agent-toolkit/agent_toolkit/__init__.py").write_text("", encoding="utf-8")
     (root / "agent-toolkit/agent_toolkit/user.py").write_text(source, encoding="utf-8")
 
-    problems = check_entry_imports._check_deferred_use()
-
-    assert (len(problems) == 1 and expected in problems[0]) if expected else not problems
+    assert check_entry_imports.main() == int(expected is not None)
+    if expected:
+        assert expected in capsys.readouterr().err
+    else:
+        user = root / "agent-toolkit/agent_toolkit/user.py"
+        user.write_text("def load():\n    import new_dependency\n", encoding="utf-8")
+        assert check_entry_imports.main() == 1
+        assert "new_dependency" in capsys.readouterr().err
 
 
 def test_missing_script_of_an_entry_with_dependencies_fails_and_the_rest_is_checked(
