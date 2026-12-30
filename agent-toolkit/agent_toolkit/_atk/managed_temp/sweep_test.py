@@ -24,6 +24,7 @@ from agent_toolkit._atk.managed_temp.sweep_test_support import (
     _set_times,
 )
 from agent_toolkit._atk.managed_temp.sweep_test_support import _default_free_ratio as _default_free_ratio
+from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._common import file_lock, plugin_root_leases, state_paths
 
 pytestmark = pytest.mark.windows
@@ -192,10 +193,15 @@ def test_legacy_state_is_collected_individually() -> None:
     for directory in (unused, current):
         directory.mkdir()
         (directory / "record.json").write_text("{}", encoding="utf-8")
+    old_index, current_index = (state.parent / "serve" / name for name in ("wi-entry-index.json", entry_index.CACHE_NAME))
+    old_index.parent.mkdir(exist_ok=True)
+    for index in (old_index, current_index):
+        index.write_text("{}", encoding="utf-8")
 
     managed_temp.sweep_managed_temp(now=_NOW)
 
     assert not unused.exists() and (current / "record.json").exists()
+    assert not old_index.exists() and current_index.exists()
     assert live_registry.exists() and live_reference.exists()
     assert consuming_registry.exists() and consuming.exists()
     assert not orphan_registry.exists() and not orphan_lock.exists()

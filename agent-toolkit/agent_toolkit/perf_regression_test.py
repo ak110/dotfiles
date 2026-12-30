@@ -54,6 +54,14 @@ def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathl
         )
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="書いた量を/procから読む")
+@pytest.mark.timeout(120)
+def test_serve_saves_no_unchanged_text_when_a_wi_and_a_conversation_progress(tmp_path: pathlib.Path) -> None:
+    size = 200
+    counts = work_entries.in_process("serve_progress", "serve_progress").measure(_TREE, tmp_path, size)
+    assert 0 < counts["write_bytes"] < size * 16384, counts
+
+
 def _add_reviewed_lanes(*lanes: str) -> None:
     head = "a" * 40
     returned = f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: 0\n再レビュー: 不要"

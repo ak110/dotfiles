@@ -1,6 +1,6 @@
-import base64
 import dataclasses
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -12,36 +12,30 @@ import time
 import typing
 import zlib
 
-from agent_toolkit._atk.wi import archive, frontmatter
+from agent_toolkit._atk.wi import archive, entry_store, frontmatter
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi.layout import entry_state_from_metadata, iter_entry_paths
 from agent_toolkit._common import file_times, wi_archive, wi_layout
 from agent_toolkit._common import state_paths as _state_paths
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
 _RESCAN_SECONDS = 30.0
 
-_CACHE_VERSION = 4
-
-
-def _checksum(entries: dict[str, typing.Any]) -> str:
-    return hashlib.sha256(json.dumps(entries, separators=(",", ":")).encode()).hexdigest()
-
+CACHE_NAME = "wi-entry-index-v5.sqlite3"
 
 _SAVE_INTERVAL_SEC = 60.0
 
 
 def default_cache_path() -> pathlib.Path:
-    return _state_paths.state_dir() / "serve" / "wi-entry-index.json"
+    return _state_paths.state_dir() / "serve" / CACHE_NAME
 
 
 class _ParsedFile:
     __slots__ = (
         "_body_offset",
-        "_compressed",
         "_lock",
         "_path",
+        "_saved_text",
         "_stamp",
         "_text",
         "_text_folded",
@@ -61,7 +55,7 @@ class _ParsedFile:
         kind: str | None,
         frontmatter_broken: bool,
         text: str | None = None,
-        compressed: str | None = None,
+        saved_text: typing.Callable[[], str | None] | None = None,
     ) -> None:
         self._path = path
         self._stamp = stamp
@@ -69,7 +63,7 @@ class _ParsedFile:
         self._body_offset = body_offset
         self.kind = kind
         self.frontmatter_broken = frontmatter_broken
-        self._compressed = compressed
+        self._saved_text = saved_text
         self._text = text
         self._text_folded: str | None = None
         self._lock = threading.Lock()
@@ -98,8 +92,8 @@ class _ParsedFile:
         return self._body_offset
 
     def _read(self) -> str:
-        if self._compressed is not None:
-            return zlib.decompress(base64.b64decode(self._compressed)).decode()
+        if self._saved_text is not None and (saved := self._saved_text()) is not None:
+            return saved
         try:
             text = pathlib.Path(self._path).read_text(encoding="utf-8")
             current = os.stat(self._path)
@@ -232,9 +226,10 @@ class EntryIndex:
         self._save = save
         self._use_saved_text = use_saved_text
         self._private_notes = private_notes
-        self._cache_path = cache_path
-        self._saved: dict[str, list[typing.Any]] = self._load_saved(cache_path) if cache_path is not None else {}
-        self._saved_dirty = False
+        self._store = entry_store.EntryStore(cache_path) if cache_path is not None else None
+        self._saved = self._store.load() if self._store is not None else {}
+        self._unsaved: dict[str, tuple[entry_store.SavedEntry, bytes | None]] = {}
+        self._removed: set[str] = set()
         self._saved_at: float | None = None
 
         self._cache: dict[str, _CacheEntry] = {}
@@ -261,16 +256,16 @@ class EntryIndex:
         except OSError:
             return None
         saved = self._saved.get(real_path)
-        if saved is None or saved[8] is None or saved[9] is None:
+        if saved is None or not saved.has_text or saved.change_ns is None:
             return None
         if (info.st_mtime_ns, info.st_size, info.st_ctime_ns, _change_ns(path, info)) != (
-            saved[0],
-            saved[1],
-            saved[7],
-            saved[9],
+            saved.mtime_ns,
+            saved.size,
+            saved.ctime_ns,
+            saved.change_ns,
         ):
             return None
-        return saved[2]
+        return saved.metadata
 
     def enable_change_tracking(self) -> None:
         self._tracking = True
@@ -432,62 +427,23 @@ class EntryIndex:
                 result.append(entry)
         self._cache = next_cache
         self._pending = pending
-        if self._cache_path is not None:
-            kept = {key: value for key, value in self._saved.items() if key in next_cache}
-            self._saved_dirty |= len(kept) != len(self._saved)
-            self._saved = kept
+        if self._store is not None:
+            for key in self._saved.keys() - next_cache.keys():
+                del self._saved[key]
+                self._unsaved.pop(key, None)
+                self._removed.add(key)
             self._save_if_due()
         return result, warnings
 
-    @staticmethod
-    def _load_saved(path: pathlib.Path) -> dict[str, list[typing.Any]]:
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except OSError, ValueError:
-            return {}
-        if not isinstance(payload, dict) or payload.get("version") != _CACHE_VERSION:
-            return {}
-        entries = payload.get("entries")
-        if not isinstance(entries, dict) or payload.get("checksum") != _checksum(entries):
-            return {}
-        return {
-            key: value
-            for key, value in entries.items()
-            if isinstance(value, list)
-            and len(value) == 10
-            and (value[9] is None or isinstance(value[9], int))
-            and (value[8] is None or isinstance(value[8], str))
-            and isinstance(value[0], int)
-            and isinstance(value[1], int)
-            and isinstance(value[2], dict)
-            and isinstance(value[3], int)
-            and (value[4] is None or isinstance(value[4], str))
-            and isinstance(value[5], bool)
-            and isinstance(value[6], str)
-            and isinstance(value[7], int)
-        }
-
     def _save_if_due(self) -> None:
-        if self._cache_path is None or not self._save or not self._saved_dirty:
+        if self._store is None or not self._save or not (self._unsaved or self._removed):
             return
         if self._saved_at is not None and time.monotonic() - self._saved_at < _SAVE_INTERVAL_SEC:
             return
-        self._saved_dirty = False
         self._saved_at = time.monotonic()
-        try:
-            self._cache_path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(
-                self._cache_path,
-                json.dumps(
-                    {"version": _CACHE_VERSION, "entries": self._saved, "checksum": _checksum(self._saved)},
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ),
-            )
-        except OSError:
-            self._saved_dirty = True
+        if self._store.save(self._unsaved, self._removed):
+            self._unsaved = {}
+            self._removed = set()
 
     def _index_path(
         self,
@@ -510,13 +466,17 @@ class EntryIndex:
         stamp = file_stat.st_mtime_ns, file_stat.st_size, file_stat.st_ctime_ns
         reusable = cached is not None and cached.trusted and (cached.mtime_ns, cached.size, cached.ctime_ns) == stamp
         saved = self._saved.get(real_path)
-        if saved is not None and ((saved[5] and self._cli_paths is None) or (saved[0], saved[1], saved[7]) != stamp):
+        if saved is not None and (
+            (saved.frontmatter_broken and self._cli_paths is None) or (saved.mtime_ns, saved.size, saved.ctime_ns) != stamp
+        ):
             saved = None
         text = None
         digest = None
         needs_change = self._use_saved_text or (not reusable and saved is None)
-        change_ns = _change_ns(path, file_stat) if self._cache_path is not None and needs_change else None
-        verify = self._use_saved_text and (saved is None or change_ns is None or saved[9] != change_ns or saved[8] is None)
+        change_ns = _change_ns(path, file_stat) if self._store is not None and needs_change else None
+        verify = self._use_saved_text and (
+            saved is None or change_ns is None or saved.change_ns != change_ns or not saved.has_text
+        )
         if verify:
             reusable = False
             if self._cli_paths is not None:
@@ -540,23 +500,25 @@ class EntryIndex:
                 warnings.append(_warning(path, state, "ファイルを読み取れません", _unreadable_next_action(path)))
                 return None
             digest = hashlib.sha256(text.encode()).hexdigest()
-        if not reusable and saved is not None and (digest is None or saved[6] == digest):
+        if not reusable and saved is not None and (digest is None or saved.digest == digest):
             cached = _CacheEntry(
                 mtime_ns=file_stat.st_mtime_ns,
                 size=file_stat.st_size,
                 parsed=_ParsedFile(
                     os.fspath(path),
                     (file_stat.st_mtime_ns, file_stat.st_size),
-                    metadata=saved[2],
-                    body_offset=saved[3],
-                    kind=saved[4],
-                    frontmatter_broken=saved[5],
+                    metadata=saved.metadata,
+                    body_offset=saved.body_offset,
+                    kind=saved.kind,
+                    frontmatter_broken=saved.frontmatter_broken,
                     text=text,
-                    compressed=saved[8] if self._use_saved_text else None,
+                    saved_text=functools.partial(self._store.text, real_path, saved.digest)
+                    if self._store is not None and self._use_saved_text
+                    else None,
                 ),
                 trusted=True,
                 updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
-                digest=saved[6],
+                digest=saved.digest,
                 ctime_ns=file_stat.st_ctime_ns,
             )
         elif not reusable:
@@ -601,23 +563,23 @@ class EntryIndex:
                 return None
             parsed = cached.parsed
             metadata = parsed.metadata
-            if cached.trusted and self._save and self._cache_path is not None and _json_round_trips(metadata):
-                compressed = None
-                if change_ns is not None and file_times.settled(change_ns, read_started_ns=scan_started_ns):
-                    compressed = base64.b64encode(zlib.compress(text.encode(), 1)).decode("ascii")
-                self._saved[real_path] = [
-                    file_stat.st_mtime_ns,
-                    file_stat.st_size,
-                    metadata,
-                    parsed.body_offset,
-                    parsed.kind,
-                    parsed.frontmatter_broken,
-                    digest,
-                    file_stat.st_ctime_ns,
-                    compressed,
-                    change_ns,
-                ]
-                self._saved_dirty = True
+            if cached.trusted and self._save and self._store is not None and _json_round_trips(metadata):
+                has_text = change_ns is not None and file_times.settled(change_ns, read_started_ns=scan_started_ns)
+                entry = entry_store.SavedEntry(
+                    mtime_ns=file_stat.st_mtime_ns,
+                    size=file_stat.st_size,
+                    metadata=metadata,
+                    body_offset=parsed.body_offset,
+                    kind=parsed.kind,
+                    frontmatter_broken=parsed.frontmatter_broken,
+                    digest=digest,
+                    ctime_ns=file_stat.st_ctime_ns,
+                    change_ns=change_ns,
+                    has_text=has_text,
+                )
+                self._saved[real_path] = entry
+                self._unsaved[real_path] = entry, zlib.compress(text.encode(), 1) if has_text else None
+                self._removed.discard(real_path)
         assert cached is not None
         if not cached.trusted:
             pending.add(path)

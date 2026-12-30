@@ -16,3 +16,8 @@ from agent_toolkit._common import storage_locations
 def configure(connection: sqlite3.Connection) -> None:
     mode = "OFF" if os.environ.get(storage_locations.TEST_ISOLATION_ENV) else "FULL"
     connection.execute(f"PRAGMA synchronous={mode}")
+
+
+def configure_rebuildable(connection: sqlite3.Connection) -> None:
+    """失っても元の記録から作り直せ、壊れたことを読む側が見分けるDBでは、同期を待たない。 pyfltr: allow-comment(判断の理由)"""
+    connection.execute("PRAGMA synchronous=OFF")

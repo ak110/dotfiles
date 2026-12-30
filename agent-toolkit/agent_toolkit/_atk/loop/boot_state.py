@@ -11,6 +11,7 @@ from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_stage
 from agent_toolkit._atk.loop import agent_names, children, intake_status, lane_timeline, snapshot
+from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._common import agents_db, display_time
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
@@ -64,7 +65,7 @@ def _part(title: str, source: str, read: Any) -> str:
 
 
 def _throughput(directory: pathlib.Path, private_notes: pathlib.Path, now: float) -> Iterable[str]:
-    lines = snapshot.summary(directory, private_notes, now=now, cache_path=directory / "wi-entry-index.json")
+    lines = snapshot.summary(directory, private_notes, now=now, cache_path=directory / entry_index.CACHE_NAME)
     return [f"- {line}" for line in lines]
 
 

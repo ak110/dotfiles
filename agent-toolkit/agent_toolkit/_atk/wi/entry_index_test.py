@@ -497,7 +497,7 @@ def test_saved_index_skips_parsing_after_restart_and_reads_body_on_demand(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = tmp_path / "notes"
-    cache = tmp_path / "state" / "wi-entry-index.json"
+    cache = tmp_path / "state" / entry_index.CACHE_NAME
     stable = _write_entry(notes, "inbox", "stable.md", "変わらない本文")
     changed = _write_entry(notes, "inbox", "changed.md", "前の本文")
     for path in (stable, changed):
@@ -522,7 +522,7 @@ def test_saved_index_skips_parsing_after_restart_and_reads_body_on_demand(
 
 def test_body_read_after_rewrite_follows_new_frontmatter(tmp_path: pathlib.Path) -> None:
     notes = tmp_path / "notes"
-    cache = tmp_path / "state" / "wi-entry-index.json"
+    cache = tmp_path / "state" / entry_index.CACHE_NAME
     path = _write_entry(notes, "inbox", "entry.md", "本文")
     _age(path)
     entry_index.EntryIndex(notes, cache_path=cache).scan(("inbox",))
@@ -536,7 +536,7 @@ def test_preloaded_texts_let_first_search_after_restart_skip_reading_bodies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notes = tmp_path / "notes"
-    cache = tmp_path / "state" / "wi-entry-index.json"
+    cache = tmp_path / "state" / entry_index.CACHE_NAME
     for index in range(3):
         _age(_write_entry(notes, "inbox", f"entry-{index}.md", f"本文{index} 検索語{index}"))
     wi_operations.Operations(notes, index_cache_path=cache).warm_index()

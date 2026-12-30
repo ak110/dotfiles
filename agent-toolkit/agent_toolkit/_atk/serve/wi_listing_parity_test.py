@@ -11,7 +11,7 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi import entry_index, frontmatter, sections
+from agent_toolkit._atk.wi import entry_index, entry_store, frontmatter, sections
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common import file_times
 
@@ -156,7 +156,7 @@ def test_wi_commands_keep_uncached_output(
         expected = invoke()
 
     assert invoke() == expected
-    assert json.loads(cache.read_text(encoding="utf-8"))["entries"]
+    assert entry_store.EntryStore(cache).load()
     if cache_state == "external-edit" and command == "grep":
         assert "20260101-000000-001.md" not in expected
 
