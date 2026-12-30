@@ -446,6 +446,10 @@ class ManagerResume(responses.ManagerResponses):
             if not owns_hold():
                 _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
                 return False
+            if is_final_response_with_unobserved_children(session):
+                _LOG.warning("child_result_not_delivered session_id=%s error=%s", session.session_id, exc)
+                self._publish_pending_result(session)
+                return False
             session.clear_hold()
             session.live_child_session_ids.clear()
             session.status = "failed"

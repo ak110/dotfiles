@@ -273,6 +273,26 @@ async def test_a_final_result_is_returned_after_the_ended_child_is_received(
         assert [child["session_id"] for child in agents_db.unsettled_children("a2-parent")] == list(children[1:])
 
 
+@pytest.mark.parametrize("engine", ["codex", "claude"])
+@pytest.mark.asyncio
+async def test_a_final_result_stays_completed_when_the_ended_child_cannot_be_delivered(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    final = {"status": "completed", "agent_message": "状態: completed\n結果: 終えた", "error": None}
+    async with _waiting_parent(tmp_path, monkeypatch, ("a2-ended",)) as (connection, session, manager, sent):
+        end_child("a2-ended", "子の結果")
+        session.engine = engine
+        if engine == "claude":
+            install_backend(manager, "claude", claude.ClaudeServerManager(manager.sessions, manager._condition))
+        sent.side_effect = RuntimeError("会話を再開できない")
+        resume_waits.begin_auto_resume_wait(session, final)
+        for _ in range(3):
+            await manager._advance_child_session_wait(session)
+        assert session.status == "completed" and session.result_available
+        assert session.agent_message == final["agent_message"]
+        assert len(agents_db.pending_reports(connection, ["a2-ended"])) == 1
+
+
 @pytest.mark.asyncio
 async def test_a_handoff_leaves_the_ended_child_to_the_successor(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

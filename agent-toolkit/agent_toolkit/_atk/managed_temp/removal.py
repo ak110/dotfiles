@@ -66,7 +66,7 @@ def remove_expired_plugin_copies(now: float) -> list[pathlib.Path]:
     removed: list[pathlib.Path] = []
     for area in expired_plugin_copies(list_managed_temp(plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX), now):
         # 先の複製を消す間に使われうるため、消す直前に調べ直す。 pyfltr: allow-comment(判断の理由)
-        if not expired_plugin_copies([area], now) or plugin_root_in_use(area):
+        if plugin_root_in_use(area) or not expired_plugin_copies([area], now):
             continue
         try:
             remove_tree(area)
