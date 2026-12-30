@@ -43,12 +43,13 @@ def inputs_identity() -> str:
 
 
 @dataclasses.dataclass(frozen=True)
-class _Narrowed:
+class Narrowed:
     targets: list[str]
     marked: bool
+    head: str
 
 
-def narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> _Narrowed | None:
+def narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str, rewritten_head: bool = False) -> Narrowed | None:
     if not previous:
         return None
     try:
@@ -66,7 +67,7 @@ def narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> _
     ancestor = git_command.run(
         ["merge-base", "--is-ancestor", head, "HEAD"], root, capture_output=True, timeout=selection.QUERY_TIMEOUT_SECONDS
     )
-    if ancestor.returncode != 0:
+    if ancestor.returncode != 0 and not rewritten_head:
         return _full_run(label, f"前回のHEAD（{head}）が今のHEADの祖先でない")
     names = [
         os.fsdecode(name)
@@ -89,7 +90,11 @@ def narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> _
         f"{label}: 前回の失敗した実行（{previous}、pyfltrのrun_id {detail}）から再実行を絞る: "
         f"前回の失敗{len(failed)}件と前回から変わった試験{len(changed)}件の計{len(targets)}ファイルを実行する"
     )
-    return _Narrowed(targets, marked)
+    return Narrowed(targets, marked, head)
+
+
+def failed_only_in_tests(root: pathlib.Path, log: pathlib.Path) -> bool:
+    return _previous_failures(root, log.read_text(encoding="utf-8", errors="replace"))[0] is not None
 
 
 def previous_head() -> str:

@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import time
+import urllib.parse
 from typing import Any
 
 from check_rejection import Check
@@ -15,6 +16,7 @@ _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
 _REVIEW_STATIC_FILE = "review-static.json"
 _REVIEW_STATIC_UNFINISHED_DIR = "review-static-unfinished"
+_REVIEW_STATIC_FAILED_DIR = "review-static-failed"
 _RETENTION_SECONDS = 14 * 24 * 3600
 
 
@@ -128,6 +130,35 @@ def previous_review_static_head(repo_root: pathlib.Path, current_base: str) -> s
     return None
 
 
+def whole_review_static_reason(repo_root: pathlib.Path, previous: str) -> str | None:
+    """足したファイルと取り込んだ統合先は、変えていないファイルとの不整合を起こし、変更分だけの検査では見つからない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    refs = integration_refs(repo_root)
+    if _git(repo_root, "merge-base", previous, *refs).stdout != _git(repo_root, "merge-base", "HEAD", *refs).stdout:
+        return "統合先の新しいコミットを取り込んだ"
+    if _changed_files(repo_root, previous, "HEAD", "--diff-filter=D"):
+        return "ファイルを消した"
+    if _changed_files(repo_root, previous, "HEAD", "--diff-filter=A"):
+        return "ファイルを足した"
+    return None
+
+
+def review_static_failure_path(repo_root: pathlib.Path) -> pathlib.Path | None:
+    directory, branch = records_dir(repo_root), _branch(repo_root)
+    if directory is None or branch is None:
+        return None
+    return directory / _REVIEW_STATIC_FAILED_DIR / f"{urllib.parse.quote(branch, safe='')}.json"
+
+
+def record_review_static_failure(path: pathlib.Path, head: str, base: str, log: pathlib.Path) -> None:
+    from agent_toolkit._common.atomic_file import atomic_write  # noqa: PLC0415
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _discard_expired(path.parent)
+    atomic_write(path, json.dumps({"git_head": head, "stdout_path": str(log), "base": base}))
+
+
 def own_files_changed_since(repo_root: pathlib.Path, previous: str) -> set[str]:
     """取り込んだ統合先の変更は、統合先に入る前に確かめてあるため除く。 pyfltr: allow-comment(判断の理由)"""
     integrated = _git(repo_root, "merge-base", "HEAD", *integration_refs(repo_root)).stdout.strip()
@@ -146,12 +177,16 @@ def start_review_static(repo_root: pathlib.Path) -> None:
         return
     unfinished = directory / _REVIEW_STATIC_UNFINISHED_DIR
     unfinished.mkdir(parents=True, exist_ok=True)
+    _discard_expired(unfinished)
+    (unfinished / _git(repo_root, "rev-parse", "HEAD").stdout.strip()).touch()
+
+
+def _discard_expired(directory: pathlib.Path) -> None:
     cutoff = time.time() - _RETENTION_SECONDS
-    for path in unfinished.iterdir():
+    for path in directory.iterdir():
         with contextlib.suppress(OSError):
             if path.stat().st_mtime < cutoff:
                 path.unlink()
-    (unfinished / _git(repo_root, "rev-parse", "HEAD").stdout.strip()).touch()
 
 
 def finish_review_static(repo_root: pathlib.Path) -> None:
@@ -195,8 +230,8 @@ def needs_review_static(repo_root: pathlib.Path, head: str) -> bool:
     )
 
 
-def _changed_files(repo_root: pathlib.Path, left: str, right: str) -> set[str] | None:
-    proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", left, right, "--")
+def _changed_files(repo_root: pathlib.Path, left: str, right: str, *options: str) -> set[str] | None:
+    proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", *options, left, right, "--")
     if proc.returncode != 0:
         return None
     return {name for name in proc.stdout.split("\0") if name}
