@@ -77,7 +77,7 @@ class TestMainEntrypoint:
             assert wait_ci.main(_main_args(baseline) + ["--registration-grace", "0", "--timeout", "1"]) == wait_ci.EXIT_GH_ERROR
 
     def test_write_baseline_records_context_and_existing_run_ids(self, tmp_path: pathlib.Path):
-        baseline = tmp_path / "baseline.json"
+        baseline = tmp_path / "new" / "nested" / "baseline.json"
 
         def fake_run(cmd, **_kwargs):
             if cmd == ["git", "remote"]:
@@ -103,6 +103,8 @@ class TestMainEntrypoint:
         ]
         with mock.patch("subprocess.run", side_effect=fake_run):
             assert wait_ci.main(args) == wait_ci.EXIT_SUCCESS
+            args[1] = str(baseline / "blocked.json")
+            assert wait_ci.main(args) == wait_ci.EXIT_GH_ERROR
 
         payload = json.loads(baseline.read_text(encoding="utf-8"))
         assert payload == {

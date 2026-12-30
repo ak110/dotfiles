@@ -115,6 +115,28 @@ def _collect_user_events_since(
     return events
 
 
+def user_event_in_period(
+    event: dict[str, Any], since: datetime.datetime | None, boundary: datetime.datetime | None
+) -> dict[str, Any] | None:
+    if since is None and boundary is None:
+        return event
+    try:
+        timestamp = _parse_timestamp(event["timestamp"]) if isinstance(event.get("timestamp"), str) else None
+    except ValueError:
+        timestamp = None
+    if timestamp is None:
+        return {
+            "kind": "user-event-undated",
+            "record": event["record"],
+            "line": event["line"],
+            "session_id": event["session_id"],
+            "next_action": "`--detail <record>:<line>`で元記録を読み、期間を確定できない入力として扱う",
+        }
+    if since is not None and timestamp <= since or boundary is not None and timestamp > boundary:
+        return None
+    return event
+
+
 def _query_user_events(
     item: _CollectedRecord,
     since: datetime.datetime | None,
@@ -134,27 +156,10 @@ def _query_user_events(
     for event in users:
         if event["kind"] != "user" or (pattern is not None and pattern.search(event["text"]) is None):
             continue
-        try:
-            timestamp = _parse_timestamp(event["timestamp"]) if isinstance(event.get("timestamp"), str) else None
-        except ValueError:
-            timestamp = None
-        if (since is not None or boundary is not None) and timestamp is None:
-            events.append(
-                {
-                    "kind": "user-event-undated",
-                    "record": item.record_id,
-                    "line": event["line"],
-                    "session_id": session_id,
-                    "next_action": "`--detail <record>:<line>`で元記録を読み、期間を確定できない入力として扱う",
-                }
-            )
+        result = user_event_in_period({**event, "session_id": session_id}, since, boundary)
+        if result is None:
             continue
-        if timestamp is not None and (
-            since is not None and timestamp <= since or boundary is not None and timestamp > boundary
-        ):
-            continue
-        result = {**event, "session_id": session_id}
-        if preceding_assistant:
+        if preceding_assistant and result["kind"] == "user":
             result["preceding_assistant"] = next(
                 (assistant for assistant in reversed(assistants) if assistant["line"] < event["line"]), None
             )
