@@ -69,7 +69,7 @@ def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     # 親の会話環境を除いた後に設定し、端末上でもエージェントの実行と分かるようにする。
     # 親のホスト名は継がない。 pyfltr: allow-comment(判断の理由)
     env["AI_AGENT"] = "1"
-    env.setdefault(*child_environment.CHECK_THREADS)
+    child_environment.limit_threads(env)
     env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
     if _delegated_session.SLOT_PRIORITY_ENV in _delegated_session.launch_environment(prompt):
         env[_delegated_session.SLOT_PRIORITY_ENV] = "1"
