@@ -66,18 +66,17 @@ def _claude_identity(
         raise usage_failures.SignInError(
             "auth statusから認証済みアカウントを確認できない。claude auth statusで認証状態を確認してください"
         )
+    organization = profile.get("orgId") or profile.get("organization")
     identity = hashlib.sha256(
-        json.dumps([profile.get("email"), profile.get("organization"), environment.get("CLAUDE_CONFIG_DIR")]).encode()
+        json.dumps([profile["email"], organization, environment.get("CLAUDE_CONFIG_DIR")]).encode()
     ).hexdigest()
     contract = str(profile.get("subscriptionType") or f"unknown:{time.time()}")
-    return identity, contract, settings, environment, claude_account_key(profile)
+    return identity, contract, settings, environment, claude_account_key(profile["email"], organization)
 
 
-def claude_account_key(profile: Mapping[str, Any]) -> str:
+def claude_account_key(email: str, organization: str | None) -> str:
     # 設定ディレクトリを含めず、別のホストの同じアカウントと同じ鍵にする。 pyfltr: allow-comment(判断の理由)
-    return hashlib.sha256(
-        json.dumps(["claude-account", profile.get("email"), profile.get("organization")]).encode()
-    ).hexdigest()
+    return hashlib.sha256(json.dumps(["claude-account", email, organization]).encode()).hexdigest()
 
 
 def same_login(profile: Mapping[str, object]) -> bool:
@@ -90,7 +89,7 @@ def same_login(profile: Mapping[str, object]) -> bool:
         email = login["emailAddress"]
     except OSError, ValueError, KeyError, TypeError:
         return False
-    return bool(email) and profile.get("account_key") == claude_account_key({"email": email})
+    return bool(email) and profile.get("account_key") == claude_account_key(email, login.get("organizationUuid"))
 
 
 def refresh_claude_later() -> None:

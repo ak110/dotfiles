@@ -54,9 +54,9 @@ class _Usage:
         return config_resolution.subscription_covers_model("claude", "fable")
 
 
-def _login(email: str) -> None:
+def _login(email: str, organization: str = "team-a") -> None:
     path = storage_locations.home() / ".claude.json"
-    path.write_text(json.dumps({"oauthAccount": {"emailAddress": email}}), encoding="utf-8")
+    path.write_text(json.dumps({"oauthAccount": {"emailAddress": email, "organizationUuid": organization}}), encoding="utf-8")
 
 
 @pytest.fixture(name="usage")
@@ -67,7 +67,7 @@ def _usage(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> _Usage:
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
     usage = _Usage(monkeypatch)
     _login(_EMAIL)
-    key = claude_usage_refresh.claude_account_key({"email": _EMAIL})
+    key = claude_usage_refresh.claude_account_key(_EMAIL, "team-a")
     usage_settings.record_metadata("claude", {"account": "account", "contract": "team", "account_key": key})
     usage.report()
     return usage
@@ -101,7 +101,9 @@ def test_a_caller_that_ends_soon_leaves_the_refresh_to_the_runner(usage: _Usage)
     assert usage.calls == 0
 
 
-@pytest.mark.parametrize("change", ["account", "unknown_login", "reset", "reached", "extra", "old", "missing", "other_caller"])
+@pytest.mark.parametrize(
+    "change", ["account", "organization", "unknown_login", "reset", "reached", "extra", "old", "missing", "other_caller"]
+)
 def test_an_undecidable_observation_is_refreshed_before_the_judgement(
     usage: _Usage, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -112,6 +114,8 @@ def test_an_undecidable_observation_is_refreshed_before_the_judgement(
     match change:
         case "account":
             _login("other@example.com")
+        case "organization":
+            _login(_EMAIL, "team-b")
         case "unknown_login":
             (storage_locations.home() / ".claude.json").unlink()
         case "reset":

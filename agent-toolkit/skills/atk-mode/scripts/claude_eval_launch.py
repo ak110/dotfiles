@@ -11,13 +11,11 @@ import shutil
 import signal
 import subprocess
 import sys
-from collections.abc import Mapping, MutableMapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from agent_toolkit._agents_server import direct_launch_quota
 from agent_toolkit._common import (
-    delegated_session,
     host_homes,
-    mcp_environment,
     private_directory,
     runtime_environment,
     session_activity,
@@ -27,7 +25,6 @@ from agent_toolkit._common import (
     subject_sandbox,
     subject_write_guard,
 )
-from agent_toolkit._common.inherited_venv import strip_inherited_venv
 
 EVIDENCE_NAME = "launch-evidence.jsonl"
 EXIT_REFUSED = 3
@@ -204,12 +201,10 @@ def install_write_guard(environ: Mapping[str, str], cwd: pathlib.Path, sandbox: 
 
 
 def child_environment(source: Mapping[str, str]) -> dict[str, str]:
-    result: MutableMapping[str, str] = dict(source)
-    strip_inherited_venv(result)
-    mcp_environment.strip_conversation_context(result)
-    for key in (delegated_session.HANDOFF_PATH_ENV, *_HOOK_MODE_KEYS):
+    result = subject_run.environment(source)
+    for key in _HOOK_MODE_KEYS:
         result.pop(key, None)
-    return dict(result)
+    return result
 
 
 def _append(evidence: pathlib.Path, record: Mapping[str, object]) -> None:

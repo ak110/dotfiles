@@ -19,6 +19,7 @@ from agent_toolkit._common.record_operations import (
     completed_item,
     tool_calls,
     tool_results,
+    virtual_output,
 )
 from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.session_ids import is_agent_id, submitted_agent_id
@@ -348,8 +349,8 @@ _SUBMITTED_REPLY = re.compile(
 )
 
 
-def _result_text(result: ToolResult) -> str:
-    return "\n".join(_codex_text_blocks(result.output))
+def _result_text(entry: dict[str, Any], result: ToolResult) -> str:
+    return "\n".join(_codex_text_blocks(result.output)) or virtual_output(entry)
 
 
 def _started_ids(text: str) -> list[str]:
@@ -398,7 +399,7 @@ def _thread_ids_from_record(
     content = message.get("content") if isinstance(message, dict) else None
     if started := [result for result in tool_results(entry) if result.identifier in agents_server_call_ids]:
         for result in started:
-            found.extend(_started_ids(_result_text(result)))
+            found.extend(_started_ids(_result_text(entry, result)))
         mcp_meta = entry.get("mcpMeta")
         if isinstance(mcp_meta, dict):
             add_mapping(mcp_meta.get("structuredContent"))

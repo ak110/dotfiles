@@ -592,7 +592,7 @@ class DecisionChanges(pydantic.BaseModel):
 
 def commit(source: Path, *, changes: str | None = None) -> Committed:
     try:
-        submission = _SUBMISSION.validate_json(source.read_bytes())
+        submission = _SUBMISSION.validate_json(source.read_text(encoding="utf-8-sig"))
         if isinstance(submission, SavedClaim):
             data = json.loads(source.with_name(submission.materials).read_bytes())
             draft = data.get("decision_draft") if isinstance(data, dict) else None

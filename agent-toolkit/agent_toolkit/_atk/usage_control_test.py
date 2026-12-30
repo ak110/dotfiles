@@ -185,7 +185,9 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
         saved = run(*args, json.dumps({"reason": decision["reason"], "candidates": rows}))
         assert source.read_bytes() == before
     else:
-        source.write_text(json.dumps({"read": materials["read"], "decision": decision}))
+        source.write_text(
+            json.dumps({"read": materials["read"], "decision": decision}, ensure_ascii=False), encoding="utf-8-sig"
+        )
         saved = run("commit", "--decision-file", str(source))
     dropped = saved.pop("dropped")
     assert len(dropped) == len(bad) + 1 and all(f"candidates[{index}]" in row for index, row in enumerate(dropped, 1))

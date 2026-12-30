@@ -39,7 +39,7 @@ from agent_toolkit._common.session_review_storage import directory as directory
 from agent_toolkit._common.session_review_storage import key as key
 from agent_toolkit._common.session_review_storage import read as read
 from agent_toolkit._common.session_review_storage import write as write
-lazy from agent_toolkit._common import opencode_records
+lazy from agent_toolkit._common import opencode_records, subject_run
 lazy from agent_toolkit._common.session_review_schema import LaunchAttempt as LaunchAttempt
 lazy from agent_toolkit._common.session_review_schema import LaunchStatus, ReviewedScope
 lazy from agent_toolkit._common.session_review_schema import PendingGeneration as PendingGeneration
@@ -57,7 +57,7 @@ LAUNCH_ENV = "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"
 
 
 def evaluation_subject_environment(base: Mapping[str, str]) -> dict[str, str]:
-    return {**base, delegated_session.EVALUATION_SUBJECT_ENV: "1"}
+    return {**subject_run.environment(base), delegated_session.EVALUATION_SUBJECT_ENV: "1"}
 
 
 def batch_analysis_path(manifest: pathlib.Path) -> pathlib.Path:

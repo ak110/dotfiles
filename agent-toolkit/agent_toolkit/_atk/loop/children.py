@@ -14,7 +14,7 @@ from typing import Any
 
 from agent_toolkit._atk import orchestrator
 from agent_toolkit._atk.child_atk import PLUGIN_ROOT, argv
-from agent_toolkit._common import plugin_environment, process_tree, service_distribution
+from agent_toolkit._common import agents_db, plugin_environment, process_tree, service_distribution
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
@@ -35,7 +35,7 @@ def pin_service_scope(scope: str) -> None:
 
 
 def environment(session_id: str | None, *, status_host: str | None = None) -> dict[str, str]:
-    env = plugin_environment.launch_environment(PLUGIN_ROOT, orchestrator.child_env())
+    env = plugin_environment.launch_environment(PLUGIN_ROOT, orchestrator.child_env(drop=(agents_db.AGENT_ENV,)))
     if session_id:
         env[SESSION_ENV] = session_id
     if status_host:

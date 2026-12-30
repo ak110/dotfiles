@@ -273,3 +273,31 @@ def test_boundary_leaves_out_later_agents_and_conversations(tmp_path: pathlib.Pa
         launches=lambda: launch_tree.current(state),
     )
     assert [item.path.stem for item in family] == ["parent", "early"] and not unresolved
+
+
+@pytest.mark.parametrize(
+    ("second", "output", "complete"),
+    [
+        (_START, _reply("a2-second"), True),
+        ("atk agents wait", "", True),
+        (_START, "Error executing tool start: 満員のため、担当を起動していない", True),
+        (_START, "", False),
+    ],
+    ids=["two-starts", "start-and-wait", "full", "unknown"],
+)
+def test_virtual_launches_recorded_when_the_repl_returns(
+    tmp_path: pathlib.Path, second: str, output: str, complete: bool
+) -> None:
+    parent = _claude(tmp_path, "parent", (_START, "", False), (second, "", False))
+    entries = [json.loads(line) for line in parent.read_text(encoding="utf-8").splitlines()]
+    for entry in entries[2:]:
+        entry.update(timestamp=_after(120), isVirtual=True)
+    entries[3]["toolUseResult"] = {"stdout": _reply("a2-first")}
+    entries[5]["toolUseResult"] = {"stdout": output}
+    _save(parent, entries)
+    children = ["first", "second"] if output == _reply("a2-second") else ["first"]
+    for name in children:
+        add_agent(tmp_path / "state", f"a2-{name}", _LAUNCHED, name, launcher="parent")
+        _claude(tmp_path, name)
+    result = _estimate(tmp_path, parent)
+    assert (_members(result), result.complete) == (["parent", *children], complete)

@@ -305,7 +305,7 @@ class ManagerResume(responses.ManagerResponses):
         # 担当のランナーは、結果を公開した後にCLIを止めるので、残した裏の処理が終わっても担当は再開しない。
         # pyfltr: allow-comment(判断の理由)
         if resume_waits.leaves_only_background_shells(session) or (
-            not cli_turn_may_continue(session) and is_final_response_with_unobserved_children(session)
+            not cli_turn_may_continue(session) and resume_waits.ends_without_child_results(session)
         ):
             self._publish_pending_result(session)
             return
@@ -377,7 +377,8 @@ class ManagerResume(responses.ManagerResponses):
         return unobserved
 
     def _children_to_deliver(self, session: SessionState) -> set[str]:
-        return set()
+        """最終の結果を返した担当には、残りの子を待たずに渡す。 pyfltr: allow-comment(判断の理由)"""
+        return set(session.children.ended) if is_final_response_with_unobserved_children(session) else set()
 
     async def _resume_children(
         self, session: SessionState, identifiers: list[str], unobserved: set[str], early: set[str]
@@ -388,7 +389,9 @@ class ManagerResume(responses.ManagerResponses):
         self, session: SessionState, identifiers: list[str], unobserved: set[str], summary: str
     ) -> bool:
         repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
-        if summary:
+        if summary and is_final_response_with_unobserved_children(session):
+            instruction = "最終の結果を返す前に終わっていた子の結果を届ける。内容を確認し、要る対応をしてから、最終の結果を返し直してください。"
+        elif summary:
             instruction = (
                 "届いた結果と通知で進められる作業を続けてください。残りの子と裏の処理は動き続けている。"
                 "進められる作業がなければ、残りを待ってください。"
@@ -442,6 +445,10 @@ class ManagerResume(responses.ManagerResponses):
         except Exception as exc:  # noqa: BLE001  # 失敗をセッションの`error`へ記録する
             if not owns_hold():
                 _LOG.warning("auto_resume_superseded session_id=%s error=%s", session.session_id, exc)
+                return False
+            if is_final_response_with_unobserved_children(session):
+                _LOG.warning("child_result_not_delivered session_id=%s error=%s", session.session_id, exc)
+                self._publish_pending_result(session)
                 return False
             session.clear_hold()
             session.live_child_session_ids.clear()

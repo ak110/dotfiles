@@ -15,6 +15,7 @@ from agent_toolkit._atk.managed_temp.sweep_test_support import _default_free_rat
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import lease as wi_lease
 from agent_toolkit._common import (
+    agents_db,
     delegated_session,
     message_format,
     process_identity,
@@ -27,6 +28,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._testing import legacy_registry, managed_temp_support
 from agent_toolkit._testing.git_repository import init_repository, run_git
+from agent_toolkit._testing.runner_support import add_child
 
 pytestmark = pytest.mark.windows
 
@@ -43,7 +45,9 @@ def _quiet_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     ended = process_identity.ProcessIdentity(999999, 1.0, "dead")
     roots = {"conversation": ended, "ended-parent": ended, "living-parent": process_identity.ProcessIdentity.of(os.getpid())}
     recorded = session_activity.recorded_root_process
-    monkeypatch.setattr(session_activity, "recorded_root_process", lambda session: roots.get(session) or recorded(session))
+    monkeypatch.setattr(
+        session_activity, "recorded_root_process", lambda session, **options: roots.get(session) or recorded(session, **options)
+    )
 
 
 def _session(session_id: str, *, owner: str | None) -> pathlib.Path:
@@ -144,7 +148,7 @@ def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monke
     owner = {"live-owner": sweep.owner_token(), "undetermined": None}.get(case, dead_token)
     area = _session("kept", owner=owner)
     if case == "pending":
-        monkeypatch.setattr(registry_index, "pending_session_ids", lambda *_: {"kept"})
+        monkeypatch.setattr(registry_index, "pending_conversations", lambda *_: {"kept"})
     elif case == "live-ancestor":
         _register("kept", state="terminal", launcher="parent")
         _register("parent", state="released", launcher="living-parent")
@@ -158,6 +162,63 @@ def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monke
 
     assert area not in _sweep()
     assert (area / "work" / "copy.bin").is_file()
+
+
+def _agent(name: str, parent: str | None, *, status: str = "completed", launcher: str = "conversation") -> None:
+    add_child(f"a2-{name}", parent and f"a2-{parent}", status=status, label=name, launcher=launcher)
+    with agents_db.connect() as connection:
+        connection.execute("UPDATE agents SET conv_id=? WHERE id=?", (name, f"a2-{name}"))
+
+
+def _receive(name: str) -> None:
+    with agents_db.connect() as connection:
+        reports = agents_db.pending_reports(connection, [f"a2-{name}"])
+        agents_db.consume(connection, [report["id"] for report in reports])
+
+
+@pytest.mark.parametrize(
+    ("case", "kept"),
+    [
+        ("parent-ended", False),
+        ("parent-running", True),
+        ("parent-handing-over", True),
+        ("closed", False),
+        ("conversation-ended", False),
+        ("conversation-open", True),
+        ("supervisor-stopped", True),
+        ("legacy-interrupted", False),
+    ],
+)
+def test_an_unreceived_result_keeps_the_area_only_while_someone_can_receive_it(case: str, kept: bool, dead_token: str) -> None:
+    area = _session("child", owner=dead_token)
+    (area / paths.AUTOMATED_SESSION_MARKER).write_text("", encoding="utf-8")
+    if case in {"supervisor-stopped", "parent-handing-over"}:
+        directory = state_paths.state_dir() / "process-loop" / "supervisor"
+        directory.mkdir(parents=True)
+        (directory / "state.json").write_text(json.dumps({"supervisor_id": "supervisor"}), encoding="utf-8")
+    if case.startswith("parent-"):
+        launcher = "supervisor" if case == "parent-handing-over" else "conversation"
+        _agent("parent", None, status="running" if case == "parent-running" else "completed", launcher=launcher)
+        if case == "parent-ended":
+            _receive("parent")
+        _agent("child", "parent", launcher="parent")
+    elif case == "legacy-interrupted":
+        legacy_registry.publish(
+            "child",
+            state=legacy_registry.PublicationState.RESULT_INTERRUPTED,
+            interruption=session_registry.OWNER_SERVER_STOPPED,
+            launcher_session_id="conversation",
+        )
+    else:
+        launchers = {"conversation-open": "living-parent", "supervisor-stopped": "supervisor"}
+        _agent("child", None, launcher=launchers.get(case, "conversation"))
+    if case == "closed":
+        with agents_db.connect() as connection:
+            connection.execute("UPDATE agents SET state='closed' WHERE id='a2-child'")
+    # 待ちによる保護は期限を過ぎても続くため、7日の期限を過ぎた領域で確かめる。 pyfltr: allow-comment(判断の理由)
+    _age(area, 8)
+
+    assert (area not in _sweep()) is kept
 
 
 def test_a_launcher_resumed_during_the_sweep_keeps_the_area(dead_token: str) -> None:

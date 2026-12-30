@@ -96,6 +96,12 @@ async def test_session_tree_expands_one_branch_and_retains_keyboard_focus(screen
     assert max(heights) - min(heights) < 1
     parent = rows.filter(has=page.locator('.session-item[data-engine="claude"]'))
     toggle = parent.locator(".session-tree-toggle")
+    field = page.locator("#sessions-filter")
+    await field.fill("browser-test")
+    await playwright.async_api.expect(rows).to_have_count(3)
+    await playwright.async_api.expect(toggle).to_be_hidden()
+    await field.fill("")
+    await playwright.async_api.expect(toggle).to_be_visible()
     await toggle.focus()
     await page.keyboard.press("Enter")
     await playwright.async_api.expect(toggle).to_have_attribute("aria-expanded", "true")

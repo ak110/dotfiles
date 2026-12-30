@@ -154,16 +154,13 @@ async def _delegate_with_child_writer(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("child_finished", [False, True])
-async def test_wait_delivers_final_body_without_consuming_child(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, child_finished: bool
+async def test_wait_delivers_final_body_without_consuming_running_child(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
         child = state.SessionState("grandchild", str(tmp_path), engine="claude", launch_kind="explore")
         child_writer.sessions[child.session_id] = child
         delegate.live_child_session_ids.add(child.session_id)
-        if child_finished:
-            _complete(child, message="子の結果")
         child_writer.flush()
         resume_waits.begin_auto_resume_wait(delegate, {"status": "completed", "agent_message": "担当の最終結果", "error": None})
 
@@ -173,9 +170,8 @@ async def test_wait_delivers_final_body_without_consuming_child(
         assert response["agent_message"] == "担当の最終結果"
         assert response["error"] == {"unobservedSessions": [child.session_id]}
         assert backend.send_calls == 0
-        if not child_finished:
-            _complete(child, message="子の結果")
-            child_writer.flush()
+        _complete(child, message="子の結果")
+        child_writer.flush()
         recovered, error = agents_wait_support.take_result(
             "root-session", child.session_id, f"{delegate.session_id}.json", state_root=tmp_path
         )
