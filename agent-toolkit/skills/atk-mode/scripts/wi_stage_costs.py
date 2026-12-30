@@ -62,6 +62,7 @@ from wi_stage_costs_period import (
 from wi_stage_costs_quality import quality_table
 from wi_stage_costs_records import (
     _LANE_ROLE,
+    _REVIEW_ROLES,
     Adoptions,
     _cached,
     _children,
@@ -142,8 +143,13 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         for entry, names in orchestrator_identity.generations(supervisor, args.state_dir)
         for conversation in names
     ]
-    if (args.table or args.summary) and not args.self_reviews and args.private_notes is None:
+    summary_only = (args.table or args.summary) and not args.self_reviews and args.private_notes is None
+    if not args.self_reviews:
         homes.table_since = args.since
+        homes.detailed = not summary_only
+        if homes.detailed:
+            homes.index_prefix += "detail-"
+            homes.reviews = {sid for sid, item in sessions.items() if item.role in _REVIEW_ROLES}
         homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
         homes.orchestrators = {sid for sid, _ in orchestrator_rows}
     load_records(homes, cache, {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}, name="lanes")
@@ -182,7 +188,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         surplus_shares(price_instances, cache, args.wi_dir),
         registration_gap=registration_gap,
     )
-    if homes.table_since is not None:
+    if summary_only:
         return {
             "api_cost": api_cost_result,
             "quota_efficiency": {"weekly_quota_percent_used": weekly_quota_percent_used(args.state_dir, *period, warnings)},
