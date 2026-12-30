@@ -175,7 +175,7 @@ def _main(argv: list[str] | None) -> int:
         "終了0は成功、1は失敗、6は失敗を見つけたがまだ動いている検査がある（同じ引数で再実行すると残りを待つ）、8はCIの対象外。",
         epilog="実行例:\n"
         "  atk run-script wait-ci -- --wait-sha <完全OID> --failure-record <新しいJSONの絶対パス> "
-        "--repo <所有者/名前> --forge github --ref refs/heads/<branch> --source-ref HEAD\n"
+        "--repo <所有者/名前> --forge github --ref refs/heads/<branch>\n"
         "プッシュ前の実行と区別する時は、プッシュ前に--write-baseline、プッシュ後に--baselineへ同じファイルを渡す。",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -209,7 +209,7 @@ def _main(argv: list[str] | None) -> int:
     )
     parser.add_argument(
         "--source-ref",
-        help=("プッシュ元のローカルのref（例: HEAD。--baselineでは省略できる）"),
+        help=("プッシュ元のローカルのref（例: HEAD。--write-baselineだけで必須）"),
     )
     parser.add_argument(
         "--sha",
@@ -249,10 +249,11 @@ def _main(argv: list[str] | None) -> int:
         missing = [
             name
             for name, value in (("--repo", args.repo), ("--ref", args.ref), ("--source-ref", args.source_ref))
-            if value is None
+            if value is None and (name != "--source-ref" or args.write_baseline is not None)
         ]
         if missing:
-            parser.error(f"--write-baselineと--wait-shaでは次の引数が必須です: {', '.join(missing)}")
+            mode_name = "--wait-sha" if args.write_baseline is None else "--write-baseline"
+            parser.error(f"{mode_name}では次の引数が必須です: {', '.join(missing)}")
     record_path = args.baseline or args.failure_record
     if record_path is not None and (args.baseline is not None or record_path.exists()):
         try:
@@ -279,7 +280,8 @@ def _main(argv: list[str] | None) -> int:
                 args.repo = baseline.repository
             forge = baseline.forge if args.forge == "auto" else args.forge
             args.ref = baseline.ref if args.ref is None else args.ref
-            args.source_ref = baseline.source_ref if args.source_ref is None else args.source_ref
+            if args.source_ref is None and args.baseline is not None:
+                args.source_ref = baseline.source_ref
     except RunListError as exc:
         print(f"[wait_ci] {exc}", file=sys.stderr)
         return finish(

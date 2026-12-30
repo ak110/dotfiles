@@ -127,7 +127,7 @@ atk run-script publish-candidate -- --work-dir <統合先の作業ツリー> --r
 ```sh
 atk run-script wait-ci -- --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref> --write-baseline <managed-tempの新ディレクトリ>/<ref名>.json
 atk run-script wait-ci -- --baseline <パス> --sha <40桁のSHA> --timeout 1200
-atk run-script wait-ci -- --wait-sha <40桁のSHA> --timeout 1200 --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --timeout 1200 --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref>
 ```
 
 合否を判定できない時（照会の失敗、runの未登録など）は合格とせず、リリースとCIの合格を条件とする反映へ進まない。

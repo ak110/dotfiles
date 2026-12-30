@@ -101,7 +101,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 4. リリースブランチのCIを待つ。
    `head`のプッシュ時のCIを`agent-toolkit:publish-changes/SKILL.md`「CIの待機」で待つ。
    工程3のプッシュにはbaselineがないため、`head`を`--wait-sha`へ渡す。
-   `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
+   `--ref`には`refs/heads/release/<名前>`を渡す。
    リリースブランチのプッシュは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で`全体検証`を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    CIの成功を受けて、`release-rust-binaries.yaml`が、`head`のソースに対応するatk-launcherとstatusLineのリリースをマージ前に公開する（同じソースのリリースがあれば作らない）。

@@ -432,7 +432,7 @@ class TestBaselineOnlyAndUsageErrors:
         "arguments",
         [
             ["--wait-sha", _FULL_SHA],
-            ["--wait-sha", _FULL_SHA, "--repo", "owner/repository", "--ref", "refs/heads/main"],
+            ["--write-baseline", "baseline.json", "--repo", "owner/repository", "--ref", "refs/heads/main"],
             ["--write-baseline", "baseline.json", "--repo", "owner/repository", "--source-ref", "HEAD"],
             ["--wait-sha", "short"],
             ["--baseline", "baseline.json", "--timeout", "abc"],
