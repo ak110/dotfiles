@@ -17,5 +17,7 @@
 冒頭数行で対象・結論・対応と理由・残件（未達と持ち越し）の有無・追加の依頼の有無を示し、該当項目（`未達・持ち越し:`・`処理中のご指摘への回答:`・`曖昧な要求の解釈:`・`自ら確定した判断:`・`成果:`・`振り返り:`）だけを箇条書きで並べる。
 `自ら確定した判断:`の集め方・書式・省略条件は`agent-toolkit:report-to-user/SKILL.md`「作業完了報告のフォーマット」に従う。
 画面の見た目を変えた時は、WIに添付した変更前後の画像を`成果:`に添える。
-新規は`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=post-approval --body-file <絶対パス> --source <source>`、更新は`atk wi edit`かスレッド返信で保存する。
+新規は`atk wi add --type=uwi --from-wi <WI名かnone> --question-type=report --body-file <絶対パス> --source <source>`、更新は`atk wi edit`かスレッド返信で保存する。
+意図や範囲の読み違いを訂正できるよう、判断と理由を対応させる。
+ユーザーが待つ結果には`--notice=now`を付ける。
 `atk run-skill`の完了報告は、起動元指定のリポジトリに`--source`を省いて新規保存する。

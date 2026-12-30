@@ -11,7 +11,7 @@ import pytest
 import watchdog.observers
 import watchdog.observers.polling
 
-from agent_toolkit._agents_server import api_credits, child_environment, claude, claude_stream, launch_requests
+from agent_toolkit._agents_server import api_credits, child_environment, claude, claude_stream, launch_requests, steward
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
@@ -298,6 +298,14 @@ def agents_server_isolation(
     _short_start_availability_timeout: None,
 ) -> None:
     agents_server_fixtures.supply_backend_credentials(monkeypatch)
+    spawn = steward.spawn
+
+    def isolated_spawn(module: str, *args: str, **kwargs: Any) -> Any:
+        if module in {"steward", "runner"}:
+            pytest.fail(f"試験から{module}を起動しようとした。stewardの起動を差し替えること")
+        return spawn(module, *args, **kwargs)
+
+    monkeypatch.setattr(steward, "spawn", isolated_spawn)
 
 
 @pytest.fixture

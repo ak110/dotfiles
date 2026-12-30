@@ -39,7 +39,6 @@ OLDEST_LIMIT = 10
 TOGETHER = listing_candidates.TOGETHER
 WAITING = listing_candidates.WAITING
 LOW = "low"
-GLATASKS_SOURCE = "glatasks"
 UNDECIDED = "行き先を決めていないAWI"
 UNDECIDED_ACTION = "割り当ての前に、agent-toolkit:process-wi/references/selection.md「行き先の決定」に従って行き先を決める"
 _SURPLUS_ENGINES = frozenset({"claude", "codex"})
@@ -337,9 +336,7 @@ def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None], shown
     path, _repo, text, _state, kind = entry
     if kind != WI_TYPE_UWI or uwi_scan.only_choices_pending(text):
         return ""
-    glatasks = parse_source(text) == GLATASKS_SOURCE
-    condition = "要求の全文の添付があれば割り当てる。なければ: " if glatasks else ""
-    return f"\n  - {condition}{user_utterance.launch_for_uwi(path.name, shown=shown)}"
+    return f"\n  - {user_utterance.launch_for_uwi(path.name, shown=shown)}"
 
 
 def _full(rows: list[_Row]) -> list[str]:

@@ -42,7 +42,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --dry-run\n"
             "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --target-repo=<対象の作業ツリー>\n"
             "  atk wi add --type=uwi --from-wi <元のWI名かnone> --question-file=<質問のJSONの絶対パス> --source=<スキル名>\n"
-            "  atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=post-approval --body-file=<報告の原稿の絶対パス。"
+            "  atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=report --body-file=<報告の原稿の絶対パス。"
             "1行目が表題になる> --source=<スキル名>\n\n"
             "質問のJSONの例:\n\n"
             '  {"question": "<問い>", "choices": [{"label": "<案1>", "description": "<選んだ結果>"}, {"label": "<案2>", "description": "<選んだ結果>"}], "body": "<判断に要る背景・理由・確かめる手順。'

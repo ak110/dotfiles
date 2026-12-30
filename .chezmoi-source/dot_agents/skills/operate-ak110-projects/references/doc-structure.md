@@ -34,5 +34,5 @@
 共通のアクセシビリティ方針は `policies/accessibility.md` にあり、既定ファイルではない。
 GitHubの既定ファイルはクローンに含まれず、自前のIssueテンプレートが1件でもあるとすべての既定テンプレートが無効になる。
 
-`CLAUDE.local.md` と `CLAUDE.md` アダプターの配送の観測は、dotfilesの `docs/development/audit-records-project-instructions.md` にある。
-節は「プロジェクト指示のAGENTS.md対応：2026年9月20日」と「プロジェクト指示のCLAUDE.mdアダプター：2026年9月26日」である。
+Claude Codeが`AGENTS.md`を読む条件と、`CLAUDE.local.md`がある時の`CLAUDE.md`アダプターの有無による違いを確認した。
+観測結果は`docs/development/audit-records-project-instructions.md`「プロジェクト指示のAGENTS.md対応：2026年9月20日」「プロジェクト指示のCLAUDE.mdアダプター：2026年9月26日」にある。

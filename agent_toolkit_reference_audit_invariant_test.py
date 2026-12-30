@@ -230,3 +230,24 @@ def test_standalone_audit_heading_is_indexed_by_existing_section(tmp_path: pathl
         (tmp_path / path).write_text(content, encoding="utf-8")
 
     assert _unreferenced_audit_headings(tmp_path, [_AUDIT_RECORDS, *files]) == [renamed, other]
+
+
+def test_references_to_audit_files_resolve_in_the_named_file() -> None:
+    root = pathlib.Path(__file__).resolve().parent
+    headings = {
+        path.name: set(_audit_headings(path.read_text(encoding="utf-8")))
+        for path in (root / _AUDIT_RECORDS.parent).glob("audit-records*.md")
+    }
+    reference = re.compile(r"(audit-records[\w-]*\.md)[`)]*(?:の次の節にある。|の|にある（)?[ /]*((?:「[^」]+」)+)")
+    unresolved = []
+    for path in _tracked_source_paths(root, _SOURCE_SUFFIXES | {".tsx"}):
+        if path.name.endswith("_test.py") or path.name in headings:
+            continue
+        content = (root / path).read_text(encoding="utf-8")
+        if "audit-records" not in content:
+            continue
+        for name, titles in reference.findall(_comment_joined(content)):
+            for title in re.findall(r"「([^」]+)」", titles):
+                if title not in headings.get(name, set()):
+                    unresolved.append(f"{path}: {name}「{title}」")
+    assert not unresolved, "\n".join(unresolved)

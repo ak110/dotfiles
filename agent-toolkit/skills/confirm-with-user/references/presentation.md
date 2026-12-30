@@ -35,7 +35,7 @@
 
 `/implement`を`--uwi`で始めた会話では、`方針確認`の後の質問と完了報告を、`agent-toolkit:implement/SKILL.md`「`--uwi`で始めた時」に従ってUWIに書く。
 
-自律モードの作業全体の報告用UWIだけは、`agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い、内容によらず事後承認型で保存する。
+自律モードの通常の完了報告は`agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い、返信できる通知で届ける。
 
 伝える内容がない強制応答区切りは`…`のみを返す。
 

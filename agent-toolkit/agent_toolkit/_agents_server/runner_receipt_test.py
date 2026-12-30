@@ -35,6 +35,12 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 _ID = "a2-orchestrator"
 
 
+@pytest.fixture(autouse=True)
+def _without_steward(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(steward, "ensure", lambda: None)
+    monkeypatch.setattr(steward, "ensure_for_open_agents", lambda _connection: None)
+
+
 def _ended_agent(agent_id: str = _ID, conversation: str = "conversation-1") -> None:
     row = {"turn_seq": 1, "status": "completed", "label": "l", "finalized_at": "t", "prompt": "", "engine": "claude"}
     with agents_db.connect() as connection:
@@ -122,8 +128,6 @@ def test_a_message_lost_unread_reaches_the_successor_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], checked: bool, failed: bool
 ) -> None:
     monkeypatch.setattr(runner_client, "_spawn_runner", lambda *_args: None)
-    monkeypatch.setattr(steward, "ensure", lambda: None)
-    monkeypatch.setattr(steward, "ensure_for_open_agents", lambda _connection: None)
     _ended_agent()
     ops = FakeOps(tmp_path)
     loop = supervisor.Supervisor(tmp_path / "supervisor", ops)
