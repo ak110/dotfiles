@@ -27,8 +27,8 @@ class TestReadiness:
 
     def test_startable_together_requires_every_prerequisite_in_inbox(self, tmp_path: pathlib.Path) -> None:
         repo = "github.com/example/repo"
-        write_awi(tmp_path, "first.md")
-        write_awi(tmp_path, "second.md", depends_on=("first.md",))
+        write_awi(tmp_path, "first.md", target_repo="https://github.com/Example/Repo.git")
+        write_awi(tmp_path, "second.md", target_repo=repo.upper(), depends_on=("first.md",))
         write_awi(tmp_path, "third.md", depends_on=("second.md",))
         write_awi(tmp_path, "processing.md", state="processing")
         write_awi(tmp_path, "behind.md", depends_on=("processing.md", "first.md"))
@@ -37,6 +37,7 @@ class TestReadiness:
 
         before = _wi_readiness.calculate_readiness(tmp_path, repo)
         assert before.startable_together == {"second.md", "third.md"}
+        assert _wi_readiness.calculate_readiness(tmp_path, None).startable_together == before.startable_together
         assert set(before.internal_dependency_waits) > {"second.md", "third.md", "behind.md", "behind-next.md"}
 
         write_awi(tmp_path, "first.md", state="processing")
