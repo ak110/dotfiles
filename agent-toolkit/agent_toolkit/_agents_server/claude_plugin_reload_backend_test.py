@@ -110,6 +110,14 @@ async def test_cli_reloads_at_its_original_launch_path(
                     ],
                     [
                         claude_agent_sdk.SystemMessage("session_state_changed", {"state": "running"}),
+                        claude_agent_sdk.AssistantMessage(
+                            [
+                                claude_agent_sdk.ToolUseBlock(
+                                    id="skill", name="Skill", input={"skill": "agent-toolkit:process-loop"}
+                                )
+                            ],
+                            model="test",
+                        ),
                         claude_agent_sdk.ResultMessage(
                             "success", 1, 1, False, 1, "reload-adoption", result="状態: completed\n結果: 後続"
                         ),
@@ -162,6 +170,7 @@ async def test_cli_reloads_at_its_original_launch_path(
         assert session.agent_message == "状態: completed\n結果: 後続"
         assert "claude_plugin_reload_failed" not in caplog.text
     assert len(reloaders) == 1
+    assert (pathlib.Path(reloaders[0].options["plugins"][0]["path"]) / "skills").is_dir()
     assert json.loads((old_root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"] == "1.0.0"
 
 
