@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import tempfile
 import time
 
 import pytest
@@ -130,6 +131,20 @@ def _old_file(path: pathlib.Path, *, now: float, days: float = 8, text: str = ""
     path.write_text(text, encoding="utf-8")
     _age(path, days=days, now=now)
     return path
+
+
+def test_launch_records_left_in_the_temporary_directory_expire(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    temporary = tmp_path / "temporary"
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+    expired = _old_file(temporary / "agent-toolkit-agents-server-launch-old.json", now=now)
+    recent = _old_file(temporary / "agent-toolkit-agents-server-launch-new.json", now=now, days=6)
+    unrelated = _old_file(temporary / "other.json", now=now)
+
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path / "state", now=now)
+
+    assert not expired.exists()
+    assert recent.exists() and unrelated.exists()
 
 
 def test_unused_registry_locks_are_removed_and_used_ones_kept(tmp_path: pathlib.Path) -> None:
