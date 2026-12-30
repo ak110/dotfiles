@@ -11,6 +11,8 @@ from agent_toolkit._atk.wait_ci_records import JobRecord
 from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.config_support import _main
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file
 
 _COMMIT = "a" * 40
@@ -55,7 +57,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
     monkeypatch.setattr(commit_ci, "run_list_fn", list_for)
     monkeypatch.setattr(wait_ci_forge, "gh_job_list", lambda *_args: jobs)
     monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
-    monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
+    monkeypatch.setattr(merge_verification, "_github_workflows", lambda *_args: [])
     if allowed:
         assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のプッシュ時のCI成功")
     else:
@@ -69,7 +71,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
 def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypatch, configured):
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
     monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: configured)
-    monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
+    monkeypatch.setattr(merge_verification, "_github_workflows", lambda *_args: [])
     report = tmp_path / "verify.out"
     report.write_text("検証の出力", encoding="utf-8")
     evidence = tmp_path / "verified.json"
@@ -102,6 +104,60 @@ def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypa
             merge_verification.check(_body(evidence), head=_COMMIT)
 
 
+def test_verify_merge_reads_the_registered_checkout_from_elsewhere(tmp_path, monkeypatch, capsys):
+    tree = git_repository.init_repository(
+        tmp_path / "target",
+        origin=f"https://{_REPO}.git",
+        files={".github/workflows/ci.yml": "name: CI\non: {push: {branches: [develop]}}\n"},
+        commit_message="CI",
+    )
+    head = git_repository.git_output(tree, "rev-parse", "HEAD")
+    name = "20261123-175351-001.md"
+    path = _write_awi_file(_setup_notes(tmp_path), name, target_repo=_REPO)
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("type: awi", "type: awi\nmerge_branch: fix/demo\ntarget_branch: develop"),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({_REPO: {"edit": "allow", "path": str(tree)}}))
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
+    args = ("wi", "verify-merge", name, "--head", head)
+    assert _main(tmp_path, *args) == 0
+    assert "develop" in capsys.readouterr().out
+    git_repository.run_git(tree, "remote", "set-url", "origin", "https://github.com/example/other.git")
+    assert _main(tmp_path, *args) == 1
+    diagnostic = capsys.readouterr().err
+    assert _REPO in diagnostic and "作業ツリー" in diagnostic
+    assert str(tree) in diagnostic and "origin" in diagnostic and "atk config repos list" in diagnostic
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        subprocess.CalledProcessError(128, ["git", "show", "private-arg"], stderr=b"fatal: missing tree token=private-value"),
+        subprocess.CalledProcessError(128, ["git", "show", "private-arg"], stderr=b"  "),
+        subprocess.TimeoutExpired(["git", "show", "private-arg"], 30),
+    ],
+)
+def test_workflow_warning_keeps_git_diagnosis_without_arguments_or_credentials(monkeypatch, capsys, failure):
+    def fail(_repository):
+        raise failure
+
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
+    monkeypatch.setattr(merge_verification, "_github_worktree", fail)
+    with pytest.raises(merge_verification.PendingCiError):
+        merge_verification.check(_body().replace(_REPO, f"https://user:private-password@{_REPO}"), head=_COMMIT)
+    warning = capsys.readouterr().err
+    assert _REPO in warning and warning.count(_COMMIT) == 1
+    assert "private-" not in warning
+    if isinstance(failure, subprocess.CalledProcessError):
+        assert warning.count("128") == 1
+        if failure.stderr.strip():
+            assert warning.count("fatal: missing tree") == 1
+    assert warning.index("取得") < warning.index("定義") < warning.index("再実行")
+
+
 def _write_evidence(evidence, review, values):
     raw = json.dumps(values).encode("utf-8")
     evidence.write_bytes(raw)
@@ -132,7 +188,7 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [run])
     monkeypatch.setattr(wait_ci_forge, "gh_job_list", lambda *_args: jobs)
     monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
-    monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
+    monkeypatch.setattr(merge_verification, "_github_workflows", lambda *_args: [])
     if allowed:
         assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のプッシュ時のCI成功")
     else:
@@ -325,7 +381,7 @@ def test_github_dispatch_cannot_fall_back_to_publication_ci(monkeypatch, status,
 def test_github_publication_needs_the_selected_workflow(monkeypatch, alternatives, expected):
     body = _body().replace("merge_branch: fix/demo", "merge_branch: fix/demo\ntarget_branch: develop")
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
-    monkeypatch.setattr(merge_verification, "_github_workflows", lambda sha: alternatives if sha == _COMMIT else None)
+    monkeypatch.setattr(merge_verification, "_github_workflows", lambda _repo, sha: alternatives if sha == _COMMIT else None)
     if expected:
         assert "公開工程のCI成功" in (merge_verification.check(body, head=_COMMIT).info or "")
     else:
