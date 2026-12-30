@@ -691,6 +691,7 @@ def _compose(agent_id: str, arguments: Mapping[str, Any]) -> str:
         extra_params=arguments.get("extra_params"),
         supplement=arguments.get("supplement"),
         cwd=agent["cwd"],
+        followups=() if resume is None else resume.followup_prompts,
     )
     validate_prompt(prompt)
     return prompt

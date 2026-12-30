@@ -191,6 +191,9 @@ def _compared_commits(text: str, root: pathlib.Path) -> tuple[str, str] | None:
     return (base, head) if base != head and _git(root, "merge-base", "--is-ancestor", base, head) is not None else None
 
 
+_ORIGINAL_FILE = "元のファイル"
+
+
 def _git_materials(current: list[pathlib.Path], base: str, head: str, root: pathlib.Path) -> list[dict[str, str]] | None:
     contents: list[tuple[str, dict[str, bytes]]] = []
     for path in current:
@@ -207,8 +210,8 @@ def _git_materials(current: list[pathlib.Path], base: str, head: str, root: path
         contents.append((relative, {"比較元本文": before, "現行本文": after, "今回差分": diff}))
     directory = managed_temp.create_managed_temp(managed_temp.READER_MATERIALS_PREFIX)
     saved: list[dict[str, str]] = []
-    for index, (relative, bodies) in enumerate(contents):
-        files: dict[str, str] = {}
+    for index, (path, (relative, bodies)) in enumerate(zip(current, contents, strict=True)):
+        files = {_ORIGINAL_FILE: str(path)}
         for (field, body), kind in zip(bodies.items(), ("base", "head", "diff"), strict=True):
             target = directory / str(index) / kind / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -216,6 +219,14 @@ def _git_materials(current: list[pathlib.Path], base: str, head: str, root: path
             files[field] = str(target)
         saved.append(files)
     return saved
+
+
+def previous_reader_targets(params: Mapping[str, str]) -> str:
+    """前回の複製（`_git_materials`）は、その後の修正を含まない。 pyfltr: allow-comment(連動先)"""
+    originals: dict[str, str] = {}
+    with contextlib.suppress(json.JSONDecodeError, TypeError, KeyError):
+        originals = {row["現行本文"]: row[_ORIGINAL_FILE] for row in json.loads(params.get("比較資料", ""))}
+    return json.dumps([originals.get(path, path) for path in reader_fit_targets(params["成果物"])], ensure_ascii=False)
 
 
 def _check_reader_materials(params: Mapping[str, str]) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
@@ -307,6 +318,14 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
             check_shown_paths(material, renamed_fields.value(params, material) or "")
         for material in ("ユーザー向け部分", "dry-run出力"):
             check_shown_paths(material, params.get(material, ""))
+    elif role == "uwi-question-review":
+        # 新しい質問でも、先のユーザーの要求があれば`過去の要求`だけを渡す。 pyfltr: allow-comment(連動先)
+        if params.get("スレッド全文", "").strip() and not params.get("過去の要求", "").strip():
+            raise _material_error(
+                "過去の要求",
+                Check.MISTAKE.explain("`スレッド全文`だけが渡された。返信と聞き直しの判定には両方が要る"),
+                next_action="`--param スレッド全文=<所在>`と`--param 過去の要求=<所在>`を両方添えて再発行する",
+            )
     elif role == "exec-review":
         _check_exec_review_materials(params)
     elif role == "reader-fit-review":

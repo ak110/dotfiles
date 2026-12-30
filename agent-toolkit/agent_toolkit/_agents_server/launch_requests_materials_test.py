@@ -421,6 +421,75 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
     assert f"修正範囲: {expected}（比較元: {head}、対象コミット: {rereviewed}）" in followup.splitlines()
 
 
+@pytest.mark.parametrize("compared", [True, False])
+@pytest.mark.asyncio
+async def test_reader_rereview_without_targets_reads_the_current_text_of_the_previous_ones(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, compared: bool
+) -> None:
+    def sent(body: str) -> dict[str, str]:
+        return task_documents.parse_named_inputs(body.splitlines()[1:])
+
+    repository = init_repository(tmp_path / "repo", files={"guide.md": "旧\n", "other.md": "旧\n"}, commit_message="比較元")
+    commits = [git_output(repository, "rev-parse", "HEAD")]
+    for text in ("初回\n", "2回目\n", "3回目\n"):
+        for name in ("guide.md", "other.md"):
+            (repository / name).write_text(text, encoding="utf-8")
+        commits.append(commit_all(repository, text.strip()))
+    params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
+    params.update({"成果物": str(repository / "guide.md"), "修正範囲": "全文", "未解決事項": "なし"})
+    run_git(repository, "checkout", "-q", commits[1])
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
+    manager_conversation.use(monkeypatch, manager)
+    started = {**params, "比較資料": f"{commits[0]}..{commits[1]}"}
+    await agent_operations.start(str(repository), subagent_md_path="reader-fit-review", extra_params=started)
+    prompt = manager.start.await_args.args[1]
+    assert str(repository / "guide.md") not in task_documents.task_prompt_inputs(prompt)["成果物"]
+
+    def rereview(older: int, followups: tuple[str, ...] = (), **updates: str) -> str:
+        run_git(repository, "checkout", "-q", commits[older + 1])
+        if compared:
+            updates["比較資料"] = f"{commits[older]}..{commits[older + 1]}"
+        instruction = "対象を更新して再レビューせよ"
+        return continuation_prompt(prompt, instruction=instruction, extra_params=updates, followups=followups)
+
+    second = rereview(1)
+    (target,) = launch_requests_materials.reader_fit_targets(sent(second)["成果物"])
+    assert target.endswith("guide.md") and pathlib.Path(target).read_text(encoding="utf-8") == "2回目\n"
+    assert ("比較資料" in sent(second)) is compared
+
+    replaced = rereview(1, 成果物=str(repository / "other.md"))
+    third = rereview(2, (replaced, "自由な追送"))
+    (target,) = launch_requests_materials.reader_fit_targets(sent(third)["成果物"])
+    assert target.endswith("other.md") and pathlib.Path(target).read_text(encoding="utf-8") == "3回目\n"
+
+
+def test_reader_rereview_without_any_previous_target_asks_for_it(tmp_path: pathlib.Path) -> None:
+    role = task_documents.require_role_document(plugin_root.SERVER_PLUGIN_ROOT, "reader-fit-review")
+    launch = f"{task_documents.task_prompt_header(role)}\n\n入力:\n種別: 人が読む文書"
+    with pytest.raises(LaunchInputError, match="定型の指示に要る入力がありません: 成果物") as failed:
+        continuation_prompt(launch, instruction="対象を更新して再レビューせよ", extra_params={}, cwd=str(tmp_path))
+    assert "成果物=<成果物>" in failed.value.next_action
+
+
+@pytest.mark.parametrize("given", [(), ("スレッド全文",), ("過去の要求",), ("スレッド全文", "過去の要求")])
+@pytest.mark.asyncio
+async def test_uwi_question_review_needs_past_requests_with_a_thread(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, given: tuple[str, ...]
+) -> None:
+    params = {"原稿": "/tmp/draft.md", "根拠の所在": "なし", **dict.fromkeys(given, "20261231-000000-000.md")}
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
+    manager_conversation.use(monkeypatch, manager)
+    start = agent_operations.start(str(tmp_path), subagent_md_path="uwi-question-review", extra_params=params)
+    if given == ("スレッド全文",):
+        with pytest.raises(LaunchInputError, match="過去の要求") as failed:
+            await start
+        assert "スレッド全文=" in failed.value.next_action and "過去の要求=" in failed.value.next_action
+        manager.start.assert_not_awaited()
+    else:
+        await start
+        manager.start.assert_awaited_once()
+
+
 @pytest.mark.parametrize(
     "template",
     [

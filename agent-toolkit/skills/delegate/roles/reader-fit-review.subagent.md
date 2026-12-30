@@ -18,9 +18,9 @@ startup_documents:
     種別: エージェント向け文書
 continuations:
 - instruction: 対象を更新して再レビューせよ
-  required:
-  - 成果物
+  required: []
   optional:
+  - 成果物
   - 比較資料
   - 修正範囲
   - 未解決事項

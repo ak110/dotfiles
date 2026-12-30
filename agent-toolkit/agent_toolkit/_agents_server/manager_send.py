@@ -182,6 +182,7 @@ class ManagerSend(manager_start.ManagerStart):
             extra_params=extra_params,
             supplement=supplement,
             cwd=current.cwd,
+            followups=current.followup_prompts,
         )
         if pending is None and (handoff := await self._continuation_handoff_reason(current, new_assignment=new_assignment)):
             validate_prompt(prompt)
