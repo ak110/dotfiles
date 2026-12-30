@@ -20,7 +20,7 @@ Antigravity CLIの登録は`pytools/_internal/antigravity_plugin.py`、イベン
 | plugin `PostToolUse/posttooluse` | ツールの実行結果を記録し、必要な案内（投入したUWIへの回答、出力が切り詰められた時の取り直し方など）を届ける。退避したシェル出力の抜粋と、Codexのツール結果に含まれる秘匿値を置き換える | 対応（秘匿値はmodの`session.append`が置き換える） | 部分対応。Bashで実行した振り返りの準備結果の記録、PostToolUseに届くツールの結果に含まれる秘匿値の置き換えに対応する（失敗したMCPの結果、実行中のコマンドの途中の出力、Codex自身が備える一部のツールの結果は届かず伏せられない。[APIキーなどを伏せる](../guide/secrets.md#apiキーなどを伏せる)）。Codexはシェル出力を退避せず切り詰めて返すため、退避した結果の置き換えは対象外 | 部分対応。失敗も同じイベントで受け取り、通知を保留する |
 | plugin `PreCompact/precompact` | 会話の圧縮の前に、セッション記録から復元できる前提で要約を短くする指示を返す | 対応 | 非対応。Codexの圧縮はホストが要約を作る | 非対応 |
 | plugin `SessionStart/rules_context` | 新しく始まる会話と圧縮後の会話のメインエージェントへ、最初に使うスキル`agent-toolkit:atk-mode`の起動を求め、セッション識別子などその場で決まる値を渡す | 対応 | 対応。`rules_context_codex`として射影し、Claude Code固有の値を除いて追加する | 対応。起動時の案内を次の呼び出しで届ける |
-| plugin `SubagentStart/rules_context` | サブエージェントの起動時に、委譲先が最初に読む文書とCLIの所在をコンテキストへ追加する | 対応 | 対応 | 非対応 |
+| plugin `SubagentStart/rules_context` | サブエージェントの起動時に、委譲先が最初に読む文書とCLIの所在をコンテキストへ追加する | 対応 | 対応 | 非対応。代わりに`PreToolUse`で`invoke_subagent`の依頼文に起動案内を加える |
 | plugin `SubagentStop/subagent_stop_advisor` | 空の完了報告での終了をブロックする | 対応 | 対応 | 非対応 |
 | plugin `SessionEnd/session_end_cleanup` | 期限を過ぎた記録を、会話から切り離したプロセスで回収する（会話を閉じる時に子孫を止めても最後まで進めるため）。会話を破棄するときだけ、そのセッションの状態を削除する | 対応 | 対応。終了理由が`other`固定のため、期限切れ状態の回収だけを実行する | 非対応 |
 | plugin `Interrupt/session_activity` | ターンの中断を受け取り、会話の活動記録でその担当を入力待ちにする | 該当なし（Codexだけのイベント） | 対応 | 非対応 |

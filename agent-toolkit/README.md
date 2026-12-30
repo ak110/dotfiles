@@ -115,9 +115,14 @@ Claude Codeで応答が終わって入力待ちになったときは、すべて
 実行中のセッションは更新前のプラグインを使い続けるため、更新後は新しいセッションを開始する。
 Codexのデーモン再起動を案内された場合は、[更新を反映する](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#更新を反映する)に従う。
 
-削除する場合は、Claude CodeとCodexのプラグイン管理とAntigravity CLIの`~/.gemini/config/plugins.json`からagent-toolkitの登録を外す。
-OpenCodeでは設定の`instructions`から`agent-toolkit.md`の指定を外し、dotfilesが配置した`agent-toolkit-`で始まるスキルと案内ファイルを除く。
-agent-basicsは単独利用できるため、引き続き使うかに応じて保持または除去する。
+`full`モードで次に`update-dotfiles`を実行すると、削除したプラグインやスキルも再び導入される。
+agent-basicsを残してagent-toolkitだけを削除する手順は次のとおり。
+
+- Claude CodeとCodexではプラグイン管理からagent-toolkitの登録を外す。
+- Antigravity CLIでは`~/.gemini/config/plugins.json`の`entries`で、dotfilesの`include_only`から`agent-toolkit-agy`だけを外し、`agent-basics-agy`を残す。
+- OpenCodeでは設定の`instructions`から`agent-toolkit.md`の指定を外し、dotfilesが配置した同名の案内ファイルを削除する。
+  スキルはディレクトリ内の`.dotfiles-opencode-skill`の内容が`agent-toolkit`のものだけを削除する。
+
 共有MCPの設定を確認し、今回の導入で追加した`agents_server`を除去する。
 独自に追加した設定と作業記録は保持する。
 更新の失敗の調べ方とCodexから更新する時の動きは[導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md#更新する)を参照。
