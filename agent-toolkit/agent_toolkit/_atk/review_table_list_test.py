@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
+from collections.abc import Generator
 
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import plans_wi_review, review_table
 from agent_toolkit._plan import locations
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.review_table_support import _isolated_home
 
 __all__ = ["_isolated_home"]
@@ -110,3 +114,43 @@ def test_new_table_protects_short_oid_tables(
     assert table.read_bytes() == b""
     assert not (locations.working_plans_root() / f"wi-{oid}-{wi[:-3]}.exec-review.tsv").exists()
     _run("init", "--new-wi", oid[:11] + "a" * 29, wi)
+
+
+@pytest.mark.parametrize("command", ["add-new-wi", "init-new-wi", "add-path"])
+def test_table_archived_before_the_lock_is_not_recreated(
+    command: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = git_repository.init_repository(locations.private_notes_root(), commit_message="初期")
+    wi = "20261225-000000-001.md"
+    new = ["--new-wi", "0123456789" * 4, wi]
+    data = tmp_path / "items.json"
+    options = ["--round=1", "--track=exec-review", f"--items-file={data}"]
+    data.write_text('[{"location":"a:1","issue":"前の指摘"}]', encoding="utf-8")
+    _run("add", *new, *options)
+    (table,) = locations.working_plans_root().glob("wi-*.exec-review.tsv")
+    original = table.read_bytes()
+    data.write_text('[{"location":"b:1","issue":"別の指摘"}]', encoding="utf-8")
+    table_lock = review_table._table_lock
+
+    @contextlib.contextmanager
+    def archived_before_lock(path: pathlib.Path) -> Generator[None]:
+        plans_wi_review.archive_lane_review([wi])
+        assert not table.exists()
+        with table_lock(path):
+            yield
+
+    monkeypatch.setattr(review_table, "_table_lock", archived_before_lock)
+    arguments = {
+        "add-new-wi": ["add", *new, *options],
+        "init-new-wi": ["init", *new],
+        "add-path": ["add", str(table), *options],
+    }[command]
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as failed:
+        atk.main(["review-table", *arguments])
+
+    assert failed.value.code == 1
+    assert "review-records checkout" in capsys.readouterr().err
+    assert not table.exists()
+    (saved,) = notes.glob(f"plans/*/*/{table.name}")
+    assert saved.read_bytes() == original

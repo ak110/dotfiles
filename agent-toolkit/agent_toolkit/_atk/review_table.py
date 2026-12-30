@@ -160,7 +160,13 @@ def _locked_update(
 ) -> list[list[str]]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with _table_lock(path):
-        rows = _read(path) if path.exists() else []
+        # 保存の処理は表のロックを取らず、保存先へ書いてから作業先を消す。
+        # 作業先を先に見て、なければ保存先を見ると、途中で保存された表も見つかる。 pyfltr: allow-comment(判断の理由)
+        exists = path.exists()
+        if not exists:
+            _plan_locations.reject_recreating_saved_table(path)
+            exists = path.exists()
+        rows = _read(path) if exists else []
         _validate_rows(rows)
         updated = updater(rows)
         if path.exists() and updated == rows:
@@ -178,6 +184,7 @@ def _require_new(target: Path) -> None:
             Check.DATA.explain(f"レビュー指摘管理表が既に存在する: {target}"),
             next_action="既存の表をそのまま使う場合は、その絶対パスを指定してください",
         )
+    _plan_locations.reject_recreating_saved_table(target)
 
 
 def init(path: str | Path) -> int:
