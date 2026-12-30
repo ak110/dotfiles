@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
+import re
+import shutil
+import uuid
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_wi_review
 from agent_toolkit._atk.wi import web_input as _wi_web_input
+from agent_toolkit._common import host_homes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._plan import locations as _plan_file
+
+_RETIRED = re.compile(r"\.retired-[0-9a-f]{32}")
 
 
 def checkout_record_root(
@@ -64,19 +71,14 @@ def read_checkout_record(
 def remove_checkout_record(
     relative_main: pathlib.Path, *, directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
 ) -> None:
+    """一部だけ消えた記録は再取得も保存もできないため、先に名前を変えて切り離す。消し残しは次の掃引が消す。
+    pyfltr: allow-comment(判断の理由)
+    """
     root = checkout_record_root(relative_main, directory=directory)
     if not root.exists():
         return
-    files_root = root / "files"
-    if files_root.is_dir() and not files_root.is_symlink():
-        for path in files_root.iterdir():
-            if path.is_file() and not path.is_symlink():
-                path.unlink()
-        files_root.rmdir()
-    metadata = root / "meta.json"
-    if metadata.is_file() and not metadata.is_symlink():
-        metadata.unlink()
-    root.rmdir()
+    retired = root.rename(root.with_name(f".retired-{uuid.uuid4().hex}"))
+    shutil.rmtree(retired, ignore_errors=True)
 
 
 def write_checkout_record(
@@ -84,6 +86,8 @@ def write_checkout_record(
     snapshots: dict[str, bytes],
     *,
     duplicate_error: _wi_web_input.WebInputError,
+    working: pathlib.Path,
+    private_notes: pathlib.Path,
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> None:
     root = checkout_record_root(relative_main, directory=directory)
@@ -95,7 +99,15 @@ def write_checkout_record(
         files_root = root / "files"
         files_root.mkdir()
         (root / "meta.json").write_text(
-            json.dumps({"relative_main": relative_main.as_posix()}, ensure_ascii=False) + "\n",
+            json.dumps(
+                {
+                    "relative_main": relative_main.as_posix(),
+                    "working": str(working.absolute()),
+                    "private_notes": str(private_notes.resolve()),
+                },
+                ensure_ascii=False,
+            )
+            + "\n",
             encoding="utf-8",
         )
         for name, content in snapshots.items():
@@ -138,5 +150,77 @@ def checkout_plan(
             )
         destinations = tuple(working.with_name(source.name) for source in sources)
         with _plans_bundle.copied_files(sources, destinations) as (snapshots, _copied):
-            write_checkout_record(relative, snapshots, duplicate_error=duplicate_error, directory=directory)
+            write_checkout_record(
+                relative,
+                snapshots,
+                working=working,
+                private_notes=private_notes,
+                duplicate_error=duplicate_error,
+                directory=directory,
+            )
         return destinations
+
+
+def sweep_checkouts(cutoff: float) -> None:
+    base = _state_paths.state_dir() / "plan-checkouts"
+    if not base.is_dir() or base.is_symlink() or base.is_junction():
+        return
+    notes = _plan_file.private_notes_root().resolve()
+    with _atk_git_sync.repo_lock(notes, timeout=0):
+        for directory in _plan_file.PLAN_DIRECTORIES:
+            parent = base if directory == _plan_file.NEW_PLANS_DIRECTORY else base / directory
+            if parent.is_symlink() or parent.is_junction() or not parent.is_dir():
+                continue
+            for root in parent.iterdir():
+                if root.name == _plan_file.WI_PROCESSING_LISTS_DIRECTORY:
+                    continue
+                if _RETIRED.fullmatch(root.name):
+                    shutil.rmtree(root, ignore_errors=True)
+                    continue
+                with contextlib.suppress(OSError, ValueError, TypeError, KeyError):
+                    _retire_checkout(root, directory, notes, cutoff)
+
+
+def _retire_checkout(root: pathlib.Path, directory: _plan_file.PlanDirectory, notes: pathlib.Path, cutoff: float) -> None:
+    if root.is_symlink() or root.is_junction() or not root.is_dir() or root.stat().st_mtime >= cutoff:
+        return
+    metadata = root / "meta.json"
+    files = root / "files"
+    if metadata.is_symlink() or files.is_symlink() or files.is_junction():
+        return
+    if not metadata.is_file():
+        return
+    data = json.loads(metadata.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("relative_main"), str):
+        return
+    relative = _plans_bundle.validate_record_path(data["relative_main"], saved_only=True)
+    working = pathlib.Path(data["working"])
+    if data["private_notes"] != str(notes) or not working.is_absolute() or working.name != relative.name:
+        return
+    if root != checkout_record_root(relative, directory=directory) or working.parent.name != directory:
+        return
+    if set(root.iterdir()) - {metadata, files} or metadata.stat().st_mtime >= cutoff:
+        return
+    names = set(_plans_bundle.member_names(relative.name))
+    if not working.parent.is_dir():
+        return
+    if files.exists() and (
+        files.stat().st_mtime >= cutoff
+        or any(
+            item.name not in names or item.is_symlink() or not item.is_file() or item.stat().st_mtime >= cutoff
+            for item in files.iterdir()
+        )
+    ):
+        return
+    for location in {
+        working.parent,
+        _plan_file.working_lists_root(None, directory),
+        host_homes.claude_config_dir({}) / directory,
+    }:
+        for name in names:
+            try:
+                (location / name).lstat()
+            except FileNotFoundError:
+                continue
+            return
+    remove_checkout_record(relative, directory=directory)

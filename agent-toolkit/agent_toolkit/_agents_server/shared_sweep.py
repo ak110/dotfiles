@@ -48,7 +48,11 @@ def sweep_stale_shared_state(
             continue
         try:
             files = files_under(directory)
-            if any(path.parent == directory / "results" and result_session_id(path) is not None for path in files):
+            if any(
+                path.parent == directory / "results"
+                and (result_session_id(path) is not None or _result_lock_session_id(path.name) is not None)
+                for path in files
+            ):
                 continue
             latest = max((path.stat().st_mtime for path in files), default=directory.stat().st_mtime)
             if latest < cutoff:
@@ -124,7 +128,9 @@ def _sweep_unused_registry_locks(state_root: pathlib.Path, cutoff: float) -> Non
         record = registry / f"{session_id}.json"
         try:
             if _older_than(lock, cutoff) and not record.exists():
-                unused_locks.remove_if_unused(lock, unused=lambda record=record: not record.exists())
+                unused_locks.remove_if_unused(
+                    lock, unused=lambda record=record, lock=lock: _older_than(lock, cutoff) and not record.exists()
+                )
         except OSError as exc:
             _log_unremovable_lock(lock, exc)
 
@@ -155,11 +161,11 @@ def _sweep_unused_result_locks(base: pathlib.Path, state_root: pathlib.Path, cut
             result = results / f"{session_id}.json"
             record = registry / f"{session_id}.json"
 
-            def unused(result: pathlib.Path = result, record: pathlib.Path = record) -> bool:
-                return not result.exists() and not record.exists()
+            def unused(result: pathlib.Path = result, record: pathlib.Path = record, lock: pathlib.Path = lock) -> bool:
+                return _older_than(lock, cutoff) and not result.exists() and not record.exists()
 
             try:
-                if lock.is_file() and _older_than(lock, cutoff) and unused():
+                if lock.is_file() and unused():
                     unused_locks.remove_if_unused(lock, unused=unused)
             except OSError as exc:
                 _log_unremovable_lock(lock, exc)
@@ -267,8 +273,23 @@ def _sweep_stale_compaction(directory: pathlib.Path, cutoff: float) -> None:
         try:
             members = [path for path in (record, lock) if path.exists()]
             if members and max(path.stat().st_mtime for path in members) < cutoff:
-                for path in members:
-                    path.unlink(missing_ok=True)
+                if lock not in members:
+                    lock.touch(exist_ok=False)
+
+                def retire(
+                    record: pathlib.Path = record, lock: pathlib.Path = lock, created: bool = lock not in members
+                ) -> bool:
+                    if not created and not _older_than(lock, cutoff):
+                        return False
+                    try:
+                        if not _older_than(record, cutoff):
+                            return False
+                        record.unlink()
+                    except FileNotFoundError:
+                        pass
+                    return True
+
+                unused_locks.remove_if_unused(lock, unused=retire)
         except OSError as exc:
             _LOG.warning(
                 "期限切れコンパクション記録を回収できませんでした: path=%s error=%s。"

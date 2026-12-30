@@ -386,16 +386,37 @@ class _ModuleLevelImports(check_script_imports._StatementVisitor):
         self.names += [module, *(f"{module}.{alias.name}" for alias in node.names)]
 
 
-def _cyclic_modules(modules: dict[str, pathlib.Path]) -> list[str]:
+@dataclasses.dataclass
+class _PackageImports:
+    modules: list[str]
+    cyclic: list[str]
+    external: dict[str, set[str]]
+
+
+def _package_imports(package: str) -> _PackageImports:
+    modules = _package_modules(package)
+    users: dict[str, set[str]] = {}
     edges: dict[str, set[str]] = {}
     for name, path in modules.items():
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        if package == _DEFERRED_PACKAGE and not name.endswith("_test_support"):
+            runtime = _RuntimeImportVisitor()
+            runtime.visit(tree)
+            for reference in runtime.references:
+                dependency = reference.name.partition(".")[0]
+                if dependency != "agent_toolkit" and dependency not in sys.stdlib_module_names:
+                    users.setdefault(dependency, set()).add(name)
         visitor = _ModuleLevelImports(name, path.name == "__init__.py")
-        visitor.visit(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        visitor.visit(tree)
         targets = set()
         for imported in visitor.names:
             parts = imported.split(".")
             targets.update(".".join(parts[:index]) for index in range(1, len(parts) + 1))
         edges[name] = {target for target in targets if target in modules and target != name}
+    return _PackageImports(list(modules), _cyclic_modules(edges), users)
+
+
+def _cyclic_modules(edges: dict[str, set[str]]) -> list[str]:
     order: dict[str, int] = {}
     low: dict[str, int] = {}
     stack: list[str] = []
@@ -417,9 +438,9 @@ def _cyclic_modules(modules: dict[str, pathlib.Path]) -> list[str]:
                 cyclic.extend(component)
 
     limit = sys.getrecursionlimit()
-    sys.setrecursionlimit(max(limit, len(modules) * 4 + 100))
+    sys.setrecursionlimit(max(limit, len(edges) * 4 + 100))
     try:
-        for name in modules:
+        for name in edges:
             if name not in order:
                 visit(name)
     finally:
@@ -427,7 +448,7 @@ def _cyclic_modules(modules: dict[str, pathlib.Path]) -> list[str]:
     return sorted(cyclic)
 
 
-def _check_eager_load() -> list[str]:
+def _check_eager_load(toolkit: _PackageImports) -> list[str]:
     python = _project_python()
     problems: list[str] = []
     loads: list[Callable[[], list[str]]] = []
@@ -457,9 +478,9 @@ def _check_eager_load() -> list[str]:
         targets += [["module", module, ""] for module in entry.modules]
         loads += _eager_loads(entry, command, payload, targets, separately=True)
         if entry.package is not None:
-            modules = _package_modules(entry.package)
-            loads += _eager_loads(entry, command, payload, [["module", name, ""] for name in modules], separately=False)
-            cyclic = [["module", name, ""] for name in _cyclic_modules(modules)]
+            imports = toolkit if entry.package == _DEFERRED_PACKAGE else _package_imports(entry.package)
+            loads += _eager_loads(entry, command, payload, [["module", name, ""] for name in imports.modules], separately=False)
+            cyclic = [["module", name, ""] for name in imports.cyclic]
             loads += _eager_loads(entry, command, payload, cyclic, separately=True)
     return list(dict.fromkeys([*problems, *_run_together(loads)]))
 
@@ -515,24 +536,10 @@ _NEVER_DEFERRED = {
 }
 
 
-def _external_packages() -> dict[str, set[str]]:
-    users: dict[str, set[str]] = {}
-    for module, path in _package_modules(_DEFERRED_PACKAGE).items():
-        if module.endswith("_test_support"):
-            continue
-        visitor = _RuntimeImportVisitor()
-        visitor.visit(ast.parse(path.read_text(encoding="utf-8")))
-        for reference in visitor.references:
-            package = reference.name.partition(".")[0]
-            if package != "agent_toolkit" and package not in sys.stdlib_module_names:
-                users.setdefault(package, set()).add(module)
-    return users
-
-
-def _check_deferred_use() -> list[str]:
+def _check_deferred_use(users: dict[str, set[str]]) -> list[str]:
     problems: list[str] = []
     probed: list[str] = []
-    for package, modules in sorted(_external_packages().items()):
+    for package, modules in sorted(users.items()):
         if package in _NEVER_DEFERRED:
             if extra := sorted(modules - set(_NEVER_DEFERRED[package])):
                 problems.append(
@@ -596,7 +603,13 @@ def _check_lazy_files_have_entry() -> list[str]:
 
 
 def main() -> int:
-    problems = _check_stdlib_entry_points() + _check_eager_load() + _check_deferred_use() + _check_lazy_files_have_entry()
+    toolkit = _package_imports(_DEFERRED_PACKAGE)
+    problems = (
+        _check_stdlib_entry_points()
+        + _check_eager_load(toolkit)
+        + _check_deferred_use(toolkit.external)
+        + _check_lazy_files_have_entry()
+    )
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     if problems:

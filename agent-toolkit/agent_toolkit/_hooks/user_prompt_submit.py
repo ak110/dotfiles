@@ -186,6 +186,7 @@ def main(payload_text: str) -> int:
     if policy:
         notices.append(policy)
     if is_normal_prompt:
+        session_title.observe_prompt(session_id, typed_name, named_work)
         notices.extend(content_notices(prompt, "user_prompt_submit"))
         notices.append(_utterance_notice())
     if self_check_notice is not None:

@@ -49,6 +49,8 @@ def _notes(tmp_path: pathlib.Path) -> pathlib.Path:
     _write(notes, "adopted", "20260101-000000-005.md", kind="awi", target_repo=_REPO, source="session-review", answered=False)
     _write(notes, "rejected", "20260101-000000-006.md", kind="uwi", target_repo=_OTHER_REPO, source=None, answered=True)
     _write(notes, "inbox", "20260101-000000-007.md", kind="awi", target_repo=_UNRESOLVABLE_REPO, source=None, answered=False)
+    for index, source in enumerate(("''", "human", "user", "implement", "add-awi-by-user"), 8):
+        _write(notes, "inbox", f"20260101-000000-{index:03d}.md", kind="awi", target_repo=_REPO, source=source, answered=False)
     return notes
 
 
@@ -87,6 +89,9 @@ _FILTERS = [
         {"target_repo": _REPO},
         {"target_repo": _OTHER_REPO, "source": "!session-review"},
     )
+] + [
+    {"status": "all", "answered": "all", "source": source}
+    for source in ("all", "human", "agent", "implement", "add-awi-by-user")
 ]
 
 

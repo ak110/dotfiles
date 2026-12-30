@@ -72,7 +72,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "private-notesの新旧の保存先にある表は直接更新できない。"
             "更新する場合は、`atk review-records checkout <保存元の絶対パス>`で取得し、出力された表を更新してから`atk review-records commit <取得先の絶対パス>`で保存する。"
             "サブコマンドを指定しない場合はサブコマンド一覧を標準出力へ書き、何も変更しない。\n"
-            "前提: 表のパスは呼び出し元が指定する。"
+            "前提: WIの表の新規作成には--new-wiを使い、既存の表は絶対パスで指定する。"
             "同時更新は本コマンドが排他制御する。\n"
             "復元・後始末: 記録した行の取り消しは、表を保管するリポジトリのGit履歴から行う。"
         ),
@@ -94,7 +94,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "空のレビュー指摘管理表を作成する。\n\n"
             "目的: 行を持たない空の実行レビュー指摘管理表を作成し、作成したパスを標準出力へ書く。"
             "レビューの指摘と対応を同じ表へ記録し始められるようにする。\n"
-            "利用場面: 実行レビューを開始する前に、WI単独、CI対応、記録なしの差分のいずれかの表を用意するとき。\n"
+            "利用場面: 指摘が0件でも表を残すとき。指摘があればaddで直接作れる。\n"
             "対象と出力: 指定したパスへTSVファイルを作成する。"
             "同じパスに表が既にある場合は、何も変更せずに失敗する。\n"
             f"前提: pathは作業先（既定は`~/.claude/plans`）直下の`{table_inputs.WI_REVIEW_TABLE_NAME_FORMAT}`か`{table_inputs.CI_REVIEW_TABLE_NAME_FORMAT}`で指定する。"
@@ -103,7 +103,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "以前のバージョンで作った処理対象WI一覧がある場合は、一覧と同じディレクトリの`<stem>.exec-review.tsv`で指定する。\n"
             "復元・後始末: 誤って作成した表は、そのファイルを削除して取り除く。"
         ),
-        "epilog": "実行例:\n\n  atk review-table init <レビュー指摘管理表の絶対パス>",
+        "epilog": "実行例:\n\n  atk review-table init --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名>\n  atk review-table init <レビュー指摘管理表の絶対パス>",
     },
     "atk review-table list": {
         "summary": "作業先にあるレビュー指摘管理表のパスを表示する",
@@ -130,10 +130,11 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "指摘箇所と指摘内容を送信元本文と比較し、既存行も含む全行の一致を確かめる。"
             "成功行には追加した件数・表のパス・表の行数を書き、保存本文は書かない。"
             "不一致では非0で終了し、差異の特定に必要な内容を標準エラーへ書く。\n"
-            "前提: `--round`と`--track`は全件共通。"
+            "前提: WIの表を新しく作る時は--new-wi、続きや評価用の表には絶対パスを指定する。"
+            "`--round`と`--track`は全件共通。"
             "`--round`は現在のラウンド（同じtrackの指摘の行と有効な判定の最大のラウンド）以上とする。"
             "単数形は`--location-file`・`--issue-file`を使い、`--level`の省略時は空で保存する。"
-            "複数件は`--items-file`へUTF-8の非空JSON配列を渡す。"
+            "1件以上をまとめる時は`--items-file`へUTF-8の非空JSON配列を渡す。"
             "各要素は文字列location・issueが必須で、levelを指定するときは要件・仕様・詳細・実装から選ぶ。"
             "次は--round=2で受け付ける例（ラウンド1では区分の行を省ける）。\n"
             '  [{"location":"対象の位置","issue":"指摘本文と、直した後に確かめる手順\\n区分: 新しい変更","level":"仕様"}]\n'
@@ -147,7 +148,8 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
         ),
         "epilog": (
             "実行例:\n\n"
-            "  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>"
+            "  atk review-table add --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名> --round=1 --track=exec-review --items-file=<指摘のJSON>\n"
+            "  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<箇所を書いたファイル> --issue-file=<指摘原稿の絶対パス>"
         ),
     },
     "atk review-table respond": {

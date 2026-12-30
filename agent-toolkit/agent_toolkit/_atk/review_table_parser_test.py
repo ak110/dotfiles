@@ -207,7 +207,7 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
     ("subcommand", "arguments", "accepted_options"),
     (
         ("validate", ["review.tsv", "--round", "1"], ("--allow-unanswered", "--for-repair")),
-        ("init", ["review.tsv", "--track", "plan-review"], ()),
+        ("init", ["review.tsv", "--track", "plan-review"], ("--new-wi",)),
         (
             "add",
             ["review.tsv", "--round=1", f"--track={_TRACK}", "--level=詳細", "位置", "指摘", "--file", "本文.txt"],

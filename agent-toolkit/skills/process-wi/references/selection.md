@@ -55,7 +55,7 @@
 2. 話ごとに分け、行き先を`atk config repos list`から決める。
    決めきれなければ、一番近いリポジトリにする。
 3. 行き先に同じ話の未着手のAWIがあれば`atk wi edit <既存のWI> --append --from-wi <元のAWI> --body-file <追記>`で`## 追記: <主題>`として足す。
-   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user --from-wi <元のAWI> --body-file <原稿>`で足す。
+   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=process-wi --from-wi <元のAWI> --body-file <原稿>`で足す。
 4. 足した先には、担当する話、元のAWIのファイル名、「## 行き先の判断」（理由）、元の本文の全文（「## ユーザー発言の逐語引用」）を書く。
    `confirm_plan`と添付は全部の先へ、`priority`は関わる先だけへ引き継ぐ（足すAWIでは`--confirm-plan`と原稿と同じディレクトリの添付、まとめた先では`atk wi attach`と`atk wi edit <WI> --body-file <原稿>`で付ける）。
 5. 元のAWIは、本文を変えずに、先頭へ題名、末尾へ「## 行き先の判断」（リポジトリと理由、担当する話、ほかの話の置き場所）を足し、frontmatterに`target_repo`を書いて`atk wi edit <WI> --body-file <原稿>`で保存する。
@@ -66,6 +66,7 @@
 
 - マージ用AWIは、公開へ進めない場所（`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」）と、マージキューを使うリポジトリでは選ばない。
   ほかでは、同じ`merge_branch`の全件を1人の担当に任せ、`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」で取り込む。
+  候補の`merge_branch`を見て、取り込み待ちだけを探す時は`agent-toolkit:manage-wi/SKILL.md`「主な手順」の「一覧」を使う。
 - ほかのAWIは、`low`も含めて1レーンに8〜12件をまとめる（1〜2件のレーンは、1件あたりの使用量が約5倍だった）。
   未割当が8件に満たない間は、稼働中のレーンへ足す。
   足せるレーンがなければ、枠が空いていれば新しいレーンで始め、埋まっていれば待つ。

@@ -753,7 +753,7 @@ def table(
         for path, _repo, text, state, kind in item.candidates
         if kind == WI_TYPE_AWI
         and state == WI_STATE_INBOX
-        and provisional.awaits_detail((parse_frontmatter(text) or ({}, ""))[0])
+        and provisional.awaits_reply_check((parse_frontmatter(text) or ({}, ""))[0])
         and record.seen.get(path.name) != digests[path.name]
     ]
     for root in notes:
@@ -762,7 +762,7 @@ def table(
     if written:
         lines += [
             "",
-            f"## ユーザーが直接書いた新しいWI {len(written)}件（同じ本文では1回だけ出す）",
+            f"## ユーザーへの応答を確認する新しいWI {len(written)}件（同じ本文では1回だけ出す）",
             f"対象: {'、'.join(path.name for path in written)}",
         ]
         lines.append(

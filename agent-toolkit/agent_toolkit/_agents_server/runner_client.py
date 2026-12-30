@@ -191,6 +191,12 @@ async def start(
     await asyncio.to_thread(_require_credentials_of, parent or place.orchestrator, caller, withheld)
     display_parent = runtime_environment.environment().get(allocation_trigger.DISPLAY_PARENT_ENV)
     payload["environment"].pop(allocation_trigger.DISPLAY_PARENT_ENV, None)
+    if startup_document is not None:
+        role = startup_document.name.removesuffix(".subagent.md")
+        if role == "exec" and (startup_inputs or {}).get("担当種別") == "レーン担当":
+            payload["environment"][delegated_session.WI_SOURCE_ENV] = "process-wi"
+        elif role in ("user-reply", "process-loop-audit", "publication"):
+            payload["environment"][delegated_session.WI_SOURCE_ENV] = role
     if display_parent and parent is None:
         payload["display_parent_id"] = display_parent
     if place.orchestrator is not None:
