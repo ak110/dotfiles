@@ -16,7 +16,9 @@ lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
 _TAIL_BYTES = 1024 * 1024
 _SOURCE_LOOKUP_BYTES = 16 * _TAIL_BYTES
 CLAUDE_ORIGIN = re.compile(r"(?<![\w-])claude:([0-9a-zA-Z_.-]+):([1-9][0-9]{0,8})(?![0-9])", re.ASCII)
-_UNDERSTANDING_HEADING = re.compile(r"^\s*(?:#{1,6}\s+)?(?:\*\*)?発話の理解(?:\*\*)?[：:]?\s*$")
+_UNDERSTANDING_HEADING = re.compile(
+    r"^\s*(?:#{1,6}\s+)?(?:\*\*)?発話の理解(?:[（(][^）)\n]{1,40}[）)])?(?:です[。.]?)?[：:]?(?:\*\*)?(?:[（(][^）)\n]{1,40}[）)])?[：:]?\s*$"
+)
 _SECTION_BOUNDARY = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*[：:]?\s*$|-{3,}\s*$)")
 
 

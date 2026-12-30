@@ -111,6 +111,11 @@ def test_add_after_correction(
         ("発話の理解:\n- 是正: 開けない\n  続きの行\n- 提案: 本文に書く", True),
         ("## 発話の理解:\n- 提案: 本文に書く\n  補足行\n- 是正: 開けない", True),
         ("**発話の理解**\n分類: 是正・要望\n- 要望: 項目A\n- 補足: 項目B", True),
+        ("**発話の理解:**\n- 是正: 開けない\n- 提案: 本文に書く", True),
+        ("## 発話の理解（追加の2件）\n- 是正: 開けない\n- 提案: 本文に書く", True),
+        ("**発話の理解**（追加）\n- 是正: 開けない\n- 提案: 本文に書く", True),
+        ("発話の理解です。\n- 是正: 開けない\n- 提案: 本文に書く", True),
+        ("発話の理解を確認したうえで次へ進む。\n- 是正: 報告内の項目", False),
     ],
     ids=[
         "item-correction-first",
@@ -125,6 +130,11 @@ def test_add_after_correction(
         "plain-colon-heading-with-continuation",
         "markdown-colon-heading-correction-last",
         "legacy-summary-with-item-bullets",
+        "bold-heading-with-inner-colon",
+        "markdown-heading-with-paren-note",
+        "bold-heading-with-outer-paren-note",
+        "desu-heading",
+        "prose-line-not-a-heading",
     ],
 )
 def test_classified_item_and_legacy_formats(body: str, expected: bool) -> None:
