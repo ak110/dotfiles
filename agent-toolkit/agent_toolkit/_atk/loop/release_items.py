@@ -49,6 +49,11 @@ class ReleaseItem(TypedDict):
     title: str
 
 
+def _pending(commits: list[str], oid: str) -> bool:
+    index = bisect.bisect_left(commits, oid)
+    return index < len(commits) and commits[index].startswith(oid)
+
+
 def collect(entries: Sequence[IndexedEntry]) -> dict[str, list[ReleaseItem]] | None:
     try:
         pending = _pending_commits()
@@ -58,13 +63,10 @@ def collect(entries: Sequence[IndexedEntry]) -> dict[str, list[ReleaseItem]] | N
             if entry.state != "adopted" or entry.kind != "awi" or not isinstance(repo, str) or not pending.get(repo):
                 continue
             commits = pending[repo]
-            if "対応commit:" not in entry.body:
+            if not any(_pending(commits, oid) for oid in sections.commit_candidates(entry.body)):
                 continue
-            for oid in sections.adopted_commits(entry.text):
-                index = bisect.bisect_left(commits, oid)
-                if index < len(commits) and commits[index].startswith(oid):
-                    items[repo].append({"filename": entry.path.name, "title": sections.title(entry.text)})
-                    break
+            if any(_pending(commits, oid) for oid in sections.adopted_commits(entry.text)):
+                items[repo].append({"filename": entry.path.name, "title": sections.title(entry.text)})
     except OSError, ValueError, subprocess.SubprocessError:
         return None
     return items

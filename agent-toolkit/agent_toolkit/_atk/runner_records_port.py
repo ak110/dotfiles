@@ -6,8 +6,12 @@ from contextlib import AbstractContextManager
 from typing import Any
 
 
-def launch_records(state_root: pathlib.Path) -> dict[str, dict[str, Any]]:
-    return importlib.import_module("agent_toolkit._agents_server.peer_sessions").launch_records(state_root)
+def launch_records(
+    state_root: pathlib.Path, *, lanes: set[str] | None = None, legacy: set[str] | None = None
+) -> dict[str, dict[str, Any]]:
+    return importlib.import_module("agent_toolkit._agents_server.peer_sessions").launch_records(
+        state_root, lanes=lanes, legacy=legacy
+    )
 
 
 def vacancy(asker: str) -> AbstractContextManager[bool]:

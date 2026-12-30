@@ -153,11 +153,7 @@ def remote_states(hosts: Sequence[str] | None = None, *, timeout: float = RUNNIN
     ]
 
 
-def remote_text(*, local_running: bool) -> str:
-    try:
-        states = remote_states()
-    except (OSError, ValueError) as error:
-        return f"remote_hostsの設定を読めず、稼働を確かめていない（{error}）"
+def remote_text(states: Sequence[RemoteState], *, local_running: bool) -> str:
     if not states:
         return "remote_hostsが空のため、稼働を確かめていない"
     text = "、".join(map(str, states))
