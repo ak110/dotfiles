@@ -24,7 +24,7 @@ import sys
 import tomllib
 from collections.abc import Callable, Iterable
 
-import check_script_imports
+import _script_import_syntax
 from check_rejection import Check
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -35,7 +35,7 @@ def _display_path(path: pathlib.Path) -> pathlib.Path:
     return path.relative_to(_REPO_ROOT) if path.is_relative_to(_REPO_ROOT) else path
 
 
-class _RuntimeImportVisitor(check_script_imports._ImportVisitor):
+class _RuntimeImportVisitor(_script_import_syntax.ImportVisitor):
     """`if TYPE_CHECKING:`だけを除く。
     例外の捕捉で囲んだインポートも集める。
     捕捉した後に再送出して処理を止める場合があるため、依存がなくても続けられると確かめた辺だけを
@@ -189,7 +189,7 @@ def _check_stdlib_entry_points() -> list[str]:
             top_level = reference.name.partition(".")[0]
             if top_level == "__future__" or top_level in sys.stdlib_module_names:
                 continue
-            resolved = check_script_imports._resolved_files(reference, search_paths)
+            resolved = _script_import_syntax.resolved_files(reference, search_paths)
             targets = [top_level] if resolved is None else [_stdlib_module_name(root, path) for path in resolved]
             for target, module_path in zip(targets, resolved or [None], strict=True):
                 if module_path == source_path:
@@ -358,7 +358,7 @@ def _package_modules(package: str) -> dict[str, pathlib.Path]:
     return modules
 
 
-class _ModuleLevelImports(check_script_imports._StatementVisitor):
+class _ModuleLevelImports(_script_import_syntax.StatementVisitor):
     def __init__(self, name: str, is_package: bool) -> None:
         self.package = name if is_package else name.rpartition(".")[0]
         self.names: list[str] = []
