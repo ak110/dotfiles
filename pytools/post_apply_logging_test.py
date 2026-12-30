@@ -81,7 +81,8 @@ def test_failure_detail_reaches_stderr_if_not_saved(tmp_path, capsys, unwritable
         assert "子の標準エラーと対処" in path.read_text(encoding="utf-8")
 
 
-def test_warmup_pressure_keeps_weekend_contract(monkeypatch):
+@pytest.mark.parametrize("start_fails", [False, True])
+def test_warmup_pressure_keeps_weekend_contract(monkeypatch, sync_report_path, capsys, start_fails):
     session = creation.resolve_session_temp("weekend")
     contract = session / "work-contract.md"
     contract.write_text("再開条件", encoding="utf-8")
@@ -94,11 +95,29 @@ def test_warmup_pressure_keeps_weekend_contract(monkeypatch):
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=237 * 1024**3, free=19 * 1024**3))
 
     starts = []
-    monkeypatch.setattr(auto_sweep, "_start_worker", lambda: starts.append("auto-sweep"))
+
+    def start_worker():
+        starts.append("auto-sweep")
+        if start_fails:
+            raise OSError("worker unavailable")
+
+    monkeypatch.setattr(auto_sweep, "_start_worker", start_worker)
     monkeypatch.setattr(sweep, "sweep_managed_temp", lambda **_kwargs: pytest.fail("更新は掃引本体を待たない"))
     isolation.allow_automatic_sweep(monkeypatch)
 
-    plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([]), approved_commands=[])
+    def step():
+        plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([]), approved_commands=[])
+        return post_apply_outcome.PostApplyOutcome()
+
+    with pytest.raises(SystemExit) as result:
+        post_apply.main(runner=lambda: post_apply.run([("warmup", step)]))
+
+    assert result.value.code == 0
+    diagnostic = "worker unavailable" if start_fails else "ディスクの空き"
+    assert capsys.readouterr().err.count(diagnostic) == 1
+    assert diagnostic in post_apply._UPDATE_LOG_PATH.read_text(encoding="utf-8")
+    notices = json.loads(sync_report_path.read_text(encoding="utf-8"))["post_apply"]["notices"]
+    assert any("警告が出た工程: warmup" in notice for notice in notices)
 
     assert starts == ["auto-sweep"]
     assert standalone.read_text(encoding="utf-8") == "引き継ぎ"

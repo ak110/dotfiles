@@ -179,7 +179,7 @@ def _refers(value: str, target: str) -> bool:
     start = value.find(target)
     while start >= 0:
         end = start + len(target)
-        if end == len(value) or value[end] in "/\\":
+        if end == len(value) or value[end].isspace() or value[end] in "/\\'\":;&|<>()":
             return True
         start = value.find(target, start + 1)
     return False
