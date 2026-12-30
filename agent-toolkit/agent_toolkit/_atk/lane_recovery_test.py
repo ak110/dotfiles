@@ -31,15 +31,15 @@ _HELD_WI = "20261023-000000-002.md"
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
-@pytest.mark.parametrize("leased", [False, True])
+@pytest.mark.parametrize("processed", [False, True])
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.480秒。"
     ),
 )
-def test_delete_keeps_finalized_lane_while_its_wi_is_leased(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], leased: bool
+def test_delete_keeps_finalized_lane_while_its_unprocessed_wi_is_leased(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], processed: bool
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
     assign_wis(record, _HELD_WI)
@@ -48,11 +48,11 @@ def test_delete_keeps_finalized_lane_while_its_wi_is_leased(
     head = git_repository.commit_all(worktree, "取り込んだ成果")
     git_repository.run_git(repo, "merge", "--ff-only", head)
     saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    saved.update(processed_wis=[_HELD_WI], integration={"phase": "finalized", "new_head": head})
+    saved.update(processed_wis=[_HELD_WI] if processed else [], integration={"phase": "finalized", "new_head": head})
     _lane_records.save(pathlib.Path(record["record_path"]), saved)
-    hold_leases(monkeypatch, {_HELD_WI: "another-session"} if leased else {})
+    hold_leases(monkeypatch, {_HELD_WI: "another-session"})
     code, result, stderr = _invoke(capsys, "delete")
-    if leased:
+    if not processed:
         assert code == 1 and "割当のWIが処理中" in result["retained"][0]["reason"]
         assert _HELD_WI in result["retained"][0]["reason"]
         assert pathlib.Path(record["worktree"]).is_dir() and pathlib.Path(record["record_path"]).is_file()

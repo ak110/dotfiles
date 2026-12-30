@@ -87,21 +87,21 @@ def _remember(db: sqlite3.Connection, engine: str, account: str, hosts: set[str]
 def _required_hosts(engine: str, account: str, *, migrate: bool) -> set[str] | None:
     try:
         stored = _read_store()
-        accounts = (stored or {}).get(engine, {})
+        if stored is None:
+            return None
+        accounts = stored.get(engine, {})
         entries = accounts.get(account, {}) if isinstance(accounts, dict) else None
         if not isinstance(entries, dict):
             return None
         observed = {host for host, entry in entries.items() if _shared_before(entry)}
         with usage_observation.allocation_database(store_path().parent, write=False) as db:
             if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
-                if stored is None:
-                    return None
                 known = set()
             else:
                 known = _members(db, engine, account)
         if migrate and observed - known:
             _save(engine, account, payg_budget.week_start_jst().isoformat(), [], ())
-        return known | observed if stored is not None or not known else None
+        return known | observed
     except OSError, ValueError, sqlite3.Error:
         return None
 

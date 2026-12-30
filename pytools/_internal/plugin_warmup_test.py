@@ -258,7 +258,7 @@ def test_codex_candidate_diagnostic_preserves_recovery_context(
     expected: str,
 ) -> None:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    monkeypatch.setattr(_common, "resolve_executable", lambda *_args, **_kwargs: pathlib.Path("/host/codex"))
+    monkeypatch.setattr(_plugin_warmup.codex_runtime, "find_runtime_launcher", lambda: pathlib.Path("/host/codex"))
     monkeypatch.setattr(_common, "run_subprocess", lambda *_args, **_kwargs: _FakeResult(stdout=response))
     with caplog.at_level(logging.INFO):
         target = _plugin_warmup.codex_plugin_script(
@@ -370,7 +370,7 @@ def test_codex_candidate_is_resolved_in_plugin_marketplace_cache(
     script.parent.mkdir(parents=True)
     script.touch()
     response = '{"installed": [{"pluginId": "tool@other-marketplace", "enabled": true, "version": "1.0.0"}]}'
-    monkeypatch.setattr(_common, "resolve_executable", lambda *_args, **_kwargs: pathlib.Path("codex"))
+    monkeypatch.setattr(_plugin_warmup.codex_runtime, "find_runtime_launcher", lambda: pathlib.Path("codex"))
     monkeypatch.setattr(_common, "run_subprocess", lambda *_args, **_kwargs: _FakeResult(stdout=response))
 
     target = _plugin_warmup.codex_plugin_script(

@@ -8,6 +8,7 @@ from pathlib import Path
 from check_rejection import Check
 
 _SHARD_NAME = re.compile(r"(?P<job>.+)-junit-(?P<index>\d+)-of-(?P<count>\d+)")
+_FILE_JOBS = {"pytest-toolkit", "pytest-root", "browser-e2e", "pytest-windows"}
 
 
 def shard_jobs(paths: list[Path]) -> set[str]:
@@ -86,8 +87,6 @@ def _write_long(output: Path, paths: list[Path]) -> int:
 def _write_files(output: Path, paths: list[Path]) -> int:
     windows = [path for path in paths if path.stem.startswith("pytest-windows-")]
     linux = [path for path in paths if path not in windows]
-    if not windows or not linux:
-        raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブとWindowsの全分割を合わせて指定してください"))
     record = {"linux": _file_seconds(linux), "windows": _file_seconds(windows)}
     _write_record(output, record)
     print(f"入力{len(paths)}本、保存: Linux {len(record['linux'])}ファイル、Windows {len(record['windows'])}ファイル")
@@ -106,10 +105,12 @@ def main() -> int:
     try:
         jobs = shard_jobs(args.junit)
         if args.long_output is not None:
-            if not {"pytest-toolkit", "pytest-root", "browser-e2e", "perf-controls", "pytest-windows"} <= jobs:
+            if not jobs >= _FILE_JOBS | {"perf-controls"}:
                 raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブ、性能の比較、Windowsを合わせて指定してください"))
             return _write_long(args.long_output, args.junit)
         if args.files_output is not None:
+            if not jobs >= _FILE_JOBS:
+                raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブとWindowsの全分割を合わせて指定してください"))
             return _write_files(args.files_output, args.junit)
         if jobs != {"pytest-toolkit", "browser-e2e"}:
             raise ValueError(Check.MISTAKE.explain("--outputにはtoolkitとブラウザーE2Eの全分割を指定してください"))

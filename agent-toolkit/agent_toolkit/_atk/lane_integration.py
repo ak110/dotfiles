@@ -102,8 +102,10 @@ def _amended(
         [f"{name}: この取り込みに含まれないWIには扱いを指定できない" for name in sorted(requested.keys() - rows.keys())]
         + [
             f"{name}: 取り込み後の操作の一部を済ませたため、扱いを変えられない。指定を外す"
-            for name in sorted(requested)
-            if any(key.startswith(f"wis:{name}:") for key in state["completed"])
+            for name in sorted(requested.keys() & rows.keys())
+            if f"partial-record:{name}" in state["completed"]
+            or any(key.startswith(f"wis:{name}:") for key in state["completed"])
+            or (rows[name]["treatment"] in {"continue", "return"} and _partial_recorded(name, state["old_head"]))
         ]
     )
     target_head, reviewed, no_merge = _start_of(state), state["input"]["reviewed_head"], state["input"]["no_merge"]
@@ -114,6 +116,10 @@ def _amended(
     decision = lane_treatments.decide(list(requested), requested, facts)
     lane_treatments.require(decision.problems)
     return list((rows | {row["name"]: row for row in decision.rows}).values()), facts
+
+
+def _partial_recorded(name: str, head: str) -> bool:
+    return head in partial_record.heads(_lane_integration_steps.local_wi_text(name))
 
 
 def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typing.Any], target: pathlib.Path) -> None:
@@ -131,7 +137,7 @@ def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typi
         key = f"partial-record:{name}"
         if key in state["completed"]:
             continue
-        if head in partial_record.heads(_lane_integration_steps.local_wi_text(name)):
+        if _partial_recorded(name, head):
             state["completed"].append(key)
             continue
         draft = _lane_records.integration_directory(record) / f"partial-record-{head}.md"

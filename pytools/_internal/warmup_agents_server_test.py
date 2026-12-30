@@ -244,9 +244,9 @@ class TestCodexResolution:
     def test_missing_codex_cli_excludes_codex_target(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         calls = _setup(monkeypatch, tmp_path)
         monkeypatch.setattr(
-            _common,
-            "resolve_executable",
-            lambda name, **_kwargs: None if name == "codex" else pathlib.Path(name),
+            _warmup.plugin_warmup.codex_runtime,
+            "find_runtime_launcher",
+            lambda: None,
         )
         codex_script = _write_script(_codex_script(tmp_path / "codex", "1.0.0"))
 

@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from agent_toolkit._common import model_pricing
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.process_tree import process_scope
 from agent_toolkit._git.environment import repository_environment
@@ -90,6 +91,7 @@ if [ "$name" = agy ]; then
 else
   mkdir -p "$home/.claude"
   mount --bind "$keep/claude" "$home/.claude"
+  shopt -s nullglob
   for directory in "$home"/.claude/*/; do
     [ -L "${directory%/}" ] || mount -t tmpfs none "$directory"
   done
@@ -351,8 +353,15 @@ def _saved_result(directory: pathlib.Path, conditions: dict[str, Any]) -> dict[s
     saved = json.loads(path.read_text(encoding="utf-8"))
     if saved.pop("conditions", None) != conditions:
         raise RuntimeError(f"{path}は別の条件（モデル・手順書・題材）の結果である。別の--outを指定する")
-    del saved["list"]
+    findings = saved.pop("list")
+    if "same" in saved:
+        saved.update(_matches(saved["same"], len(findings)))
     return saved
+
+
+def _matches(verdicts: list[list[int]], count: int) -> dict[str, Any]:
+    same = [[n for n in numbers if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= count] for numbers in verdicts]
+    return {"same": same, "found": sum(bool(numbers) for numbers in same)}
 
 
 def evaluate(change: Change, reviewer: Reviewer, repo: pathlib.Path, out: pathlib.Path) -> dict[str, Any]:
@@ -381,20 +390,22 @@ def evaluate(change: Change, reviewer: Reviewer, repo: pathlib.Path, out: pathli
         "usd": round(final["total_cost_usd"], 2),
     }
     if change.defects:
-        verdicts = [
+        verdicts: list[dict[str, Any]] = [
             _claude(directory, f"judge-{number}", judge_prompt(defect, findings), _JUDGE_SCHEMA, reviewer, tools="")[
                 "structured_output"
             ]
+            if findings
+            else {"same": [], "reason": "指摘なし"}
             for number, defect in enumerate(change.defects, 1)
         ]
         result |= {
-            "found": sum(bool(verdict["same"]) for verdict in verdicts),
+            **_matches([verdict["same"] for verdict in verdicts], len(findings)),
             "defects": len(verdicts),
-            "same": [verdict["same"] for verdict in verdicts],
             "reasons": [verdict["reason"] for verdict in verdicts],
         }
-    (directory / "result.json").write_text(
-        json.dumps(result | {"list": findings, "conditions": conditions}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    atomic_write(
+        directory / "result.json",
+        json.dumps(result | {"list": findings, "conditions": conditions}, ensure_ascii=False, indent=2) + "\n",
     )
     shutil.rmtree(directory / "repo")
     return result

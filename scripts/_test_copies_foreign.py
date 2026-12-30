@@ -16,17 +16,24 @@ def _tokens(source: str, rust: bool) -> tuple[list[_Token], dict[int, str]]:
     quoted = (
         r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])\'' if rust else r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`'
     )
-    regex = r"(?P<regex>/(?:\\.|[^/\\\n\[]|\[(?:\\.|[^\]\\])*\])+/[a-z]*)|" if not rust else ""
+    regex = re.compile(r"(?P<regex>/(?:\\.|[^/\\\n\[]|\[(?:\\.|[^\]\\])*\])+/[a-z]*)")
+    number = "" if rust else r"(?P<number>\d[\d_]*\.[\d_]*(?:[eE][+-]?[\d_]+)?)|"
     pattern = re.compile(
         r"(?P<space>\s+)|(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)|"
         r'(?P<raw>r(?P<hash>\#*)"[\s\S]*?"(?P=hash))|'
-        f"(?P<string>{quoted})|" + regex + r"(?P<word>[\w$]+)|(?P<operator>=>|===|!==|==|!=|::|&&|\|\||.)",
+        f"(?P<string>{quoted})|{number}" + r"(?P<word>[\w$]+)|(?P<operator>=>|===|!==|==|!=|::|&&|\|\||\+\+|--|.)",
         re.UNICODE,
     )
     tokens: list[_Token] = []
     comments: dict[int, str] = {}
     line = 1
-    for match in pattern.finditer(source):
+    position = 0
+    allows_regex = True
+    statement_ends: list[bool] = []
+    while match := pattern.match(source, position):
+        if not rust and allows_regex and match.group() == "/":
+            match = regex.match(source, position) or match
+        position = match.end()
         value = match.group()
         group = match.lastgroup
         if group == "comment":
@@ -37,7 +44,37 @@ def _tokens(source: str, rust: bool) -> tuple[list[_Token], dict[int, str]]:
                 raise ValueError(Check.MISTAKE.explain(f"{line}行: コメントが閉じていない"))
             if value in {'"', "`"} or (value == "'" and not rust):
                 raise ValueError(Check.MISTAKE.explain(f"{line}行: 閉じていない文字列"))
-            tokens.append(_Token(value, line, group in {"string", "raw", "regex"} or value.isdecimal()))
+            tokens.append(_Token(value, line, group in {"string", "raw", "regex", "number"} or value.isdecimal()))
+            if not rust and value != "!":
+                previous = tokens[-2].value if len(tokens) >= 2 else None
+                if value in {"(", "{"}:
+                    if value == "(":
+                        statement = previous in {"if", "while", "for", "with"} and (len(tokens) < 3 or tokens[-3].value != ".")
+                    else:
+                        statement = previous in {None, ";", "{", "}", "else", "try", "finally", "do"} or (
+                            previous == ")" and allows_regex
+                        )
+                    statement_ends.append(statement)
+                    allows_regex = True
+                elif value in {")", "}"}:
+                    allows_regex = bool(statement_ends) and statement_ends.pop()
+                elif group == "operator":
+                    allows_regex = value not in {"]", "++", "--"}
+                else:
+                    allows_regex = previous not in {".", "#"} and value in {
+                        "return",
+                        "throw",
+                        "case",
+                        "yield",
+                        "await",
+                        "typeof",
+                        "void",
+                        "delete",
+                        "in",
+                        "instanceof",
+                        "else",
+                        "do",
+                    }
         line += value.count("\n")
     return tokens, comments
 

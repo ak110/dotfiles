@@ -125,8 +125,10 @@ def test_daily_updates_keep_precautions_and_only_the_latest_steps(notes: pathlib
 
 
 def test_a_day_gets_no_second_notice(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    assert _add(tmp_path / "0", "# 報告: 個別の報告\n\n本文", "--notice=now", at=_MORNING.replace(minute=0)) == 0
     _add(tmp_path / "1", "# 報告: 先に届いた分\n\n本文")
     assert notices.deliver(notes, _MORNING) is not None
+    assert [data["source"] for data, _ in _delivered(notes)] == ["test", "daily-notice"]
     _add(tmp_path / "2", "# 報告: 遅れて届いた分\n\n本文")
     _add(tmp_path / "3", "# 報告: 配った後の分\n\n本文", at=_MORNING)
     assert notices.deliver(notes, _MORNING + datetime.timedelta(minutes=30)) is None

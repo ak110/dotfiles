@@ -169,24 +169,28 @@ class _Row:
     def counted_after(self, start: float) -> bool:
         return self.outcome != "launch_failed" and self.until > start
 
-    def settled(self, total: int, *, measured: bool, now: float, week_start: float) -> int | None:
-        """終わった仕事は、応答を読めた時か、後から届く応答を待つ時間が過ぎた時に、見込みを外す。
-        記録を1件も読めない仕事は、使った額が分からないまま枠を空けないよう、終わった週の間だけ残す。
+    def settled(self, total: int, *, charges: payg_ledgers.Charges | None, now: float, week_start: float) -> int | None:
+        """今週の明細だけでは前週分の支出が分からないため、前週までに終わった未集計の仕事は見積もりから外す。
         pyfltr: allow-comment(判断の理由)
         """
         if self.outcome == "launch_failed":
             return -1
         if self.ended_at is None:
             return None
+        previous_week = self.ended_at <= week_start
+        unknown = -1 if previous_week else None
+        if charges and any(self.started_at <= at < self.until for at in charges.unpriced):
+            return unknown
+        measured = charges is not None and charges.complete
         if total > 0:
             if not measured and self.actual is None:
-                return -1 if self.ended_at <= week_start else None
+                return unknown
             return max(total, self.actual or 0)
         if self.actual is not None:
             return self.actual
-        if now >= self._limited(LATE_RESPONSE_SECONDS) and (measured or self.outcome == "failed"):
+        if not previous_week and now >= self._limited(LATE_RESPONSE_SECONDS) and (measured or self.outcome == "failed"):
             return 0
-        return -1 if self.ended_at <= week_start else None
+        return unknown
 
 
 def _micro(amount_usd: float) -> int:
@@ -342,14 +346,11 @@ class Spending:
         amounts = _attributed(weekly, charges)
         for row in weekly:
             if row.session_id not in measured:
-                found = charges.get(row.session_id or "")
-                if found and any(row.started_at <= at < row.until for at in found.unpriced):
-                    row.actual = None
                 amounts[row.request] = max(amounts[row.request], stored.get(row.request, 0))
         for row in rows:
             row.actual = row.settled(
                 row.earlier + amounts.get(row.request, 0),
-                measured=row.session_id in measured,
+                charges=charges.get(row.session_id or ""),
                 now=moment.timestamp(),
                 week_start=start,
             )
