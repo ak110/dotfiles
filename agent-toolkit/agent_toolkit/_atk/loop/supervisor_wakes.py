@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import re
 import sqlite3
 import uuid
@@ -32,7 +33,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.wi import provisional
-from agent_toolkit._common import context_policy
+from agent_toolkit._common import agents_replies, context_policy
 from agent_toolkit._common.atomic_file import atomic_write
 
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
@@ -96,6 +97,13 @@ def _cutoff_line(cutoff: float, slot: float, plans: list[scheduled_release.Relea
     )
 
 
+_VACANCY_ID = "vacancy-"
+
+
+def _is_vacancy(ident: str) -> bool:
+    return ident.startswith(_VACANCY_ID)
+
+
 class Wakes(Inbox):
     _accepted_policies: tuple[str, str] | None = None
     _vacancy_checked_at: float = float("-inf")
@@ -107,7 +115,7 @@ class Wakes(Inbox):
         if policies is None or self._accepted_policies == (attempt["session"], policies):
             return text
         attempt["policies"] = policies
-        return f"{text}\n\n## AWIの先行適用（前の一覧を置き換える）\n{policies or 'なし'}"
+        return f"{text}\n\n{agents_replies.POLICIES_HEADING}\n{policies or 'なし'}"
 
     if TYPE_CHECKING:
 
@@ -275,12 +283,20 @@ class Wakes(Inbox):
         try:
             with self.ops.vacancy() as vacant:
                 if vacant:
-                    self.state.pending.append({"id": f"vacancy-{int(now)}", "vacancy": True, "queued_at": now})
+                    self.state.pending.append({"id": f"{_VACANCY_ID}{int(now)}", "vacancy": True, "queued_at": now})
                     self._save()
         except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
             self._failure_continues(now, VACANCY, type(error).__name__, str(error))
         else:
             self._failure_ended(VACANCY)
+
+    def _forget_declined_starts(self) -> None:
+        """空きの知らせを受けたターンが正常に終わり、交代を始める前に呼ぶ。 pyfltr: allow-comment(判断の理由)"""
+        if any("vacancy" in item or any(map(_is_vacancy, item.get("unconfirmed", ()))) for item in self.state.pending):
+            return
+        # 残っても後任に余分な控えが載るだけなので、失敗しても次の点検でやり直す。 pyfltr: allow-comment(判断の理由)
+        with contextlib.suppress(OSError, ValueError, RuntimeError, sqlite3.Error):
+            self.ops.forget_declined_starts()
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:
         st = self.state

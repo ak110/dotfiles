@@ -66,7 +66,8 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
 
     parts = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))
 
-    assert list(parts) == ["処理量とキュー", "保留の見直し", "レーン", "担当", "完了していない公開"]
+    assert list(parts) == ["処理量とキュー", "保留の見直し", "レーン", "担当", "満員で断られた起動", "完了していない公開"]
+    assert parts["満員で断られた起動"] == "なし"
     assert parts["処理量とキュー"].startswith("- 処理量(3時間): ")
     lanes = parts["レーン"]
     assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes
@@ -242,8 +243,8 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
             "role": "audit",
             "params": {},
         }
-    for _ in range(2):
-        operations.start("key", arguments)
+    launched = [operations.start("key", arguments) for _ in range(2)]
+    assert [bool(launch.policies) for launch in launched] == [attached] * 2
     assert [boot_state.HEADING in call["prompt"] for call in submitted] == [attached]
     prompt = submitted[0]["prompt"]
     assert (policy.rule in prompt) == attached

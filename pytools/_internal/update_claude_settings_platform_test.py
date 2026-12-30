@@ -9,65 +9,35 @@ from pytools._internal.update_claude_settings import update_claude_settings
 from pytools._internal.update_claude_settings_test_helpers import (
     _PROD_MANAGED_CONFIG,
     _PROD_MANAGED_SETTINGS,
+    _run,
     _setup_run_paths,
 )
 
 
 class TestPlatformOverride:
     def test_override_adds_hooks(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
-        override_path = tmp_path / "override.json"
-        override_path.write_text(
-            json.dumps(
-                {"hooks": {"PreToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "x"}]}]}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {"language": "japanese"},
+            overrides=[{"hooks": {"PreToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "x"}]}]}}],
         )
-        target_path = tmp_path / "target.json"
 
-        update_claude_settings(managed_path, target_path, overrides=[override_path])
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["language"] == "japanese"
         assert result["hooks"]["PreToolUse"][0]["matcher"] == "Write"
 
     def test_override_adds_required_minimum_version(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
-        override_path = tmp_path / "override.json"
-        override_path.write_text(
-            json.dumps({"requiredMinimumVersion": "2.1.163"}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        target_path = tmp_path / "target.json"
+        result = _run(tmp_path, {"language": "japanese"}, overrides=[{"requiredMinimumVersion": "2.1.163"}])
 
-        update_claude_settings(managed_path, target_path, overrides=[override_path])
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["requiredMinimumVersion"] == "2.1.163"
         assert result["language"] == "japanese"
 
     def test_override_replaces_scalar(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({"language": "english"}, ensure_ascii=False), encoding="utf-8")
-        override_path = tmp_path / "override.json"
-        override_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
+        result = _run(tmp_path, {"language": "english"}, overrides=[{"language": "japanese"}])
 
-        update_claude_settings(managed_path, target_path, overrides=[override_path])
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["language"] == "japanese"
 
     def test_missing_override_is_ignored(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
-
-        update_claude_settings(managed_path, target_path, overrides=[])
-        result = json.loads(target_path.read_text(encoding="utf-8"))
+        result = _run(tmp_path, {"language": "japanese"})
         assert result == {"language": "japanese"}
 
 
@@ -89,48 +59,20 @@ class TestCodexMcpRegistration:
 
 
 class TestPlatformOverrideSelection:
-    def test_linux_applies_posix_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    @pytest.mark.parametrize(("platform", "expected"), [("linux", "posix"), ("darwin", "posix"), ("win32", "win32")])
+    def test_platform_selects_its_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, expected: str
+    ) -> None:
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {"language": "english"})
-        (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.posix.json").write_text(
-            json.dumps({"os": "posix"}, ensure_ascii=False), encoding="utf-8"
-        )
-        (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.win32.json").write_text(
-            json.dumps({"os": "win32"}, ensure_ascii=False), encoding="utf-8"
-        )
-        monkeypatch.setattr(mod.sys, "platform", "linux")
+        for name in ("posix", "win32"):
+            (tmp_path / "dotfiles-root" / "share" / f"claude_settings_json_managed.{name}.json").write_text(
+                json.dumps({"os": name}), encoding="utf-8"
+            )
+        monkeypatch.setattr(mod.sys, "platform", platform)
 
         mod.run()
 
-        result = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert result["os"] == "posix"
-        assert result["language"] == "english"
-
-    def test_darwin_applies_posix_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        settings_path = _setup_run_paths(tmp_path, monkeypatch, {"language": "english"})
-        (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.posix.json").write_text(
-            json.dumps({"os": "posix"}, ensure_ascii=False), encoding="utf-8"
-        )
-        monkeypatch.setattr(mod.sys, "platform", "darwin")
-
-        mod.run()
-
-        result = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert result["os"] == "posix"
-
-    def test_win32_applies_win32_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        settings_path = _setup_run_paths(tmp_path, monkeypatch, {"language": "english"})
-        (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.posix.json").write_text(
-            json.dumps({"os": "posix"}, ensure_ascii=False), encoding="utf-8"
-        )
-        (tmp_path / "dotfiles-root" / "share" / "claude_settings_json_managed.win32.json").write_text(
-            json.dumps({"os": "win32"}, ensure_ascii=False), encoding="utf-8"
-        )
-        monkeypatch.setattr(mod.sys, "platform", "win32")
-
-        mod.run()
-
-        result = json.loads(settings_path.read_text(encoding="utf-8"))
-        assert result["os"] == "win32"
+        assert json.loads(settings_path.read_text(encoding="utf-8")) == {"language": "english", "os": expected}
 
     def test_missing_override_applies_base_only(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {"language": "japanese"})
@@ -152,12 +94,8 @@ class TestDiffLogging:
         *,
         removed_env_keys: tuple[str, ...] = (),
     ) -> list[str]:
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps(managed, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
         with caplog.at_level(logging.INFO, logger="pytools._internal.update_claude_settings"):
-            update_claude_settings(managed_path, target_path, removed_env_keys=removed_env_keys)
+            _run(tmp_path, managed, existing, removed_env_keys=removed_env_keys)
         return caplog.messages
 
     def test_scalar_changes_are_logged(self, tmp_path: Path, caplog: pytest.LogCaptureFixture):

@@ -443,11 +443,11 @@ class TestBashWaitsOnNewestOutput:
             "O=$(ls -tr /tmp/c/tasks/*.output | tail -1); until grep -q done $O; do sleep 5; done",
         ],
     )
-    def test_warns(self, command: str) -> None:
-        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
-        assert "deny" not in result.stdout
-        reason = _additional_context(result)
-        assert "このコマンド自身の出力が選ばれ" in reason and "起動の結果に出たパス" in reason
+    def test_is_stopped_before_the_wait_starts(self, command: str) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "newest"}
+        for tool_use_id in ("first", "beside-the-first"):
+            reason = _denial_reason(_run({**payload, "tool_use_id": tool_use_id}))
+            assert "このコマンド自身の出力が選ばれ" in reason and "起動の結果に出たパス" in reason
 
     @pytest.mark.parametrize(
         "command",
@@ -462,5 +462,5 @@ class TestBashWaitsOnNewestOutput:
         ],
     )
     def test_allows(self, command: str) -> None:
-        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
+        result = _run({"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "newest"})
         assert "このコマンド自身の出力が選ばれ" not in result.stdout + result.stderr

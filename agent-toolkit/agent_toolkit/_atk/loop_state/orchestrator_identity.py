@@ -36,6 +36,10 @@ def is_orchestrator_cwd(cwd: str) -> bool:
         return False
 
 
+def is_orchestrator(session_id: str | None, agent_id: str | None) -> bool:
+    return state_file.current(supervisor_directory(), session_id) is not None or supervisor_of_agent(agent_id) is not None
+
+
 def own_session() -> str | None:
     for name in delegated_session.CURRENT_CONVERSATION_ENVS:
         if value := os.environ.get(name):
@@ -139,10 +143,7 @@ def supervisor_of_agent(agent_id: str | None) -> str | None:
 
 
 def ends_are_delivered(session_id: str | None, agent_id: str | None = None) -> bool:
-    directory = supervisor_directory()
-    if not state_file.is_running(directory):
-        return False
-    return state_file.current(directory, session_id) is not None or supervisor_of_agent(agent_id) is not None
+    return state_file.is_running(supervisor_directory()) and is_orchestrator(session_id, agent_id)
 
 
 def _incoming(agent_id: str | None) -> bool:

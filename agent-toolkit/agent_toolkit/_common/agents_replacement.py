@@ -176,9 +176,11 @@ def _last_completed_result(connection: sqlite3.Connection, agent_id: str, turn_s
 
 
 def carried_section(connection: sqlite3.Connection, value: Carried) -> str:
+    """伝言に付いた先行適用の一覧は、起動の依頼に載せた一覧より古いため除く。 pyfltr: allow-comment(判断の理由)"""
 
     def bodies(message_ids: list[int]) -> list[str]:
-        return [json.loads(agents_db.message(connection, message_id)["body"])["prompt"] for message_id in message_ids]
+        prompts = [json.loads(agents_db.message(connection, message_id)["body"])["prompt"] for message_id in message_ids]
+        return [prompt.partition(f"\n\n{agents_replies.POLICIES_HEADING}\n")[0] for prompt in prompts]
 
     last_reply: str | None = None
     if (result_id := value.get("last_result")) is not None and (row := agents_db.message(connection, result_id)) is not None:

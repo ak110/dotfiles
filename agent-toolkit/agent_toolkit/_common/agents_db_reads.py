@@ -310,14 +310,17 @@ def rows(
         return [public_row(connection, _full(connection, place["id"])) for place in selected if place["state"] in wanted]
 
 
-def closed_agents(written: Iterable[str], state_root: pathlib.Path | None = None) -> list[str]:
-    """IDの先頭だけの表記も受け取り、指しうる担当が全部終わっている表記を返す。 pyfltr: allow-comment(判断の理由)"""
+def agents_all_in(states: Collection[State], written: Iterable[str], state_root: pathlib.Path | None = None) -> list[str]:
+    """IDの先頭だけの表記も受け取り、指しうる担当が全部`states`にある表記を返す。 pyfltr: allow-comment(判断の理由)"""
     if not (idents := list(written)) or not exists(state_root):
         return []
-    query = "SELECT COUNT(*) AS found, COALESCE(SUM(state='closed'), 0) AS closed FROM agents WHERE id GLOB ? || '*'"
+    query = (
+        "SELECT COUNT(*) AS found, COALESCE(SUM(state IN (SELECT value FROM json_each(?))), 0) AS matched"
+        " FROM agents WHERE id GLOB ? || '*'"
+    )
     with connect(state_root) as connection:
-        counted = {ident: connection.execute(query, (ident,)).fetchone() for ident in idents}
-    return [ident for ident, row in counted.items() if row["found"] and row["found"] == row["closed"]]
+        counted = {ident: connection.execute(query, (json.dumps(list(states)), ident)).fetchone() for ident in idents}
+    return [ident for ident, row in counted.items() if row["found"] and row["found"] == row["matched"]]
 
 
 def rows_by_owner(

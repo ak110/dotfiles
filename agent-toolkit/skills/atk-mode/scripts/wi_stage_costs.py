@@ -411,7 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="JSON",
-        help="別の場所で同じ期間を--summaryで集計したJSON。反復可。--tableの週枠別の表を全部の場所の合計にし、場所ごとの行を足す。",
+        help="別の場所で同じ期間を--summaryで集計したJSON。反復可。--tableが必須で、週枠別の表を全部の場所の合計にし、場所ごとの行を足す。",
     )
     period.add_argument(
         "--exclude",
@@ -419,7 +419,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar=("HOST", "REASON"),
-        help="process-loopが動いているのに集計を受け取れない場所と理由。その場所のドルを不明とし、採用1件あたりと倍率を不明にする。",
+        help="process-loopが動いているのに集計を受け取れない場所と理由。その場所のドルを不明とし、採用1件あたりと倍率を不明にする。--tableが必須。",
     )
     period.add_argument(
         "--self-reviews",

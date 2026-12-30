@@ -14,6 +14,8 @@ import typing
 import pytest
 from agent_toolkit._common import process_tree
 
+from pytools._internal import codex_plugin_manifests
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent
 INSTALL_SH = REPO_ROOT / "install.sh"
 _INSTALL_TIMEOUT_SECONDS = 240
@@ -247,7 +249,7 @@ def _write_fake_codex(path: pathlib.Path, fake_home: pathlib.Path, fake_dotfiles
     installed: list[dict[str, object]] = []
     for name in ("agent-basics", "agent-toolkit"):
         plugin_manifest = fake_dotfiles / name / ".codex-plugin" / "plugin.json"
-        version = json.loads(plugin_manifest.read_text(encoding="utf-8"))["version"]
+        version = codex_plugin_manifests.codex_version(json.loads(plugin_manifest.read_text(encoding="utf-8"))["version"])
         plugin_root = fake_home / ".codex" / "plugins" / "cache" / "ak110-dotfiles" / name / version
         plugin_root.parent.mkdir(parents=True)
         plugin_root.symlink_to(fake_dotfiles / name, target_is_directory=True)

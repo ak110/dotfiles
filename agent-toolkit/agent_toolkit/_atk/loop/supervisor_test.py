@@ -196,6 +196,9 @@ class FakeOps(LaunchStops):
         self.vacancies_told += self.vacant
         self.vacant = False
 
+    def forget_declined_starts(self) -> None:
+        pass
+
     def publishing_place(self) -> bool:
         return self.publishing
 

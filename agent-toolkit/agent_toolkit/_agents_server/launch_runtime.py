@@ -4,7 +4,7 @@
 `--prepare`はこの宣言を共有依存環境へ同期する。配布ルートにはuvのプロジェクトを置かず、仮想環境を作らない。
 
 agents_serverのMCPサーバーだけは子プロセスとして起動して終了を待ち、終了状態と標準エラー末尾を
-サーバーが報告した起動単位の終了診断へ追記する。サーバー自身が記録できない終了も観測するためである。
+起動単位の終了診断へ追記する。サーバー自身が記録できない終了も観測するためである。
 通常フックは起動準備と本体を有限時間で監視し、終了時に同じ所有回収を使う。
 """
 
@@ -365,22 +365,19 @@ def _run_agents_server(
             returncode = _wait_server(process, received)
         return _relay_server_exit(returncode)
     with contextlib.ExitStack() as lifetime:
-        with tempfile.NamedTemporaryFile(prefix="agent-toolkit-agents-server-launch-", suffix=".json", delete=False) as record:
-            record_path = Path(record.name)
-            lifetime.callback(record_path.unlink, missing_ok=True)
-        environment = {**environment, logging_config.LAUNCH_RECORD_ENV: str(record_path)}
+        diagnostics = logging_config.new_instance_path()
+        environment = {**environment, logging_config.LAUNCH_RECORD_ENV: str(diagnostics)}
         received = []
         tail = diagnostic_redaction.DiagnosticTail(_STDERR_TAIL_BYTES)
 
         with _server_lifetime(arguments, environment, received, tail, signal_scope=lifetime) as process:
             returncode = _wait_server(process, received)
         stderr_tail = tail.excerpt().text
-        diagnostics = logging_config.read_launch_record(record_path)
         terminated_by = signal.Signals(-returncode).name if returncode < 0 else None
-        if diagnostics is None:
+        if not diagnostics.is_file():
             if returncode != 0:
                 next_action.report(
-                    "診断ファイルの所在を受け取る前にagents_serverが異常終了したため、終了診断ファイルは未作成である:"
+                    "agents_serverが終了診断の記録を始める前に異常終了したため、終了診断ファイルは未作成である:"
                     f" returncode={returncode} signal={terminated_by} stderr={stderr_tail}",
                     next_action="この行より前の標準エラーと、親CLIのMCP接続記録の同じ時刻の記録を確認してください。",
                 )

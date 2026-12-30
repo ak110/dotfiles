@@ -300,7 +300,6 @@ def test_agents_server_launcher_reclaims_resources_on_failure(
     monkeypatch.setattr(launcher.threading.Thread, "start", start)
     monkeypatch.setattr(launcher.signal, "signal", set_signal)
     monkeypatch.setattr(launcher, "_stop_server_process", stop)
-    monkeypatch.setattr(launcher.tempfile, "tempdir", str(tmp_path))
     command = [sys.executable, "-c", late_descendant.held_source(release)]
     if stage == "stop":
         command = [sys.executable, "-c", "pass"]
@@ -309,7 +308,6 @@ def test_agents_server_launcher_reclaims_resources_on_failure(
     assert len(processes) == 1 and processes[0].poll() is not None
     assert processes[0].stderr is not None and processes[0].stderr.closed
     assert all(not reader.is_alive() for reader in readers)
-    assert not list(tmp_path.glob("agent-toolkit-agents-server-launch-*.json"))
     assert previous == {name: launcher.signal.getsignal(getattr(launcher.signal, name)) for name in previous}
 
 
@@ -395,9 +393,9 @@ def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(tmp_path: pa
     script = tmp_path / "launcher_probe.py"
     diagnostics = tmp_path / "instance.jsonl"
     script.write_text(
-        "import importlib.util, json, os, pathlib, signal, sys\n"
+        "import importlib.util, os, pathlib, signal, sys\n"
         "if len(sys.argv) > 1:\n"
-        "    pathlib.Path(os.environ[sys.argv[1]]).write_text(json.dumps({'diagnostics_path': sys.argv[2]}))\n"
+        "    pathlib.Path(os.environ[sys.argv[1]]).touch()\n"
         "    sys.exit(3)\n"
         f"spec = importlib.util.spec_from_file_location('probe_launch', {str(_LAUNCH_RUNTIME)!r})\n"
         "module = importlib.util.module_from_spec(spec)\n"
@@ -408,8 +406,8 @@ def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(tmp_path: pa
         "    os.kill(os.getpid(), signal.SIGTERM)\n"
         "    return append(*args, **kwargs)\n"
         "logging_config.append_instance_event = stopped_while_writing\n"
-        "child = [sys.executable, __file__, logging_config.LAUNCH_RECORD_ENV, "
-        f"{str(diagnostics)!r}]\n"
+        f"logging_config.new_instance_path = lambda: pathlib.Path({str(diagnostics)!r})\n"
+        "child = [sys.executable, __file__, logging_config.LAUNCH_RECORD_ENV]\n"
         "sys.exit(module._run_agents_server(child, dict(os.environ)))\n",
         encoding="utf-8",
     )
@@ -835,7 +833,8 @@ def _launcher_stderr_tail(launcher: ModuleType, tmp_path: pathlib.Path, monkeypa
 
     monkeypatch.setattr(launcher, "_server_lifetime", lifetime)
     monkeypatch.setattr(launcher, "_wait_server", lambda *_args: 1)
-    monkeypatch.setattr(logging_config, "read_launch_record", lambda _path: events)
+    events.touch()
+    monkeypatch.setattr(logging_config, "new_instance_path", lambda: events)
 
     assert launcher._run_agents_server([], {}) == 1
     return json.loads(events.read_text(encoding="utf-8"))["stderr_tail"]

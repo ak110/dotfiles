@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
+from agent_toolkit._agents_server.launch_requests_continuation import latest_inputs_with
 from agent_toolkit._agents_server.launch_requests_materials import changed_screens, reader_fit_targets
 from agent_toolkit._agents_server.result_projection import (
     CONTEXT_HANDOFF_CLASSIFICATION,
@@ -263,20 +263,7 @@ def leading_head(line: str, heads: Iterable[str]) -> str | None:
 
 
 def _current_named_input(session: SessionState, document: pathlib.Path, name: str) -> str:
-    declaration = task_documents.read_declaration(document)
-    instructions = (
-        {item.instruction for item in declaration.continuations if name in item.accepted}
-        if isinstance(declaration, task_documents.TaskDocumentDeclaration)
-        else set()
-    )
-    for followup in reversed(session.followup_prompts):
-        lines = followup.strip().splitlines()
-
-        if lines and lines[0] in instructions:
-            params = task_documents.parse_named_inputs(named_followup_body(followup).strip().splitlines()[1:])
-            if name in params:
-                return params[name]
-    return task_documents.task_prompt_inputs(session.prompt)[name]
+    return latest_inputs_with(name, session.prompt, session.followup_prompts, document)[name]
 
 
 def hold_invalid_result(session: SessionState, result: dict[str, Any], *, allow_hold: bool = True) -> bool:

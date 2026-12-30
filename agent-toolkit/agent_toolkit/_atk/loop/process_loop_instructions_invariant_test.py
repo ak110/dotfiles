@@ -7,6 +7,8 @@ import pathlib
 import re
 import shlex
 
+import yaml
+
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import periodic_notices, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
@@ -50,6 +52,23 @@ def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
     assert len(commands) >= 8
     rejected = [problem for words in commands if (problem := _rejection(words)) is not None]
     assert not rejected, f"atkが受け付けない操作の指示: {rejected}"
+
+
+def test_launch_commands_give_every_required_input_of_the_role() -> None:
+    commands = [
+        words for words in _commands(_SKILLS[0].read_text(encoding="utf-8")) if words[:3] == ["agents", "start", "--role"]
+    ]
+    roles = {words[3]: words for words in commands if words[3] != "PLACEHOLDER"}
+    assert set(roles) == {"exec", "publication", "add-wi"}
+    for role, words in roles.items():
+        given = dict(word.split("=", 1) for option, word in itertools.pairwise(words) if option == "--param")
+        front = yaml.safe_load((_ROOT / "delegate" / "roles" / f"{role}.subagent.md").read_text("utf-8").split("---\n")[1])
+        required = set(front["required_inputs"])
+        for rule in front.get("required_inputs_when", []):
+            if rule["when"].items() <= given.items():
+                required |= set(rule["inputs"])
+        assert required - {"引き継ぎ記録先"} <= given.keys(), role
+        assert given.keys() <= required | set(front.get("optional_inputs", [])), role
 
 
 def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> None:

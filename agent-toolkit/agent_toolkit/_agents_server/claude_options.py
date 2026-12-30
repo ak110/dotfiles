@@ -184,7 +184,7 @@ def _build_options(
     if lightweight:
         options.update(
             skills=[],
-            disallowed_tools=["Skill"],
+            disallowed_tools=["Skill", "Agent"],
             tools={"type": "preset", "preset": "claude_code"},
         )
     else:

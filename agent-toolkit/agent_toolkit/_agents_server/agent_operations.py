@@ -199,7 +199,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
 
         if handoff_record_only:
             raise ActionableError(
-                Check.MISTAKE.explain("handoff_record_onlyにはhandoff_fromが必要です"),
+                Check.MISTAKE.explain("`--handoff-record-only`には`--handoff-from`が必要です"),
                 next_action="終了した前任のsession_idを`--handoff-from`へ渡す",
             )
         launch_mode = agents_server_tools.start_mode(
@@ -411,7 +411,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
                 response.setdefault("warnings", []).append(
                     {
                         "scope": "startup-input",
-                        "message": f"`whole_contract_path`は`role={launch_mode}`で使わないため無視しました",
+                        "message": f"`--whole-contract-path`は`--role={launch_mode}`で使わないため無視しました",
                     }
                 )
             public = public_start_response(response)
@@ -430,6 +430,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
 
 
 async def start(cwd: str | None = None, **given: Any) -> dict[str, Any]:
+    runner_client.REQUESTED.set(given)
     return await _launch(**agents_server_tools.canonical_arguments({"cwd": cwd, **given}))
 
 

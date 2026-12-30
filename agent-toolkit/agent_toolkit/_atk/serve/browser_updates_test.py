@@ -281,7 +281,8 @@ async def test_pressed_retry_is_visible_and_pressable_again(screen_harness: _Scr
         else:
             await route.fulfill(status=503, json={"error": "一時失敗"})
 
-    await page.route(re.compile(r"/api/(entries|usage|process-loop)"), respond)
+    # 発話の読み取りも失敗させると、遅れて届いた失敗で案内の文がまとめの文に替わる。 pyfltr: allow-comment(判断の理由)
+    await page.route(re.compile(r"/api/(entries|usage|process-loop/status)"), respond)
     await _pause_clock(page)
     try:
         await page.goto(screen_harness.base_url + ("/" if screen == "wi" else f"/{screen}"))

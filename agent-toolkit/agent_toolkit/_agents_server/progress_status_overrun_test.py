@@ -106,10 +106,10 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
         overruns=(
             (
                 *((wi, 50, 10, 3) for wi in (held, vacant, running, released, foreign_live)),
-                (normal, 11, 10, 3),
-                (late, 20, 10, 3),
-                (slow, 21, 10, 3),
-                (slower, 29, 10, 3),
+                (normal, 21, 10, 3),
+                (late, 40, 10, 3),
+                (slow, 41, 10, 3),
+                (slower, 49, 10, 3),
             ),
             (),
         ),
@@ -135,7 +135,7 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     snapshot = json.loads(status_as_agent(True))
     rows = {row["wi"]: row for row in snapshot["attention"] if row["kind"] == "time_overrun"}
     longest = rows.pop(slower)
-    assert (longest["batch_size"], longest["elapsed_seconds"]) == (2, 29)
+    assert (longest["batch_size"], longest["elapsed_seconds"]) == (2, 49)
     assert rows.keys() == {held, vacant, running, released, foreign_live}
     assert rows[held]["lanes"] == [{"lane": "lane-01", "session_id": "fixture-owner", "state": "retained"}]
     assert rows[running]["lanes"] == [{"lane": "lane-02", "session_id": "running-session", "state": "active"}]
@@ -145,7 +145,7 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     assert {(row["elapsed_seconds"], row["median_seconds"]) for row in rows.values()} == {(50, 10)}
 
     text = status_as_agent(False)
-    assert f"{slower}（経過29秒、中央値10秒×2件、lane-17）" in text
+    assert f"{slower}（経過49秒、中央値10秒×2件、lane-17）" in text
     assert f"{held}（経過50秒、中央値10秒、lane-01（保持登録・稼働未確認））" in text
     assert f"{running}（経過50秒、中央値10秒、lane-02）" in text
     expected = "レーン未確認" if broken else "レーンなし"

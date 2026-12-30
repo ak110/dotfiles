@@ -13,7 +13,7 @@
 1. レーン固有の検証（受入の操作、CIが動かさない画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など、列の検証コマンドが覆わないもの。なければ変更ファイルに当てる最も軽いチェック）を実行する。
 2. `atk lane submit --result <検証とレビューの結果のファイル>`で渡す。
    ブランチを送る前に、マージキューと同じ検証コマンド（`scripts/merge_queue_verify.py --lane`。ファイルの行数などの短いチェック、CIが動かさないチェック、条件に当たる候補だけCI）で、レーンの先端を確かめる。
-   CIのうちWindows・更新・導入のジョブは、`scripts/ci_candidate.py`の`platform_reasons`に当たる変更の時だけ動く。
+   CIのうちWindows・更新・導入のジョブが動く条件は、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「CIで持つ検証」にある。
    落ちたら直してコミットし、`実行レビュー`を受けて渡し直す。
 
 渡した後は、マージキュー担当が`.claude/skills/develop-dotfiles/references/merge-queue.md`に従って、最新の`develop`の上でまとめて検証し、入れる。

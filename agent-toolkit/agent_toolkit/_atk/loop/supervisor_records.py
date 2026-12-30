@@ -39,6 +39,7 @@ class Launch:
     conversation_id: str | None = None
     detail: str = ""
     failure: Mapping[str, Any] | None = None
+    policies: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -304,6 +305,8 @@ class Operations(Protocol):
     def clear_connections(self, engine: str | None, connections: Iterable[str], now: float) -> None: ...
 
     def vacancy(self) -> AbstractContextManager[bool]: ...
+
+    def forget_declined_starts(self) -> None: ...
 
     def publishing_place(self) -> bool: ...
 

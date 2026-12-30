@@ -214,8 +214,8 @@ async def test_start_input_rejection_points_to_owning_contract(
 @pytest.mark.parametrize(
     ("document", "extra_params", "operation"),
     [
-        ("relative.subagent.md", {}, "`role`"),
-        ("/nonexistent/missing.subagent.md", {}, "`role`"),
+        ("relative.subagent.md", {}, "`--role`"),
+        ("/nonexistent/missing.subagent.md", {}, "`--role`"),
         ("exec.subagent.md", {"不正 な名前": "値"}, "空白"),
     ],
     ids=["relative-path", "missing-file", "invalid-input-name"],
@@ -290,7 +290,7 @@ async def test_start_rejects_unresolvable_role_name_with_accepted_roles(
     assert "add-wi" in accepted
     assert "exec-review" in accepted
     assert "役割名" in next_action
-    assert "`role`" in next_action
+    assert "`--role`" in next_action
     manager.start.assert_not_awaited()
 
 
@@ -477,6 +477,10 @@ async def test_add_wi_destination_is_read_only_from_an_unfenced_compact_input(
         ("AWI投入前レビュー", "awi投入前レビュー"),
         ("impl-G1", "impl-g1"),
         (" wi-draft  review\n設計 ", "wi-draft-review-設計"),
+        ("fix-unrequested_ui-k3", "fix-unrequested-ui-k3"),
+        ("_wi__draft_ review_", "wi-draft-review"),
+        ("a--b", "a--b"),
+        ("_ ", ""),
         ("Ｂad", "Ｂad"),
         (None, None),
     ],

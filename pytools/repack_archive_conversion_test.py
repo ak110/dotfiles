@@ -12,7 +12,7 @@ from pytools._internal.repack_archive_test_helpers import (
     _cgbi_png_bytes,
     _make_input,
     _make_pdf,
-    _make_tar,
+    _make_source,
     _make_zip,
     _png_bytes_with_corrupt_text,
     _run_main,
@@ -148,149 +148,42 @@ class TestMainFailureSummary:
 
 
 class TestZeroTargetAfterFilter:
-    def test_extract_zip_all_ignored_raises(
+    @pytest.mark.parametrize("source_kind", ["zip", "tar", "directory"])
+    @pytest.mark.parametrize(
+        ("config", "files"),
+        [
+            pytest.param("ignore_files: ['*.pdf']\n", {"drop.pdf": b"p"}, id="files"),
+            pytest.param(
+                "ignore_dirs: ['No[-_ ]?Te?xt']\n",
+                {"root/NoText/drop.txt": b"drop", "root/No_Text/also-drop.txt": b"drop"},
+                id="dirs",
+            ),
+        ],
+    )
+    def test_input_left_without_files_is_restored_and_others_are_processed(
         self,
         tmp_path: pathlib.Path,
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
+        source_kind: str,
+        config: str,
+        files: dict[str, bytes],
     ) -> None:
         good = tmp_path / "good.zip"
         _make_zip(good, {"keep.txt": b"k"})
-        empty = tmp_path / "empty.zip"
-        _make_zip(empty, {"drop.pdf": b"p"})
+        empty = _make_source(tmp_path, source_kind, files)
         config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_files: ['*.pdf']\n", encoding="utf-8")
+        config_yaml.write_text(config, encoding="utf-8")
+        before = _snapshot(empty)
 
         caplog.set_level(logging.WARNING, logger=repack_archive.logger.name)
-        exit_code = _run_main(
-            monkeypatch,
-            ["--no-trash", "--config", str(config_yaml), str(good), str(empty)],
-        )
-        assert exit_code == 1
+        assert _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(good), str(empty)]) == 1
 
-        assert _zip_entries(tmp_path / "good.zip") == {"keep.txt"}
-
-        summary = "\n".join(r.getMessage() for r in caplog.records)
+        assert _snapshot(empty) == before
+        assert _zip_entries(good) == {"keep.txt"}
+        summary = "\n".join(record.getMessage() for record in caplog.records)
         assert "対象ファイルが0件のためスキップします" in summary
         assert str(empty) in summary
-
-    def test_extract_with_libarchive_all_ignored_raises(
-        self,
-        tmp_path: pathlib.Path,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        good = tmp_path / "good.zip"
-        _make_zip(good, {"keep.txt": b"k"})
-        empty = tmp_path / "empty.tar"
-        _make_tar(empty, {"drop.pdf": b"p"})
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_files: ['*.pdf']\n", encoding="utf-8")
-
-        caplog.set_level(logging.WARNING, logger=repack_archive.logger.name)
-        exit_code = _run_main(
-            monkeypatch,
-            ["--no-trash", "--config", str(config_yaml), str(good), str(empty)],
-        )
-        assert exit_code == 1
-        assert _zip_entries(tmp_path / "good.zip") == {"keep.txt"}
-        summary = "\n".join(r.getMessage() for r in caplog.records)
-        assert "対象ファイルが0件のためスキップします" in summary
-        assert str(empty) in summary
-
-    def test_copy_filtered_all_ignored_raises(
-        self,
-        tmp_path: pathlib.Path,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        good = tmp_path / "good.zip"
-        _make_zip(good, {"keep.txt": b"k"})
-        empty_dir = tmp_path / "empty_book"
-        empty_dir.mkdir()
-        (empty_dir / "drop.pdf").write_bytes(b"p")
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_files: ['*.pdf']\n", encoding="utf-8")
-
-        caplog.set_level(logging.WARNING, logger=repack_archive.logger.name)
-        exit_code = _run_main(
-            monkeypatch,
-            ["--no-trash", "--config", str(config_yaml), str(good), str(empty_dir)],
-        )
-        assert exit_code == 1
-        assert _zip_entries(tmp_path / "good.zip") == {"keep.txt"}
-        summary = "\n".join(r.getMessage() for r in caplog.records)
-        assert "対象ファイルが0件のためスキップします" in summary
-        assert str(empty_dir) in summary
-
-    def test_ignore_dirs_removal_to_zero_restores_original(
-        self,
-        tmp_path: pathlib.Path,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        archive = tmp_path / "empty.zip"
-        with zipfile.ZipFile(archive, "w") as zf:
-            zf.writestr("root/NoText/drop.txt", b"drop")
-            zf.writestr("root/No_Text/also-drop.txt", b"drop")
-        original = archive.read_bytes()
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt']\n", encoding="utf-8")
-
-        caplog.set_level(logging.WARNING, logger=repack_archive.logger.name)
-        exit_code = _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(archive)])
-
-        assert exit_code == 1
-        assert archive.read_bytes() == original
-        assert archive.exists()
-        assert "対象ファイルが0件のためスキップします" in "\n".join(r.getMessage() for r in caplog.records)
-
-    @pytest.mark.parametrize("archive_kind", ["tar", "directory"])
-    def test_ignore_dirs_removal_to_zero_restores_original_for_other_inputs(
-        self,
-        tmp_path: pathlib.Path,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-        archive_kind: str,
-    ) -> None:
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt']\n", encoding="utf-8")
-        if archive_kind == "tar":
-            target = tmp_path / "empty.tar"
-            _make_tar(
-                target,
-                {
-                    "root/NoText/drop.txt": b"drop",
-                    "root/No_Text/also-drop.txt": b"drop",
-                },
-            )
-        else:
-            target = tmp_path / "empty_book"
-            (target / "root" / "NoText").mkdir(parents=True)
-            (target / "root" / "No_Text").mkdir()
-            (target / "root" / "NoText" / "drop.txt").write_bytes(b"drop")
-            (target / "root" / "No_Text" / "also-drop.txt").write_bytes(b"drop")
-        original = (
-            target.read_bytes()
-            if target.is_file()
-            else sorted(
-                (path.relative_to(target).as_posix(), path.read_bytes()) for path in target.rglob("*") if path.is_file()
-            )
-        )
-
-        caplog.set_level(logging.WARNING, logger=repack_archive.logger.name)
-        exit_code = _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(target)])
-
-        assert exit_code == 1
-        if target.is_file():
-            assert target.read_bytes() == original
-        else:
-            assert target.is_dir()
-            assert (
-                sorted((path.relative_to(target).as_posix(), path.read_bytes()) for path in target.rglob("*") if path.is_file())
-                == original
-            )
-        assert "対象ファイルが0件のためスキップします" in "\n".join(r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.skipif(shutil.which("pdftoppm") is None, reason="Poppler (pdftoppm) 未導入")

@@ -309,6 +309,7 @@ def transition_entries(
     unassigned: bool = False,
     handoff: dict[str, tuple[str, str]] | None = None,
     validate_start: collections.abc.Callable[[], bool] | None = None,
+    held: _wi_sync.Mutation | None = None,
     next_step: str | None = None,
 ) -> list[str]:
     cooldown = cooldown or Cooldown()
@@ -332,7 +333,11 @@ def transition_entries(
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
     with (
-        storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation,
+        (
+            storage.mutation(private_notes, push_pending=True, skip_push=skip_push)
+            if held is None
+            else contextlib.nullcontext(held)
+        ) as mutation,
         restore.restored(
             private_notes, filenames if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED} or action == "remove" else ()
         ) as restoration,

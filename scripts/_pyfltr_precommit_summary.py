@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import subprocess
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Generator, Sequence
@@ -170,7 +171,9 @@ def _log_path(root: pathlib.Path) -> pathlib.Path:
         with contextlib.suppress(OSError):
             if path.stat().st_mtime < cutoff:
                 path.unlink()
-    return directory / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log"
+    descriptor, name = tempfile.mkstemp(".log", time.strftime("%Y%m%d-%H%M%S-"), directory)
+    os.close(descriptor)
+    return pathlib.Path(name)
 
 
 @contextlib.contextmanager
@@ -200,7 +203,11 @@ def failed(root: pathlib.Path, label: str, name: str, output: str) -> int:
     return 1
 
 
-def junit_argument() -> str:
+def log_path() -> pathlib.Path:
     summary = _ACTIVE.get()
     assert summary is not None
-    return f"--junitxml={summary.log.with_suffix('.xml').as_posix()}"
+    return summary.log
+
+
+def junit_argument() -> str:
+    return f"--junitxml={log_path().with_suffix('.xml').as_posix()}"

@@ -81,6 +81,9 @@ class _Agents(LaunchStops):
     def vacancy(self) -> contextlib.AbstractContextManager[bool]:
         return contextlib.nullcontext(False)
 
+    def forget_declined_starts(self) -> None:
+        pass
+
     def publishing_place(self) -> bool:
         return True
 

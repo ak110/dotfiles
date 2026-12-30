@@ -484,3 +484,49 @@ def test_only_pnpm_installation_with_lockfile_is_regenerable(tmp_path):
     assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, "node_modules/")
     (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
     assert lane_worktree_cleanup._registered_generated_directory(tmp_path, "node_modules/")
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (None, True),
+        ("edited", False),
+        ("same-size", False),
+        ("unknown-file", False),
+        ("unknown-link", False),
+        ("nested-git", False),
+        ("lib64-elsewhere", False),
+    ],
+)
+def test_environment_is_recognized_only_while_every_file_matches_its_record(tmp_path, change, expected):
+    from agent_toolkit._atk import lane_worktree_cleanup
+
+    root = tmp_path / ".venv"
+    site = root / "lib" / "python3.15" / "site-packages"
+    (site / "demo.dist-info").mkdir(parents=True)
+    (site / "demo" / "__pycache__").mkdir(parents=True)
+    (root / "bin").mkdir()
+    (root / "pyvenv.cfg").write_text("home = environment\n", encoding="ascii")
+    (site / "demo" / "__pycache__" / "main.pyc").write_bytes(b"cache")
+    encoded = base64.urlsafe_b64encode(hashlib.sha256(b"data").digest()).decode("ascii").rstrip("=")
+    installed = ("demo/main.py", "../../../bin/demo")
+    for name in installed:
+        (site / name).write_text("data", encoding="ascii")
+    rows = "".join(f"{name},sha256={encoded},4\n" for name in installed)
+    (site / "demo.dist-info" / "RECORD").write_text(f"demo.dist-info/RECORD,,\n{rows}", encoding="ascii")
+    match change:
+        case "edited":
+            (root / "bin" / "demo").write_text("edited", encoding="ascii")
+        case "same-size":
+            (site / "demo" / "main.py").write_text("note", encoding="ascii")
+        case "unknown-file":
+            (site / "demo" / "note.txt").write_text("手書き", encoding="utf-8")
+        case "unknown-link":
+            (tmp_path / "notes").mkdir()
+            (site / "notes").symlink_to(tmp_path / "notes", target_is_directory=True)
+        case "nested-git":
+            (site / "demo" / ".git").mkdir()
+        case "lib64-elsewhere":
+            (root / "lib64").symlink_to(tmp_path, target_is_directory=True)
+
+    assert lane_worktree_cleanup._registered_generated_directory(tmp_path, ".venv/") is expected

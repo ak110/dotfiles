@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import agent_operations, runner, runner_answers, runner_client, runner_manager
-from agent_toolkit._common import agents_db, agents_replacement, runtime_environment
+from agent_toolkit._common import agents_db, agents_replacement, agents_replies, runtime_environment
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended, start_explore, until
@@ -366,7 +366,8 @@ def test_carried_section_attaches_last_reply_only_when_the_last_turn_completed(l
         agents_db.answer(connection, 1, {})
         agents_db.add_result(connection, "a2-turn", 1, {"status": "completed", "agent_message": "前のターンの応答"})
 
-        message_id = agents_db.insert_message(connection, "a2-turn", "send", {"prompt": "更新の点検"})
+        body = f"更新の点検\n\n{agents_replies.POLICIES_HEADING}\n- 古い方針"
+        message_id = agents_db.insert_message(connection, "a2-turn", "send", {"prompt": body})
         agents_db.take(connection, message_id, "run")
         agents_db.answer(connection, message_id, {"delivery": "reply_started"})
         if last_status is not None:
@@ -381,7 +382,7 @@ def test_carried_section_attaches_last_reply_only_when_the_last_turn_completed(l
         assert ("前任はこのターンを正常に終えている" in section) is completed
         assert ("点検の担当を起動した" in section) is completed
         assert ("前任が処置する前に止まったものを含みうる" in section) is not completed
-        assert "前のターンの応答" not in section
+        assert "前のターンの応答" not in section and "更新の点検" in section and "古い方針" not in section
         legacy_section = agents_replacement.carried_section(connection, {"received": [message_id], "inherited": []})
         assert "前任が処置する前に止まったものを含みうる" in legacy_section and "更新の点検" in legacy_section
 

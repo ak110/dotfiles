@@ -125,6 +125,7 @@ class AgentsOperations:
         self.supervisor_id = ""
         self._reported_usage_wait: tuple[str, str, str] | None = None
         self._commands: dict[str, subprocess.Popen[bytes]] = {}
+        self._launch_policies: tuple[str, str | None] = ("", None)
 
     def start(
         self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
@@ -132,7 +133,7 @@ class AgentsOperations:
         launch = launches.ensure(
             self.supervisor_id,
             key,
-            lambda replaced: self._submission(arguments, None if replaced == replaces else replaces),
+            lambda replaced: self._submission(key, arguments, None if replaced == replaces else replaces),
             self.directory / "launch",
             lambda: self._replaceable(replaces),
         )
@@ -142,7 +143,8 @@ class AgentsOperations:
             self._discard(replaces)
             if not agents_db.is_agent_id(replaces):
                 self._take_over_children(replaces)
-        return supervisor_records.Launch(**vars(launch))
+        launched, policies = self._launch_policies
+        return supervisor_records.Launch(**vars(launch), policies=policies if launched == key else None)
 
     def _discard(self, predecessor: str) -> None:
         if self._inert(predecessor):
@@ -191,7 +193,7 @@ class AgentsOperations:
         return None
 
     def _submission(
-        self, arguments: supervisor_records.LaunchArguments, stopped: str | None = None
+        self, key: str, arguments: supervisor_records.LaunchArguments, stopped: str | None = None
     ) -> supervisor_records.LaunchArguments:
         submission = arguments.copy()
         if _is_orchestrator(submission):
@@ -201,7 +203,9 @@ class AgentsOperations:
             notes = _private_notes.default_private_notes()
             state = boot_state.text(self.directory, notes, self.supervisor_id, now=time.time())
             submission["prompt"] = f"{submission['prompt']}\n{state}"
-            if policies := provisional.orchestrator_notice(notes, submission["cwd"]):
+            policies = provisional.orchestrator_notice(notes, submission["cwd"])
+            self._launch_policies = (key, policies)
+            if policies:
                 submission["prompt"] += f"\n\n## AWIの先行適用（全件）\n{policies}"
             if stopped is not None and agents_db.exists():
                 with launches.database() as connection:
@@ -422,6 +426,9 @@ class AgentsOperations:
 
     def vacancy(self) -> AbstractContextManager[bool]:
         return runner_records_port.vacancy(self.supervisor_id)
+
+    def forget_declined_starts(self) -> None:
+        runner_records_port.forget_declined_starts(self.supervisor_id)
 
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()

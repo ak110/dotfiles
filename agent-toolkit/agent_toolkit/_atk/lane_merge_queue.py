@@ -195,6 +195,11 @@ def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
     return sorted(branch for branch, rows in groups.items() if not any(name in blocked for name, _, _ in rows))
 
 
+def unfinished_branches(repository: str, base_branch: str) -> list[str]:
+    """`waiting_branches`が除く、検証中のブランチと依存などで待つブランチも含む。 pyfltr: allow-comment(連動先)"""
+    return sorted(_read(repository, base_branch))
+
+
 def _waits(
     groups: dict[str, list[tuple[str, str, str]]], rows: list[entry_index.IndexedEntry], warnings: list[dict[str, str]]
 ) -> dict[str, str]:

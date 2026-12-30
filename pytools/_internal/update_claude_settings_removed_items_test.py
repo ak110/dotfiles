@@ -6,8 +6,7 @@ import pytest
 
 from pytools._internal import removal_registry
 from pytools._internal import update_claude_settings as mod
-from pytools._internal.update_claude_settings import update_claude_settings
-from pytools._internal.update_claude_settings_test_helpers import _setup_run_paths, _use_managed_files
+from pytools._internal.update_claude_settings_test_helpers import _run, _setup_run_paths, _use_managed_files
 
 
 class TestStripRemovedKeys:
@@ -30,14 +29,9 @@ class TestStripRemovedKeys:
         existing: dict,
         expected: dict,
     ) -> None:
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
+        result = _run(tmp_path, {}, existing, removed_keys=("autoMode.allowMode",))
 
-        update_claude_settings(managed_path, target_path, removed_keys=("autoMode.allowMode",))
-
-        assert json.loads(target_path.read_text(encoding="utf-8")) == expected
+        assert result == expected
 
     def test_run_safely_removes_key_from_settings_and_config(
         self,
@@ -73,68 +67,22 @@ class TestStripRemovedKeys:
 
 
 class TestStripRemovedListItems:
-    def test_strip_removed_list_items_removes_matching(self, tmp_path: Path):
-        mappings = (("autoMode.allow", "OLD_RULE_MARKER"),)
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
+    @pytest.mark.parametrize(
+        ("existing", "expected"),
+        [
+            (
                 {"autoMode": {"allow": ["OLD_RULE_MARKER で始まる旧ルール文面", "新ルール文面"]}},
-                ensure_ascii=False,
+                {"autoMode": {"allow": ["新ルール文面"]}},
             ),
-            encoding="utf-8",
-        )
-
-        update_claude_settings(managed_path, target_path, removed_list_item_substrings=mappings)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
-        assert result["autoMode"]["allow"] == ["新ルール文面"]
-
-    def test_strip_removed_list_items_preserves_others(self, tmp_path: Path):
+            ({"autoMode": {"allow": ["独自ルール1", "独自ルール2"]}}, {"autoMode": {"allow": ["独自ルール1", "独自ルール2"]}}),
+            ({"language": "japanese"}, {"language": "japanese"}),
+            ({"autoMode": {"allow": "not a list"}}, {"autoMode": {"allow": "not a list"}}),
+        ],
+        ids=["matching", "others", "missing-path", "non-list"],
+    )
+    def test_only_matching_list_items_are_removed(self, tmp_path: Path, existing: dict, expected: dict) -> None:
         mappings = (("autoMode.allow", "OLD_RULE_MARKER"),)
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {"autoMode": {"allow": ["ユーザー独自ルール1", "ユーザー独自ルール2"]}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
-        update_claude_settings(managed_path, target_path, removed_list_item_substrings=mappings)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
-        assert result["autoMode"]["allow"] == ["ユーザー独自ルール1", "ユーザー独自ルール2"]
-
-    def test_strip_removed_list_items_missing_path(self, tmp_path: Path):
-        mappings = (("autoMode.allow", "OLD_RULE_MARKER"),)
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
-
-        update_claude_settings(managed_path, target_path, removed_list_item_substrings=mappings)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
-        assert result == {"language": "japanese"}
-
-    def test_strip_removed_list_items_non_list_target(self, tmp_path: Path):
-        mappings = (("autoMode.allow", "OLD_RULE_MARKER"),)
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps({"autoMode": {"allow": "not a list"}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-
-        update_claude_settings(managed_path, target_path, removed_list_item_substrings=mappings)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
-        assert result["autoMode"]["allow"] == "not a list"
+        assert _run(tmp_path, {}, existing, removed_list_item_substrings=mappings) == expected
 
     def test_run_applies_list_items_to_settings_only(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         managed_settings_path = tmp_path / "managed_settings.json"
@@ -194,98 +142,58 @@ def test_run_removes_every_registered_list_item_and_keeps_user_items(
 
 class TestStripStaleLabeledListItems:
     def test_stale_label_variant_is_removed_on_managed_text_revision(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(
-            json.dumps(
-                {"autoMode": {"allow": ["AWI-Originated Gate Revision: atk wi process-loop を使う新文面"]}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {
-                    "autoMode": {
-                        "allow": [
-                            "ak110の個人リポジトリでのユーザー独自エントリ",
-                            "AWI-Originated Gate Revision: atk fb process-loop を使う旧文面",
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {"autoMode": {"allow": ["AWI-Originated Gate Revision: atk wi process-loop を使う新文面"]}},
+            {
+                "autoMode": {
+                    "allow": [
+                        "ak110の個人リポジトリでのユーザー独自エントリ",
+                        "AWI-Originated Gate Revision: atk fb process-loop を使う旧文面",
+                    ]
+                }
+            },
+            stale_labeled_list_paths=("autoMode.allow",),
         )
 
-        update_claude_settings(managed_path, target_path, stale_labeled_list_paths=("autoMode.allow",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["autoMode"]["allow"] == [
             "ak110の個人リポジトリでのユーザー独自エントリ",
             "AWI-Originated Gate Revision: atk wi process-loop を使う新文面",
         ]
 
     def test_unlabeled_user_entry_is_preserved(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(
-            json.dumps({"autoMode": {"allow": ["Some Label: 現行文面"]}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps({"autoMode": {"allow": ["ラベルを持たないユーザー独自ルール"]}}, ensure_ascii=False),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {"autoMode": {"allow": ["Some Label: 現行文面"]}},
+            {"autoMode": {"allow": ["ラベルを持たないユーザー独自ルール"]}},
+            stale_labeled_list_paths=("autoMode.allow",),
         )
 
-        update_claude_settings(managed_path, target_path, stale_labeled_list_paths=("autoMode.allow",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["autoMode"]["allow"] == [
             "ラベルを持たないユーザー独自ルール",
             "Some Label: 現行文面",
         ]
 
     def test_empty_paths_is_noop(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(
-            json.dumps({"autoMode": {"allow": ["Label: 現行文面"]}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps({"autoMode": {"allow": ["Label: 旧文面"]}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        result = _run(tmp_path, {"autoMode": {"allow": ["Label: 現行文面"]}}, {"autoMode": {"allow": ["Label: 旧文面"]}})
 
-        update_claude_settings(managed_path, target_path)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["autoMode"]["allow"] == ["Label: 旧文面", "Label: 現行文面"]
 
     def test_missing_managed_path_is_noop(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
+        result = _run(
+            tmp_path, {"language": "japanese"}, {"language": "japanese"}, stale_labeled_list_paths=("autoMode.allow",)
+        )
 
-        update_claude_settings(managed_path, target_path, stale_labeled_list_paths=("autoMode.allow",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result == {"language": "japanese"}
 
     def test_missing_target_path_is_noop(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(
-            json.dumps({"autoMode": {"allow": ["Label: 現行文面"]}}, ensure_ascii=False),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {"autoMode": {"allow": ["Label: 現行文面"]}},
+            {"language": "japanese"},
+            stale_labeled_list_paths=("autoMode.allow",),
         )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(json.dumps({"language": "japanese"}, ensure_ascii=False), encoding="utf-8")
 
-        update_claude_settings(managed_path, target_path, stale_labeled_list_paths=("autoMode.allow",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result == {"language": "japanese", "autoMode": {"allow": ["Label: 現行文面"]}}
 
     def test_run_reproduces_and_fixes_prod_duplicate(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -375,6 +375,9 @@ class World(LaunchStops):
         self.vacancy_failing_since = None
         return contextlib.nullcontext(False)
 
+    def forget_declined_starts(self) -> None:
+        pass
+
     def publishing_place(self) -> bool:
         return True
 

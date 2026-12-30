@@ -1,5 +1,4 @@
 import ast
-import functools
 import re
 
 import pytest
@@ -32,7 +31,14 @@ def _argument(node: ast.Call, name: str, position: int | None = None) -> ast.exp
 
 
 def _threaded_call(node: ast.Call) -> ast.Call:
-    if ast.unparse(node.func) != "asyncio.to_thread" or not node.args:
+    func = node.func
+    if (
+        not isinstance(func, ast.Attribute)
+        or func.attr != "to_thread"
+        or not isinstance(func.value, ast.Name)
+        or func.value.id != "asyncio"
+        or not node.args
+    ):
         return node
     return ast.Call(func=node.args[0], args=node.args[1:], keywords=node.keywords)
 
@@ -45,7 +51,7 @@ def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
     attr = node.func.attr
     if attr not in _WAIT_ATTRS:
         return None, ""
-    owner = ast.unparse(node.func.value)
+    owner = node.func.value.id if isinstance(node.func.value, ast.Name) else ""
     if attr == _DIAGNOSTIC_RUN:
         return _argument(node, "timeout"), attr
     if owner == "asyncio":
@@ -81,6 +87,15 @@ def _is_clock(node: ast.AST) -> bool:
 class _Source:
     def __init__(self, source: str) -> None:
         self.tree = ast.parse(source)
+        self.nodes: list[ast.AST] = [self.tree]
+        self.parents: dict[ast.AST, ast.AST] = {}
+        for node in self.nodes:
+            for field in node._fields:
+                value = getattr(node, field, None)
+                for child in value if isinstance(value, list) else (value,):
+                    if isinstance(child, ast.AST) and child._fields:
+                        self.parents[child] = node
+                        self.nodes.append(child)
         self.constants = {
             target.id: node.value
             for node in self.tree.body
@@ -88,10 +103,6 @@ class _Source:
             for target in node.targets
             if isinstance(target, ast.Name)
         }
-
-    @functools.cached_property
-    def parents(self) -> dict[ast.AST, ast.AST]:
-        return {child: node for node in ast.walk(self.tree) for child in ast.iter_child_nodes(node)}
 
     def number(self, node: ast.AST | None) -> float | None:
         if isinstance(node, ast.Name):
@@ -260,7 +271,7 @@ def _violations(source: str) -> list[tuple[int, float]]:
         return []
     parsed = _Source(source)
     found: list[tuple[int, float]] = []
-    for node in ast.walk(parsed.tree):
+    for node in parsed.nodes:
         if isinstance(node, ast.Assign | ast.For | ast.Assert):
             if isinstance(node, ast.Assign):
                 limit = parsed.deadline_limit(node)

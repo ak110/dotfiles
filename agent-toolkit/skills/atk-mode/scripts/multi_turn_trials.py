@@ -516,7 +516,7 @@ def _run_subject(args: argparse.Namespace) -> int:
 
 _RECORD_FORMAT = """--dialogueと--executionに渡すJSONの書式
 
-共通: case、condition（省略時は課題の先頭条件）、document_version、model、settings（実設定のオブジェクト）、
+共通: case、condition（--listのconditionsにある条件名。省略できない）、document_version、model、settings（実設定のオブジェクト）、
   sessions.candidate（実ID）、termination（submittedかerror）。
   障害はexecution_errorsに文字列の配列で残す。
 

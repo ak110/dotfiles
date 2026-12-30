@@ -9,7 +9,7 @@ from collections.abc import Iterator
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import tool_commands
+from agent_toolkit._agents_server import tool_arguments, tool_commands
 from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
@@ -658,3 +658,43 @@ def test_guessed_names_reach_the_operation(capsys: pytest.CaptureFixture[str]) -
     with pytest.raises(SystemExit):
         parser.parse_args(["wi", "append", "20261223-000000-001.md"])
     assert "atk wi edit <WI> --append" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("operation", tool_arguments.OPERATIONS)
+def test_agent_operation_help_names_arguments_as_the_cli_accepts_them(operation, capsys):
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", operation.replace("_", "-"), "--help"])
+    text = "".join(capsys.readouterr().out.split())
+    assert "model_override=" not in text
+    assert "handoff-<" not in text
+    written = {item.name for item in tool_arguments.OPERATIONS[operation] if item.flags}
+    assert not [name for name in written if f"`{name}`" in text]
+
+
+def test_handoff_help_lists_every_option_that_can_be_combined():
+    text = next(item.text for item in tool_arguments.START if item.name == "handoff_from")
+    combinable = {"cwd", "lane", "step", "model_override", "model_override_evidence", "subscription_only"}
+    flags = {item.flags[0] for item in tool_arguments.START if item.name in combinable}
+    assert not [flag for flag in {*flags, "--prompt-file"} if f"`{flag}`" not in text]
+
+
+@pytest.mark.parametrize(
+    ("command", "option", "fragments"),
+    [
+        ("config usage", "--refresh", ("Claude", "Codex", "agy")),
+        ("config snapshot", "--observe-model-catalog", ("--read-only",)),
+        ("config snapshot", "--observe-usage", ("--read-only",)),
+    ],
+)
+def test_config_option_help_states_scope_and_requirement(command, option, fragments):
+    parser = next(parser for name, parser, _ in _walk_commands() if name == f"atk {command}")
+    text = next(action.help or "" for action in parser._actions if option in action.option_strings)
+    assert not [fragment for fragment in fragments if fragment not in text]
+
+
+def test_edit_help_accepts_wait_options_without_a_body_file():
+    parser = next(parser for name, parser, _ in _walk_commands() if name == "atk wi edit")
+    premise = next(line for line in (parser.description or "").splitlines() if line.startswith("前提:"))
+    assert not [
+        option for option in ("--body-file", "--cooldown-until", "--recheck", "--wait-release") if option not in premise
+    ]

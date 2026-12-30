@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._atk import lane_records, lane_stage
+from agent_toolkit._atk import lane_records, lane_stage, runner_records_port
 from agent_toolkit._atk.loop import agent_names, children, intake_status, lane_timeline, snapshot
 from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._common import agents_db, display_time
@@ -47,6 +47,7 @@ def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: st
         ),
         _part("レーン", "atk lane delete --list", lambda: _lanes(supervisor_id, now, visible)),
         agents,
+        _part("満員で断られた起動", "atk agents start", lambda: _refused_starts(supervisor_id)),
         _part(
             "完了していない公開",
             "process-loop/publications/*/pending.md",
@@ -138,6 +139,17 @@ def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
             "`atk agents transfer-ownership --predecessor-session-id <起動した担当> --session-id <その行のID>`で引き取り、"
             "届いた結果の失敗と`気付いた改善点:`まで処置する。"
         )
+
+
+def _refused_starts(supervisor_id: str) -> Iterable[str]:
+    if not (starts := runner_records_port.refused_starts(supervisor_id)):
+        return
+    yield (
+        "前任が頼んで断られ、まだ始めていない仕事。空きの知らせが来たら、今も始めるものを次のコマンドで頼む。"
+        "始めたものと、知らせの後に頼まなかったものは、自動で外れる。着手を戻したWIの仕事は、着手からやり直す。\n"
+    )
+    for at, command in starts:
+        yield f"- {display_time.format_display_iso(at)}に断られた:\n\n````sh\n{command}\n````\n"
 
 
 def publication_records(loop: pathlib.Path) -> list[pathlib.Path]:

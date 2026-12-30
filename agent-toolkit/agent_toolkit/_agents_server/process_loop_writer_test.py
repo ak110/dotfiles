@@ -386,3 +386,43 @@ def test_the_wait_of_the_supervisor_leaves_the_vacancy_for_the_orchestrator(
     supervisor.step(NOW + 10, "gen-1")
     assert len(ops.sent) == 1 and "満員で断られていた担当を始められる空きができた" in ops.sent[0][1]
     assert not admission.refused(root)
+
+
+@pytest.mark.parametrize(
+    ("ending", "kept"),
+    [("completed", False), ("failed", True), ("handoff", False), ("unconfirmed", True)],
+)
+def test_refused_starts_reach_the_successor_until_the_told_turn_ends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str, kept: bool
+) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    root = supervisor.supervisor_id
+    monkeypatch.setattr(ops, "vacancy", lambda: admission.vacancy(root))
+    monkeypatch.setattr(ops, "forget_declined_starts", lambda: admission.forget_declined_starts(root))
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(0, "試験"))
+    asker, requested = admission.Asker(root, root, "root.json"), admission.Requested("work", {"prompt": "survey"}, "a2-survey")
+    with pytest.raises(admission.Full), admission.seat(asker, model_type="execute", new_work=True, requested=requested):
+        pass
+
+    def waiting() -> list[str]:
+        return [command.rpartition(" ")[2] for _at, command in admission.refused_starts(root)]
+
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 5, "gen-1")
+    assert not ops.sent and waiting() == ["survey"], "空く前に控えを外した"
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
+    if ending == "unconfirmed":
+        ops.replies = ["unconfirmed"]
+    supervisor.step(NOW + 60, "gen-1")
+    assert not admission.refused(root) and waiting() == ["survey"], "知らせたターンが終わる前に控えを外した"
+    if ending == "handoff":
+        request = {"session_id": orchestrator, "note": "", "at": NOW + 61}
+        (tmp_path / "supervisor" / "handoff.json").write_text(json.dumps(request), encoding="utf-8")
+    ops.status[orchestrator] = "failed" if ending == "failed" else "completed"
+    launched: list[list[str]] = []
+    start = ops.start
+    monkeypatch.setattr(ops, "start", lambda *args, **options: launched.append(waiting()) or start(*args, **options))
+    supervisor.step(NOW + 62, "gen-1")
+    assert waiting() == (["survey"] if kept else [])
+    assert launched == ({"failed": [["survey"]], "handoff": [[]]}.get(ending, []))

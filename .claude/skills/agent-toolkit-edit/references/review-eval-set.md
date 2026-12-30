@@ -235,6 +235,8 @@ uv run --frozen python scripts/review_eval.py changes --role order-review --mode
 - `agent-basics:bugfix/SKILL.md`「`再発防止:`の行」
 - `agent-toolkit:draft-wi/references/review.md`の`再発防止:`の1問
 
+対象を足す時は、`.claude/skills/agent-toolkit-edit/SKILL.md`「作業と資料」の表も合わせて直す。
+
 標本と判定は`scripts/review_eval_materials/prevention-records/samples.json`にあり、本文はprivate-notesの固定のコミットから読む。
 
 1. `uv run --frozen python scripts/review_eval_prevention.py prepare --out <managed-tempの絶対パス>`で、再発防止になっていなかった25件の原因分析（`write-input.md`、元の`再発防止:`は除く）を作る。
