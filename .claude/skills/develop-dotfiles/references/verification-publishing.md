@@ -187,7 +187,7 @@ atk wi grep --state=all --target-repo=<REPO> -l -F "$L"
 #### 3. 取り消しのWIを作る
 
 本文に次を書く。
-frontmatterには`kind: bug`と`priority: high`を書く。
+frontmatterには`kind: bug`と`priority: high`を書き、本文に`highの理由: 停止（<落ちたrunかホストと時刻>）`の行を置く。
 
 - H1の「<元の表題>を取り消す」（元の表題は、`atk wi show <WI>`の本文のH1）
 - `## 反映内容と反映先`
@@ -255,7 +255,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 
 - CIが落ちた: 原因の判定が誤っている疑いがある。
   `develop`には元の変更が残る。
-  原因を調べるAWIを`priority: high`で作り、調べ直す。
+  原因を調べるAWIを`priority: high`（`highの理由: 停止（<落ちたrunと時刻>）`の行も書く）で作り、調べ直す。
 - `develop`と競合した: 「取り消しの手順」を手順1からやり直す。
   また競合したら、追加修正へ進む。
 - マージキューが`unfit`とした: 示された理由を直し、手順1からやり直す。
