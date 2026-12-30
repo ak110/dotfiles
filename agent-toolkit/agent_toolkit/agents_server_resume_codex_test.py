@@ -337,8 +337,8 @@ async def test_send_message_preserves_child_wait_until_completion(
             assert session.awaiting_auto_resume
         if completion_order == "after":
             legacy_registry.publish(child, state=legacy_registry.PublicationState.RESULT_COMPLETED)
-        wait_task = asyncio.create_task(manager_conversation.wait(manager))
-        await _await_state(lambda: client.turns == 3)
+        assert (await manager_conversation.wait(manager, once=True))["status"] == "running"
+        assert client.turns == 3
         await backend._handle_notification(
             {
                 "method": "turn/completed",
@@ -352,7 +352,7 @@ async def test_send_message_preserves_child_wait_until_completion(
                 },
             }
         )
-        result = await wait_task
+        result = await manager_conversation.wait(manager)
         assert result["agent_message"] == "状態: completed\n結果: 子の結果を確認した"
         assert "error" not in result, result
         assert client.turns == 3
