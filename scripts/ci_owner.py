@@ -25,7 +25,9 @@ _VERSION_CHANGE = re.compile(r'diff --git .*|(?:---|\+\+\+) [ab]/.*|[-+]\s*"vers
 
 
 def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
-    api = os.environ["GITHUB_API_URL"].rstrip("/")
+    # マージキュー担当のホストでは、CIが渡す値がないため、`gh`の認証を使う。 pyfltr: allow-comment(外部制約)
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+    token = os.environ.get("GH_TOKEN") or subprocess.check_output(["gh", "auth", "token"], text=True, timeout=20).strip()
     url = f"{api}/{path}"
     count = total = 0
     while url:
@@ -34,7 +36,7 @@ def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
         request = urllib.request.Request(
             url,
             headers={
-                "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
@@ -161,6 +163,15 @@ def _reusable_candidate_run(repository: str, sha: str, base: str) -> tuple[dict[
     return other
 
 
+def reusable_lane_run(repository: str, sha: str, base: str) -> dict[str, typing.Any] | None:
+    if (parents := _merge_parents(sha)) is None or parents[0] != base:
+        return None
+    if (lane := _second_parent_for_reuse(sha)) is None:
+        return None
+    found = _reusable_candidate_run(repository, lane, base)
+    return found[0] if found is not None and found[1] else None
+
+
 def _reusable_release_merge_runs(repository: str, sha: str) -> tuple[dict[str, typing.Any], dict[str, typing.Any]] | None:
     """取り込みの結果そのものは検証していないため、検証済みの2つの内容の違いがバージョンの値だけの時に限定する。
     pyfltr: allow-comment(判断の理由)
@@ -209,7 +220,11 @@ def _reusable_carried_run(repository: str, sha: str) -> tuple[dict[str, typing.A
             return None
         if _reusable_release_run(repository, released[1]) is None:
             return None
-    return _reusable_candidate_run(repository, candidate, base)
+    if (found := _reusable_candidate_run(repository, candidate, base)) is not None:
+        return found
+    # 候補自体がレーンの合格で検証を終えていれば、候補のrunはない。 pyfltr: allow-comment(判断の理由)
+    lane = reusable_lane_run(repository, candidate, base)
+    return None if lane is None else (lane, True)
 
 
 def main() -> None:
