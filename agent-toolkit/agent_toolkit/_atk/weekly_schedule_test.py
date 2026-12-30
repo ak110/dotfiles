@@ -443,7 +443,10 @@ def test_research_failure_is_reported_once_after_consecutive_failures(weekly, mo
     assert "run_skill_report: true" in reports[0]["messages"][0]
     message = reports[0]["messages"][0]
     assert "## " not in message, "報告の本文は枠の見出しを持たない"
-    assert "1日1回、自動で再実行" in message
+    _, title, summary, *_ = message.split("\n\n")
+    assert "外部情報の調査" in title and "2回続けて失敗" in title
+    assert "週次の予定で`atk run-skill`が起動" in summary
+    assert "結果はまだ届いていません" in summary and "1日1回、自動で再実行" in summary
     assert "最新回を手動で実行する場合: `atk run-skill --args research review-session`" in message
     assert reports[0]["question_type"] == "report"
     assert weekly_schedule.read_record("research")["failures"] == 3
@@ -577,6 +580,18 @@ def test_new_weekly_work_retries_missing_uwi_and_finishes_with_saved_uwi(weekly,
     assert weekly["calls"] == [identifier] * 4
     assert weekly_command.run_due() == 0
     assert weekly["calls"] == [identifier] * 4
+
+
+def test_manual_failure_identifies_its_trigger(weekly, monkeypatch, tmp_path):
+    _clock(monkeypatch, _at(2026, 11, 22, 15))
+    weekly.update(save=False, code=1)
+    reports = []
+    monkeypatch.setattr(run_skill_batch.add, "add_entries", lambda *_args, **kwargs: reports.append(kwargs))
+    parser = argparse.ArgumentParser()
+    run_skill.build_parser(parser)
+    for _ in range(2):
+        assert run_skill.dispatch(parser.parse_args(["--args", "research", "--work-dir", str(tmp_path), "review-session"])) == 1
+    assert "手動で`atk run-skill`が起動" in reports[0]["messages"][0]
 
 
 @pytest.mark.parametrize("mode", _RESULT_MODES)
