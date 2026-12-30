@@ -199,9 +199,9 @@ def test_returned_wi_counts_only_in_the_lane_that_restarted_it(
     if taker == "other-lane":
         _create_lane(flow, "lane-02", returned)
         assert _state(flow, returned) == "processing" and allocation()["integrated"]
-        assert flow.atk("lane", "delete", "--lane", "lane-01")[0] == 1
-        flow.ok("wi", "adopt", returned, "--target-repo", str(flow.repo), "--note=別のレーンで終えた")
         assert json.loads(flow.ok("lane", "delete", "--lane", "lane-01"))["removed"] == ["lane-01"]
+        assert _state(flow, returned) == "processing"
+        flow.ok("wi", "adopt", returned, "--target-repo", str(flow.repo), "--note=別のレーンで終えた")
         return
     if taker in {"listed", "waiting"}:
         assert _create_lane(flow, "lane-01", returned, adopted, added)["started_wis"] == [added]

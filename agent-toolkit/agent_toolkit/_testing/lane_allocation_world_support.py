@@ -253,7 +253,7 @@ def _landed(monkeypatch: pytest.MonkeyPatch, head: str) -> None:
 
 def prepare_world(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: Scenario) -> World:
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: scenario.limit)
-    _leases(monkeypatch, {WI_X: CONVERSATIONS["A"]} if scenario.leased else {})
+    _leases(monkeypatch, {WI_Y: CONVERSATIONS["A"]} if scenario.leased else {})
     _queue(monkeypatch)
     work = tmp_path / "work"
     repo = git_repository.init_repository(work / "repo", initial_branch="main", commit_message="初期状態")
@@ -266,7 +266,7 @@ def prepare_world(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scena
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     processed = [WI_X] if {"partial", "settled"} & set(scenario.prepared) else []
     for name in (WI_X, WI_Y, WI_Z):
-        state_name = "adopted" if name in processed and not scenario.leased else "inbox" if scenario.queued else "processing"
+        state_name = "adopted" if name in processed else "inbox" if scenario.queued else "processing"
         write_wi(notes, name, state_name)
     world = World(repo, state, notes, tmp_path / "snapshot", base)
     script = "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.write_text(p.read_text().replace('processing', 'adopted'))"
