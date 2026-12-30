@@ -192,7 +192,36 @@ function handleClearFilters(event) {
   }
 }
 
+function bindFilterHints() {
+  const filters = byId('wi-filter-options');
+  const hideInactive = () => {
+    for (const select of filters.querySelectorAll('select[aria-describedby]:not(:focus)')) {
+      byId(select.getAttribute('aria-describedby')).hidden = true;
+    }
+  };
+  // 押した時点で説明を畳むと、その下の一覧が動いて別の行で指を離すことになる。 pyfltr: allow-comment(判断の理由)
+  document.addEventListener('pointerup', hideInactive);
+  document.addEventListener('pointercancel', hideInactive);
+  for (const select of filters.querySelectorAll('select[aria-describedby]')) {
+    const hint = byId(select.getAttribute('aria-describedby'));
+    select.addEventListener('focus', () => { hint.hidden = false; });
+    select.addEventListener('blur', () => {
+      if (!document.querySelector(':active')) hint.hidden = true;
+    });
+    select.addEventListener('keydown', event => {
+      if (event.key === 'Escape') hint.hidden = true;
+    });
+    // タッチでも選択肢を開かずに説明を読めるよう、ラベルと選択欄で操作を分ける。 pyfltr: allow-comment(判断の理由)
+    select.labels[0].addEventListener('click', event => {
+      event.preventDefault();
+      select.focus();
+      hint.hidden = false;
+    });
+  }
+}
+
 function bindEvents() {
+  bindFilterHints();
   byId('entry-list').addEventListener('focusout', ({target}) => target.classList.remove('clipped-reference'));
   byId('entry-list').addEventListener('focusin', ({target, relatedTarget}) => {
     const cell = target.closest('.summary-cell');

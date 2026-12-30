@@ -23,6 +23,12 @@
 .wi-screen .list-warning { white-space: pre-wrap; }
 .wi-clear-filters { place-self: end start; white-space: nowrap; }
 .filter-field > label { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
+.filter-grid > .field-hint { grid-column: 1 / -1; }
+.filter-field:has(select[aria-describedby]) > label {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
 .wi-screen .filter-field:has(select[hidden]) { display: none; }
 .wi-screen .entry-pane { position: relative; }
 .wi-screen .list-context { flex: 1 1 10rem; flex-wrap: nowrap; min-inline-size: 0; }
