@@ -26,6 +26,9 @@ _TOOL_USE_ID_RE = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>")
 _TASK_ID_RE = re.compile(r"<task-id>([^<]+)</task-id>")
 
 
+_HAND_BACK_RE = re.compile(r'<agent-message from="([^"]+)">\s*\[Subagent hand-back\]')
+
+
 # 現行形式は本文言を持たず`toolUseResult.resumedAgentId`を持つため、本マーカーとの一致判定は`resumedAgentId`を欠く結果
 # に対する後方互換のフォールバックとしてのみ用いる。 pyfltr: allow-comment(外部制約)
 _SENDMESSAGE_BG_RESUME_MARKER = "resumed from transcript in the background"

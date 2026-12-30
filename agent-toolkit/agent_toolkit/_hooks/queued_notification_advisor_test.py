@@ -264,5 +264,53 @@ def test_notification_stays_when_agent_message_is_dequeued_first(tmp_path: pathl
     assert "b6n4gipz5" in body
 
 
+def _hand_back(task_id: str, kind: str) -> dict:
+    text = f'<agent-message from="{task_id}">\n[Subagent hand-back] 最終報告\n</agent-message>'
+    if kind == "attachment":
+        return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text}}
+    return _delivered_user("Another Claude session sent a message:\n" + text)
+
+
+def _resumed(task_id: str, tool_id: str) -> list[dict]:
+    return [
+        {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": tool_id, "name": "SendMessage"}]}},
+        {
+            "type": "user",
+            "toolUseResult": {"success": True, "resumedAgentId": task_id},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "content": "再開した"}]},
+        },
+    ]
+
+
+@pytest.mark.parametrize("kind", ["user", "attachment"])
+@pytest.mark.parametrize("notified_first", [True, False])
+def test_handed_back_subagent_is_not_reported_as_undelivered(tmp_path: pathlib.Path, kind: str, notified_first: bool) -> None:
+    pair = [_queue("enqueue", _notification("agent")), _hand_back("agent", kind)]
+    transcript = _write_transcript(tmp_path, pair if notified_first else pair[::-1])
+    assert _evaluate(transcript) == ("approve", "")
+
+    bash = [*pair, _queue("enqueue", _notification())]
+    decision, body = _evaluate(_write_transcript(tmp_path, bash))
+    assert decision == "notify" and _OUTPUT_FILE in body and "task-id: agent" not in body
+
+
+def test_resumed_subagent_is_reported_without_output_file(tmp_path: pathlib.Path) -> None:
+    launch = [
+        {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_agent", "name": "Agent"}]}},
+        {
+            "type": "user",
+            "toolUseResult": {"agentId": "agent"},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_agent", "content": "起動済み"}]},
+        },
+    ]
+    notification = _notification("agent").replace(
+        "</task-notification>", "<tool-use-id>toolu_send</tool-use-id></task-notification>"
+    )
+    entries = [*launch, _hand_back("agent", "user"), *_resumed("agent", "toolu_send"), _queue("enqueue", notification)]
+    decision, body = _evaluate(_write_transcript(tmp_path, entries))
+    assert decision == "notify"
+    assert "本文を結果として" in body and _OUTPUT_FILE not in body
+
+
 def test_missing_transcript_path_is_silent() -> None:
     assert subject.evaluate(json.dumps({"session_id": "queued-session"})) == ("approve", "")
