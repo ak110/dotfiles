@@ -312,3 +312,26 @@ def test_keep_reports_a_decision_displaced_during_push(site: _Site) -> None:
     assert site.run("--keep", f"topic={site.published}")[0] == 0
     site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
     assert site.run()[:2] == (0, {"retained": {}, "candidates": {}})
+
+
+def test_keep_accepts_merged_and_unmerged_heads_together(site: _Site) -> None:
+    site.push(site.base, "merged")
+    head = site.commit(site.published)
+    site.push(head, "ci/check", "fix/second")
+    decisions = [f"merged={site.base}", f"ci/check={head}", f"fix/second={head}"]
+    assert site.run("--keep", *decisions[:2], f"fix/second={site.base}")[0] == 1
+    assert len(site.run()[1]["retained"]) == 3
+    code, result, err = site.run("--keep", *decisions)
+    assert code == 0 and result == {"retained": {}, "candidates": {}}, err
+    other = site.flow.tmp / "other-notes"
+    git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.tmp / "notes-remote.git"), str(other))
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+    for _ in range(2):
+        assert site.run()[:2] == (0, result)
+    assert site.run("--delete", *decisions)[0] == 1
+    advanced = site.commit(head)
+    site.push(advanced, "ci/check")
+    code, result, err = site.run()
+    assert code == 0 and result["retained"].keys() == {"ci/check"}, err
+    assert advanced in result["retained"]["ci/check"] and not result["candidates"]
+    assert site.remaining() == {"merged", "ci/check", "fix/second"}

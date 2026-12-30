@@ -109,7 +109,7 @@ def _temporary(
 
     upstreams = lane_records.git(work, "for-each-ref", "--format=%(upstream:remoteref)", "refs/heads").splitlines()
     used = {*lane_records.worktrees(work).values(), *(ref.removeprefix("refs/heads/") for ref in upstreams)}
-    candidates, retained, unknown = {}, {}, {}
+    candidates, retained, keepable = {}, {}, {}
     for branch, head in sorted(heads.items()):
         lane, wi, named = match.groups() if (match := _HANDOFF.fullmatch(branch)) else (None, None, None)
         if branch in shared or branch in kept or branch.startswith("release/"):
@@ -127,9 +127,11 @@ def _temporary(
         elif git_command.run(
             ["cat-file", "-e", f"{head}^{{commit}}"], work, capture_output=True, check=False
         ).returncode or not lane_records.is_ancestor(work, head, published):
-            retained[branch] = "未取り込み（先端が公開先の履歴にない）"
+            keepable[branch] = head
+            retained[branch] = f"未取り込み（先端 {head} が公開先の履歴にない）"
         elif named != head and branch not in settled:
-            unknown[branch] = head
+            keepable[branch] = head
+            retained[branch] = f"用途の確認が必要（取り込み済み、先端 {head}）"
         else:
             candidates[branch] = head
     if keep:
@@ -137,19 +139,17 @@ def _temporary(
         for branch, head in keep:
             if branch in kept and heads[branch] == head:
                 continue
-            if unknown.get(branch) != head:
+            if keepable.get(branch) != head:
                 raise ActionableError(
-                    Check.DATA.explain(f"用途の確認対象と名前・先端が一致しない: {branch}={head}"),
-                    next_action="--keepを外して実行し、用途の確認対象と先端を確かめる",
+                    Check.DATA.explain(f"保存できる対象と名前・先端が一致しない: {branch}={head}"),
+                    next_action="--keepを外して実行し、用途の確認対象か未取り込みのブランチと先端を確かめる",
                 )
             relative, content = _decision(repository, base, branch, head)
             pending[relative] = content
         if pending:
             _save(work, notes, pending)
-        kept.update(dict(keep))
-    for branch, head in unknown.items():
-        if branch not in kept:
-            retained[branch] = f"用途の確認が必要（取り込み済み、先端 {head}）"
+        for branch, _ in keep:
+            retained.pop(branch, None)
     return candidates, retained
 
 
@@ -188,7 +188,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         type=_branch_head,
         metavar="BRANCH=OID",
-        help="用途を調べて残すと決めた名前と完全OIDをprivate-notesに保存し、同じ公開先の照会から外す（複数指定可）",
+        help="用途の確認対象か未取り込みのブランチの名前と完全OIDをprivate-notesに保存し、同じ公開先の照会から外す（複数指定可）",
     )
     action.add_argument(
         "--delete",
