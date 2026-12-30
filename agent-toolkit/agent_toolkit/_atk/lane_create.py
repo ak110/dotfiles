@@ -229,7 +229,11 @@ def _resume_suspended(
         _lane_records.exclude_placement(_lane_records.main_worktree(repo))
         worktree.parent.mkdir(parents=True, exist_ok=True)
         record.update(
-            display_lane=slot, worktree=str(worktree), hook_name=_lane_records.resource_name(slot, scope), ready=False
+            display_lane=slot,
+            worktree=str(worktree),
+            hook_name=_lane_records.resource_name(slot, scope),
+            ready=False,
+            teardown_done=False,
         )
         record["recovery"]["phase"] = "resuming"
         _lane_records.save(path, record)
@@ -668,7 +672,7 @@ def _reuse(
     raise ValueError(f"レーンの作成が未完了: {path}。記録と残った資源を確認して回復する")
 
 
-_PLACEMENT_KEYS = frozenset({"display_lane", "worktree", "hook_name", "ready", "recovery"})
+_PLACEMENT_KEYS = frozenset({"display_lane", "worktree", "hook_name", "ready", "teardown_done", "recovery"})
 
 
 def _placed_without_worktree(record: dict[str, typing.Any], original: dict[str, typing.Any]) -> bool:

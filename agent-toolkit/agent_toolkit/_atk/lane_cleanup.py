@@ -191,7 +191,7 @@ def cleanup(
         result["pending"] = [record["lane"] for _path, record, _lock in records]
         _lane_records.save(result_path, result)
         metrics = retired_lane_metrics.prepare([(path, record) for path, record, _lock in records], time.time())
-        assigned = {path: _lane_records.held_wis(record) for path, record, _lock in records if discard or force}
+        assigned = {path: _lane_claims.active(record) for path, record, _lock in records if discard or force}
         for path, record, lock in records:
             try:
                 _remove(
@@ -739,7 +739,7 @@ def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None
             value = json.loads(path.read_text(encoding="utf-8"))
             if path.stem != value["lane"]:
                 raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
-            _lane_records.require_writable(value, callers)
+            _lane_records.require_writable({**value, "wis": sorted(_lane_claims.active(value))}, callers)
             if not _lane_records.recovered(value):
                 suspend_record(value, path)
             result["recovered"].append({"record_path": str(path), "worktree": value["worktree"], **value["recovery"]})

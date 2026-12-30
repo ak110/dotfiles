@@ -2,6 +2,7 @@ import json
 import pathlib
 import shutil
 import subprocess
+import time
 from typing import Any
 
 import pytest
@@ -489,3 +490,46 @@ def test_continue_starts_none_if_one_wi_is_claimed_after_preview(flow: _Flow, mo
     assert _states(flow, [second, third]) == ["processing", "inbox"]
     saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert not {second, third} & lane_records.held_wis(saved)
+
+
+@pytest.mark.parametrize(
+    ("option", "publisher"), [("--discard", "flow-owner"), ("--force", "flow-owner"), ("--discard", "other")]
+)
+def test_deleting_a_lane_leaves_the_publishers_claim_intact(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, option: str, publisher: str
+) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    flow.ok(*args)
+    with monkeypatch.context() as patch:
+        patch.setenv(lane_records.SESSION_ENV, publisher)
+        patch.setenv("CLAUDE_CODE_SESSION_ID", publisher)
+        flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
+    before = entries.entry_path(flow.notes, wi).read_bytes()
+    assert _states(flow, [wi]) == ["processing"]
+
+    result = json.loads(flow.ok("lane", "delete", "--record", record["record_path"], option))
+
+    assert result["removed"] == ["lane-01"]
+    assert entries.entry_path(flow.notes, wi).read_bytes() == before
+
+
+def test_handoff_with_a_returned_wi_is_collectable_until_reassigned(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    with monkeypatch.context() as patch:
+        patch.setenv("GIT_COMMITTER_DATE", f"@{int(time.time()) - 2} +0000")
+        record = _create_lane(flow, "lane-01", first, second)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, first)
+    flow.ok(*_submit(flow, head, "--continue", second))
+    flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
+    git_repository.run_git(flow.repo, "merge", "--ff-only", head)
+    flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo))
+    assert json.loads(flow.ok("lane", "list", "--summary"))["delete_action"] == "removable"
+    with monkeypatch.context() as patch:
+        patch.setenv("GIT_COMMITTER_DATE", f"@{int(time.time()) - 1} +0000")
+        _create_lane(flow, "lane-01", first, second)
+    assert _states(flow, [first, second]) == ["adopted", "processing"]
+    assert _delete(flow, record)[0] == 1
+    flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
+    assert _delete(flow, record)[0] == 0
