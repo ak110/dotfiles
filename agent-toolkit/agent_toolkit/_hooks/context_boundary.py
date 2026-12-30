@@ -1,7 +1,7 @@
 import os
 from collections.abc import Mapping
 
-from agent_toolkit._common import context_policy, context_usage_record, delegated_session
+from agent_toolkit._common import agents_db, context_policy, context_usage_record, delegated_session
 from agent_toolkit._common.session_state import update_state
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._atk.loop_state import orchestrator_identity
@@ -28,8 +28,9 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         agent_id=agent_id,
     )
     tokens = usage.tokens
-    delegated = delegated_session.is_delegated(os.environ if environ is None else environ)
-    orchestrator = agent_id is None and delegated and _is_orchestrator(payload)
+    environ = os.environ if environ is None else environ
+    delegated = delegated_session.is_delegated(environ)
+    orchestrator = agent_id is None and delegated and _is_orchestrator(session_id, payload, environ)
     due = context_policy.orchestrator_boundary_due if orchestrator else context_policy.boundary_due
     if tokens is None or not due(tokens, engine):
         return None
@@ -105,6 +106,11 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     )
 
 
-def _is_orchestrator(payload: dict) -> bool:
+def _is_orchestrator(session_id: str, payload: dict, environ: Mapping[str, str]) -> bool:
     cwd = payload.get("cwd")
-    return isinstance(cwd, str) and bool(cwd) and orchestrator_identity.is_orchestrator_cwd(cwd)
+    return (
+        isinstance(cwd, str)
+        and bool(cwd)
+        and orchestrator_identity.is_orchestrator_cwd(cwd)
+        and orchestrator_identity.is_orchestrator(session_id, environ.get(agents_db.AGENT_ENV))
+    )
