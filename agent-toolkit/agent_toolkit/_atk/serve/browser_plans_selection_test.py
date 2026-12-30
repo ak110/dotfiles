@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import dataclasses
-import functools
 import json
 import os
 import typing
@@ -23,6 +22,7 @@ from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL
 from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
     _browser_app,
+    _hold_route,
     _isolate_screen_server,
     _observe_screen_requests,
     _serve,
@@ -522,42 +522,35 @@ async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harnes
 async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold_first(route: playwright.async_api.Route) -> None:
-        if not started.is_set():
-            started.set()
-            await release.wait()
-        await route.continue_()
 
     def is_body(response: playwright.async_api.Response) -> bool:
         return urllib.parse.urlsplit(response.url).path == "/api/review-records/file"
 
-    await page.route("**/api/review-records/file?*", hold_first)
-    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
-    await started.wait()
+    async with _hold_route(page, "**/api/review-records/file?*", first_only=True) as (started, release):
+        await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+        await started.wait()
 
-    async def list_changed(route: playwright.async_api.Route) -> None:
-        files = await (await route.fetch()).json()
-        await route.fulfill(json=[*files, {**files[0], "path": "added-later.md"}])
+        async def list_changed(route: playwright.async_api.Route) -> None:
+            files = await (await route.fetch()).json()
+            await route.fulfill(json=[*files, {**files[0], "path": "added-later.md"}])
 
-    # 一覧の表示と本文の読み直しの予約は、画面の同じ処理の中で続けて行われる。 pyfltr: allow-comment(判断の理由)
-    await page.route("**/api/review-records/files", list_changed)
-    await serve_plans.schedule_broadcast(screen_harness.plans_state)
-    await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
-    await page.evaluate(
-        """() => {
-            globalThis.previewDraws = 0;
-            new MutationObserver(records => {
-                const added = records.flatMap(record => [...record.addedNodes]);
-                globalThis.previewDraws += added.filter(node => node.tagName === "H1").length;
-            }).observe(document.getElementById("preview"), {childList: true});
-        }"""
-    )
-    bodies: list[playwright.async_api.Response] = []
-    page.on("response", lambda response: bodies.append(response) if is_body(response) else None)
-    async with page.expect_response(lambda response: is_body(response) and len(bodies) >= 2):
-        release.set()
+        # 一覧の表示と本文の読み直しの予約は、画面の同じ処理の中で続けて行われる。 pyfltr: allow-comment(判断の理由)
+        await page.route("**/api/review-records/files", list_changed)
+        await serve_plans.schedule_broadcast(screen_harness.plans_state)
+        await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
+        await page.evaluate(
+            """() => {
+                globalThis.previewDraws = 0;
+                new MutationObserver(records => {
+                    const added = records.flatMap(record => [...record.addedNodes]);
+                    globalThis.previewDraws += added.filter(node => node.tagName === "H1").length;
+                }).observe(document.getElementById("preview"), {childList: true});
+            }"""
+        )
+        bodies: list[playwright.async_api.Response] = []
+        page.on("response", lambda response: bodies.append(response) if is_body(response) else None)
+        async with page.expect_response(lambda response: is_body(response) and len(bodies) >= 2):
+            release.set()
     await bodies[1].finished()
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     assert await page.evaluate("() => globalThis.previewDraws") == 1
@@ -598,12 +591,6 @@ async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: 
             await page.unroute("**/api/review-records/file?*", fail)
 
 
-async def _hold(route: playwright.async_api.Route, started: asyncio.Event, release: asyncio.Event) -> None:
-    started.set()
-    await release.wait()
-    await route.fallback()
-
-
 @routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_harness: _ScreenHarness) -> None:
@@ -613,16 +600,13 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     await page.evaluate(f"{_READING_POSITION} = 1500")
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/review-records/file?*", lambda route: _hold(route, started, release))
-
-    updated = screen_harness.root / "plan.md.new"
-    updated.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
-    updated.replace(screen_harness.plan_path)
-    await serve_plans.schedule_broadcast(screen_harness.plans_state)
-    await started.wait()
-    await page.evaluate(f"{_READING_POSITION} = 2500")
-    release.set()
+    async with _hold_route(page, "**/api/review-records/file?*", fallback=True) as (started, _):
+        updated = screen_harness.root / "plan.md.new"
+        updated.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
+        updated.replace(screen_harness.plan_path)
+        await serve_plans.schedule_broadcast(screen_harness.plans_state)
+        await started.wait()
+        await page.evaluate(f"{_READING_POSITION} = 2500")
 
     await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("更新")
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
@@ -705,17 +689,15 @@ async def test_slow_update_through_a_partial_plan_keeps_the_reading_position(
     await page.evaluate(f"{_READING_POSITION} = 2500")
 
     for stage, paragraphs in (("partial", partial_paragraphs), ("complete", 200)):
-        started, release = asyncio.Event(), asyncio.Event()
+        markdown = "# 更新\n\n" + "段落\n\n" * paragraphs
         if stage == slow:
-            await page.route(
-                "**/api/review-records/file?*", functools.partial(_hold, started=started, release=release), times=1
-            )
-        await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * paragraphs)
-        if stage == slow:
-            await started.wait()
-            await playwright.async_api.expect(page.locator("#plans-loading-indicator")).to_be_visible()
-            await page.evaluate(_NEXT_FRAME)
-            release.set()
+            async with _hold_route(page, "**/api/review-records/file?*", fallback=True, first_only=True) as (started, _):
+                await screen_harness.notify_file_update(markdown)
+                await started.wait()
+                await playwright.async_api.expect(page.locator("#plans-loading-indicator")).to_be_visible()
+                await page.evaluate(_NEXT_FRAME)
+        else:
+            await screen_harness.notify_file_update(markdown)
         await playwright.async_api.expect(page.locator("#preview p")).to_have_count(paragraphs)
         await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
         await page.evaluate(_NEXT_FRAME)
@@ -753,15 +735,13 @@ async def test_late_diagram_keeps_the_reading_position(screen_harness: _ScreenHa
         "# 初回\n\n" + "段落\n\n" * 200 + "```mermaid\ngraph TD\n A-->B\n```\n", encoding="utf-8"
     )
     await route_mermaid(page)
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route(MERMAID_CDN_URL, lambda route: _hold(route, started, release))
-    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
-    await started.wait()
-    if notice:
-        async with page.expect_response("**/api/review-records/file?*"):
-            await serve_plans.schedule_broadcast(screen_harness.plans_state)
-    await page.evaluate(f"{_READING_POSITION} = 2500")
-    release.set()
+    async with _hold_route(page, MERMAID_CDN_URL, fallback=True) as (started, _):
+        await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+        await started.wait()
+        if notice:
+            async with page.expect_response("**/api/review-records/file?*"):
+                await serve_plans.schedule_broadcast(screen_harness.plans_state)
+        await page.evaluate(f"{_READING_POSITION} = 2500")
 
     await page.locator("#preview .diagram-mermaid svg").wait_for(state="attached")
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")

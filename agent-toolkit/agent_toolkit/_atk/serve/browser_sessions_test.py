@@ -1,5 +1,5 @@
 import asyncio
-import functools
+import contextlib
 import json
 from urllib.parse import urlencode
 
@@ -40,12 +40,8 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
     record_path = record.as_posix()
     item = page.locator(f'#sessions .session-item[data-path="{record_path}"]')
     query = urlencode({"host": "browser-test", "engine": "claude", "path": record_path})
-    started = asyncio.Event()
-    release = asyncio.Event()
     pattern = "**/api/sessions/list" if pending == "list" else "**/api/sessions/detail?*"
-    handler = functools.partial(_hold_route, started=started, release=release)
-    await page.route(pattern, handler)
-    try:
+    async with _hold_route(page, pattern) as (started, release):
         await page.goto(screen_harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
         await started.wait()
         expect = playwright.async_api.expect
@@ -65,9 +61,6 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
         await expect(sidebar).to_be_hidden()
         await expect(page.locator("#detail-title")).to_be_focused()
         await expect(page.locator("#detail .event").first).to_be_visible()
-    finally:
-        release.set()
-        await page.unroute(pattern, handler)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -716,12 +709,8 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_search_typed_before_the_first_list_is_repeated_only_for_that_list(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    listed, searched = asyncio.Event(), asyncio.Event()
+    searched = asyncio.Event()
     attempts = 0
-
-    async def listing(route: playwright.async_api.Route) -> None:
-        await listed.wait()
-        await route.continue_()
 
     async def search(route: playwright.async_api.Route) -> None:
         nonlocal attempts
@@ -729,14 +718,11 @@ async def test_search_typed_before_the_first_list_is_repeated_only_for_that_list
         await route.fulfill(json={"matches": [], "incomplete": False, "unavailable": []})
         searched.set()
 
-    await page.route("**/api/sessions/list", listing)
-    await page.route("**/api/sessions/search", search)
-    await page.goto(screen_harness.base_url + "/sessions")
-    try:
+    async with _hold_route(page, "**/api/sessions/list"):
+        await page.route("**/api/sessions/search", search)
+        await page.goto(screen_harness.base_url + "/sessions")
         await page.locator("#sessions-filter").fill("not-in-fixture-metadata")
         await searched.wait()
-    finally:
-        listed.set()
     await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()
     await playwright.async_api.expect(page.locator("#sessions-empty")).to_be_visible()
     assert attempts == 2
@@ -875,7 +861,6 @@ async def test_session_search_keeps_focused_result_during_refresh(screen_harness
     records: list[list[str]] = []
     refresh = asyncio.Event()
     release = asyncio.Event()
-    detail = asyncio.Event()
 
     async def listing(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
@@ -898,18 +883,16 @@ async def test_session_search_keeps_focused_result_during_refresh(screen_harness
         assert isinstance(payload, dict)
         await route.fulfill(json={"matches": records if payload["query"] == "body-only" else []})
 
-    if width == 1280:
-        await page.route("**/api/sessions/detail?*", functools.partial(_hold_route, started=asyncio.Event(), release=detail))
-    await page.route("**/api/sessions/list", listing)
-    await page.route("**/api/sessions/search", search)
-    await page.goto(screen_harness.base_url + "/sessions")
-    expect = playwright.async_api.expect
-    items = page.locator("#sessions .session-item")
-    await expect(items).to_have_count(20)
-    box = page.get_by_role("searchbox", name="セッションを検索")
-    async with page.expect_response("**/api/sessions/search"):
-        await box.fill("body-only")
-    detail.set()
+    async with _hold_route(page, "**/api/sessions/detail?*") if width == 1280 else contextlib.nullcontext():
+        await page.route("**/api/sessions/list", listing)
+        await page.route("**/api/sessions/search", search)
+        await page.goto(screen_harness.base_url + "/sessions")
+        expect = playwright.async_api.expect
+        items = page.locator("#sessions .session-item")
+        await expect(items).to_have_count(20)
+        box = page.get_by_role("searchbox", name="セッションを検索")
+        async with page.expect_response("**/api/sessions/search"):
+            await box.fill("body-only")
     if width == 1280:
         await expect(page.locator("#detail .event").first).to_be_visible()
     status = page.locator("#sessions-search-status")

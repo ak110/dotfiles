@@ -1,16 +1,17 @@
-import asyncio
+import contextlib
 import json
 import pathlib
+from collections.abc import AsyncGenerator
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.serve.browser_settings_repositories_test import _seed_shared_repository
-from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _open_setting
+from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _open_setting  # noqa: F401
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
-from agent_toolkit._testing.serve_browser_support import _at_viewport, expect_saved
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _hold_route, expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -153,26 +154,21 @@ async def test_shared_budget_field_shows_every_host_name(
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+@contextlib.asynccontextmanager
 async def _open_before_peer_a_arrives(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[playwright.async_api.Locator, asyncio.Event]:
+) -> AsyncGenerator[playwright.async_api.Locator]:
     config_settings.save_config({"remote_hosts": json.dumps(["peer-a", "peer-b"]), _KEY: "5"})
     monkeypatch.setattr(config_screen, "_shared_settings_identity", lambda _path: "notes")
     _seed_shared_repository(tmp_path, monkeypatch, "github.com/example/project")
     remotes = _OneAccountRemotes(config_screen.settings_snapshot(tmp_path), {"peer-a": {_KEY: "1600"}, "peer-b": {_KEY: "30"}})
     remotes.install(monkeypatch)
     page = screen_harness.page
-    arrived = asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        await arrived.wait()
-        await route.continue_()
-
-    await page.route(lambda url: "/api/settings" in url and "peer-a" in url, hold)
-    await screen_harness.prepare_values()
-    item = await _open_usage(page, screen_harness.base_url, 1280)
-    await _open_setting(item)
-    return item, arrived
+    async with _hold_route(page, lambda url: "/api/settings" in url and "peer-a" in url):
+        await screen_harness.prepare_values()
+        item = await _open_usage(page, screen_harness.base_url, 1280)
+        await _open_setting(item)
+        yield item
 
 
 @routed_responses
@@ -181,12 +177,10 @@ async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     expect = playwright.async_api.expect
-    item, arrived = await _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch)
-    single = item.get_by_label("peer-b", exact=True)
-    await expect(single).to_have_value("30")
-    await single.fill("90")
-
-    arrived.set()
+    async with _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch) as item:
+        single = item.get_by_label("peer-b", exact=True)
+        await expect(single).to_have_value("30")
+        await single.fill("90")
 
     shared = item.get_by_label("peer-a・peer-b", exact=True)
     await expect(shared).to_have_value("90")
@@ -201,18 +195,16 @@ async def test_typed_value_does_not_replace_the_draft_kept_in_the_shared_field(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chosen: str
 ) -> None:
     expect = playwright.async_api.expect
-    item, arrived = await _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch)
-    await item.get_by_label("peer-b", exact=True).fill("90")
-    page = screen_harness.page
-    await page.evaluate(
-        """() => {
-          const [source] = Object.keys(localStorage).filter(key => key.includes(':draft:'));
-          const draft = JSON.parse(localStorage.getItem(source));
-          localStorage.setItem(source.replace('peer-b', 'peer-a'), JSON.stringify({...draft, values: {0: '70'}}));
-        }"""
-    )
-
-    arrived.set()
+    async with _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch) as item:
+        await item.get_by_label("peer-b", exact=True).fill("90")
+        page = screen_harness.page
+        await page.evaluate(
+            """() => {
+              const [source] = Object.keys(localStorage).filter(key => key.includes(':draft:'));
+              const draft = JSON.parse(localStorage.getItem(source));
+              localStorage.setItem(source.replace('peer-b', 'peer-a'), JSON.stringify({...draft, values: {0: '70'}}));
+            }"""
+        )
 
     shared = item.get_by_label("peer-a・peer-b", exact=True)
     await expect(shared).to_have_value("90")
@@ -239,28 +231,26 @@ async def test_offered_draft_moves_without_replacing_the_one_kept_there(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, occupied: bool
 ) -> None:
     expect = playwright.async_api.expect
-    item, arrived = await _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch)
-    await item.get_by_label("peer-b", exact=True).fill("90")
-    await item.locator(":scope > summary").click()
-    await item.locator(":scope > summary").click()
-    offer = item.get_by_role("button", name="前回の書きかけを戻す")
-    await expect(offer).to_be_visible()
-    page = screen_harness.page
-    # 別のタブが、同じ書きかけと移動先の書きかけを書いた後を作る。 pyfltr: allow-comment(判断の理由)
-    [source] = await page.evaluate("Object.keys(localStorage).filter(key => key.includes(':draft:'))")
-    destination = source.replace("peer-b", "peer-a")
-    assert destination != source
-    await page.evaluate(
-        """([source, destination, occupied]) => {
-          const draft = JSON.parse(localStorage.getItem(source));
-          const keep = (key, value) => localStorage.setItem(key, JSON.stringify({...draft, values: {0: value}}));
-          keep(source, "95");
-          if (occupied) keep(destination, "70");
-        }""",
-        [source, destination, occupied],
-    )
-
-    arrived.set()
+    async with _open_before_peer_a_arrives(screen_harness, tmp_path, monkeypatch) as item:
+        await item.get_by_label("peer-b", exact=True).fill("90")
+        await item.locator(":scope > summary").click()
+        await item.locator(":scope > summary").click()
+        offer = item.get_by_role("button", name="前回の書きかけを戻す")
+        await expect(offer).to_be_visible()
+        page = screen_harness.page
+        # 別のタブが、同じ書きかけと移動先の書きかけを書いた後を作る。 pyfltr: allow-comment(判断の理由)
+        [source] = await page.evaluate("Object.keys(localStorage).filter(key => key.includes(':draft:'))")
+        destination = source.replace("peer-b", "peer-a")
+        assert destination != source
+        await page.evaluate(
+            """([source, destination, occupied]) => {
+              const draft = JSON.parse(localStorage.getItem(source));
+              const keep = (key, value) => localStorage.setItem(key, JSON.stringify({...draft, values: {0: value}}));
+              keep(source, "95");
+              if (occupied) keep(destination, "70");
+            }""",
+            [source, destination, occupied],
+        )
 
     shared = item.get_by_label("peer-a・peer-b", exact=True)
     await expect(shared).to_be_visible()

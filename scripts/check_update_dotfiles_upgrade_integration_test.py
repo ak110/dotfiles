@@ -312,6 +312,7 @@ def test_linux_does_not_touch_registry(tmp_path: pathlib.Path, monkeypatch: pyte
     [
         ("linux", ".local/bin/codex"),
         ("windows", "AppData/Local/Programs/Herdr"),
+        ("windows", "AppData/Local/CrashDumps"),
         ("windows", "AppData/Roaming/leaked"),
     ],
 )
@@ -326,6 +327,8 @@ def test_profile_leak_fails_check(
     def runner(arguments: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         if arguments[0] in ("cmd.exe", "bash"):
             leaked.mkdir(parents=True)
+            if leaked.name == "CrashDumps":
+                (leaked / "tool.exe.123.dmp").write_bytes(b"private dump")
         return _git_answers(arguments)
 
     with pytest.raises(upgrade.UpgradeCheckError) as exc_info:
@@ -333,6 +336,9 @@ def test_profile_leak_fails_check(
 
     message = str(exc_info.value)
     assert str(leaked) in message
+    if leaked.name == "CrashDumps":
+        assert "tool.exe.123.dmp" in message
+        assert "private dump" not in message
     assert "isolated_environment" in message
     assert "予約タスク" in message
     assert "update-dotfiles-upgrade-windows" in message

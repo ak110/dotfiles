@@ -14,7 +14,7 @@ from agent_toolkit._common import payg_budget, payg_spending
 from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _UnansweredReads, expect_saved, press_usage_refresh
+from agent_toolkit._testing.serve_browser_support import _hold_route, _UnansweredReads, expect_saved, press_usage_refresh
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.usage_routes_support import measured_spend
 
@@ -295,15 +295,8 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
     root = screen_harness.base_url
     await screen_harness.prepare_values()
-    release = asyncio.Event()
-
-    async def hold_usage(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
-
     await page.set_viewport_size({"width": width, "height": 900})
-    await page.route("**/api/usage", hold_usage)
-    try:
+    async with _hold_route(page, "**/api/usage") as (_, release):
         await page.goto(root + "/")
         if width == 390:
             await page.get_by_label("画面を切り替える").locator("visible=true").select_option("usage")
@@ -316,8 +309,6 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
         await expect(section).to_contain_text(re.compile(r"USD\s+8"))
         await expect(section).not_to_contain_text("の値を表示しています。")
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
-    finally:
-        release.set()
 
 
 @pytest.mark.asyncio(loop_scope="session")

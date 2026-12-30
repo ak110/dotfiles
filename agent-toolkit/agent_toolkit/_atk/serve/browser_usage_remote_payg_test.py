@@ -12,7 +12,7 @@ from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
-from agent_toolkit._testing.serve_browser_support import expect_saved, press_usage_refresh
+from agent_toolkit._testing.serve_browser_support import _hold_route, expect_saved, press_usage_refresh
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.usage_routes_support import measured_spend
 
@@ -375,15 +375,7 @@ async def test_refresh_pressed_during_an_automatic_read_is_not_lost(
     await page.goto(screen_harness.base_url + "/usage")
     button = page.locator("#usage-refresh")
     await expect(button).to_be_enabled()
-    held, release = asyncio.Event(), asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        held.set()
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/api/usage", hold)
-    try:
+    async with _hold_route(page, "**/api/usage") as (held, release):
         await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
         await held.wait()
         await expect(button).to_be_enabled()
@@ -394,8 +386,6 @@ async def test_refresh_pressed_during_an_automatic_read_is_not_lost(
             release.set()
         await expect(button).to_be_enabled()
         assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 1
-    finally:
-        release.set()
 
 
 _LOADING_NOTE = "peer-aは取得中です。保存済みの使用額で合算しています。"

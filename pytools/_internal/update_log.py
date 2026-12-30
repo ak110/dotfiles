@@ -36,7 +36,7 @@ def has_step_diagnostic(path: Path, backup_count: int, run_id: str) -> bool:
 
 
 def is_step_diagnostic(record: logging.LogRecord) -> bool:
-    return record.levelno >= logging.WARNING and hasattr(record, log_format.LOG_ONLY_ATTR)
+    return record.levelno >= logging.WARNING and log_format.is_log_only(record)
 
 
 class ProcessSafeRotatingFileHandler(logging.handlers.RotatingFileHandler):

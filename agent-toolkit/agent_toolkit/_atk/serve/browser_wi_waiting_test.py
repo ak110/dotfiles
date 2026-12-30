@@ -11,7 +11,7 @@ from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _open_filters, _wait_read_retry
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _hold_route, _open_filters, _wait_read_retry
 from agent_toolkit._testing.serve_browser_transport import (
     routed_responses,
 )
@@ -87,7 +87,7 @@ async def test_moving_does_not_wait_for_the_confirmation(browser_harness: _Brows
     following = _report(harness.root, "20200101-000000-002.md")
     expect = playwright.async_api.expect
     detail = page.locator("#detail-dialog")
-    adopting, adopt, moving, move = (asyncio.Event() for _ in range(4))
+    adopting, adopt = asyncio.Event(), asyncio.Event()
 
     async def hold_adopt(route: playwright.async_api.Route) -> None:
         adopting.set()
@@ -97,31 +97,26 @@ async def test_moving_does_not_wait_for_the_confirmation(browser_harness: _Brows
         else:
             await route.continue_()
 
-    async def hold_move(route: playwright.async_api.Route) -> None:
-        moving.set()
-        await move.wait()
-        await route.continue_()
-
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await page.locator(f'.entry-select[data-key="{report.name}"]').click()
     await page.route("**/api/entries/adopt", hold_adopt)
-    await page.route(f"**/api/entries/{following.name}", hold_move)
-    await detail.locator("#confirm-report-button").click()
-    await adopting.wait()
-    await expect(detail.locator("#confirm-report-button")).to_have_attribute("aria-busy", "true")
-    await detail.locator("#waiting-next-button").click()
-    await moving.wait()
-    if outcome.endswith("before-move"):
-        async with page.expect_response("**/api/entries/adopt"):
+    async with _hold_route(page, f"**/api/entries/{following.name}") as (moving, move):
+        await detail.locator("#confirm-report-button").click()
+        await adopting.wait()
+        await expect(detail.locator("#confirm-report-button")).to_have_attribute("aria-busy", "true")
+        await detail.locator("#waiting-next-button").click()
+        await moving.wait()
+        if outcome.endswith("before-move"):
+            async with page.expect_response("**/api/entries/adopt"):
+                adopt.set()
+            await expect(detail.locator("#confirm-report-button")).not_to_have_attribute("aria-busy", "true")
+            move.set()
+        else:
+            move.set()
+            await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+            await expect(detail.locator("#confirm-report-button")).to_be_enabled()
             adopt.set()
-        await expect(detail.locator("#confirm-report-button")).not_to_have_attribute("aria-busy", "true")
-        move.set()
-    else:
-        move.set()
-        await expect(detail.locator("#detail-filename")).to_have_text(following.name)
-        await expect(detail.locator("#confirm-report-button")).to_be_enabled()
-        adopt.set()
     await expect(detail.locator("#detail-filename")).to_have_text(following.name)
     if outcome.startswith("refused"):
         await expect(detail.locator("#detail-alert")).to_contain_text(f"{report.name}を確認済みにできませんでした。")
@@ -303,21 +298,12 @@ async def test_waiting_edit_answered_question_saves_once_and_stays(browser_harne
     await expect(answer).to_have_value("はい")
     await page.get_by_role("button", name="いいえ", exact=True).click()
 
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold_answer(route: playwright.async_api.Route) -> None:
-        started.set()
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/api/entries/answer", hold_answer)
-    await save.click()
-    await started.wait()
-    await expect(save).to_be_disabled()
-    await page.evaluate("document.getElementById('save-answer-button').click()")
-    release.set()
+    async with _hold_route(page, "**/api/entries/answer") as (started, _):
+        await save.click()
+        await started.wait()
+        await expect(save).to_be_disabled()
+        await page.evaluate("document.getElementById('save-answer-button').click()")
     await expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
-    await page.unroute("**/api/entries/answer", hold_answer)
     assert harness.operations.answer_calls == 1
     assert answered.read_text(encoding="utf-8").endswith("いいえ\n")
     await expect(page.locator("#detail-filename")).to_have_text(answered.name)

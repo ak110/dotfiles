@@ -1,5 +1,4 @@
 import asyncio
-import functools
 import json
 import typing
 import urllib.parse
@@ -182,10 +181,7 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
     )
     before_row = await measured_box(entry)
     assert before_row is not None
-    started = asyncio.Event()
-    release = asyncio.Event()
-    await page.route("**/api/entries/awi.md", functools.partial(_hold_route, started=started, release=release))
-    try:
+    async with _hold_route(page, "**/api/entries/awi.md") as (started, _):
         await entry.click()
         await started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
@@ -209,8 +205,6 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
             == before_nav
         )
         assert await measured_box(entry) == before_row
-    finally:
-        release.set()
     await page.locator("#detail-dialog").wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
 
@@ -244,16 +238,9 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
     await page.unroute("**/api/entries**", delay_entries)
 
-    plan_release = asyncio.Event()
-
-    async def delay_plan(route: playwright.async_api.Route) -> None:
-        await plan_release.wait()
-        await route.continue_()
-
-    await page.route("**/api/review-records/file?*", delay_plan)
-    await page.goto(harness.base_url + "/plans")
-    await page.locator("#plans-loading-indicator").wait_for(state="visible")
-    plan_release.set()
+    async with _hold_route(page, "**/api/review-records/file?*"):
+        await page.goto(harness.base_url + "/plans")
+        await page.locator("#plans-loading-indicator").wait_for(state="visible")
     await page.get_by_role("heading", name="初回").wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#plans-loading-indicator")).to_be_hidden()
 

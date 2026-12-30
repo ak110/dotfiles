@@ -32,6 +32,19 @@ def parse_since(value: str) -> Instant:
     return instant
 
 
+def journal_filter(since: str | None, *, default_lines: int) -> list[str]:
+    if since is None:
+        return ["-n", str(default_lines)]
+    instant = _instant(since)
+    if instant is None:
+        return ["--since", since]
+    seconds, fraction = instant
+    # journalctlの開始時刻はUNIX時刻の非負のマイクロ秒で、その時刻を含む。 pyfltr: allow-comment(外部制約)
+    micros = int(fraction[:6].ljust(6, "0")) + int(len(fraction) > 6)
+    epoch_seconds, micros = divmod(max(0, int(seconds.timestamp()) * 1_000_000 + micros), 1_000_000)
+    return ["--since", f"@{epoch_seconds}.{micros:06d}"]
+
+
 def is_later(timestamp: str | None, since: Instant) -> bool:
     instant = _instant(timestamp)
     return instant is not None and instant > since

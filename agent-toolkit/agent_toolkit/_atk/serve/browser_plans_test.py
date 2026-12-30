@@ -1,5 +1,4 @@
 import asyncio
-import functools
 import os
 import urllib.parse
 from pathlib import Path
@@ -221,12 +220,8 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
 async def test_mobile_plan_keeps_list_visible_after_return_during_fetch(screen_harness: _ScreenHarness, pending: str) -> None:
     page = screen_harness.page
     await page.set_viewport_size({"width": 320, "height": 720})
-    started = asyncio.Event()
-    release = asyncio.Event()
-    route_handler = functools.partial(_hold_route, started=started, release=release)
     pattern = "**/api/review-records/files" if pending == "list" else "**/api/review-records/file?*"
-    await page.route(pattern, route_handler)
-    try:
+    async with _hold_route(page, pattern) as (started, release):
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md", wait_until="domcontentloaded")
         await started.wait()
         expect = playwright.async_api.expect
@@ -248,9 +243,6 @@ async def test_mobile_plan_keeps_list_visible_after_return_during_fetch(screen_h
         await expect(sidebar).to_be_hidden()
         await expect(page.locator("#plan-title")).to_be_focused()
         await expect(preview.locator("h1")).to_be_visible()
-    finally:
-        release.set()
-        await page.unroute(pattern, route_handler)
 
     await page.reload()
     await page.locator("#files .file").first.wait_for(state="attached")
@@ -548,12 +540,10 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
         requested.set()
         await route.fulfill(status=503, body="同じ取得失敗")
 
-    started, release = asyncio.Event(), asyncio.Event()
     await page.route("**/api/review-records/file?*", fail_body)
-    await page.route("**/api/updates", functools.partial(_hold_route, started=started, release=release))
-    await page.goto(screen_harness.base_url + "/plans")
-    await requested.wait()
-    release.set()
+    async with _hold_route(page, "**/api/updates"):
+        await page.goto(screen_harness.base_url + "/plans")
+        await requested.wait()
     await _wait_read_retry(lambda: attempts)
     notice = page.locator("#update-status")
     await playwright.async_api.expect(notice).to_contain_text("レビューの記録の本文を取得できません。")
@@ -936,11 +926,6 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
     page = screen_harness.page
     (screen_harness.root / "second.md").write_text("# 別の計画\n\n切替先の本文", encoding="utf-8")
     old_calls = new_calls = 0
-    release_events = asyncio.Event()
-
-    async def hold_events(route: playwright.async_api.Route) -> None:
-        await release_events.wait()
-        await route.continue_()
 
     async def fail_old(route: playwright.async_api.Route) -> None:
         nonlocal old_calls, new_calls
@@ -952,10 +937,9 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
             new_calls += 1
             await route.continue_()
 
-    await page.route("**/api/updates", hold_events)
-    await page.route("**/api/review-records/file?*", fail_old)
-    await _pause_clock(page)
-    try:
+    async with _hold_route(page, "**/api/updates"):
+        await page.route("**/api/review-records/file?*", fail_old)
+        await _pause_clock(page)
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         notice = page.locator("#update-status")
         await _step_read_retry(page, lambda: old_calls)
@@ -967,5 +951,3 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
         await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
         await playwright.async_api.expect(notice).to_be_hidden()
         assert (old_calls, new_calls) == (2, 1)
-    finally:
-        release_events.set()

@@ -53,12 +53,20 @@ def env_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     dotfiles_root = tmp_path / "dotfiles"
     codex_home = tmp_path / "home" / ".codex"
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: dotfiles_root)
-    monkeypatch.setattr(setup_codex_links, "CODEX_HOME", codex_home)
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
     return dotfiles_root, codex_home
 
 
 def _set_single_link(monkeypatch: pytest.MonkeyPatch, dest_rel: str, src_rel: str) -> None:
     monkeypatch.setattr(setup_codex_links, "_LINKS", {dest_rel: src_rel})
+
+
+def test_docs_follow_configured_home(env: tuple[Path, Path]) -> None:
+    root, home = env
+    docs = root / ".chezmoi-source/dot_claude/docs"
+    docs.mkdir(parents=True)
+    assert setup_codex_links.run().changed
+    assert (home / "docs").samefile(docs)
 
 
 def test_creates_symlink_when_missing(
@@ -242,7 +250,7 @@ def test_returns_false_when_dotfiles_root_unresolved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: None)
-    monkeypatch.setattr(setup_codex_links, "CODEX_HOME", tmp_path / ".codex")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
 
     assert setup_codex_links.run().changed is False
 

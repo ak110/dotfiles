@@ -92,7 +92,7 @@ def test_selected_codex_subscription_uses_process_local_mcp_environment(monkeypa
     monkeypatch.setattr(subprocess, "run", run)
     with pytest.raises(SystemExit, match="^0$"):
         agent_launcher.main_sol(
-            ["--subscription", "-m", "synthetic-model", "--", "--credits"],
+            ["--subscription", "-m", "synthetic-model", "--", "--remote", "foo", "--credits"],
             os_name=system,
             home=tmp_path,
             resolve=lambda *_args: tmp_path / "codex",
@@ -100,7 +100,7 @@ def test_selected_codex_subscription_uses_process_local_mcp_environment(monkeypa
 
     argv, environment = calls[0]
     assert "--no-daemon" in argv
-    assert argv[-2:] == ["--", "--credits"]
+    assert argv[-4:] == ["--", "--remote", "foo", "--credits"]
     assert 'model_provider="openai"' in argv
     assert environment[agent_launcher.connection_limit.ENV] == "codex:subscription"
     assert "OPENAI_API_KEY" not in environment
@@ -227,6 +227,9 @@ def test_completion_wait_is_the_same_with_a_selected_connection(monkeypatch, tmp
         (["-c", "--help", "hello"], True, True),
         (["hello", "--help"], False, False),
         (["exec", "help"], False, False),
+        (["exec", "--effort", "high", "help"], False, False),
+        (["exec", "resume", "help"], False, True),
+        (["-C", "--", "--remote", "foo"], True, True),
         (["--", "exec"], True, True),
         (["--no-daemon"], False, True),
     ],

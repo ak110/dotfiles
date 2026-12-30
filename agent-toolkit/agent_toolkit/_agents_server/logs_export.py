@@ -7,8 +7,8 @@ import re
 import sys
 import typing
 
-from agent_toolkit._agents_server import logs_markdown, logs_since, record_paths
-from agent_toolkit._atk import outcome, session_record_format
+from agent_toolkit._agents_server import logs_markdown, record_paths
+from agent_toolkit._atk import logs_since, outcome, session_record_format
 from agent_toolkit._common import agents_db, display_time, host_homes
 from agent_toolkit._common.next_action import recover_from_failure, report
 

@@ -35,7 +35,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         choices=("start", "stop", "logs", "versions"),
         help="サービスの起動・停止、ログの表示、または公開バージョンとの照合と共有索引で確認した非受付世代の生存数の表示",
     )
-    parser.add_argument("--since", help="logsの開始日時（journalctl形式、指定時は行数制限なし）")
+    parser.add_argument("--since", help="logsの開始日時（時差付きISO 8601かjournalctl形式、指定時は行数制限なし）")
     parser.add_argument("--priority", help="logsの重大度（例: err）")
     parser.add_argument("-f", "--follow", action="store_true", help="直近100行を表示して追従")
     parser.add_argument("--published", help="検収する公開コミットの完全OID（省略時はdotfilesのupstreamの公開先を照会）")

@@ -1,5 +1,4 @@
 import asyncio
-import functools
 
 import playwright.async_api
 import pytest
@@ -86,11 +85,7 @@ async def test_manual_sync_stays_busy_until_entries_render(browser_harness: _Bro
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n遅延した同期結果\n",
         encoding="utf-8",
     )
-    entries_started = asyncio.Event()
-    release_entries = asyncio.Event()
-
-    await page.route("**/api/entries?*", functools.partial(_hold_route, started=entries_started, release=release_entries))
-    try:
+    async with _hold_route(page, "**/api/entries?*") as (entries_started, _):
         await page.locator("#refresh-button").click()
         await entries_started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
@@ -98,8 +93,6 @@ async def test_manual_sync_stays_busy_until_entries_render(browser_harness: _Bro
         await playwright.async_api.expect(page.locator("#refresh-button")).to_be_disabled()
         await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
         await playwright.async_api.expect(page.locator('.entry-select[data-key="delayed-sync.md"]')).to_have_count(0)
-    finally:
-        release_entries.set()
     await playwright.async_api.expect(page.locator('.entry-select[data-key="delayed-sync.md"]')).to_be_visible()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
@@ -116,14 +109,10 @@ async def test_clear_filters_stays_busy_through_repos_and_entries(browser_harnes
     await page.get_by_role("radio", name="条件検索", exact=True).check()
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
-    repos_started = asyncio.Event()
-    release_repos = asyncio.Event()
-    entries_started = asyncio.Event()
-    release_entries = asyncio.Event()
-
-    await page.route("**/api/repos?*", functools.partial(_hold_route, started=repos_started, release=release_repos))
-    await page.route("**/api/entries?*", functools.partial(_hold_route, started=entries_started, release=release_entries))
-    try:
+    async with (
+        _hold_route(page, "**/api/repos?*") as (repos_started, release_repos),
+        _hold_route(page, "**/api/entries?*") as (entries_started, _),
+    ):
         await page.locator("#clear-filters-button").click()
         await repos_started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
@@ -132,9 +121,6 @@ async def test_clear_filters_stays_busy_through_repos_and_entries(browser_harnes
         await entries_started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
         await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "true")
-    finally:
-        release_repos.set()
-        release_entries.set()
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
     await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "false")
 
@@ -146,11 +132,7 @@ async def test_search_stays_busy_during_debounce_and_entries(browser_harness: _B
     await page.goto(browser_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
     await _open_filters(page)
-    entries_started = asyncio.Event()
-    release_entries = asyncio.Event()
-
-    await page.route("**/api/entries?*", functools.partial(_hold_route, started=entries_started, release=release_entries))
-    try:
+    async with _hold_route(page, "**/api/entries?*") as (entries_started, _):
         await page.locator("#search-input").fill("awi")
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
         await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "true")
@@ -158,7 +140,5 @@ async def test_search_stays_busy_during_debounce_and_entries(browser_harness: _B
         browser_harness.current_state.publish()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
         await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "true")
-    finally:
-        release_entries.set()
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
     await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "false")

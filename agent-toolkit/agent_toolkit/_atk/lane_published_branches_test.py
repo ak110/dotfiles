@@ -110,6 +110,36 @@ def test_shared_and_unknown_branches_are_never_deleted(site: _Site) -> None:
     assert site.remaining() == set(protected)
 
 
+def test_keep_is_shared_until_the_remote_head_changes(site: _Site) -> None:
+    site.push(site.base, "topic/a", "topic/b")
+    other = site.flow.tmp / "other-notes"
+    git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.tmp / "notes-remote.git"), str(other))
+
+    with site.monkeypatch.context() as patch:
+        patch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+        assert site.run()[1]["retained"].keys() == {"topic/a", "topic/b"}
+    code, _, err = site.run("--keep", f"topic/a={site.base}", f"topic/b={site.published}")
+    assert code == 1 and "topic/b" in err
+    assert site.run()[1]["retained"].keys() == {"topic/a", "topic/b"}
+    code, result, err = site.run("--keep", f"topic/a={site.base}")
+    assert code == 0 and result["retained"].keys() == {"topic/b"}, err
+
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+    for _ in range(2):
+        code, result, err = site.run()
+        assert code == 0 and not result["candidates"] and result["retained"].keys() == {"topic/b"}, err
+    site.push(site.published, "topic/a")
+    code, result, err = site.run()
+    assert code == 0 and site.published in result["retained"]["topic/a"], err
+    assert site.run("--keep", f"topic/a={site.published}")[0] == 0
+
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(site.flow.notes))
+    assert site.run()[1]["retained"].keys() == {"topic/b"}
+    site.record("20261201-120000-001", "adopted", "merge_branch: topic/a")
+    assert site.run("--delete", f"topic/a={site.published}")[0] == 1
+    assert site.remaining() == {"topic/a", "topic/b"}
+
+
 def test_replaced_and_advanced_branches_are_visible_but_protected(site: _Site) -> None:
     advanced = site.handoff("20261201-120000-002")
     site.push(site.published, advanced, "fix/hunt-old", "fix/hunt-new")
@@ -224,3 +254,84 @@ def test_listing_keeps_fetch_head(site: _Site) -> None:
     fetched.write_text("ほかの担当が取得した結果\n", encoding="utf-8")
     assert site.run()[0] == 0
     assert fetched.read_text(encoding="utf-8") == "ほかの担当が取得した結果\n"
+
+
+def test_keep_rejects_a_local_only_record(site: _Site) -> None:
+    site.push(site.base, "topic")
+    relative, content = lane_published_branches._decision(_REPOSITORY, "main", "topic", site.base)
+    path = site.flow.notes / relative
+    path.parent.mkdir()
+    path.write_text(json.dumps(content), encoding="utf-8")
+    code, _, err = site.run("--keep", f"topic={site.base}")
+    assert code == 1 and "未保存" in err
+    assert path.read_text(encoding="utf-8") == json.dumps(content)
+
+
+def test_keep_preserves_a_newer_decision_after_listing(site: _Site) -> None:
+    site.push(site.base, "topic")
+    git = lane_records.git
+
+    def advance(tree: pathlib.Path, *argv: str) -> str:
+        result = git(tree, *argv)
+        if argv[:2] == ("ls-remote", "--symref"):
+            site.push(site.published, "topic")
+            relative, content = lane_published_branches._decision(_REPOSITORY, "main", "topic", site.published)
+            path = site.flow.notes / relative
+            path.parent.mkdir()
+            path.write_text(json.dumps(content), encoding="utf-8")
+            git_repository.commit_all(site.flow.notes, "別の担当が新しい先端を記録")
+            git_repository.run_git(site.flow.notes, "push", "--quiet")
+        return result
+
+    with site.monkeypatch.context() as patch:
+        patch.setattr(lane_records, "git", advance)
+        code, _, err = site.run("--keep", f"topic={site.base}")
+        assert code == 1 and "先端" in err
+    assert site.run()[:2] == (0, {"retained": {}, "candidates": {}})
+
+
+def test_keep_reports_a_decision_displaced_during_push(site: _Site) -> None:
+    site.push(site.published, "topic")
+    other = site.flow.tmp / "other-notes"
+    git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.tmp / "notes-remote.git"), str(other))
+    relative, content = lane_published_branches._decision(_REPOSITORY, "main", "topic", site.base)
+    path = other / relative
+    path.parent.mkdir()
+    path.write_text(json.dumps(content), encoding="utf-8")
+    git_repository.commit_all(other, "先に確認した旧先端を保存")
+    save = lane_published_branches.interrupted_save.save
+
+    def overtake(*args: Any) -> None:
+        save(*args)
+        git_repository.run_git(other, "push", "--quiet", "origin", "HEAD:main")
+
+    with site.monkeypatch.context() as patch:
+        patch.setattr(lane_published_branches.interrupted_save, "save", overtake)
+        code, _, err = site.run("--keep", f"topic={site.published}")
+        assert code == 1 and "共有先で成立していない" in err
+    assert site.run("--keep", f"topic={site.published}")[0] == 0
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+    assert site.run()[:2] == (0, {"retained": {}, "candidates": {}})
+
+
+def test_keep_accepts_merged_and_unmerged_heads_together(site: _Site) -> None:
+    site.push(site.base, "merged")
+    head = site.commit(site.published)
+    site.push(head, "ci/check", "fix/second")
+    decisions = [f"merged={site.base}", f"ci/check={head}", f"fix/second={head}"]
+    assert site.run("--keep", *decisions[:2], f"fix/second={site.base}")[0] == 1
+    assert len(site.run()[1]["retained"]) == 3
+    code, result, err = site.run("--keep", *decisions)
+    assert code == 0 and result == {"retained": {}, "candidates": {}}, err
+    other = site.flow.tmp / "other-notes"
+    git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.tmp / "notes-remote.git"), str(other))
+    site.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+    for _ in range(2):
+        assert site.run()[:2] == (0, result)
+    assert site.run("--delete", *decisions)[0] == 1
+    advanced = site.commit(head)
+    site.push(advanced, "ci/check")
+    code, result, err = site.run()
+    assert code == 0 and result["retained"].keys() == {"ci/check"}, err
+    assert advanced in result["retained"]["ci/check"] and not result["candidates"]
+    assert site.remaining() == {"merged", "ci/check", "fix/second"}

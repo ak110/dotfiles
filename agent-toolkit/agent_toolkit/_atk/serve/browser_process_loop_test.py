@@ -1,5 +1,3 @@
-import asyncio
-import functools
 import itertools
 import json
 import os
@@ -181,22 +179,17 @@ async def test_new_utterances_appear_while_screen_is_open(
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
     expect = playwright.async_api.expect
-    status_release = asyncio.Event()
-    hold_status = functools.partial(_hold_route, started=asyncio.Event(), release=status_release)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.route("**/api/process-loop/status*", hold_status, times=1)
-        await page.clock.install()
-        await page.set_viewport_size({"width": 360, "height": 800})
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-log-button").click()
-        events = page.locator("#process-loop-transcript > .event")
-        scroller = page.locator("#process-loop-app")
-        try:
+        async with _hold_route(page, "**/api/process-loop/status*", first_only=True):
+            await page.clock.install()
+            await page.set_viewport_size({"width": 360, "height": 800})
+            await page.goto(f"http://127.0.0.1:{port}/process-loop")
+            await page.locator("#process-loop-log-button").click()
+            events = page.locator("#process-loop-transcript > .event")
+            scroller = page.locator("#process-loop-app")
             await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
             height_before = await measure(scroller, "element => element.clientHeight")
-        finally:
             await page.locator("#process-loop-status").evaluate("el => el.style.minHeight = '16rem'")
-            status_release.set()
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         assert height_before - await measure(scroller, "element => element.clientHeight") > 48
         await expect(events.last).to_be_in_viewport()

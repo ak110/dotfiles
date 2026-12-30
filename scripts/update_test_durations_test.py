@@ -141,3 +141,15 @@ def test_invalid_inputs_rejected(
         "save": "保存できません",
     }
     assert causes[mode] in message
+
+
+@pytest.mark.parametrize("job", ["pytest-toolkit", "pytest-root", "browser-e2e", "perf-controls", "pytest-windows"])
+def test_missing_job_keeps_previous_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str) -> None:
+    paths = [str(path) for path in _inputs(tmp_path) if not path.name.startswith(job)]
+    output = tmp_path / "out.json"
+    output.write_bytes(b"{}")
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *paths, "--output", str(output)])
+    with pytest.raises(SystemExit) as error:
+        update_test_durations.main()
+    assert error.value.code == 2
+    assert output.read_bytes() == b"{}"

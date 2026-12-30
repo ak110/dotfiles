@@ -16,6 +16,7 @@ from agent_toolkit._testing.config_support import _main
     [
         pytest.param((), ["-n", "80"], id="default"),
         pytest.param(("--since", "today", "--priority", "err"), ["--since", "today", "--priority", "err"], id="filtered"),
+        pytest.param(("--since", "2026-12-19T09:00:00+09:00"), ["--since", "@1797638400.000000"], id="audit"),
     ],
 )
 @pytest.mark.parametrize(
@@ -97,6 +98,24 @@ def test_process_loop_logs_preserves_available_status_and_journal(
             "--full",
         ],
     ]
+
+
+def test_process_loop_logs_explains_invalid_since(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    def run(argv: Sequence[str], *, restoring: bool = False) -> subprocess.CompletedProcess[str]:
+        assert not restoring
+        if argv[0] == "systemctl":
+            return subprocess.CompletedProcess(argv, 0, "LoadState=loaded\nActiveState=active\n", "")
+        assert argv[argv.index("--since") + 1] == "bad"
+        return subprocess.CompletedProcess(argv, 1, "", "Failed to parse timestamp: bad")
+
+    monkeypatch.setattr(service, "supported", lambda: True)
+    monkeypatch.setattr(service, "_run", run)
+    assert _main(tmp_path, "wi", "process-loop", "logs", "--since", "bad") == 1
+    err = capsys.readouterr().err
+    assert "--since" in err and "書式" in err and "bad" in err
+    assert "読み取り権限" not in err
 
 
 def test_process_loop_unit_identifies_supervisor_output() -> None:

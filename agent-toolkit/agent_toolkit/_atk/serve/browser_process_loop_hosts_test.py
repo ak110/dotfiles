@@ -1,6 +1,6 @@
 import asyncio
+import contextlib
 import datetime
-import functools
 import json
 import os
 import pathlib
@@ -23,7 +23,12 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.serve_browser_support import _hold_route, _serve, _UnansweredReads, _wait_async_condition
+from agent_toolkit._testing.serve_browser_support import (
+    _hold_route,
+    _serve,
+    _UnansweredReads,
+    _wait_async_condition,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -111,12 +116,6 @@ async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
     texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     expect = playwright.async_api.expect
-    release = asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
-
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         reads = _UnansweredReads(page)
         await page.goto(f"http://127.0.0.1:{port}/")
@@ -124,8 +123,7 @@ async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
         events = page.locator("#process-loop-transcript > .event")
         await expect(events.last).to_contain_text(texts[-1])
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
-        await page.route("**/api/process-loop/**", hold)
-        try:
+        async with _hold_route(page, "**/api/process-loop/**"):
             for _ in range(2):
                 await page.locator(".app-nav:visible").get_by_role("link", name="process-loop", exact=True).click()
                 await page.locator("#process-loop-log-button").click()
@@ -133,8 +131,6 @@ async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
                 await expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
                 await expect(page.locator("#process-loop-transcript")).not_to_have_attribute("aria-busy", "true")
                 await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
-        finally:
-            release.set()
 
 
 @pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、ホストを替えながら読み直す")
@@ -563,47 +559,43 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         await shows("aki@euryale", "動作中")
         status = page.locator("#process-loop-status")
         await page.locator("#process-loop-directives-button").click()
-        started, held = asyncio.Event(), asyncio.Event()
-        try:
-            await places.press("ArrowDown")
-            await expect(places).to_be_focused()
-            await expect(places).to_have_value("stheno")
-            await expect(_summary_value(status, "スーパーバイザー")).to_have_text("取得中…")
-            await expect(_summary_value(status, "オーケストレーター")).to_have_text("取得中…")
-            await expect(page.locator("#process-loop-switching")).to_have_text("sthenoの内容を読み込んでいます。")
-            tabs = {
-                "overview": "#process-loop-report",
-                "directives": "#process-loop-directives-body",
-                "log": "#process-loop-transcript",
-            }
-            for tab, content in tabs.items():
-                await page.locator(f"#process-loop-{tab}-button").click()
-                await expect(page.locator(content)).to_be_hidden()
-            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示")
-            await page.locator("#process-loop-intervene-button").click()
-            await expect(page.locator("#process-loop-drain")).to_have_attribute("inert", "")
-            release.set()
-            await expect(places).to_have_value("aki@euryale")
-            await expect(page.locator("#update-status")).to_contain_text("sthenoへ切り替えられません。")
-            await expect(page.locator("#update-status")).to_contain_text("sthenoの電源とSSHの接続を確かめてください。")
-            await expect(page.locator("#process-loop-drain-place")).to_have_text("aki@euryale")
-            await expect(page.locator("#process-loop-drain")).not_to_have_attribute("inert", "")
-            await page.route(status_url, functools.partial(_hold_route, started=started, release=held))
-            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示 (1)")
-            await shows("aki@euryale", "動作中")
-        finally:
-            release.set()
-            await page.unroute(status_url, fail_switch)
-        try:
+        async with contextlib.AsyncExitStack() as routes:
+            try:
+                await places.press("ArrowDown")
+                await expect(places).to_be_focused()
+                await expect(places).to_have_value("stheno")
+                await expect(_summary_value(status, "スーパーバイザー")).to_have_text("取得中…")
+                await expect(_summary_value(status, "オーケストレーター")).to_have_text("取得中…")
+                await expect(page.locator("#process-loop-switching")).to_have_text("sthenoの内容を読み込んでいます。")
+                tabs = {
+                    "overview": "#process-loop-report",
+                    "directives": "#process-loop-directives-body",
+                    "log": "#process-loop-transcript",
+                }
+                for tab, content in tabs.items():
+                    await page.locator(f"#process-loop-{tab}-button").click()
+                    await expect(page.locator(content)).to_be_hidden()
+                await expect(page.locator("#process-loop-directives-button")).to_have_text("指示")
+                await page.locator("#process-loop-intervene-button").click()
+                await expect(page.locator("#process-loop-drain")).to_have_attribute("inert", "")
+                release.set()
+                await expect(places).to_have_value("aki@euryale")
+                await expect(page.locator("#update-status")).to_contain_text("sthenoへ切り替えられません。")
+                await expect(page.locator("#update-status")).to_contain_text("sthenoの電源とSSHの接続を確かめてください。")
+                await expect(page.locator("#process-loop-drain-place")).to_have_text("aki@euryale")
+                await expect(page.locator("#process-loop-drain")).not_to_have_attribute("inert", "")
+                started, held = await routes.enter_async_context(_hold_route(page, status_url))
+                await expect(page.locator("#process-loop-directives-button")).to_have_text("指示 (1)")
+                await shows("aki@euryale", "動作中")
+            finally:
+                release.set()
+                await page.unroute(status_url, fail_switch)
             await places.select_option("stheno")
             await started.wait()
             await places.select_option("aki@euryale")
             await shows("aki@euryale", "動作中")
             async with page.expect_response(status_url):
                 held.set()
-        finally:
-            held.set()
-            await page.unroute(status_url)
         await shows("aki@euryale", "動作中")
         await places.select_option("stheno")
         await shows("stheno", "待機中")

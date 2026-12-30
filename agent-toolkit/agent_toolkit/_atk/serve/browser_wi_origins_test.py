@@ -1,5 +1,4 @@
 import asyncio
-import functools
 import pathlib
 
 import playwright.async_api
@@ -57,26 +56,21 @@ async def test_request_thread(browser_harness: _BrowserHarness, scroll: int | No
     git_repository.commit_all(harness.root, "追記と分割")
     page = harness.page
     expect = playwright.async_api.expect
-    started, release = asyncio.Event(), asyncio.Event()
-
-    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
-    if scroll is None:
-        await page.set_viewport_size({"width": 844, "height": 390})
-    await page.goto(harness.base_url + "/")
-    await _wait_connected(page)
-    await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    await page.locator(f'.entry-select[data-key="{question.name}"]').press("Enter")
-    answer = page.locator("#answer-input")
-    content = page.locator("#detail-content")
-    try:
+    async with _hold_route(page, "**/api/wi-origins?*") as (started, _):
+        if scroll is None:
+            await page.set_viewport_size({"width": 844, "height": 390})
+        await page.goto(harness.base_url + "/")
+        await _wait_connected(page)
+        await page.get_by_role("radio", name="判断待ち", exact=True).check()
+        await page.locator(f'.entry-select[data-key="{question.name}"]').press("Enter")
+        answer = page.locator("#answer-input")
+        content = page.locator("#detail-content")
         await expect(content).to_contain_text("この方針で進めてよいか？")
         await started.wait()
         if scroll is not None:
             await answer.fill("はい")
             await page.locator("#detail-dialog-body").evaluate("(b, top) => b.scrollTop = top", scroll)
         top = await measure(content, "c => c.getBoundingClientRect().top")
-    finally:
-        release.set()
     requests = page.locator(".wi-origins section")
     await expect(requests.get_by_role("link")).to_have_text([source.name, other.name])
     await expect(requests.locator(".markdown-body")).to_have_text(["画像を変換したい", "向きを保って"])
@@ -139,9 +133,7 @@ async def test_missing_origin_retry_and_switch(browser_harness: _BrowserHarness)
     await page.locator("#waiting-next-button").click()
     await expect(page.locator("#detail-filename")).to_have_text(following.name)
     await expect(page.locator(".wi-origins")).to_be_hidden()
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
-    try:
+    async with _hold_route(page, "**/api/wi-origins?*") as (started, _):
         await page.locator("#waiting-previous-button").click()
         await started.wait()
         await page.locator("#answer-input").fill("はい")
@@ -150,8 +142,6 @@ async def test_missing_origin_retry_and_switch(browser_harness: _BrowserHarness)
         assert question.read_text(encoding="utf-8").endswith("はい\n")
         await page.locator("#waiting-next-button").click()
         await expect(page.locator("#detail-filename")).to_have_text(following.name)
-    finally:
-        release.set()
     await page.wait_for_function("() => window.__screenRequests.pending === 0")
     await expect(page.locator(".wi-origins")).to_be_hidden()
     await expect(alert).to_be_hidden()
@@ -218,17 +208,13 @@ async def test_reference_origin_arrives_after_open(browser_harness: _BrowserHarn
     await page.set_viewport_size({"width": 390, "height": height})
     await page.goto(f"{harness.base_url}/?filename={parent.name}")
     await _wait_connected(page)
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
-    dialog = page.locator(".wi-reference-dialog[open]")
-    content = dialog.locator(".detail-body > .entry-content")
-    try:
+    async with _hold_route(page, "**/api/wi-origins?*") as (started, _):
+        dialog = page.locator(".wi-reference-dialog[open]")
+        content = dialog.locator(".detail-body > .entry-content")
         await page.locator("#detail-content").get_by_text(question.name, exact=True).first.press("Enter")
         await expect(content).to_be_visible()
         await started.wait()
         top = await measure(content, "c => c.getBoundingClientRect().top")
-    finally:
-        release.set()
     await expect(dialog.locator(".wi-origins section")).to_be_attached()
     await expect(dialog.get_by_role("button", name="閉じる", exact=True)).to_be_in_viewport(ratio=1)
     assert await measure(content, "c => c.getBoundingClientRect().top") == pytest.approx(top, abs=1)
@@ -300,20 +286,16 @@ async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: 
         encoding="utf-8",
     )
     git_repository.init_repository(harness.root, commit_message="重複引用のある報告UWI")
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/wi-origins?*", functools.partial(_hold_route, started=started, release=release))
-    await page.goto(f"{harness.base_url}/?filename={report.name}")
-    await _wait_connected(page)
-    first_post = page.locator('#detail-content .uwi-post[data-post-id="p1"] .uwi-post-body')
-    second_post = page.locator('#detail-content .uwi-post[data-post-id="p2"] .uwi-post-body')
-    third_post = page.locator('#detail-content .uwi-post[data-post-id="p3"] .uwi-post-body')
-    try:
+    async with _hold_route(page, "**/api/wi-origins?*") as (started, _):
+        await page.goto(f"{harness.base_url}/?filename={report.name}")
+        await _wait_connected(page)
+        first_post = page.locator('#detail-content .uwi-post[data-post-id="p1"] .uwi-post-body')
+        second_post = page.locator('#detail-content .uwi-post[data-post-id="p2"] .uwi-post-body')
+        third_post = page.locator('#detail-content .uwi-post[data-post-id="p3"] .uwi-post-body')
         await started.wait()
         await expect(first_post.locator("blockquote")).to_be_visible()
         await expect(first_post.get_by_text("2020-01-01 00:00の発話:")).to_be_visible()
         await expect(first_post.get_by_text(f"発話の元: WI {source.name}")).to_be_visible()
-    finally:
-        release.set()
     origins = page.locator(".wi-origins")
     await expect(origins).to_contain_text("余り枠の改善が細かなバグ修正ばかりになっていないか？")
     await expect(origins.get_by_role("link", name="log.txt", exact=True)).to_be_visible()
@@ -380,18 +362,10 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
     patch = await downloads.get()
     assert pathlib.Path(await patch.path()).read_bytes() == b"patch"
 
-    started, release = asyncio.Event(), asyncio.Event()
     original, short_text = samples[source, "log.txt"]
     other, expected = samples[question, "notes.MD"]
     url = f"**/api/wi-attachments/{source.name}/log.txt"
-    finished = asyncio.Event()
-
-    async def delayed(route: playwright.async_api.Route) -> None:
-        await _hold_route(route, started=started, release=release)
-        finished.set()
-
-    await page.route(url, delayed, times=1)
-    try:
+    async with _hold_route(page, url, first_only=True) as (started, _):
         await original.click()
         await started.wait()
         pending = page.get_by_role("dialog", name="log.txt")
@@ -400,9 +374,6 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
         await other.click()
         current = page.get_by_role("dialog", name="notes.MD")
         await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
-    finally:
-        release.set()
-    await finished.wait()
     await expect(pending).to_be_hidden()
     await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
     await page.keyboard.press("Escape")

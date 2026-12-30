@@ -137,8 +137,7 @@ def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
             config_resolution.resolve_mutable_setting(payg_budget.account_setting_key(request.engine))
         )
         clear = (
-            bool(account)
-            and account != request.account
+            account != request.account
             and request.week == week.isoformat()
             and spending.inactive_since(request.engine, request.account, week)
         )

@@ -4,15 +4,21 @@ pyfltr: allow-comment(判断の理由)
 """
 
 import hashlib
+import http.client
 import io
 import os
 import pathlib
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
+
+from agent_toolkit._common import network_failures, network_retry
 
 _PACKAGES = (
     (
@@ -70,11 +76,27 @@ def chromium_environment(root: pathlib.Path) -> dict[str, str]:
     }
 
 
+def _retryable_download(error: Exception) -> bool:
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    return (
+        isinstance(reason, ssl.SSLEOFError)
+        or network_failures.is_incomplete_response(error)
+        or network_failures.is_transient_exception(error)
+    )
+
+
 def _download(name: str, digest: str, url: str) -> bytes:
+    def read(remaining: float) -> bytes:
+        try:
+            with urllib.request.urlopen(url, timeout=remaining) as response:  # noqa: S310
+                return response.read()
+        except urllib.error.HTTPError as error:
+            error.close()
+            raise
+
     try:
-        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
-            content = response.read()
-    except OSError as error:
+        content = network_retry.retry_call(read, deadline=time.monotonic() + 60, max_retries=2, retry_if=_retryable_download)
+    except (OSError, http.client.HTTPException) as error:
         # trixieの更新でバージョンが消えたときはCIのバージョンも変わるため、_PACKAGESをCIのバージョンへ更新する。
         # pyfltr: allow-comment(外部制約)
         raise FontFetchError(f"{name}を取得できない（{url}: {error}）") from error

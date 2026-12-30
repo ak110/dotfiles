@@ -17,7 +17,7 @@ from agent_toolkit._atk import git_sync_lock
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import sharing_target
-from agent_toolkit._atk.wi import archive, assignments, background_sync, conflict_copy
+from agent_toolkit._atk.wi import archive, assignments, background_sync, conflict_copy, entry_index
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
@@ -414,13 +414,18 @@ def _filter_dates(
     return [entry for entry in selected if _wi_filters.closed_matches(entry[2], entry[3], entry[4], since, until)]
 
 
-def refresh(private_notes: pathlib.Path, *, skip_pull: bool, force_pull: bool) -> None:
+def refresh(private_notes: pathlib.Path, *, skip_pull: bool, force_pull: bool) -> entry_index.EntryIndex | None:
     background_sync.prepare_read(private_notes, skip=skip_pull, force=force_pull)
-    if not skip_pull and (
-        (reconciled := _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()))
-        and (guidance := _lease.unleased_guidance(reconciled.unleased))
-    ):
+    if skip_pull:
+        return None
+    index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path(), use_saved_text=True)
+    if (
+        reconciled := _lease.reconcile(
+            private_notes, index=index, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()
+        )
+    ) and (guidance := _lease.unleased_guidance(reconciled.unleased)):
         _outcome.report_warning(guidance[0], next_action=guidance[1])
+    return index
 
 
 def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
@@ -460,10 +465,12 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
     force_pull = getattr(args, "pull", False)
     skip_pull = args.skip_pull or (ranged and not force_pull)
-    refresh(private_notes, skip_pull=skip_pull, force_pull=force_pull)
+    index = refresh(private_notes, skip_pull=skip_pull, force_pull=force_pull)
     if filenames:
         _print_named_staleness(args, private_notes, filenames)
         return
+    if ranged and index is None and (cache := entry_index.default_cache_path()).is_file():
+        index = entry_index.EntryIndex(private_notes, cache_path=cache, use_saved_text=True, save=False)
     texts = EntryTexts()
     undecodable: list[pathlib.Path] = []
     targets = getattr(args, "target_repo", None)
@@ -477,7 +484,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             WI_STATES,
             None,
             texts=texts,
-            indexed=not ranged,
+            indexed=index.scan_with_paths() if index is not None else not ranged,
             on_undecodable=undecodable.append,
             archive_states=_wi_filters.resolve_states(args.status),
             archive_filter=lambda _, item: (

@@ -80,7 +80,7 @@ def test_stale_shim_triggers_install(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     ]
 
 
-@pytest.mark.parametrize("failure", ["npm-missing", "install", "not-found", "verification"])
+@pytest.mark.parametrize("failure", ["npm-missing", "install", "not-found", "verification", "reshim", "timeout"])
 def test_opencode_install_failure_is_warning(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, failure: str
 ) -> None:
@@ -91,20 +91,24 @@ def test_opencode_install_failure_is_warning(
             return None if failure == "npm-missing" else str(tmp_path / name)
         return str(tmp_path / name) if calls and failure == "verification" else None
 
-    def execute(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def execute(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
         calls.append(command)
-        failed = failure == "install" or "--version" in command
+        if "reshim" in command and failure == "timeout":
+            return None
+        failed = failure == "install" or "--version" in command or "reshim" in command
         return subprocess.CompletedProcess(command, int(failed), "", "registry or executable failure" if failed else "")
 
     monkeypatch.setattr(setup_opencode_cli.shutil, "which", which)
-    monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: None)
+    monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: tmp_path / "mise" if failure in ("reshim", "timeout") else None)
     monkeypatch.setattr(common, "run_subprocess", execute)
     with caplog.at_level(logging.WARNING):
         result = setup_opencode_cli.run()
     assert not result.changed
     assert result.failure is None
-    assert "update-dotfiles" in caplog.text
-    if failure in ("install", "verification"):
+    assert ("update-dotfiles" in caplog.text) == (failure not in ("reshim", "timeout"))
+    if failure in ("reshim", "timeout"):
+        assert "mise reshim" in caplog.text
+    if failure in ("install", "verification", "reshim"):
         assert "registry or executable failure" in caplog.text
     assert ("PATH上で`opencode`が見つからない" in caplog.text) is (failure == "not-found")
     assert ("--version`が失敗" in caplog.text) is (failure == "verification")

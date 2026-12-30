@@ -18,7 +18,7 @@ lazy from agent_toolkit._atk import claude_connection as claude_selection
 lazy from agent_toolkit._atk import codex_connection
 lazy from agent_toolkit._common import claude_connection, completion_exit, host_homes
 
-from pytools._internal import agent_launcher_arguments, common
+from pytools._internal import agent_launcher_arguments, codex_runtime, common
 from pytools._internal.cli import enable_completion
 lazy from pytools import codex_launcher
 
@@ -56,6 +56,8 @@ def _get_claude_options(claude_bin: str, *, run_help: HelpRunner = _run_help) ->
 
 
 def _resolve_executable(name: str, preferred_directories: tuple[pathlib.Path, ...]) -> pathlib.Path | None:
+    if name == "codex":
+        return codex_runtime.find_runtime_launcher()
     shim_directories = common.mise_shim_directories()
     path_directories = (pathlib.Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry)
     seen: set[pathlib.Path] = set()
@@ -185,7 +187,7 @@ def _run_selected_model(
                 status = _wait_for_claude(command, environment)
                 return status if os_name == "nt" or status >= 0 else 128 - status
 
-        agent_launcher_arguments.require_codex_connection_arguments(prefix)
+        agent_launcher_arguments.require_codex_connection_arguments(argv)
         if not codex_launcher.uses_startup_features(argv):
             raise ValueError("接続指定はCodexの会話起動でのみ使用できます。")
         provider = codex_connection.configured_provider(selection.kind)

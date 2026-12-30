@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import dataclasses
 import datetime
-import functools
 import itertools
 import json
 import os
@@ -74,25 +73,57 @@ def guard_ssh(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory / "calls.log"
 
 
+type _RoutePattern = str | re.Pattern[str] | Callable[[str], bool]
+type _RouteEvents = tuple[asyncio.Event, asyncio.Event]
+
+
+@contextlib.asynccontextmanager
 async def _hold_route(
-    route: playwright.async_api.Route,
-    *,
-    started: asyncio.Event,
-    release: asyncio.Event,
-) -> None:
-    started.set()
-    await release.wait()
-    await route.continue_()
+    page: playwright.async_api.Page,
+    pattern: _RoutePattern,
+    *others: _RoutePattern,
+    method: str | None = None,
+    first_only: bool = False,
+    fallback: bool = False,
+) -> AsyncGenerator[_RouteEvents]:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    active: set[playwright.async_api.Route] = set()
+    drained = asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        active.add(route)
+        try:
+            if (method is None or route.request.method == method) and not (first_only and started.is_set()):
+                started.set()
+                await release.wait()
+            if fallback:
+                await route.fallback()
+            else:
+                await route.continue_()
+        finally:
+            active.remove(route)
+            if not active:
+                drained.set()
+
+    async with contextlib.AsyncExitStack() as stack:
+        try:
+            for url in (pattern, *others):
+                stack.push_async_callback(page.unroute, url, hold)
+                await page.route(url, hold, times=1 if first_only and method is None else None)
+            yield started, release
+        finally:
+            release.set()
+            # 通過より先に最後のルートを外すと、Playwrightが要求を処理済みにする。 pyfltr: allow-comment(外部制約)
+            while active:
+                drained.clear()
+                await drained.wait()
 
 
 @contextlib.asynccontextmanager
 async def _hold_event_subscription(page: playwright.async_api.Page) -> AsyncGenerator[None]:
-    started, release = asyncio.Event(), asyncio.Event()
-    await page.route("**/api/updates", functools.partial(_hold_route, started=started, release=release))
-    try:
+    async with _hold_route(page, "**/api/updates"):
         yield
-    finally:
-        release.set()
 
 
 class _CountedRoute:
@@ -682,7 +713,7 @@ async def looped_case(
 @contextlib.asynccontextmanager
 async def _serve(
     app: Any,
-    browser: playwright.async_api.Browser,
+    instance: playwright.async_api.Browser,
     base_path: str = "",
 ) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, int]]:
     if base_path:
@@ -692,7 +723,7 @@ async def _serve(
         context = None
         try:
             await _wait_for_server(port)
-            context = await browser.new_context(timezone_id="Asia/Tokyo")
+            context = await instance.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
             misused: list[str] = []
 

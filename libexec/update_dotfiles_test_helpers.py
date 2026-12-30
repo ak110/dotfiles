@@ -510,3 +510,14 @@ def _wait_process_ready(process: subprocess.Popen[str], ready: pathlib.Path) -> 
         assert process.poll() is None
         assert time.monotonic() < deadline
         time.sleep(0.02)
+
+
+UPDATE_FIXTURES = {
+    "_isolate_update_reports": _isolate_update_reports,
+    "_logs_environment": _logs_environment,
+    "_no_codex_processes": _no_codex_processes,
+    "_own_git_process_scan": _own_git_process_scan,
+    "_real_stash_runtime": _real_stash_runtime,
+    "_separate_git_recovery": _separate_git_recovery,
+    "_skip_agent_toolkit_prepare": _skip_agent_toolkit_prepare,
+}

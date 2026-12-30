@@ -1,4 +1,3 @@
-import asyncio
 import json
 import pathlib
 import re
@@ -13,7 +12,7 @@ from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
-from agent_toolkit._testing.serve_browser_support import _at_viewport, _open_filters, expect_saved
+from agent_toolkit._testing.serve_browser_support import _at_viewport, _hold_route, _open_filters, expect_saved
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -157,15 +156,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     expect = playwright.async_api.expect
     await name.fill("業務")
     await permission.select_option("awi")
-    response_allowed = asyncio.Event()
-
-    async def wait_before_saving(route: playwright.async_api.Route) -> None:
-        if route.request.method == "POST":
-            await response_allowed.wait()
-        await route.continue_()
-
-    await page.route("**/api/settings", wait_before_saving)
-    try:
+    async with _hold_route(page, "**/api/settings", method="POST"):
         await save.focus()
         await save.evaluate("button => button.parentElement.scrollIntoView({block: 'end'})")
         await save.press("Enter")
@@ -174,10 +165,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
         for element in (outcome, save):
             box = await measure(element, "node => ({...node.getBoundingClientRect().toJSON(), viewport: innerHeight})")
             assert box["top"] >= -1 and box["bottom"] <= box["viewport"] + 1, box
-    finally:
-        response_allowed.set()
     await expect(result).to_contain_text("登録の変更を保留しました")
-    await page.unroute("**/api/settings", wait_before_saving)
     await expect(result).to_contain_text("旧バージョンを使う作業が残っています")
     await expect(result).to_contain_text("登録の変更をやり直す")
     await expect(result).to_contain_text("短縮名も保存していません")
