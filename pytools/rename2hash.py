@@ -77,7 +77,7 @@ def rename_to_hash(
                     failures += 1
                     logger.warning("%s: 改名先はログです。別のログを指定して再実行してください。", file)
                     continue
-                if file.is_symlink() and file.samefile(new_path):
+                if (file.is_symlink() or not new_path.is_symlink()) and file.samefile(new_path):
                     logger.info("%s: 改名先の%sと同じファイルを指すリンクのため、両方を保持します。", file, new_name)
                     continue
                 if _md5_of_file(new_path) != digest:
@@ -90,8 +90,7 @@ def rename_to_hash(
                     continue
                 logger.info("%s -> %s (既存を置換)", file.name, new_name)
                 if not dry_run:
-                    new_path.unlink()
-                    file.rename(new_path)
+                    file.replace(new_path)
             else:
                 logger.info("%s -> %s", file.name, new_name)
                 if not dry_run:

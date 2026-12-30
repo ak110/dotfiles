@@ -29,7 +29,9 @@ def main() -> None:
     args = parser.parse_args()
     setup_logging()
     with (
-        args.log_file.open("a", encoding="utf-8") if args.log_file and not args.dry_run else contextlib.nullcontext()
+        args.log_file.open("a", encoding="utf-8", buffering=1)
+        if args.log_file and not args.dry_run
+        else contextlib.nullcontext()
     ) as log_fp:
         failures = delete_homonym(
             args.paths,
@@ -52,6 +54,7 @@ def delete_homonym(
     log_fp: io.TextIOBase | None = None,
 ) -> int:
     failures = file_ops.Failures()
+    log_failures = 0
     registry: dict[str, pathlib.Path] = {}
     for base in paths:
         base = base.resolve()
@@ -75,26 +78,25 @@ def delete_homonym(
                     )
                     continue
                 if existing.stat().st_mtime <= file.stat().st_mtime:
-                    _delete(file, kept=existing, dry_run=dry_run, log_fp=log_fp)
+                    target, kept = file, existing
                 else:
-                    _delete(existing, kept=file, dry_run=dry_run, log_fp=log_fp)
-                    registry[name] = file
-    return failures.count
-
-
-def _delete(
-    target: pathlib.Path,
-    *,
-    kept: pathlib.Path,
-    dry_run: bool,
-    log_fp: io.TextIOBase | None,
-) -> None:
-    logger.info("delete: %s by %s", target, kept)
-    if dry_run:
-        return
-    if log_fp is not None:
-        log_fp.write(f'"{target}" by "{kept}"\n')
-    target.unlink(missing_ok=True)
+                    target, kept = existing, file
+                logger.info("delete: %s by %s", target, kept)
+                if not dry_run:
+                    target.unlink()
+                registry[name] = kept
+                if not dry_run and log_fp is not None:
+                    try:
+                        log_fp.write(f'"{target}" by "{kept}"\n')
+                    except (OSError, UnicodeError) as error:
+                        log_failures += 1
+                        logger.warning(
+                            "%sを削除し、%sを残しました。削除ログへの記録に失敗しました（%s）。この内容を控えてください。",
+                            target,
+                            kept,
+                            error,
+                        )
+    return failures.count + log_failures
 
 
 if __name__ == "__main__":
