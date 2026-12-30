@@ -369,7 +369,7 @@ async def test_new_link_in_kept_session(browser, tmp_path, monkeypatch, tool):
     async with _serve(app, browser) as (_, page, port):
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.goto(f"http://127.0.0.1:{port}/sessions")
-        await page.locator("#sessions [data-key]").first.press("Enter")
+        await page.locator("#sessions a.session-item").first.press("Enter")
         await _expect(page.locator("#detail .event")).to_have_count(2)
         await _wait_async_condition(page, KEPT, ["/api/shell", "/api/sessions/detail"])
         latest = True
