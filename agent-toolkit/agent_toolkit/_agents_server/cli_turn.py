@@ -71,9 +71,7 @@ def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     env["AI_AGENT"] = "1"
     child_environment.limit_threads(env)
     env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
-    if _delegated_session.SLOT_PRIORITY_ENV in _delegated_session.launch_environment(prompt):
-        env[_delegated_session.SLOT_PRIORITY_ENV] = "1"
-    env.update(_delegated_session.provisional_exclusion_environment(prompt))
+    env.update(_delegated_session.launch_environment(prompt))
     if root_session_id is not None:
         env[_delegated_session.OWNER_SESSION_ENV] = root_session_id
     # ClaudeとCodexの委譲先と同じく、起動元の一時ディレクトリではなく保持した配布物の`atk`を使わせる。

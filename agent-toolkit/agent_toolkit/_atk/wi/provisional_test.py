@@ -130,7 +130,7 @@ def test_saved_incomplete_policy_does_not_block_other_changes(notes: pathlib.Pat
 
 
 def test_only_a_new_text_written_by_the_user_is_saved_with_an_incomplete_policy() -> None:
-    human = {"source": "human"}
+    human = {"source": ""}
     commented = f"{_PLAIN}\n## ユーザーコメント\n\n{_INCOMPLETE.removeprefix(_PLAIN).replace('## 追記: 指示', '')}"
     agent = {"source": "process-wi"}
     assert not provisional.undeliverable(human, _INCOMPLETE)
@@ -144,7 +144,7 @@ def test_only_a_new_text_written_by_the_user_is_saved_with_an_incomplete_policy(
     ("source", "body", "from_user"),
     [
         (None, _SPOKEN, True),
-        ("human", _SPOKEN, True),
+        ("human", _SPOKEN, False),
         ("intervene", _SPOKEN, True),
         ("process-wi", _SPOKEN, False),
         ("process-wi", f"{_SPOKEN}\n## ユーザーコメント\n\n続けて。\n", True),

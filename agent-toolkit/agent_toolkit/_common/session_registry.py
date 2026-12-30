@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Callable, Generator
 from typing import Any, Literal
 
-from agent_toolkit._common import file_lock, private_directory
+from agent_toolkit._common import private_directory, unused_locks
 from agent_toolkit._common import session_launchers as _session_launchers
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -98,12 +98,8 @@ def registry_lock(session_id: str, *, state_root: pathlib.Path | None = None) ->
     validate_session_id(session_id)
     directory = registry_directory(state_root) / ".locks"
     directory.mkdir(mode=private_directory.MODE, parents=True, exist_ok=True)
-    with (directory / f"{session_id}.lock").open("a+", encoding="utf-8") as handle:
-        file_lock.acquire_lock(handle)
-        try:
-            yield
-        finally:
-            file_lock.release_lock(handle)
+    with unused_locks.locked(directory / f"{session_id}.lock"):
+        yield
 
 
 def resolve(

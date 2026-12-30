@@ -136,6 +136,9 @@ SCANS: dict[str, dict[str, Scan]] = {
     },
     "agent-toolkit/storage_locations_invariant_test.py": {
         "source": _python(_TOOLKIT, excluded_directories=("_testing",)),
+        "retention": _python(
+            _TOOLKIT, "agent-toolkit/skills", "agent-toolkit/scripts", "scripts", excluded_directories=("_testing",)
+        ),
     },
     "agent-toolkit/fixed_wait_limit_invariant_test.py": {
         "source": Scan(names=("*_test.py", "*_test_helpers.py", "*_test_support.py", "conftest.py"), mode="tracked"),

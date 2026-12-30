@@ -46,6 +46,13 @@ async def lose_answers(
     return sent
 
 
+async def wait_for_resend(sent: list[str]) -> None:
+    """結果の表示の待ち時間に、保存の時間と送り直しまでの間を含めない。 pyfltr: allow-comment(判断の理由)"""
+    async with asyncio.timeout(20):
+        while len(sent) < 2:
+            await asyncio.sleep(0.05)
+
+
 def server_started_long_ago(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(write_replay, "_CLOCK_MARGIN_SECONDS", -math.inf)
 

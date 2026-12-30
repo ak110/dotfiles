@@ -5,6 +5,7 @@ from pathlib import Path
 
 from agent_toolkit._common import delivery_class as _delivery_class
 from agent_toolkit._common.next_action import ActionableError as _ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._review.review_table_format import (
     _OWN_RECORD_PREFIX,
@@ -15,7 +16,7 @@ from agent_toolkit._review.review_table_format import (
     _validate_rows,
 )
 
-WI_REVIEW_TABLE_NAME_FORMAT = "wi-<処理開始時点の短縮OID>-<先頭WIのstem>.exec-review.tsv"
+WI_REVIEW_TABLE_NAME_FORMAT = "wi-<処理開始時点のOID>-<先頭WIのstem>.exec-review.tsv"
 WI_REVIEW_TABLE_NAME = re.compile(r"wi-([0-9a-f]{7,64})-([0-9]{8}-[0-9]{6}-[0-9]{3})\.exec-review\.tsv")
 CI_REVIEW_TABLE_NAME_FORMAT = "ci-<修正系列の開始時のHEADの7文字以上の一意な短縮OID>.exec-review.tsv"
 _INPUT_GUIDANCE = (
@@ -28,6 +29,38 @@ _INPUT_GUIDANCE = (
 
 def is_wi_review_name(name: str) -> bool:
     return WI_REVIEW_TABLE_NAME.fullmatch(name) is not None
+
+
+def new_wi_review_path(oid: str, wi: str) -> Path:
+    stem = wi.removesuffix(".md")
+    name = f"wi-{oid}-{stem}.exec-review.tsv"
+    parsed = WI_REVIEW_TABLE_NAME.fullmatch(name)
+    if not parsed or parsed[1] != oid or len(oid) not in (40, 64):
+        raise _ActionableError(
+            Check.MISTAKE.explain(f"--new-wiの開始時のHEADか先頭WIの名前が不正: {oid} {wi}"),
+            next_action="--new-wi <開始時のHEADの完全OID> <先頭WIのファイル名> を指定してください",
+        )
+    target = _plan_locations.working_plans_root() / name
+    pattern = f"wi-{oid[:7]}*-{stem}.exec-review.tsv"
+    notes = _plan_locations.private_notes_root()
+    for directory in _plan_locations.PLAN_DIRECTORIES:
+        working = _plan_locations.working_lists_root(None, directory)
+        saved = _plan_locations.saved_plans_root(notes, directory)
+        for path in (*working.glob(pattern), *saved.glob(f"[0-9]*/[0-9]*/{pattern}")):
+            match = WI_REVIEW_TABLE_NAME.fullmatch(path.name)
+            if path == target or not match or not path.is_file():
+                continue
+            if not (oid.startswith(match[1]) or match[1].startswith(oid)):
+                continue
+            raise _ActionableError(
+                Check.DATA.explain(f"同じWIに開始時のOIDの先頭が一致する表が既に存在する: {path}"),
+                next_action=(
+                    "既存の表の絶対パスを指定してください"
+                    if path.parent == working
+                    else f"`atk review-records checkout {path}`で取り直し、取得した表の絶対パスを指定してください"
+                ),
+            )
+    return target
 
 
 def _path(raw_path: str) -> Path:

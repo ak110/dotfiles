@@ -12,9 +12,9 @@ from typing import NotRequired, TypedDict
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import body_match as _body_match
-from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common import unused_locks
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.display_time import format_display_time_with_offset
 from agent_toolkit._common.next_action import recover_from_failure
@@ -147,12 +147,9 @@ def lock_path(path: str | Path) -> Path:
 def _table_lock(path: Path) -> Generator[None]:
     target_lock = lock_path(path)
     target_lock.parent.mkdir(parents=True, exist_ok=True)
-    with target_lock.open("a+", encoding="utf-8") as lock_file:
-        _file_lock.acquire_lock(lock_file)
-        try:
-            yield
-        finally:
-            _file_lock.release_lock(lock_file)
+    with unused_locks.locked(target_lock):
+        target_lock.touch()
+        yield
 
 
 def _locked_update(
@@ -163,7 +160,13 @@ def _locked_update(
 ) -> list[list[str]]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with _table_lock(path):
-        rows = _read(path) if path.exists() else []
+        # 保存の処理は表のロックを取らず、保存先へ書いてから作業先を消す。
+        # 作業先を先に見て、なければ保存先を見ると、途中で保存された表も見つかる。 pyfltr: allow-comment(判断の理由)
+        exists = path.exists()
+        if not exists:
+            _plan_locations.reject_recreating_saved_table(path)
+            exists = path.exists()
+        rows = _read(path) if exists else []
         _validate_rows(rows)
         updated = updater(rows)
         if path.exists() and updated == rows:
@@ -175,14 +178,20 @@ def _locked_update(
         return updated
 
 
+def _require_new(target: Path) -> None:
+    if target.exists():
+        raise _ActionableError(
+            Check.DATA.explain(f"レビュー指摘管理表が既に存在する: {target}"),
+            next_action="既存の表をそのまま使う場合は、その絶対パスを指定してください",
+        )
+    _plan_locations.reject_recreating_saved_table(target)
+
+
 def init(path: str | Path) -> int:
     target = _path(str(path))
     target.parent.mkdir(parents=True, exist_ok=True)
     with _table_lock(target):
-        if target.exists():
-            raise _ActionableError(
-                Check.DATA.explain(f"レビュー指摘管理表が既に存在する: {target}"), next_action="既存の表をそのまま使う"
-            )
+        _require_new(target)
         # 決まりと違う名前の表は、取り込みの時に保存されず、指摘の記録が失われる。 pyfltr: allow-comment(判断の理由)
         if target.name.startswith("wi-") and not is_wi_review_name(target.name):
             raise _ActionableError(
@@ -212,9 +221,11 @@ def list_tables(wi: str | None = None) -> int:
     return 0
 
 
-def add(path: str | Path, round_value: str, track: str, location: str, issue: str, level: str = "") -> int:
+def add(
+    path: str | Path, round_value: str, track: str, location: str, issue: str, level: str = "", *, create: bool = False
+) -> int:
     row = [round_value, _normalize_track(track), location, issue, level, "", ""]
-    return _add_rows(_path(str(path)), [row])
+    return _add_rows(_path(str(path)), [row], create=create)
 
 
 def _require_current_round(rows: list[list[str]], track: str, round_number: int) -> None:
@@ -229,10 +240,12 @@ def _require_current_round(rows: list[list[str]], track: str, round_number: int)
         )
 
 
-def _add_rows(target: Path, additions: list[list[str]]) -> int:
+def _add_rows(target: Path, additions: list[list[str]], *, create: bool = False) -> int:
     _validate_rows(additions)
 
     def updater(rows: list[list[str]]) -> list[list[str]]:
+        if create:
+            _require_new(target)
         for row in additions:
             _require_current_round(rows, row[1], int(_normalized(row[0])))
         if {_key(row) for row in additions} & {_key(existing) for existing in rows}:

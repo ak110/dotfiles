@@ -430,6 +430,27 @@ class TestRemoveAllScope:
         assert unanswered.exists()
         assert awi.exists()
 
+    @pytest.mark.parametrize("positive", [[], ["--source=all"], ["--source=agent"]])
+    def test_source_exclusions_apply_to_search_and_removal(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], positive: list[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        paths = [
+            _write_entry(notes, "inbox", f"item-{idx}.md", source=name)
+            for idx, name in enumerate((None, "a", "b", "c", "human", "user"))
+        ]
+        _patch_storage(monkeypatch, [])
+        options = ["--skip-pull", "--target-repo=github.com/example/foo", *positive, "--source=!a", "--source=!b"]
+        selected = {p.name for p in paths[3:]}
+        if positive != ["--source=agent"]:
+            selected.add(paths[0].name)
+        for command in (["list"], ["show", "--all"], ["grep", "テスト本文"]):
+            assert _run_main(["wi", *command, *options], tmp_path) == 0
+            output = capsys.readouterr().out
+            assert {p.name for p in paths if p.name in output} == selected
+        assert _run_main(["wi", "rm", "--all", "--yes", *options], tmp_path) == 0
+        assert {p.name for p in paths if not p.exists()} == selected
+
     def test_source_categories_select_human_and_agent_entries(
         self,
         monkeypatch: pytest.MonkeyPatch,

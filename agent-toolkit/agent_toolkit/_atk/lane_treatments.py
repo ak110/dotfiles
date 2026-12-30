@@ -45,8 +45,8 @@ _FINISHED: dict[str, Treatment] = {WI_STATE_ADOPTED: "adopt", WI_STATE_REJECTED:
 
 CHOICES = (
     "終えたWIは`--adopt <WI>`（公開後の確認だけが残るなら、先に`atk wi check-after-release <WI>`で分ける）、"
-    "途中成果として続けるWIは`--continue <WI>`、"
-    "戻すWIは`--return <WI>`（上流を待つなら`=<上流WI>`）、行わないWIは`--reject <WI>=<理由>`、今回は扱わないWIは`--leave <WI>`"
+    "このレーンで続けるWIは未着手でも`--continue <WI>`、"
+    "戻すWIは`--return <WI>`（上流を待つなら`=<上流WI>`）、行わないWIは`--reject <WI>=<理由>`、手放して`inbox`へ戻すWIは`--leave <WI>`"
 )
 
 
@@ -152,7 +152,7 @@ def decide(
         kept = [name for name in unlabeled_wis if name in chosen and chosen[name]["treatment"] != "automatic"]
         ways = []
         if len(kept) < len(unlabeled_wis):
-            ways.append("このレーンで続けるなら`--continue <WI>`、扱わないなら`--leave <WI>`を足す")
+            ways.append("このレーンで続けるなら`--continue <WI>`、手放して`inbox`へ戻すなら`--leave <WI>`を足す")
         if kept:
             ways.append(
                 f"扱いを指定したWI（{'、'.join(kept)}）は、"

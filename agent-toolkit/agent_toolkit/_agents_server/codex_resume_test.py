@@ -38,6 +38,7 @@ pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_manager_root_reaches_codex_start_and_resume(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_WI_SOURCE", "implement")
     async with server_manager.AgentsServerManager(root_session_id="delegation-root") as manager:
         client = FakeCodexClient()
         backend = manager._backend("codex")
@@ -50,6 +51,7 @@ async def test_manager_root_reaches_codex_start_and_resume(monkeypatch: pytest.M
         inherited_venv.strip_inherited_venv(parent_environment)
         for config in configs:
             assert config["mcp_servers"]["agents_server"]["env"]["AGENT_TOOLKIT_OWNER_SESSION"] == "delegation-root"
+            assert config["mcp_servers"]["agents_server"]["env"]["AGENT_TOOLKIT_WI_SOURCE"] == "implement"
             assert config["mcp_servers"]["agents_server"]["env_vars"] == list(
                 subject.mcp_environment.runtime_environment_variable_names(parent_environment)
             )

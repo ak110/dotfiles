@@ -23,8 +23,7 @@ from agent_toolkit._agents_server.shared_layout import (
     valid_session_id,
 )
 from agent_toolkit._agents_server.turn_state import TERMINAL_STATUSES
-from agent_toolkit._common import session_registry, status_reader
-from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
+from agent_toolkit._common import session_registry, status_reader, unused_locks
 from agent_toolkit._common.rejection import Check
 
 type ResultEnd = tuple[int, str]
@@ -58,25 +57,16 @@ class Busy(OSError):
 
 
 @contextlib.contextmanager
-def _locked(path: pathlib.Path, *, blocking: bool = True, deadline: float | None = None) -> Generator[None]:
+def _locked(path: pathlib.Path, *, deadline: float | None) -> Generator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as stream:
+    with contextlib.ExitStack() as stack:
         try:
-            if deadline is None:
-                acquire_lock(stream, blocking=blocking)
-            else:
-                acquire_until(stream, deadline, target=str(path))
+            stack.enter_context(unused_locks.locked(path, deadline=deadline))
         except OSError as error:
             if deadline is not None:
                 raise Busy(str(error)) from error
-            if blocking or not isinstance(error, PermissionError):
-                raise
-            # Windowsの非ブロック取得は他の所有者がいる場合にEACCESを返す。 pyfltr: allow-comment(外部制約)
-            raise BlockingIOError(str(error)) from error
-        try:
-            yield
-        finally:
-            release_lock(stream)
+            raise
+        yield
 
 
 class _UnreadableResult(ValueError):

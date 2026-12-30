@@ -14,6 +14,13 @@ WIを閉じる時に残す記述（節`## 処理結果`）を「処理結果」�
 
 ## 主な手順
 
+- **一覧**: 未終了のWIを表題で探す時は1行目（終了分も含める時は`--state=all`を足す）、処理候補から取り込み待ちのAWIとその`merge_branch`を探す時は2行目を使う。
+
+  ```sh
+  atk wi list --summary-only --target-repo=<対象の作業ツリー>
+  atk wi list --state=processable --merge-branch=yes --jsonl --target-repo=<対象の作業ツリー>
+  ```
+
 - **着手と解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing --from-wi <WI名かnone>`）で自分の担当にする。
   本文の更新だけで終えた時、中断、待機設定の後は`atk wi return-to-inbox`で戻す。
   レーンへの割り当てでは`atk lane create`が着手し、担当が`atk wi start-processing`で所有を引き継ぐ。

@@ -378,14 +378,7 @@ def is_review_run() -> bool:
 
 
 def launched_scope() -> str | None:
-    try:
-        data = json.loads(os.environ.get(mcp_environment.SESSION_START_INPUT_ENV, ""))
-    except ValueError:
-        return None
-    if not isinstance(data, dict) or not isinstance(skill := data.get("skill"), str) or not skill:
-        return None
-    arguments = data.get("arguments")
-    return skill_modes.invocation_scope(skill, arguments if isinstance(arguments, str) else None)
+    return skill_modes.launched_scope(os.environ.get(mcp_environment.SESSION_START_INPUT_ENV, ""))
 
 
 def _launch_path() -> pathlib.Path | None:
