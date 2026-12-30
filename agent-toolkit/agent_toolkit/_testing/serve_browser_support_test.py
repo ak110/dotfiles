@@ -111,6 +111,7 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _isolate_screen_server(tmp_path, monkeypatch)
+    monkeypatch.setattr(browser_evidence, "_SLOW_ANSWER_SECONDS", 0.0)
     browser_evidence._SERVED_REQUESTS.clear()
     release = threading.Event()
 
@@ -138,6 +139,7 @@ async def test_served_requests_record_when_the_body_left_and_what_was_active(
         while "in wait_for_release" not in (state := browser_evidence._server_state()):
             await asyncio.sleep(0)
         assert "held()" in state
+        assert "record_served_requests.<locals>.recorded()" in slow["server_while_waiting"]
     finally:
         release.set()
     await waiting
