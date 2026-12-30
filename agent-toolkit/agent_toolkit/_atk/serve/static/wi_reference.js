@@ -1,7 +1,7 @@
 import {readFailure} from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {openScreenTarget} from "./shell.js";
-import {BASE_PATH, appIcon, recoverRead, setDisplayedReadError, setUpdateError} from "./common.js";
+import {BASE_PATH, appIcon, observeUpdateStatusDialog, recoverRead, setDisplayedReadError, setUpdateError} from "./common.js";
 
 const DATED = String.raw`\d{8}-\d{6}-\d{3,}\.md`;
 
@@ -138,6 +138,7 @@ function referenceDialog(origin, returnSelector) {
   const parent = origin.closest('dialog');
   const parentFilename = parent?.querySelector('.detail-filename')?.textContent;
   const dialog = document.createElement('dialog');
+  observeUpdateStatusDialog(dialog);
   dialog.className = 'ui-dialog detail-dialog wi-reference-dialog';
   dialog.dataset.size = 'reading';
   const title = document.createElement('h2');

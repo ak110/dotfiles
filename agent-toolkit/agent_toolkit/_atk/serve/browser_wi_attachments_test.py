@@ -76,6 +76,33 @@ def _write_target(root: pathlib.Path) -> pathlib.Path:
     return path
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_sync_warning_follows_text_attachment(browser_harness: _BrowserHarness) -> None:
+    _write_target(browser_harness.root)
+    page = browser_harness.page
+    await page.goto(f"{browser_harness.base_url}/?filename={_NAME}")
+    await _wait_connected(page)
+    link = page.locator("#detail-content").get_by_role("link", name="old.txt")
+    attachment = page.get_by_role("dialog", name="old.txt")
+    parent_status = page.locator("#detail-dialog > #update-status")
+    child_status = attachment.locator("#update-status")
+    await link.press("Enter")
+    await _expect(attachment.locator(".dialog-body")).to_have_text("old")
+    browser_harness.current_state.publish("sync-error")
+    await _expect(child_status).to_contain_text("WIを同期できません。")
+    await page.keyboard.press("Escape")
+    await _expect(link).to_be_focused()
+    await _expect(parent_status.get_by_role("button", name="再取得")).to_be_visible()
+    await link.press("Enter")
+    await _expect(child_status.get_by_role("button", name="再取得")).to_be_visible()
+    await attachment.get_by_role("button", name="閉じる").click()
+    await _expect(link).to_be_focused()
+    async with page.expect_response("**/api/sync") as sync:
+        await parent_status.get_by_role("button", name="再取得").click()
+    assert (await sync.value).ok
+    await _expect(parent_status).to_be_hidden()
+
+
 def _names(root: pathlib.Path, filename: str = _NAME) -> list[str]:
     return [path.name for path in attachments.paths(root, filename)]
 
