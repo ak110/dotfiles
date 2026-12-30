@@ -128,6 +128,34 @@ def test_verify_merge_reads_the_registered_checkout_from_elsewhere(tmp_path, mon
     assert _main(tmp_path, *args) == 1
     diagnostic = capsys.readouterr().err
     assert _REPO in diagnostic and "作業ツリー" in diagnostic
+    assert str(tree) in diagnostic and "origin" in diagnostic and "atk config repos list" in diagnostic
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        subprocess.CalledProcessError(128, ["git", "show", "private-arg"], stderr=b"fatal: missing tree token=private-value"),
+        subprocess.CalledProcessError(128, ["git", "show", "private-arg"], stderr=b"  "),
+        subprocess.TimeoutExpired(["git", "show", "private-arg"], 30),
+    ],
+)
+def test_workflow_warning_keeps_git_diagnosis_without_arguments_or_credentials(monkeypatch, capsys, failure):
+    def fail(_repository):
+        raise failure
+
+    monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
+    monkeypatch.setattr(merge_verification, "_github_worktree", fail)
+    with pytest.raises(merge_verification.PendingCiError):
+        merge_verification.check(_body().replace(_REPO, f"https://user:private-password@{_REPO}"), head=_COMMIT)
+    warning = capsys.readouterr().err
+    assert _REPO in warning and warning.count(_COMMIT) == 1
+    assert "private-" not in warning
+    if isinstance(failure, subprocess.CalledProcessError):
+        assert warning.count("128") == 1
+        if failure.stderr.strip():
+            assert warning.count("fatal: missing tree") == 1
+    assert warning.index("取得") < warning.index("定義") < warning.index("再実行")
 
 
 def _write_evidence(evidence, review, values):

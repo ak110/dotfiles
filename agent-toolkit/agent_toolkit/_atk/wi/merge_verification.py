@@ -16,6 +16,7 @@ from agent_toolkit._atk import commit_ci, config_repositories, config_settings, 
 from agent_toolkit._atk.wait_ci_records import JobRecord, RunRecord
 from agent_toolkit._atk.wi import branches, frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
+from agent_toolkit._common import diagnostic_redaction
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -164,7 +165,7 @@ def _github_worktree(repository: str) -> pathlib.Path:
             return location.worktree
     raise ActionableError(
         f"originが対象と一致する作業ツリーがない（登録先: {path or 'なし'}）",
-        next_action="対象の作業ツリーで再実行するか、`atk config repos list`でpathとoriginの対応を確認する",
+        next_action="対象の作業ツリーで再実行するか、`atk config repos list`でpathとoriginの対応を確認してください",
     )
 
 
@@ -202,12 +203,30 @@ def _github_workflows(repository: str, sha: str) -> list[tuple[str, object]] | N
                 return None
             workflows.append((name, workflow.get("on")))
     except (OSError, subprocess.SubprocessError, ValueError, yaml.YAMLError) as error:
+        target = diagnostic_redaction.redact_secrets(repository)
         outcome.report_warning(
-            f"{repository}の作業ツリーで対象OID {sha} のワークフローを確認できない: {error}",
-            next_action=for_error(error, hint="対象の作業ツリーで指定したOIDを取得し、ワークフローの定義を確認する"),
+            f"{target}の作業ツリーで対象OID {sha} のワークフローを確認できない: {_workflow_failure_reason(error)}",
+            next_action=for_error(
+                error, known="対象の作業ツリーで指定したOIDを取得し、ワークフローの定義を確認してから再実行してください"
+            ),
         )
         return None
     return workflows
+
+
+def _workflow_failure_reason(error: Exception) -> str:
+    if isinstance(error, subprocess.CalledProcessError):
+        reason = f"Gitが終了コード{error.returncode}で失敗"
+        stderr = error.stderr.decode("utf-8", errors="replace") if isinstance(error.stderr, bytes) else error.stderr
+        if stderr and stderr.strip():
+            detail = diagnostic_redaction.diagnostic_excerpt(stderr.strip(), tail_chars=600, collapse_whitespace=True)
+            return f"{reason}: {detail}"
+        return reason
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"Gitが{error.timeout:g}秒でタイムアウト"
+    if isinstance(error, yaml.YAMLError):
+        return "ワークフローのYAMLを解析できない"
+    return diagnostic_redaction.redact_secrets(str(error))
 
 
 def _github_push_confirmed(workflows: Sequence[tuple[str, object]], workflow: str, branch: str) -> bool:
