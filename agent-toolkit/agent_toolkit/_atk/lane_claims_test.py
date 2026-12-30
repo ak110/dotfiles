@@ -380,6 +380,19 @@ def test_claim_replans_when_another_place_pushes_after_planning(
     assert _states(elsewhere, _FIRST, _SECOND) == ["processing", "processing" if change == "started" else "inbox"]
 
 
+def test_claim_whose_push_keeps_failing_stays_owned_instead_of_failing(tmp_path: pathlib.Path, notes: pathlib.Path) -> None:
+    write_awi(notes, _FIRST)
+    git_repository.commit_all(notes, "WI")
+    _share(tmp_path, notes)
+    git_repository.run_git(notes, "config", "remote.origin.pushurl", str(tmp_path / "unreachable.git"))
+
+    claims = lane_claims.claim([_FIRST], frozenset({"parent"}))
+
+    assert claims.taken == () and claims.not_started == ()
+    assert _states(notes, _FIRST) == ["processing"]
+    assert set(lease.current_leases(notes, [_FIRST])) == {_FIRST}
+
+
 def test_claim_refuses_wi_of_unregistered_branch(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = write_awi(notes, _FIRST)
     path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\ntarget_branch: removed\n"))

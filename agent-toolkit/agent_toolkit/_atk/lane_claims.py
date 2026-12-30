@@ -171,8 +171,9 @@ def claim(
         starting = False
         try:
             # 選んでから着手を送るまで排他を手放さない。別の場所の更新は送信の拒否で分かり、同期からやり直す。
+            # 未送信の着手を先に送ると、送信だけができない間のやり直しが、自分の着手を読む前に失敗する。
             # pyfltr: allow-comment(判断の理由)
-            with _wi_sync.DEFAULT_STORAGE.mutation(notes, push_pending=True) as mutation:
+            with _wi_sync.DEFAULT_STORAGE.mutation(notes) as mutation:
                 plan = _snapshot(notes, targets, callers, handed)
                 _require_available(plan, targets, requested)
                 if validate is not None:
