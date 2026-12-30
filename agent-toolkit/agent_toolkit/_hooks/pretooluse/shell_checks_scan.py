@@ -14,10 +14,12 @@ lazy from agent_toolkit._hooks.notice_text import HOME_SCANNED, RECORDS_SCANNED
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _first_for_actor
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import _SEARCH_VALUE_OPTIONS, _bundled_search_value_option
 
-_WALKER_RE = re.compile(r"\b(?:find|[ef]?grep|rg|glob|rglob|iglob|walk)\b")
+_WALKER_RE = re.compile(r"\b(?:find|[ef]?grep|rg|glob|rglob|iglob|walk)\b", re.ASCII)
 _PYTHON_RE = re.compile(r"python[\d.]*(?:\.exe)?")
 _GREPS = frozenset({"grep", "egrep", "fgrep"})
-_WHOLE_NAME_RE = re.compile(r"\*+(?:\.\w+)?|rollout-\*\.jsonl")
+_HOME_VARIABLE_RE = re.compile(r"\$(?:HOME(?!\w)|\{HOME\})", re.ASCII)
+_HOME_ASSIGNED_RE = re.compile(r"(?<!\w)HOME=", re.ASCII)
+_WHOLE_NAME_RE = re.compile(r"\*+(?:\.jsonl)?|rollout-\*\.jsonl")
 _RECORD_ROOTS = frozenset(
     {
         (".claude",),
@@ -37,9 +39,16 @@ _PATH_WRAPPERS = frozenset(
     {"Path", "PurePath", "PosixPath", "str", "fspath", "expanduser", "expandvars", "abspath", "realpath", "resolve", "absolute"}
 )
 _MAX_VALUES = 64
+_SHORT_HOME_FIND_DEPTH = 5
+"""ホームの`find`は、深さ5までは1秒以内に終わり（circe）、7では2分で終わらなかった（euryale、2026年12月）。
+pyfltr: allow-comment(判断の理由)
+"""
+
+type _Parts = tuple[str, ...]
 
 
-def _below_home(path: str) -> tuple[str, ...] | None:
+def _below_home(path: str, base: _Parts | None) -> _Parts | None:
+    """`base`は、`cd`で移ったホームの下の場所。ホームの下でないか決められなければ`None`。 pyfltr: allow-comment(判断の理由)"""
     text = path.replace("\\", "/")
     home = storage_locations.process_home().as_posix()
     drive, separator, rest = home.partition(":/")
@@ -48,10 +57,13 @@ def _below_home(path: str) -> tuple[str, ...] | None:
         if text == prefix or text.startswith(f"{prefix}/"):
             parts = tuple(part for part in text[len(prefix) :].split("/") if part not in {"", "."})
             return None if ".." in parts else parts
-    return None
+    if base is None or text[:1] in {"/", "~", "$"} or re.match(r"[A-Za-z]:", text):
+        return None
+    parts = tuple(part for part in text.split("/") if part not in {"", "."})
+    return None if ".." in parts else (*base, *parts)
 
 
-def _split_whole(parts: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _split_whole(parts: _Parts) -> tuple[_Parts, _Parts]:
     end = len(parts)
     while end and _WHOLE_NAME_RE.fullmatch(parts[end - 1]):
         end -= 1
@@ -66,24 +78,27 @@ def _is_whole_name(pattern: str) -> bool:
     return all(_WHOLE_NAME_RE.fullmatch(part) for part in pattern.split("/") if part)
 
 
-def _scanned_by_shell(item: BashInvocation) -> Iterator[bool]:
+def _scanned_by_shell(item: BashInvocation, base: _Parts | None) -> Iterator[bool]:
     """見つけた対象ごとに、ホーム全体なら真、会話の記録の全体なら偽を返す。 pyfltr: allow-comment(判断の理由)"""
     name, *arguments = item.displayed_tokens
     name = pathlib.PurePosixPath(name).name
     if name == "find":
         paths, limit, narrowed = _find_targets(arguments)
         recursive = limit is None or limit > 2
+        whole_home = limit is None or limit > _SHORT_HOME_FIND_DEPTH
     elif name == "rg" or name in _GREPS:
         paths, limit, narrowed, recursive = _search_targets(arguments, command="rg" if name == "rg" else "grep")
-        recursive = recursive and (limit is None or limit > 1)
+        recursive = whole_home = recursive and (limit is None or limit > 1)
+        if paths is None:
+            paths = [] if any(stage for _, stage in item.pipelines) else ["."]
     else:
         return
     for path in paths:
-        if (parts := _below_home(path)) is None:
+        if (parts := _below_home(path, base)) is None:
             continue
         root, wildcards = _split_whole(parts)
         if not root:
-            if recursive and set(wildcards) <= {"*", "**"}:
+            if whole_home and set(wildcards) <= {"*", "**"}:
                 yield True
         elif root in _RECORD_ROOTS and not narrowed and (recursive or name in _GREPS and _reads_every_file(wildcards)):
             yield False
@@ -105,10 +120,11 @@ def _find_targets(arguments: Sequence[str]) -> tuple[list[str], int | None, bool
             narrowed = narrowed or not _is_whole_name(value)
         elif _FIND_TIME_TEST_RE.fullmatch(option):
             narrowed = True
-    return list(arguments[start:end]), limit, narrowed
+    return list(arguments[start:end]) or ["."], limit, narrowed
 
 
-def _search_targets(arguments: Sequence[str], *, command: str) -> tuple[list[str], int | None, bool, bool]:
+def _search_targets(arguments: Sequence[str], *, command: str) -> tuple[list[str] | None, int | None, bool, bool]:
+    """対象を省いた検索は、対象に`None`を返す。 pyfltr: allow-comment(判断の理由)"""
     recursive = command == "rg"
     pattern_given = narrowed = False
     limit = None
@@ -143,7 +159,8 @@ def _search_targets(arguments: Sequence[str], *, command: str) -> tuple[list[str
             limit = _depth(value)
         if option in _GLOB_OPTIONS and value and not value.startswith("!"):
             narrowed = narrowed or not _is_whole_name(value)
-    return words if pattern_given else words[1:], limit, narrowed, recursive
+    pattern_given = pattern_given or bool(words and words.pop(0))
+    return words or (None if pattern_given else []), limit, narrowed, recursive
 
 
 def _python_source(item: BashInvocation) -> str | None:
@@ -183,6 +200,8 @@ def _texts(node: ast.AST | None, names: dict[str, tuple[str, ...]]) -> tuple[str
             return (_HOME,)
         case ast.Call(func=ast.Name(id=name), args=[first, *_]) if name in _PATH_WRAPPERS:
             return _texts(first, names)
+        case ast.Call(func=ast.Name(id="Path") | ast.Attribute(attr="Path"), args=[]):
+            return (".",)
         case ast.Call(func=ast.Attribute(attr="home"), args=[]):
             return (_HOME,)
         case ast.Call(func=ast.Attribute(attr="getenv" | "get"), args=[ast.Constant(value="HOME" | "USERPROFILE"), *_]):
@@ -233,7 +252,7 @@ def _walked_patterns(call: ast.Call, names: dict[str, tuple[str, ...]]) -> tuple
     return ()
 
 
-def _scanned_by_python(source: str) -> Iterator[bool]:
+def _scanned_by_python(source: str, base: _Parts | None) -> Iterator[bool]:
     if _WALKER_RE.search(source) is None:
         return
     try:
@@ -247,7 +266,7 @@ def _scanned_by_python(source: str) -> Iterator[bool]:
     except SyntaxError, ValueError, RecursionError:
         return
     for pattern in patterns:
-        if (parts := _below_home(pattern)) is None:
+        if (parts := _below_home(pattern, base)) is None:
             continue
         root, wildcards = _split_whole(parts)
         if parts[:1] == ("**",):
@@ -256,18 +275,33 @@ def _scanned_by_python(source: str) -> Iterator[bool]:
             yield False
 
 
+def _changed_directory(tokens: Sequence[str], base: _Parts | None) -> _Parts | None:
+    targets = [token for token in tokens[1:] if token not in {"--", "-L", "-P"}]
+    return _below_home(targets[0], base) if targets else ()
+
+
 def _scans_whole_home(command: str) -> bool | None:
     if _WALKER_RE.search(command) is None:
         return None
     home = storage_locations.process_home()
     if not any(word in command for word in (_HOME, "HOME", "home()", "USERPROFILE", home.as_posix(), str(home))):
         return None
+    if _HOME_ASSIGNED_RE.search(command) is None:
+        command = _HOME_VARIABLE_RE.sub(_HOME, command)
     found: list[bool] = []
+    directories: dict[tuple[object, ...], _Parts | None] = {(): None}
     for item in extract_bash_effects(command):
+        scope = item.cwd_scope
+        for length in range(1, len(scope) + 1):
+            directories.setdefault(scope[:length], directories[scope[: length - 1]])
         if not item.variable_tokens or not item.execution_known:
             continue
+        base = directories[scope]
+        if item.displayed_tokens[0] == "cd":
+            directories[scope] = _changed_directory(item.displayed_tokens, base)
+            continue
         source = _python_source(item)
-        found.extend(_scanned_by_shell(item) if source is None else _scanned_by_python(source))
+        found.extend(_scanned_by_shell(item, base) if source is None else _scanned_by_python(source, base))
     return any(found) if found else None
 
 
