@@ -40,7 +40,7 @@ _SETTING_DESCRIPTIONS = {
     "account_settings": "アカウントごとの設定の表（Codexの自動リセットと従量課金の週次上限）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "repositories": "処理対象リポジトリと編集可否・検証OS・ブランチの登録",
-    "session_review_auto_start": "セッションの終わりに振り返りの候補を自動で処理するか",
+    "session_review_auto_start": "振り返りの候補を自動で処理するか",
     **{
         work.setting: (
             f"Claudeの週間上限のリセットから12時間後に、公開担当の端末（未登録なら各端末）で{work.title}を自動で起動するか"

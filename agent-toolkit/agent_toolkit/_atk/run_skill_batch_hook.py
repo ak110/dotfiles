@@ -21,11 +21,13 @@ lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import (
     delegated_session,
     diagnostic_process,
+    loop_cgroup,
     module_launch,
     plugin_environment,
     session_activity,
     session_registry,
     session_review,
+    session_review_storage,
     skill_modes,
     windows_job,
 )
@@ -77,16 +79,7 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
         return notice
     if not hosted:
         return notice
-    batch_due = (
-        batch_enabled
-        and session_review.auto_start_due(now=now)
-        and (
-            any(
-                not target.get("review_batch") and not run_skill_batch_records.waiting_for_rollout(target) for target in pending
-            )
-            or run_skill_batch_failures.lines_due(now=now)
-        )
-    )
+    batch_due = batch_enabled and _batch_due(pending, now=now)
     # 片方を始められない状態が続いても、もう片方が進むように交互に選ぶ。 pyfltr: allow-comment(判断の理由)
     if weekly is not None and not (batch_due and session_review.last_launched_mode() in weekly_schedule.WORKS):
         mode = weekly
@@ -94,17 +87,49 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
         mode = "batch"
     else:
         return notice
+    _launch(mode, host=host, event=event, now=now)
+    return notice
+
+
+def _batch_due(pending: list[session_review_storage.PendingTarget], *, now: float) -> bool:
+    return session_review.auto_start_due(now=now) and (
+        any(not target.get("review_batch") and not run_skill_batch_records.waiting_for_rollout(target) for target in pending)
+        or run_skill_batch_failures.lines_due(now=now)
+    )
+
+
+def start_periodic_batch() -> str | None:
+    """人が会話を始めないホストでは、フックだけを契機にすると振り返りが始まらない。
+    週次の作業には、専用の定時起動がある。 pyfltr: allow-comment(判断の理由)
+    """
+    if config.resolve_mutable_setting("session_review_auto_start") == "false":
+        return None
+    if (notice := session_review.launch_notice("claude")) is not None:
+        return notice
+    now = time.time()
+    if _batch_due(session_review.pending(), now=now):
+        _launch("batch", host="process-loop", event="periodic", now=now)
+    return None
+
+
+def _launch(mode: str, *, host: str, event: str, now: float) -> None:
     root = run_skill_batch_failures.PLUGIN_ROOT
     env = plugin_environment.launch_environment(root, orchestrator.child_env(drop=(session_review.BATCH_ENV,)))
 
     launch_id = uuid.uuid4().hex
     env[session_review.LAUNCH_ENV] = launch_id
     program = "agent_toolkit._atk.session_review_launch" if sys.platform == "win32" else root / "agent_toolkit" / "atk.py"
+    command = diagnostic_process.command(
+        module_launch.command(root, program, "run-skill", "--args", mode, "agent-toolkit:review-session")
+    )
+    if loop_cgroup.in_service(os.getpid()):
+        # 常駐のサービスを止めても、始めた振り返りを最後まで動かす。 pyfltr: allow-comment(判断の理由)
+        command = [*loop_cgroup.SCOPE, *command]
     launch_path = session_review.directory() / "launches" / f"{launch_id}.json"
     log_path = launch_path.with_suffix(".log")
     with session_review.locked():
         if session_review.launching(mode):
-            return notice
+            return
         owner = session_registry.ProcessIdentity.of(os.getpid())
         value = session_review.LaunchAttempt.model_validate(
             {
@@ -121,9 +146,7 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
         with log_path.open("ab") as log:
             try:
                 process = windows_job.start_independent_process(
-                    diagnostic_process.command(
-                        module_launch.command(root, program, "run-skill", "--args", mode, "agent-toolkit:review-session")
-                    ),
+                    command,
                     cwd=root,
                     env=env,
                     stdout=log,
@@ -133,7 +156,6 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
             except OSError as error:
                 log.write(redact_secrets(f"独立起動に失敗: {error}\n").encode("utf-8"))
                 value.attach(None).save(launch_path)
-                return notice
+                return
         identity = session_registry.ProcessIdentity.of(process.pid)
         value.attach(identity).save(launch_path)
-    return notice

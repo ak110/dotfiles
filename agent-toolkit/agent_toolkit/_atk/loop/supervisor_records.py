@@ -202,6 +202,15 @@ class Delivery(enum.StrEnum):
     GONE = "gone"
 
 
+class Expiring(TypedDict):
+    lane: str
+    title: str
+    agent: str
+    engine: str
+    resets_at: float
+    text: str
+
+
 @dataclasses.dataclass(frozen=True)
 class CommandResult:
     handoff: bool
@@ -210,6 +219,7 @@ class CommandResult:
     neglect: NeglectObservation | None = None
     queue_counts: dict[str, int | None] | None = None
     subject: str | None = None
+    expiring: list[Expiring] | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -409,6 +419,8 @@ class PendingItem(TypedDict, total=False):
     drain: Literal["start", "resumed", "remains"]
     remains: list[str]
     vacancy: bool
+    intake_ready: int
+    expiring: list[Expiring]
     awi: str
     commented: bool
     policies: dict[str, list[str]]
@@ -482,6 +494,8 @@ class State:
     launch_wait_engines: list[str] | None = None
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    intake_ready: list[str] = dataclasses.field(default_factory=list)
+    expiring_told: dict[str, float] = dataclasses.field(default_factory=dict)
     neglect: NeglectHistory | None = None
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     periodic_origin: float | None = None
@@ -499,6 +513,9 @@ class State:
     audit_places: dict[str, str] = dataclasses.field(default_factory=dict)
     audit_deferred_to: str | None = None
     audit_retry_at: float = 0
+    audit_remote_next_at: float | None = None
+    audit_running_hosts: list[str] = dataclasses.field(default_factory=list)
+    audit_rechecking: list[str] = dataclasses.field(default_factory=list)
     audit_attempt: int = 0
     audit_started_at: float | None = None
     audit_succeeded_at: float | None = None

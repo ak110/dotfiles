@@ -11,6 +11,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_LINE_QUIET,
     PendingItem,
 )
+from agent_toolkit._atk.wi import listing_candidates
 from agent_toolkit._common import display_time, message_format, user_utterance
 
 NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない。依頼の採否はオーケストレーターが決める）"
@@ -80,6 +81,19 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのターンで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
+    if "intake_ready" in item:
+        return (
+            f"{head} 見直し時刻か契機を迎えた改善点の保留が{item['intake_ready']}件ある。"
+            "atk run-script improvement-intake -- list --undecidedで読み、処置をまとめて決めてdecideで残す。"
+            "同じ項目は繰り返し知らせない。"
+        )
+    if "expiring" in item:
+        rows = "".join(f"\n  - {row['title']}（担当 {row['agent']}）: {row['text']}" for row in item["expiring"])
+        return (
+            f"{head} 数時間で尽きる見込みの利用枠を使う、未提出のレーンがある。"
+            "`agent-toolkit:process-loop`「レーンの進め方」に従い、担当へ先行提出を頼む。"
+            "同じ枠について同じレーンを繰り返し知らせない。" + rows
+        )
     if "awi" in item:
         what = "にコメントした" if item.get("commented") else "を登録した"
         return (
@@ -97,7 +111,11 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         )
     if "uwi_answered" in item:
         if item.get("held"):
-            guidance = "着手した担当がこの投稿にも返事を書くため、返事も担当の起動もしない（担当が止まれば、候補の表に出る）。"
+            guidance = (
+                "着手した担当がこの投稿にも返事を書くため、返事も別の担当の起動もしない。"
+                "担当が`atk agents list`で動作中なら、古い前提で進めないよう、投稿の全文を`atk agents send-message`で送る"
+                "（止まっていれば、候補の表に出る）。"
+            )
         elif item.get("choice_only"):
             guidance = ""
         else:
@@ -212,17 +230,26 @@ def _throughput(item: PendingItem) -> str:
 def _capacity(item: PendingItem) -> str:
     counts = item.get("queue_counts") or {}
     suffixes = [key.removeprefix("使用中") for key in counts if key.startswith("使用中:")]
+    surplus_used = "余り枠のレーンの使用中"
     lines = []
+    idle = 0
     for suffix in suffixes or [""]:
+        present = (*listing_candidates.BESIDES, surplus_used)
+        unused = counts.get("使用中" + suffix) == counts.get("未割当" + suffix) == 0
+        if suffix and unused and not any(counts.get(label + suffix) for label in present):
+            idle += 1
+            continue
         target = f"{suffix[1:]} " if suffix else ""
         values = []
         for label in ("使用中", "上限", "未割当"):
             value = counts.get(label + suffix)
             values.append(f"{label}{value if value is not None else '不明'}")
-        for label in ("余り枠のレーンの使用中", "余り枠のレーンの上限"):
+        for label in (*listing_candidates.BESIDES, surplus_used, "余り枠のレーンの上限"):
             if (value := counts.get(label + suffix)) is not None:
                 values.append(f"{label}{value}")
         lines.append(target + "、".join(values))
+    if idle:
+        lines.append(listing_candidates.idle_repositories(idle, others=bool(lines)))
     return "。".join(lines) + "。"
 
 

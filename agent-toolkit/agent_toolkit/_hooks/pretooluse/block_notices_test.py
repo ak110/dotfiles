@@ -25,7 +25,7 @@ def test_block_notices_preserve_cause_and_next_action(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], codex: bool, case: str
 ) -> None:
     commands = {
-        "atk_pipe": "cat <<'EOF' > sample.txt\n生成する本文\nEOF\natk --help | cat",
+        "atk_pipe": "cat <<'EOF' > sample.txt\n生成する本文\nEOF\natk wi list | cat",
         "heredoc": "cat <<EOF\n`date`\nEOF",
         "process_kill": "pkill unknown",
         "options": "rg -- value --glob '*.md' .",

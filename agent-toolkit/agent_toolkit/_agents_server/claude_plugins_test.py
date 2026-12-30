@@ -330,6 +330,30 @@ async def test_reload_switches_complete_input_before_control_request(
         assert reloader.dirty
 
 
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_resumed_turns_announce_same_existing_root_until_content_changes(
+    tmp_path: Path, inventory: SimpleNamespace
+) -> None:
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    inventory.items = [_installed(root)]
+
+    async def announced() -> Path:
+        reloader = claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop())
+        async with reloader:
+            assert reloader.plugin_path is not None
+            return reloader.plugin_path
+
+    first = await announced()
+    assert (first / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
+    assert await announced() == first
+    (root / "skills/content.md").write_text("更新後の内容", encoding="utf-8")
+    changed = await announced()
+    assert changed != first
+    assert (changed / "skills/content.md").read_text(encoding="utf-8") == "更新後の内容"
+    assert (first / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
+
+
 @pytest.mark.parametrize("new_version", ["1.0.0", "2.0.0"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("manual_observer")
@@ -339,7 +363,7 @@ async def test_successful_reload_confirms_updated_input(tmp_path: Path, inventor
     options = _options(tmp_path, root)
     async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
         mirror = Path(options["plugins"][0]["path"])
-        initial_resource = reloader.resource_root
+        initial_resource, initial_announced = reloader.resource_root, reloader.plugin_path
         assert initial_resource is not None and initial_resource != mirror
         current = root if new_version == "1.0.0" else _plugin(root.parent / new_version, new_version)
         (current / "skills/content.md").write_text("反映済み内容", encoding="utf-8")
@@ -357,6 +381,8 @@ async def test_successful_reload_confirms_updated_input(tmp_path: Path, inventor
         result = await reloader.reload(client)
         assert result["plugins"][0]["version"] == new_version
         assert reloader.resource_root is not None and reloader.resource_root != initial_resource
+        assert reloader.plugin_path is not None and reloader.plugin_path != initial_announced
+        assert (reloader.plugin_path / "skills/content.md").read_text(encoding="utf-8") == "反映済み内容"
         assert (initial_resource / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
         assert options["plugins"][0]["path"] == str(mirror)
         assert not mirror.is_symlink()
@@ -498,10 +524,10 @@ async def test_failed_reload_restores_only_a_switched_input(
                 await reloading
         assert content.read_text(encoding="utf-8") == "初期内容"
 
-        (root / "skills/content.md").write_text("次の内容", encoding="utf-8")
+        (root / "skills/content.md").write_text("次に反映する内容", encoding="utf-8")
         client._query._send_control_request = AsyncMock(return_value=_response(mirror))
         await reloader.reload(client)
-        assert content.read_text(encoding="utf-8") == "次の内容"
+        assert content.read_text(encoding="utf-8") == "次に反映する内容"
 
 
 @pytest.mark.parametrize("failure", ["error-count", "version", "missing", "unexpected", "shape"])

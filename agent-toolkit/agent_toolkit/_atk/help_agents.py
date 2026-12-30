@@ -56,6 +56,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "環境から解決できない場合は、起動応答のroot_session_idを渡す。\n"
             "待機上限はAntigravityとキャッシュ保持が1hのClaude Codeで1740秒、5mのClaude Codeとその他のホストで270秒。\n"
             "Claude CodeでCLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1の場合は、上限を最大540秒とする。\n"
+            "Claude CodeのBashの前景は600秒で打ち切られるため、前景で待つ時は--foregroundを付ける。\n"
             "外部のタイムアウト、パイプ、他コマンドとの連結を使わずに単独で実行する。"
             "ホスト別の起動方法は\n"
             "agent-toolkit:delegate/references/wait.md「待機区間の構成」を参照。\n\n"
@@ -75,7 +76,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
             "案内した結果は待ち行列から除かれるため追加の回収は不要。\n"
             "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。"
         ),
-        "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait <ID1> <ID2>\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
+        "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait <ID1> <ID2>\n  atk agents wait --foreground\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
     },
     "atk agents effort": {
         "summary": "自身または直接の子のeffortを1段上げ下げする",

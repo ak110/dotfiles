@@ -4,10 +4,13 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
+import textwrap
+import time
 from collections.abc import Callable, Mapping, Sequence
 
 import psutil
@@ -48,6 +51,10 @@ _HOME_PATHS = (
     ".local/share",
     ".local/state",
 )
+
+
+_SYNC_MODULE = "agent_toolkit._atk.wi.background_sync"
+_SYNC_WAIT_SECONDS = 15.0
 
 
 class SandboxError(Exception):
@@ -166,6 +173,35 @@ def remaining_processes(scratch: pathlib.Path) -> list[psutil.Process]:
     return found
 
 
+def _may_be_syncing(process: psutil.Process) -> bool:
+    try:
+        commands = [each.cmdline() for each in (process, *process.parents())]
+    except psutil.NoSuchProcess:
+        return True
+    except psutil.Error, OSError:
+        return False
+    # Linuxは、終了の途中のプロセスの引数を、消えるまで空で返す。 pyfltr: allow-comment(外部制約)
+    return any(not command or any(_SYNC_MODULE in argument for argument in command) for command in commands)
+
+
+def _left_processes(scratch: pathlib.Path) -> list[psutil.Process]:
+    """`atk`は、private-notesの同期を裏で始めて先に終わる。
+    数秒で終わるのが正常なので、期限まで終わりを待ち、残った時だけ知らせる。 pyfltr: allow-comment(判断の理由)
+    """
+    deadline = time.monotonic() + _SYNC_WAIT_SECONDS
+    while any(map(_may_be_syncing, remaining := remaining_processes(scratch))) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return remaining
+
+
+def _describe(process: psutil.Process) -> str:
+    try:
+        command = shlex.join(process.cmdline()) or process.name()
+    except psutil.Error, OSError:
+        command = "コマンドを読み取れない"
+    return f"残存PID: {process.pid}（{textwrap.shorten(command, 300, placeholder='…')}）"
+
+
 def setup(scratch: pathlib.Path, evidence: pathlib.Path) -> int:
     if not scratch.is_absolute() or not scratch.is_dir() or any(scratch.iterdir()):
         raise SandboxError(Check.MISTAKE.explain(f"作業領域には空のディレクトリの絶対パスを指定する: {scratch}"))
@@ -225,13 +261,13 @@ def run(scratch: pathlib.Path, label: str, command: Sequence[str], *, show: bool
         if err:
             print("-- 標準エラー")
             sys.stdout.write(err)
-    if remaining := remaining_processes(scratch):
+    if remaining := _left_processes(scratch):
         print(
             f"注意: 前景コマンドの終了後も隔離HOMEで動くプロセスが残っている。停止は行わない: {scratch / 'home'}",
             file=sys.stderr,
         )
         for process in remaining:
-            print(f"残存PID: {process.pid}", file=sys.stderr)
+            print(_describe(process), file=sys.stderr)
     return status, prefix
 
 
@@ -272,10 +308,10 @@ def _remove_readonly(function: Callable[[str], object], path: str, error: BaseEx
 
 def cleanup(scratch: pathlib.Path) -> int:
     state = _load(scratch)
-    if remaining := remaining_processes(scratch):
+    if remaining := _left_processes(scratch):
         print("失敗: 作業領域の環境で動くプロセスが残っている。起動した時の識別子で止めてから再実行する", file=sys.stderr)
         for process in remaining:
-            print(f"残存PID: {process.pid}", file=sys.stderr)
+            print(_describe(process), file=sys.stderr)
         return 1
     shutil.rmtree(scratch, onexc=_remove_readonly)
     if scratch.exists():

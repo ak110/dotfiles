@@ -19,6 +19,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote as _git_remote
 
 _ANSWER_HEADING = "\n## 回答\n"
+REPLY_ORIGIN = "発話の元: WI "
 
 
 class ActiveUwi(typing.NamedTuple):
@@ -91,6 +92,15 @@ def has_user_post(text: str) -> bool:
         thread = uwi_thread.parse_or_none(body)
         return thread is not None and thread.has_user_post()
     return _legacy_answered(text)
+
+
+def has_final_post(text: str) -> bool:
+    """最初の投稿が報告のUWIは、閉じずに出しただけのものを含むため、2つ目から後を見る。 pyfltr: allow-comment(判断の理由)"""
+    body = _thread_body(text)
+    thread = uwi_thread.parse_or_none(body) if body is not None else None
+    return thread is not None and any(
+        post.kind in (uwi_thread.KIND_CLOSING, uwi_thread.KIND_REPORT) for post in thread.posts[1:]
+    )
 
 
 def pending_delivery_key(filename: str, text: str) -> str | None:

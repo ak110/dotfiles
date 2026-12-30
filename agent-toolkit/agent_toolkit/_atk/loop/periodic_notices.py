@@ -27,6 +27,7 @@ NOTICES = {
         "上流の新しいバージョンの確認",
         "着手できるようになったWIはキューの再判定で割り当て、続けて読めないパッケージは、WIの待ちの名前と接続を確かめて直す",
     ),
+    "session-review": ("振り返りの自動の開始", "始められなかった原因を直す（未評価の対象は残り、次の回で始め直す）"),
     "efficiency": (
         "efficiency（効率の点検）",
         "process-loop/references/upkeep.md「効率の点検」に従って枯渇・コスト・採用の内訳・見送りを調べ、"
@@ -36,7 +37,7 @@ NOTICES = {
         "キューの再判定",
         "atk wi process-loop candidates --pullで全候補を取り直し、"
         "同じターンで、「次の割り当て」のコマンドをprocess-wi/references/selection.md「選定」に従って実行する。"
-        "要対応と冷却期限はprocess-loop/references/upkeep.md「キューの再判定（`queue`）」に従い項目ごとに処置する",
+        "要対応と冷却期限はprocess-loop/references/upkeep.md「キューの再判定（`queue`）」に従い項目ごとに処置する。対象が変わらなければ、次は24時間後に届く",
     ),
 }
 

@@ -42,6 +42,17 @@ continuations:
   condition: WIにない認可や基準が加わった場合はWI記録、前回レビュー後の履歴書換えではrewrite_map、検証結果が更新された場合は今回の対象HEADと検証結果のファイルを渡す
 startup_documents:
 - agent-toolkit:exec-review/references/reviewer.md
+skills:
+- agent-toolkit:confirm-with-user
+- agent-toolkit:draft-wi
+- agent-toolkit:exec-review
+- agent-toolkit:handle-permission-denial
+- agent-toolkit:run-commands
+- agent-basics:agent-document-standards
+- agent-basics:coding-standards
+- agent-basics:review-standards
+- agent-basics:testing-standards
+- agent-basics:writing-standards
 ---
 
 # 実行レビュータスク
@@ -50,7 +61,9 @@ startup_documents:
 
 ## 手順
 
-差分の削除行と、期待値を変えた・緩めた・消した試験のうち、使う人から見える形や動きに当たるものは、使う人が前に具体的に指定した形を失わせていないかを確かめる。
+差分の削除行と、期待値を変えた・緩めた・消した試験は、対象のWIに依頼があるかを確かめる（`kind="review-breakage"`の一覧が届いたら、その全件を含む）。
+依頼なく公開の定義、既存の動作、試験が守る期待値を消すか、使う側を直さないと動かなくする変更は、種類1で指摘する（WIの実現に要る整理で、使う側も全部そろえて直したものは依頼に含む）。
+使う人から見える形や動きに当たるものは、使う人が前に具体的に指定した形を失わせていないかも確かめる。
 その行か試験を足したコミットを`git log -S`で特定し、同じ時期と主題の依頼にあるユーザーの発言を読む（コミット本文に指定と書かれていないことがある）。
 依頼は、`atk wi grep --state=all -F -- '<語>'`と、`atk config get private_notes`の示す場所の`plans/`から探す。
 指定に反する変更は、対象のWIの一般的な依頼（「全部そろえて」など）に沿っていても、試験が通っていても、種類1で指摘する。

@@ -17,6 +17,7 @@ import typing
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 from agent_toolkit._atk import (
+    lane_batch,
     lane_claims,
     lane_handoff_draft,
     lane_integration_input,
@@ -89,6 +90,7 @@ class Subject:
     verification_configured: bool = True
     verification_missing: bool = False
     result: str | None = None
+    together: str | None = None
 
     @functools.cached_property
     def waiting(self) -> dict[str, str]:
@@ -650,6 +652,17 @@ def _merge_awis(subject: Subject, judgment: Judgment) -> None:
     )
 
 
+def _small_batch(subject: Subject, judgment: Judgment) -> None:
+    if (
+        subject.together is not None
+        or len(judgment.finished) <= lane_batch.LIMIT
+        or lane_merge_queue.settings(subject.tree, subject.target_head) is None
+    ):
+        return
+    texts = {name: lane_integration_steps.local_wi_text(name) for name in judgment.finished}
+    lane_batch.require_small(lane_batch.groups(subject.tree, subject.range_base, subject.head, subject.published, texts))
+
+
 def _precheck(subject: Subject, _judgment: Judgment) -> None:
     if lane_merge_queue.settings(subject.tree, subject.target_head) is None:
         return
@@ -703,6 +716,7 @@ _CHECKS: tuple[tuple[Callable[[Subject, Judgment], None], _When, Only | None], .
     (_restart, _When.ANY, Only(Route.DIRECT, "検証した先端の記録は、統合先へ入れる側だけが持つ")),
     (_merge_awis, _When.DECIDED, Only(Route.BRANCH, "マージ用AWIへ変えられないWIは、渡した後に受け取られない")),
     (_conflicts, _When.CARRYING, None),
+    (_small_batch, _When.DECIDED, Only(Route.BRANCH, "直接の取り込みは、1件の不備でほかのWIを戻さない")),
     (_precheck, _When.CARRYING, Only(Route.BRANCH, "マージキューの検証の前提は、マージキューへ渡す時だけに要る")),
     (_continuable, _When.OWNED, Only(Route.BRANCH, "`inbox`へ出ていた続きのWIに着手し直すのは、ブランチで渡す時だけである")),
 )

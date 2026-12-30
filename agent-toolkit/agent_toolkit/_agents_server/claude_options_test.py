@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, claude_options, launch_prompts, state
+from agent_toolkit._agents_server import claude, claude_options, claude_skills, launch_prompts, state
 from agent_toolkit._common import claude_connection as claude_settings
 from agent_toolkit._common import module_launch, plugin_environment, startup_features
 from agent_toolkit._testing.agents_server_claude_support import _capture_options, _lightweight_environment
@@ -93,7 +93,9 @@ def test_build_options_contract_for_every_launch_kind(
     claude._build_options("/repo", "model", "medium", session_id, launch_kind)
     buffer_size = captured["max_buffer_size"]
     assert isinstance(buffer_size, int) and buffer_size > 1073741824
-    assert captured.get("disallowed_tools", []) == ([] if launch_kind == "delegate" else ["Skill"])
+    assert captured.get("disallowed_tools", []) == (
+        list(claude_skills.UNUSED_TOOLS) if launch_kind == "delegate" else ["Skill"]
+    )
     assert captured["permission_mode"] == "auto"
     assert captured["setting_sources"] == (["user", "project"] if launch_kind == "delegate" else ["user"])
     assert captured["include_partial_messages"] is True

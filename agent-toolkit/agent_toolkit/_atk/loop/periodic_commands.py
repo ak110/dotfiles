@@ -20,7 +20,9 @@ import traceback
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import config_repositories, place, status_resources
+import filelock
+
+from agent_toolkit._atk import config_repositories, run_skill_batch_hook, status_resources
 from agent_toolkit._atk.loop import (
     boot_state,
     children,
@@ -28,9 +30,11 @@ from agent_toolkit._atk.loop import (
     glatasks_request,
     neglect,
     publication_workers,
+    quota_deadline,
     report_history,
     selection,
     snapshot,
+    surplus,
     update_digest,
     upstream_releases,
 )
@@ -40,7 +44,7 @@ from agent_toolkit._atk.loop_state import publication_scope, state_file
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import entry_index, lease, listing_candidates, notices, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import entry_index, listing_candidates, notices, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import inherited_venv, json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
@@ -55,6 +59,26 @@ _UPDATE_GAP = datetime.timedelta(hours=3)
 """ユーザーが示した頻度のため、短くする時はユーザーに確かめる（`20261216-103332-001.md`）。 pyfltr: allow-comment(判断の理由)"""
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
 _LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "stage")
+_VOLATILE_FACTS = frozenset(
+    {
+        "commit_age_seconds",
+        "count",
+        "elapsed_seconds",
+        "inactive_seconds",
+        "lanes",
+        "load_1m",
+        "median_seconds",
+        "occupied",
+        "rechecks",
+        "samples",
+        "wait_seconds",
+        "waiting",
+    }
+)
+_MEASURED_NUMBER = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:\d{4}-\d{2}-\d{2}(?:T(?=\d))?|\d+(?:\.\d+)?(?:ms|s)?)(?![A-Za-z0-9_-])", re.ASCII
+)
+_MEASURED_TEXTS = frozenset({"description", "reason"})
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
@@ -326,6 +350,16 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
     report.reasons.append(_failure(args, result))
 
 
+def _without_numbers(text: str) -> str:
+    """WIの名前やレーンの番号など、対象を見分ける数字は残す。 pyfltr: allow-comment(判断の理由)"""
+    return _MEASURED_NUMBER.sub("", text)
+
+
+def _same_target(row: Mapping[str, Any]) -> dict[str, Any]:
+    kept = {key: value for key, value in row.items() if key not in _VOLATILE_FACTS}
+    return {key: _without_numbers(str(value)) if key in _MEASURED_TEXTS else value for key, value in kept.items()}
+
+
 def _count_adoptions(context: Context, counts: dict[str, int | None], *, revision: str = "HEAD") -> int | None:
     window = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
     counts["処理量"] = None if window is None else window["adopted_regular"]
@@ -338,9 +372,11 @@ def _count_adoptions(context: Context, counts: dict[str, int | None], *, revisio
 def _queue(context: Context) -> CommandResult:
     report = _Report()
     counts: dict[str, int | None] = {}
+    subject: dict[str, Any] = {}
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
         report.reasons.append(_failure(args, remote))
+        subject["reconcile"] = _without_numbers(report.reasons[-1])
     args = ["status", "--pull", "--json"]
     status = _atk(context, args)
     local_reference = None
@@ -354,10 +390,14 @@ def _queue(context: Context) -> CommandResult:
             lanes = row.get("lanes") or {}
             counts["使用中" + suffix] = lanes.get("used")
             counts["上限" + suffix] = lanes.get("limit")
-            if surplus := lanes.get("surplus"):
-                counts["余り枠のレーンの使用中" + suffix] = surplus["used"]
-                counts["余り枠のレーンの上限" + suffix] = surplus["limit"]
-            counts["未割当" + suffix] = (row.get("divisions") or {}).get(listing_candidates.UNASSIGNED)
+            if spare := lanes.get("surplus"):
+                counts["余り枠のレーンの使用中" + suffix] = spare["used"]
+                counts["余り枠のレーンの上限" + suffix] = spare["limit"]
+            divisions = row.get("divisions") or {}
+            counts["未割当" + suffix] = divisions.get(listing_candidates.UNASSIGNED)
+            for label in listing_candidates.BESIDES:
+                if waiting := divisions.get(label):
+                    counts[label + suffix] = waiting
         freshness = observed.get("freshness") or {}
         if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
             local_reference = {
@@ -376,6 +416,7 @@ def _queue(context: Context) -> CommandResult:
             if rows:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
+                subject[label] = sorted(json.dumps(_same_target(row), ensure_ascii=False, sort_keys=True) for row in rows)
     if local_reference is not None:
         revision = local_reference["wi_queue_revision"]
         actual = counts["処理量"] = None
@@ -389,7 +430,8 @@ def _queue(context: Context) -> CommandResult:
     ready: set[str] = set()
     queue = snapshot.scan_queue(context.notes, context.now, entries, actionable=ready)
     rows, incomplete = lane_presence.resources()
-    report.reasons.extend(lane_presence.from_queue(entries, ready, unknown=queue is None or incomplete, rows=rows)[1])
+    subject["lanes"] = lane_presence.from_queue(entries, ready, unknown=queue is None or incomplete, rows=rows)[1]
+    report.reasons.extend(subject["lanes"])
     observed_at = time.time()
     if entries is None or queue is None or queue["unassigned"] is None:
         report.reasons.append("キューかレーンの登録を読めない")
@@ -402,7 +444,8 @@ def _queue(context: Context) -> CommandResult:
         report.reasons.append(
             f"{selection.UNDECIDED}が{len(undecided)}件ある: {'、'.join(undecided)}。{selection.UNDECIDED_ACTION}"
         )
-    for label, names in zip(("期限を迎えた項目", "根拠のない冷却期限"), _cooldowns(entries, context, ready), strict=True):
+    expired, unfounded = _cooldowns(entries, context, ready)
+    for label, names in (("期限を迎えた項目", expired), ("根拠のない冷却期限", unfounded)):
         if names:
             report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")
     for kind in ("通常", "マージ用"):
@@ -410,7 +453,9 @@ def _queue(context: Context) -> CommandResult:
     _count_adoptions(context, counts)
     startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
     if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
+        told = len(report.reasons)
         _review_audits(context, report)
+        subject["reviews"] = report.reasons[told:]
     confirmed = not status.returncode
     state = state_file.read(context.directory)
     idle = snapshot.observe_neglect(context.directory, entries, queue, rows, observed_at) if confirmed else None
@@ -422,9 +467,32 @@ def _queue(context: Context) -> CommandResult:
                 f"進められるのに担当がいない時間が{hours}時間以上のWIが{len(summary.neglected)}件ある: "
                 f"{neglect.names_text(summary.neglected)}。担当を付けるか、付けない理由を決める"
             )
+        subject["neglected"] = sorted(name for name, _ in summary.neglected)
     if report.reasons:
         report.outputs += snapshot.queue_lines(context.directory, queue, entries)
-    return dataclasses.replace(report.result(urgent=bool(high)), queue_counts=counts, neglect=idle)
+    subject |= {
+        "answered": sorted(queue["answered_uwi"]),
+        "high": sorted(high),
+        "undecided": sorted(undecided),
+        "unfounded": sorted(unfounded),
+    }
+    # 期限を迎えた項目は届く回が1回だけで、照会の失敗は対象を確かめられないため、前回と比べずに渡す。
+    # pyfltr: allow-comment(判断の理由)
+    comparable = confirmed and not expired
+    return dataclasses.replace(
+        report.result(urgent=bool(high)),
+        queue_counts=counts,
+        neglect=idle,
+        subject=json.dumps(subject, ensure_ascii=False) if comparable else None,
+    )
+
+
+def _queue_with_deadlines(context: Context) -> CommandResult:
+    result = _queue(context)
+    try:
+        return dataclasses.replace(result, expiring=quota_deadline.unsubmitted(context.supervisor_id))
+    except surplus.UNREADABLE:
+        return result
 
 
 def _happened(context: Context, since: float) -> str | None:
@@ -434,10 +502,6 @@ def _happened(context: Context, since: float) -> str | None:
             return "採用の履歴を読めない"
         if any(stamp > since for stamp in history[1].values()):
             return "採用"
-    here = place.current()
-    holders = lease.statuses(context.notes, now=context.at, observer=lease.observer()).values()
-    if any(holder.acquired.timestamp() > since and holder.place.same(here) for holder, _ in holders):
-        return "着手"
     for worktree, branch in _published_refs({}).values():
         stamp = _git_text(worktree, "log", "-g", "-1", "--format=%gd", "--date=unix", f"{branch}@{{upstream}}")
         if stamp and (match := re.search(r"@\{(\d+)\}$", stamp)) and int(match[1]) > since:
@@ -471,13 +535,19 @@ def _notices(context: Context) -> CommandResult:
 def _operations(context: Context) -> CommandResult:
     args = ["ops", "check"]
     result = _atk(context, args)
-    report = _Report(outputs=[_output(result)])
+    report = _Report()
     if result.returncode:
         report.reasons.append("観測元の照会に失敗した")
     try:
         rows = json.loads(result.stdout)
     except ValueError:
         rows = []
+        report.outputs.append(result.stdout.strip())
+    if shown := [row for row in rows if row["status"] != "ok" or row["candidates"]]:
+        report.outputs.append(json.dumps(shown, ensure_ascii=False))
+    if quiet := len(rows) - len(shown):
+        report.outputs.append(f"正常で候補のない観測元: {quiet}件（省略）")
+    report.outputs.append(result.stderr.strip())
     if count := sum(len(row["candidates"]) for row in rows):
         report.reasons.append(f"候補が{count}件ある")
     return report.result()
@@ -633,17 +703,27 @@ def _upstream(context: Context) -> CommandResult:
     return report.result()
 
 
+def _session_review(_context: Context) -> CommandResult:
+    try:
+        notice = run_skill_batch_hook.start_periodic_batch()
+    except filelock.Timeout, FileNotFoundError:
+        # 動作中の振り返りが、記録を確定か片付けている間に読むと起きる。次の回で始められる。 pyfltr: allow-comment(判断の理由)
+        return CommandResult(False, "振り返りの記録が更新中のため見送った")
+    return CommandResult(notice is not None, notice or "")
+
+
 COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "dotfiles-update": _dotfiles_update,
     "alerts": _alerts,
     "publication": _publication,
-    "queue": _queue,
+    "queue": _queue_with_deadlines,
     "report": _report,
     "notices": _notices,
     "operations": _operations,
     "glatasks": _glatasks,
     "followup": _followup,
     "upstream": _upstream,
+    "session-review": _session_review,
 }
 
 

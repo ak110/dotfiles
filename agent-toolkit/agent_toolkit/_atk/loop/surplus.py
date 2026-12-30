@@ -38,7 +38,7 @@ pyfltr: allow-comment(判断の理由)
 """
 UNREADABLE = (OSError, ValueError, RuntimeError, sqlite3.Error)
 _STAGE = "execute"
-_STALE_SECONDS = 1800.0
+STALE_SECONDS = 1800.0
 _RECENT_WINDOW_SECONDS = 1800.0
 """1時間幅では集中した消費の直後（約30分後）も高消費が混ざり「なし」が続くため、30分幅で直近の減速を捉える。
 pyfltr: allow-comment(判断の理由)
@@ -106,7 +106,7 @@ def status_lines(supervisor_id: str) -> list[str]:
     )
 
 
-def _windows(
+def observed_windows(
     now: float, engines: Collection[str]
 ) -> tuple[list[usage_observation.DisplayWindow], list[usage_observation.StoredWindow]]:
     observed = usage_observation.snapshot(include_history=True)
@@ -115,7 +115,7 @@ def _windows(
     if (
         "agy" in engines
         and agy
-        and max(agy) < now - _STALE_SECONDS
+        and max(agy) < now - STALE_SECONDS
         and launch_refresh.refresh_for_launch("agy", antigravity_usage.refresh_antigravity)
     ):
         observed = usage_observation.snapshot(include_history=True)
@@ -123,7 +123,7 @@ def _windows(
     return [window for window in shown if window["scope"] == "all"], observed.get("history", [])
 
 
-def _is_weekly(window: usage_observation.DisplayWindow) -> bool:
+def is_weekly(window: usage_observation.DisplayWindow) -> bool:
     return (window["duration_seconds"] or 0) >= usage_forecast.WEEK_SECONDS
 
 
@@ -146,11 +146,11 @@ def _gemini_writing_reserve_ok(
     return True
 
 
-def _recent_forecast(
+def recent_rate(
     window: usage_observation.DisplayWindow,
     history: Iterable[usage_observation.StoredWindow],
     now: float,
-) -> int | None:
+) -> float | None:
     resets_at = window["resets_at"]
     end_used = window["used_percent"]
     end_at = window["usage_observed_at"]
@@ -160,7 +160,7 @@ def _recent_forecast(
         or window["rejected"]
         or end_used is None
         or end_used >= 100
-        or now - end_at > _STALE_SECONDS
+        or now - end_at > STALE_SECONDS
     ):
         return None
     started_at = window.get("started_at")
@@ -188,9 +188,18 @@ def _recent_forecast(
     assert start_used is not None
     if end_used < start_used - _RECOVERY_DROP_PERCENT:
         return None
-    rate = max(0.0, end_used - start_used) / (end_at - baseline["observed_at"])
-    projected = end_used + rate * max(0.0, resets_at - end_at)
-    return math.floor(projected + 0.5)
+    return max(0.0, end_used - start_used) / (end_at - baseline["observed_at"])
+
+
+def _recent_forecast(
+    window: usage_observation.DisplayWindow,
+    history: Iterable[usage_observation.StoredWindow],
+    now: float,
+) -> int | None:
+    rate, used, resets_at = recent_rate(window, history, now), window["used_percent"], window["resets_at"]
+    if rate is None or used is None or resets_at is None:
+        return None
+    return math.floor(used + rate * max(0.0, resets_at - window["usage_observed_at"]) + 0.5)
 
 
 def _agy_group_surplus(
@@ -261,8 +270,8 @@ def _codex(windows: list[usage_observation.DisplayWindow], now: float, running: 
 def find(supervisor_id: str, now: float | None = None, *, idle: bool) -> list[Surplus]:
     current = time.time() if now is None else now
     engines = tuple(NAMES) if idle else ("codex",)
-    all_windows, history = _windows(current, engines)
-    weekly = [window for window in all_windows if _is_weekly(window)]
+    all_windows, history = observed_windows(current, engines)
+    weekly = [window for window in all_windows if is_weekly(window)]
     running = subscription_only_working(supervisor_id)
     found = []
     for engine in engines:

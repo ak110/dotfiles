@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import wait
 from agent_toolkit._testing.git_sync_support import UPSTREAM
 
@@ -177,3 +178,29 @@ def test_timeout_without_recent_fetch_is_not_reported_as_no_answer(
     assert ("確かめられない" in output) is (expected == 5)
     if state in {"failed", "retry-pending"} and expected == 5:
         assert "接続を拒否" in output
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("dots", "github.com/me/dotfiles"), ("github.com/me/other", "github.com/me/other"), ("tasks", None), ("absent", None)],
+)
+def test_wait_accepts_a_registered_repository_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str, expected: str | None
+) -> None:
+    entries = {
+        "github.com/me/dotfiles": {"edit": "allow", "short_name": "Dots"},
+        "github.com/me/tasks": {"edit": "allow"},
+        "github.com/you/tasks": {"edit": "allow"},
+    }
+    monkeypatch.setenv(config_settings.config_env_name("repositories"), json.dumps(entries))
+    args = argparse.Namespace(
+        uwi=[], new_since=Path("baseline.json"), target_repo=name, timeout=1.0, subparser=argparse.ArgumentParser()
+    )
+    if expected is not None:
+        wait.prepare_args(args)
+        assert args.target_repo == expected
+        return
+    with pytest.raises(SystemExit, match="2"):
+        wait.prepare_args(args)
+    shown = capsys.readouterr().err
+    assert "次の操作: " in shown and ("github.com/me/tasks、github.com/you/tasks" in shown) is (name == "tasks")

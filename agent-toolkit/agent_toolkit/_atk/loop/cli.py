@@ -207,9 +207,10 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     except OSError, ValueError, AttributeError:
         pass
     print(claude_guard_line(time.time()))
-    print("工程別の候補（`atk config usage`と同じ判定）:")
-    for line in config_usage_view.stage_model_lines():
-        print(f"  {line}")
+    if blocked := config_usage_view.blocked_stage_lines():
+        print("起動できないか、判定できない工程（全工程の候補は`atk config usage`）:")
+        for line in blocked:
+            print(f"  {line}")
     if state.get("supervisor_id") and drain.read(directory) is None:
         from agent_toolkit._atk.loop import surplus  # noqa: PLC0415
 
@@ -229,8 +230,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(
             "リポジトリ・ブランチ:" if queue is not None else "リポジトリ・ブランチ: WIのキューを読めず、区分とレーン数は未取得"
         )
-        for row in [] if queue is None else queue["repositories"] or []:
-            print(f"- {row['line']}")
+        for line in snapshot.repository_lines([] if queue is None else queue["repositories"] or []):
+            print(f"- {line}")
         if waiting is None:
             observation = snapshot.observe_neglect(directory, entries, queue, rows, now)
             print(neglect.line(snapshot.neglect_summary(state, observation)))
@@ -548,6 +549,12 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             f"段取りに、動いている担当のIDか進み具合がある: {'、'.join(running)}",
             next_action="この記録は有効なので、書き直さない。担当とその進み具合は後任へ自動で届く。"
             "次からは、返却の後にすることだけを、起動か追送と同じコマンドの中で、`<リポジトリ> <表示名>`で担当を指して書く",
+            source="process-loop-lane-reason",
+        )
+    if ended := judgment.ended_references(text, private_notes.default_private_notes()):
+        outcome.report_warning(
+            f"段取りに、終わったWIか担当がある: {'、'.join(ended)}",
+            next_action="この記録は有効。済んだ待ち条件なら、次にこの部分を直す時に消す",
             source="process-loop-lane-reason",
         )
     if "" in parts and len(parts) > 1:

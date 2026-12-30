@@ -496,14 +496,12 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
         table = run("candidates", "--all")
         assert "## 次の割り当て: なし（割り当てられるWIがない）" in table
         assert f"{title}は取り込みの検証中（{assignments.submitting_since(path)}に開始）" in table
-        assert "今足せる余り枠のレーン: なし（始める時は新しいレーン）" in table
+        assert "今足せる余り枠のレーン" not in table
 
     table = run("candidates", "--all")
     assert "検証中" not in table
-    assert (
-        f"今足せる余り枠のレーン: {'improvement-lane-01（claude）' if limited else 'なし（始める時は新しいレーン）'}\n{improvement}"
-        in table
-    )
+    assert ("今足せる余り枠のレーン: improvement-lane-01（claude）\n" in table) == limited
+    assert improvement in table
 
 
 @pytest.mark.parametrize("limit", [2, 3])

@@ -26,6 +26,7 @@ from agent_toolkit._common import claude_quota_guard, display_time, file_lock, u
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import exception_guidance
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.loop import quota_deadline
 
 NAME = "selection.json"
 PENDING_MARKS = "selection-low-*.pending.json"
@@ -41,6 +42,7 @@ LOW = "low"
 GLATASKS_SOURCE = "glatasks"
 UNDECIDED = "行き先を決めていないAWI"
 UNDECIDED_ACTION = "割り当ての前に、agent-toolkit:process-wi/references/selection.md「行き先の決定」に従って行き先を決める"
+_SURPLUS_ENGINES = frozenset({"claude", "codex"})
 ENTRUST = "別の場所に任せる"
 LEGEND = (
     "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
@@ -75,6 +77,7 @@ class Record:
     revisions: dict[str, str] = dataclasses.field(default_factory=dict)
     entrusted: dict[str, float] = dataclasses.field(default_factory=dict)
     kept: dict[str, str] = dataclasses.field(default_factory=dict)
+    surplus: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
 def read(directory: pathlib.Path) -> Record:
@@ -91,6 +94,7 @@ def read(directory: pathlib.Path) -> Record:
             {str(name): str(digest) for name, digest in value.get("revisions", {}).items()},
             {str(name): float(at) for name, at in value.get("entrusted", {}).items()},
             {str(name): str(reason) for name, reason in value.get("kept", {}).items()},
+            {str(name): str(row) for name, row in value.get("surplus", {}).items()},
         )
     except OSError, ValueError, AttributeError, KeyError, TypeError:
         return Record()
@@ -351,11 +355,15 @@ def _full(rows: list[_Row]) -> list[str]:
     return lines
 
 
+def _unchanged_line(count: int) -> str:
+    return f"このセッションで前に出した表から変わらない候補: {count}件（--allで全件を出す）"
+
+
 def _changes(rows: list[_Row], record: Record) -> list[str]:
     oldest = {row.name for row in [row for row in rows if row.settled][:OLDEST_LIMIT]}
     lines = [row.line for row in rows if row.mark != "済" or row.name in oldest or record.shown.get(row.name) != row.labels]
     if len(lines) < len(rows):
-        lines.append(f"このセッションで前に出した表から変わらない候補: {len(rows) - len(lines)}件（--allで全件を出す）")
+        lines.append(_unchanged_line(len(rows) - len(lines)))
     return lines
 
 
@@ -398,6 +406,7 @@ class _Table:
     entrusted: list[_Row]
     surplus: list[_Row]
     surplus_lanes: list[str]
+    used: frozenset[str]
     waiting: list[_Row]
     waiting_for: list[str]
     following: str
@@ -450,6 +459,13 @@ def _quota_block() -> tuple[bool, str]:
     return True, "。".join(filter(None, (block.reason, "`execute`のほかの候補も使えない", release)))
 
 
+def _deadlines() -> list[quota_deadline.Deadline]:
+    try:
+        return quota_deadline.find()
+    except surplus.UNREADABLE:
+        return []
+
+
 def _queue(
     record: Record,
     snapshots: tuple[RepositorySnapshot, ...],
@@ -475,7 +491,8 @@ def _queue(
     checks = {entry[0].name for _snapshot, entry in entries if _is_check(entry)}
     immediate |= checks - prerequisites.keys()
     surplus = {entry[0].name for _snapshot, entry in entries if parse_source(entry[2]) == SURPLUS_SOURCE} - immediate
-    own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id) for item in snapshots}
+    deadlines = _deadlines()
+    own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id, deadlines) for item in snapshots}
     targets = [
         assignment.Target(
             item.repository.key,
@@ -540,17 +557,18 @@ def idle_surplus(
     return [item for item in surplus.find(here.supervisor_id, idle=queue.idle) if item.short and item.notify]
 
 
-def _surplus_lines(supervisor_id: str, *, idle: bool) -> list[str]:
+def _surplus_lines(supervisor_id: str, *, idle: bool) -> tuple[list[str], bool]:
     try:
         found = surplus.find(supervisor_id, idle=idle)
     except surplus.UNREADABLE as error:
-        return [surplus.unreadable(error)]
+        return [surplus.unreadable(error)], True
     if not found:
-        return []
-    return [
+        return [], False
+    lines = [
         "余る見込みの枠（agent-toolkit:process-loop/SKILL.md「レーンの進め方」の改善の仕事に使う）:",
         *(item.line for item in found),
     ]
+    return lines, any(item.engine in _SURPLUS_ENGINES for item in found)
 
 
 def _place(queue: _Queue, found: assignment.Assignment) -> str:
@@ -593,6 +611,7 @@ def _arrange(
         [row for name, row in rows.items() if name in away and name not in immediate],
         [row for name, row in rows.items() if name in queue.surplus - away],
         _surplus_lanes(queue),
+        frozenset(target for target, lanes in own.items() if lanes),
         waiting,
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
         _following(queue, {item.repository.key: item for item in snapshots}),
@@ -621,14 +640,21 @@ def _surplus_lanes(queue: _Queue) -> list[str]:
         lanes = [
             f"{registered.title}（{registered.record['subscription_only']}）"
             for lane, registered in queue.own[target].items()
-            if registered.subscription_only and lane.submitting_since is None
+            if registered.subscription_only and lane.addable
         ]
         place = f"{target_name(snapshot)}で今足せる" if len(queue.own) > 1 else "今足せる"
-        lines.append(f"{place}余り枠のレーン: {'、'.join(sorted(lanes)) or 'なし（始める時は新しいレーン）'}")
+        if lanes:
+            lines.append(f"{place}余り枠のレーン: {'、'.join(sorted(lanes))}")
     return lines
 
 
-def _submitting_lines(queue: _Queue) -> list[str]:
+def _closed_reason(lane: assignment.Lane) -> str:
+    if lane.submitting_since is not None:
+        return f"取り込みの検証中（{lane.submitting_since}に開始）で、終わるまでWIを足せない"
+    return f"担当の{lane.expiring}で、途中で止まるためWIを足さない"
+
+
+def _closed_lines(queue: _Queue) -> list[str]:
     joining = {
         (group.target, lane): [row.name for other in queue.assignable if other.lane == lane for row in other.members]
         for group in queue.assignable
@@ -636,11 +662,15 @@ def _submitting_lines(queue: _Queue) -> list[str]:
     }
     outside = _targets_of(queue, queue.surplus | queue.immediate)
     return [
-        f"{registered.title}は取り込みの検証中（{lane.submitting_since}に開始）で、終わるまでWIを足せない"
-        + (f"。終わった後に足すWI: {'、'.join(names)}" if (names := joining.get((target, lane))) else "")
+        f"{registered.title}は{_closed_reason(lane)}"
+        + (
+            f"。{'終わった' if lane.submitting_since else '枠が戻った'}後に足すWI: {'、'.join(names)}"
+            if (names := joining.get((target, lane)))
+            else ""
+        )
         for target in dict.fromkeys([*(group.target for group in queue.assignable), *outside])
         for lane, registered in queue.own[target].items()
-        if lane.submitting_since is not None and (target in outside or not registered.subscription_only)
+        if not lane.addable and (target in outside or not registered.subscription_only)
     ]
 
 
@@ -648,7 +678,7 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
     if queue.draining:
         return "次の割り当て: なし（終了待ちの間は新しいWIを割り当てない）"
     if (found := queue.following) is None:
-        busy = _submitting_lines(queue)
+        busy = _closed_lines(queue)
         if any(
             lane.submitting_since is not None and not registered.subscription_only
             for group in queue.assignable
@@ -671,10 +701,10 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
         if others := [
             entry.title
             for key, entry in own[found.target].items()
-            if key != found.lane and key.submitting_since is None and not entry.subscription_only
+            if key != found.lane and key.addable and not entry.subscription_only
         ]:
             lines.append(f"ほかに追加を受けられるレーン: {'、'.join(sorted(others))}")
-    return "\n".join([*lines, *_submitting_lines(queue), selection_lanes.command(item.repository, found.names, lane)])
+    return "\n".join([*lines, *_closed_lines(queue), selection_lanes.command(item.repository, found.names, lane)])
 
 
 def table(
@@ -696,10 +726,14 @@ def table(
     revisions = {path.name: selection_low.revision(text) for item in snapshots for path, _, text, _, _ in item.candidates}
     divisions = {item.repository.key: here.divisions(item) for item in snapshots}
     found = _arrange(record, snapshots, divisions, directory, here.supervisor_id, now)
-    lines = [LEGEND]
+    later = current is not None and record.session == session_id and not show_all
+    lines = [] if later else [LEGEND]
     if pending:
         lines.append("前回のlowの設定はprivate-notesへの保存を確認中。同期後に表を取り直す。")
-    lines += [f"{target_name(item)}: {divisions[item.repository.key].text()}" for item in snapshots]
+    busy = [item for item in snapshots if not divisions[item.repository.key].empty or item.repository.key in found.used]
+    lines += [f"{target_name(item)}: {divisions[item.repository.key].text()}" for item in busy]
+    if rest := len(snapshots) - len(busy):
+        lines.append(listing_candidates.idle_repositories(rest, others=bool(busy)))
     if others := [name for value in divisions.values() for name in value.names(listing_candidates.ELSEWHERE)]:
         lines.append(f"{listing_candidates.ELSEWHERE}: {'、'.join(others)}")
     if undecided:
@@ -707,8 +741,10 @@ def table(
     lines += ["", f"## {found.following}"]
     if found.quota and not found.held:
         lines.append(found.quota)
+    usable = not found.draining
     if not found.draining and here.supervisor_id is not None:
-        lines += _surplus_lines(here.supervisor_id, idle=found.idle)
+        shares, usable = _surplus_lines(here.supervisor_id, idle=found.idle)
+        lines += shares
     guidance_shown: set[str] = set()
     if found.immediate:
         replies = {entry[0].name: entry for item in snapshots for entry in item.candidates}
@@ -742,7 +778,7 @@ def table(
     def listed(rows: list[_Row]) -> list[str]:
         if show_all:
             return [row.line for row in rows]
-        return _changes(rows, record) if current is not None and record.session == session_id else _full(rows)
+        return _changes(rows, record) if later else _full(rows)
 
     lines += listed(found.queue)
     if found.held:
@@ -755,9 +791,19 @@ def table(
     if found.entrusted:
         lines += ["", f"## 別の場所に任せたもの（次のキューの再判定まで） {len(found.entrusted)}件"]
         lines += [row.line for row in found.entrusted]
+    surplus_rows = {row.name: f"{row.mark} {row.labels} {digests[row.name]}" for row in found.surplus}
+    listed_surplus = record.surplus if record.session == session_id else {}
     if found.surplus:
         lines += ["", f"## 余った利用枠だけで進めるもの（通常のレーンへ入れない） {len(found.surplus)}件"]
-        lines += [*found.surplus_lanes, *(row.line for row in found.surplus)]
+        lines += found.surplus_lanes
+        if usable or show_all:
+            changed = [row for row in found.surplus if not later or record.surplus.get(row.name) != surplus_rows[row.name]]
+            lines += [row.line for row in changed]
+            if hidden := len(found.surplus) - len(changed):
+                lines.append(_unchanged_line(hidden))
+            listed_surplus |= surplus_rows
+        else:
+            lines.append("ClaudeとCodexの余り枠を使えないため、一覧を省いた（--allで全件を出す）")
     if found.waiting:
         lines += ["", f"{WAITING}: {len(found.waiting)}件（先行: {'、'.join(found.waiting_for)}）"]
     if unreleased := sorted({name for item in snapshots for name in item.readiness.release_waits}):
@@ -768,5 +814,8 @@ def table(
         with _updating(directory) as latest:
             judged = {name: row for name, row in latest.judged.items() if name in digests}
             entrusted = {name: at for name, at in latest.entrusted.items() if name in digests}
-            _write(directory, Record(session_id or "", digests, shown, judged, revisions, entrusted, found.kept))
+            _write(
+                directory,
+                Record(session_id or "", digests, shown, judged, revisions, entrusted, found.kept, listed_surplus),
+            )
     return "\n".join(lines)

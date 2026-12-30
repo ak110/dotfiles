@@ -6,6 +6,7 @@ import functools
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ lazy import _pyfltr_precommit_listing as listing
 lazy import _pyfltr_precommit_rerun as rerun
 lazy import _pyfltr_precommit_selection as selection
 lazy import _pyfltr_precommit_static as static_record
+lazy import _pyfltr_precommit_summary as summary
 lazy import check_comments
 lazy import interleaving_checks
 lazy import verification_records
@@ -260,7 +262,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if text := removed_names_check.render(removed):
             print(text)
         if removed.blocking:
-            return 1
+            return summary.failed(root, label, "removed_names_check", text)
         if not whole:
             previous = verification_records.previous_review_static_head(root, commit)
         deleted = bool(
@@ -299,7 +301,12 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if name in _STAGED_LINTERS or (tool.type != "linter" and not (tests and name == "pytest"))
     ]
     if not tests:
-        code = _run_review_static(root, executable, excluded, paths, config, label=label, whole=previous is None)
+        code = summary.run(
+            root,
+            label,
+            paths,
+            lambda: _run_review_static(root, executable, excluded, paths, config, label=label, whole=previous is None),
+        )
         if code == 0:
             if previous is None:
                 verification_records.record_review_static_for_head(root, commit)
@@ -350,15 +357,22 @@ def _run_review_static(
     """変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更
     名から選ばれないため、プッシュ後のCIで初めて落ちていた。 pyfltr: allow-comment(判断の理由)
     """
-    with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
+    always = _always_tests(root, config.values.get("pytest-always-targets", [])) if whole else []
+    tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *always]))
+    # 短くない静的検査は、pyfltrが自分で共有実行枠を取る。 pyfltr: allow-comment(外部制約)
+    short = not whole and (not tests or short_pytest.targets_are_short(tests, root, root))
+    slot = (
+        contextlib.nullcontext()
+        if short
+        else execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label))
+    )
+    with slot:
         # 直したファイルの中で崩れた型は、対象を限っても見つかる。 pyfltr: allow-comment(判断の理由)
         skipped = _WHOLE_TREE_LINTERS if whole else ("arid",)
         if paths and (lint := _run_pyfltr(root, executable, [*excluded, *skipped], paths)):
             return lint
         if whole and (failed := _run_whole_tree_linters(root, executable, config)):
             return failed
-        always = _always_tests(root, config.values.get("pytest-always-targets", [])) if whole else []
-        tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *always]))
         # 横断の試験と一緒なら、既定の印で変更分が全部外れてもpytestは終了5にならない。 pyfltr: allow-comment(外部制約)
         selected = _collected_files(root, tests, []) if tests and not always else None
         targets = tests if selected is None else [path for path in tests if path in selected]
@@ -366,8 +380,10 @@ def _run_review_static(
             return 0
         others = [name for name in config.commands if name != "pytest"]
         env = _integration_test_environment()
-        if not whole and short_pytest.targets_are_short(targets, root, root):
-            env.setdefault("PYTEST_ADDOPTS", "-n0")
+        if short:
+            # pyfltrは試験にいつも共有実行枠を取る。直接動かすと、共通のプラグインが短い試験の枠を使う。
+            # pyfltr: allow-comment(外部制約)
+            return _launch([sys.executable, "-m", "pytest", summary.junit_argument(), *targets], root, env, targets)
         return _run_pyfltr(root, executable, others, targets, env=env)
 
 
@@ -493,7 +509,16 @@ def _run_pyfltr(
     ]
     if listing.active():
         return listing.add_pyfltr(root, argv, excluded, timeout=_QUERY_TIMEOUT_SECONDS)
-    return subprocess.run([*(prefix or []), *argv], cwd=root, env=env, check=False).returncode
+    if summary.active() is not None and "pytest" not in excluded:
+        argv.insert(argv.index("--no-quiet"), f"--pytest-args={shlex.quote(summary.junit_argument())}")
+        return _launch([*(prefix or []), *argv], root, env, paths)
+    return _launch([*(prefix or []), *argv], root, env, [])
+
+
+def _launch(argv: list[str], root: pathlib.Path, env: dict[str, str] | None, targets: list[str]) -> int:
+    if (current := summary.active()) is None:
+        return subprocess.run(argv, cwd=root, env=env, check=False).returncode
+    return current.launch(argv, env, targets)
 
 
 def _marker_deselected_tests(root: pathlib.Path, paths: list[str]) -> set[str]:

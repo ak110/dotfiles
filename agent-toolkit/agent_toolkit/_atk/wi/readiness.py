@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
+    WI_STATE_PROCESSING,
     WI_STATE_REJECTED,
     WI_STATES,
     WI_TYPE_AWI,
@@ -27,6 +28,8 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
+from agent_toolkit._atk.wi.frontmatter import has_merge_branch
+from agent_toolkit._atk.wi.uwi_scan import REPLY_ORIGIN
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
 from agent_toolkit._atk.wi.uwi_scan import reply_unfinished as _reply_unfinished
@@ -229,6 +232,16 @@ def _can_become_candidate(entry: QueueEntry) -> bool:
     if entry.kind != WI_TYPE_UWI:
         return True
     return entry.uwi_answered is True
+
+
+def _replies_in_progress(snapshot: Iterable[_wi_entries.EntryRecord]) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for path, _repo, text, state, kind in snapshot:
+        if kind == WI_TYPE_UWI and state == WI_STATE_PROCESSING:
+            for line in text.splitlines():
+                if line.startswith(REPLY_ORIGIN):
+                    found.setdefault(line.removeprefix(REPLY_ORIGIN).strip(), set()).add(path.name)
+    return found
 
 
 def _internal_dependency_waits(
@@ -624,6 +637,7 @@ def calculate_readiness(
     release_waits: set[str] = set()
     rework_waits: set[str] = set()
     published = _ReleaseWaits(branch_settings, resolver_cache)
+    replies = _replies_in_progress(snapshot)
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     for entry in active:
@@ -660,6 +674,16 @@ def calculate_readiness(
                 or not (target.kind == WI_TYPE_UWI and target.uwi_answered is True)
                 for target in waiting_targets
             )
+        # 返事が決まる前に作業を始めさせない。取り込みを待つだけの変更は、返事を待たせる理由がない。
+        # pyfltr: allow-comment(判断の理由)
+        if (
+            entry.filename in replies
+            and saved[entry.filename][0] == WI_STATE_INBOX
+            and not has_merge_branch((parse_frontmatter(entry.text) or ({}, ""))[0])
+        ):
+            replying = tuple(target for target in all_active if target.filename in replies[entry.filename])
+            waiting_targets = tuple(dict.fromkeys((*waiting_targets, *replying)))
+            waiting = True
         key = (entry.filename, entry.target_repo)
         unconfirmed = entry.filename in unconfirmed_branches
         observed = (parse_frontmatter(entry.text) or ({}, ""))[0].get(WI_OBSERVES_KEY)

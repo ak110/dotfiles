@@ -10,6 +10,7 @@ from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, set_warning_sessi
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import wait_statement_target
+lazy from agent_toolkit._agents_server.result_projection import has_context_handoff
 lazy from agent_toolkit._atk.loop_state import orchestrator_identity
 lazy from agent_toolkit._common import agents_db
 lazy from agent_toolkit._common import delegated_session as _delegated_session
@@ -46,6 +47,10 @@ def _declared_waiting_target_ids(last_assistant_message: object) -> set[str]:
 
 def _continuation_owned(payload: dict) -> bool:
     return _delegated_session.is_delegated(os.environ) and not is_antigravity_payload(payload)
+
+
+def _hands_over(payload: dict) -> bool:
+    return _delegated_session.is_delegated(os.environ) and has_context_handoff(payload.get("last_assistant_message"))
 
 
 def _waiting(session_id: str) -> tuple[list[str], dict[str, tuple[int, int]]]:
@@ -196,7 +201,7 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
 
 def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[list[str], dict[str, tuple[int, int]], NoticeText | None]:
     session_id = payload["session_id"]
-    if resolve_hook_agent_id(payload) != MAIN_AGENT_ID or _runs_subagent(payload):
+    if resolve_hook_agent_id(payload) != MAIN_AGENT_ID or _runs_subagent(payload) or _hands_over(payload):
         return [], {}, None
     pending, awaiting = _waiting(session_id)
     if pending and (_ends_are_delivered(session_id) or _observations.waits_for_agents()):

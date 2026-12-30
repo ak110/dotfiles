@@ -23,6 +23,10 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "同時に動かす人数の上限に数えられない汎用の担当を止める。警告では起動が変わらなかった。"
         "`agents_server`で頼むか、依頼本文に理由の行を足して解消する"
     ),
+    ("agent_checks", "_check_native_launch"): (
+        "Antigravityの委譲先が、人数の上限・利用枠・モデルの選択を通らない組み込みの委譲で担当を起動するのを止める。"
+        "`agents_server`で頼むか、入力に理由の行を足して解消する"
+    ),
     ("agent_checks", "_check_subagent_kill"): (
         "対話の会話だけに認めた担当の中断を、サブエージェントに使わせない。対象と理由をメインへ返して解消する"
     ),

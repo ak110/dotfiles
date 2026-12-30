@@ -1,5 +1,7 @@
+import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable
@@ -198,6 +200,73 @@ def test_review_static_stops_at_the_first_failing_stage(
     assert len(launched) == (1 if failing == "lint" else 2)
 
 
+def test_review_static_summarizes_what_ran_and_why_it_failed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+    base = commit_all(repo, "init")
+    (repo / "changed_test.py").write_text("def test_one():\n    pass\n\n\ndef test_two():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    # pyfltr 3.38.0が`--output-format=jsonl`で出した行から、要る欄だけを残した。 pyfltr: allow-comment(外部制約)
+    typos = {"kind": "command", "command": "typos", "status": "succeeded", "diagnostics": 0, "rc": 0}
+    warned = [
+        {"kind": "diagnostic", "command": "colloquial-check", "file": "a.md", "messages": [{"line": 3, "msg": "口語の語"}]},
+        {"kind": "command", "command": "colloquial-check", "status": "warning", "diagnostics": 1, "rc": 1},
+    ]
+    broken = [
+        {
+            "kind": "diagnostic",
+            "command": "ty",
+            "file": "b.py",
+            "messages": [{"line": 5, "severity": "error", "msg": "型が違う"}],
+        },
+        {"kind": "command", "command": "ty", "status": "failed", "diagnostics": 1, "rc": 1},
+    ]
+    failing = ""
+    actual_run = subprocess.run
+    actual_which = pyfltr_precommit.shutil.which
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if args[0] != "test-pyfltr":
+            return actual_run(args, check=kwargs.pop("check", False), **kwargs)
+        disabled = args[3].split(",")
+        if "pytest" not in disabled:
+            [report] = [arg.removeprefix("--pytest-args=") for arg in args if arg.startswith("--pytest-args=")]
+            tests = [arg for arg in args if arg.startswith(str(repo))]
+            argv = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *shlex.split(report), *tests]
+            return actual_run(argv, **kwargs)
+        rows = [typos, *warned] if "ty" in disabled else broken if failing == "ty" else []
+        kwargs["stdout"].write("".join(f"{json.dumps(row, ensure_ascii=False)}\n" for row in rows).encode())
+        return subprocess.CompletedProcess(args, 1 if rows is broken else 0)
+
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
+    )
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+
+    assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 0
+    out = capsys.readouterr().out
+    assert "typos" in out and "a.md:3: 口語の語" in out and '"kind"' not in out
+    assert "changed_test.py 2件" in out and "1ファイル 1件" in out
+    log = pathlib.Path(out.rpartition("詳細ログ: ")[2].strip())
+    assert '"command": "typos"' in log.read_text(encoding="utf-8")
+
+    failing = "ty"
+    assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 1
+    out = capsys.readouterr().out
+    assert "b.py:5: 型が違う" in out and "試験: 実行していない" in out and "詳細ログ: " in out
+
+    failing = ""
+    (repo / "scan_invariant_test.py").write_text('def test_scan():\n    assert False, "壊れた"\n', encoding="utf-8")
+    commit_all(repo, "break")
+    assert pyfltr_precommit.main(["--review-static", base, "--whole"]) == 1
+    out = capsys.readouterr().out
+    assert "scan_invariant_test.py::test_scan" in out and "壊れた" in out
+
+
 def test_review_static_stops_before_lint_when_reference_to_removed_name_remains(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slot_events: list[str]
 ) -> None:
@@ -216,7 +285,8 @@ def test_review_static_stops_before_lint_when_reference_to_removed_name_remains(
     assert pyfltr_precommit.main(["--review-static", base]) == 1
 
     assert not launched
-    assert "src/b_test.py:5" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "src/b_test.py:5" in out and "removed_names_check" in out and "詳細ログ: " in out
 
 
 @pytest.mark.parametrize("test_changed", [False, True])

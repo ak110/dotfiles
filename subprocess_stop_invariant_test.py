@@ -366,6 +366,10 @@ _GIT_RUN = "agent_toolkit._git.command.run"
 _GIT_FAILURES = _TIMEOUT_HANDLERS | {"CommandTimeoutError", "OSError"}
 _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
     (
+        "agent-toolkit/agent_toolkit/_atk/loop/selection.py",
+        "_deadlines",
+    ): "枠の見込みが分からない間は、今までどおりレーンへ足せると示す。読めないことは、同じ表の余る見込みの枠の行が示す",
+    (
         "agent-toolkit/agent_toolkit/_agents_server/codex_start.py",
         "recovered_quota",
     ): "利用枠の回復を確かめられない間は、待ちを続ける",

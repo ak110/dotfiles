@@ -29,6 +29,13 @@ def orchestrator_cwd() -> pathlib.Path:
     return supervisor_directory() / WORK_DIRECTORY
 
 
+def is_orchestrator_cwd(cwd: str) -> bool:
+    try:
+        return pathlib.Path(cwd).resolve() == orchestrator_cwd().resolve()
+    except OSError, ValueError:
+        return False
+
+
 def own_session() -> str | None:
     for name in delegated_session.CURRENT_CONVERSATION_ENVS:
         if value := os.environ.get(name):
