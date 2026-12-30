@@ -104,7 +104,7 @@ def test_history_lookup_and_range(tmp_path: Path) -> None:
     ledger.write_bytes(ledger.read_bytes().replace(commit.encode(), b"0" * 40))
     assert entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None) == expected
     ledger.write_bytes(ledger.read_bytes().replace(blob.encode(), b"0" * 40))
-    with pytest.raises(ActionableError, match="履歴へ移したWI"):
+    with pytest.raises(ActionableError, match="履歴へ移したWIを読み取れません"):
         entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None)
 
 
@@ -243,5 +243,5 @@ def test_staleness_history(tmp_path: Path, state: str, capsys: pytest.CaptureFix
     blob = git_repository.git_output(notes, "rev-parse", f"HEAD^:2026/04/{_ID}")
     ledger.write_bytes(ledger.read_bytes().replace(blob.encode(), b"0" * 40))
     listing._print_named_staleness(args, notes, [active.name])
-    with pytest.raises(ActionableError, match="履歴へ移したWI"):
+    with pytest.raises(ActionableError, match="履歴へ移したWIを読み取れません"):
         listing._print_named_staleness(args, notes, names)
