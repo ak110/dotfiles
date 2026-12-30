@@ -20,7 +20,7 @@ from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _hold_route, _serve  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
     lose_answers,
@@ -120,15 +120,8 @@ async def test_drain_is_confirmed_shown_and_resumed(
         assert cli.calls == [], "確認を閉じただけでは送らない"
 
         cli.error = "失敗: 別の保存がprocess-loopのサービスを操作している"
-        release = asyncio.Event()
-
-        async def hold(route: playwright.async_api.Route) -> None:
-            await release.wait()
-            await route.continue_()
-
-        await page.route("**/api/process-loop/drain", hold, times=1)
-        await button.click()
-        try:
+        async with _hold_route(page, "**/api/process-loop/drain", first_only=True):
+            await button.click()
             await submit.click()
             await expect(button).to_have_attribute("aria-busy", "true")
             await expect(submit).to_have_attribute("aria-busy", "true")
@@ -138,8 +131,6 @@ async def test_drain_is_confirmed_shown_and_resumed(
             await expect(page.locator("#process-loop-drain-close")).to_be_disabled()
             await page.keyboard.press("Escape")
             await expect(dialog).to_be_visible()
-        finally:
-            release.set()
         await expect(page.locator("#process-loop-drain-alert")).to_have_text(re.compile("できませんでした: 別の保存が"))
         await expect(page.locator("#process-loop-drain-cancel")).to_be_enabled()
         await expect(submit).not_to_have_attribute("aria-busy", "true")

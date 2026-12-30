@@ -1,4 +1,3 @@
-import asyncio
 import json
 import os
 import pathlib
@@ -14,7 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _hold_route, _wait_connected  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -332,20 +331,12 @@ async def test_moving_keeps_buttons_in_place_and_drops_old_notice(
     harness.current_state.publish()
     await _expect(detail.locator("#detail-status")).to_contain_text("届きました")
 
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        started.set()
-        await release.wait()
-        await route.continue_()
-
-    await page.route(f"**/api/entries/{second.name}", hold)
-    await following.press("Enter")
-    await started.wait()
-    await _expect(following).to_be_focused()
-    await _expect(following).to_have_attribute("aria-busy", "true")
-    await _screenshot(page, "7-moving")
-    release.set()
+    async with _hold_route(page, f"**/api/entries/{second.name}") as (started, _):
+        await following.press("Enter")
+        await started.wait()
+        await _expect(following).to_be_focused()
+        await _expect(following).to_have_attribute("aria-busy", "true")
+        await _screenshot(page, "7-moving")
     await _expect(detail.locator("#detail-filename")).to_have_text(second.name)
     await _expect(following).not_to_have_attribute("aria-busy", "true")
     await _expect(detail.locator("#detail-status")).to_be_hidden()
