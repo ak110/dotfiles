@@ -586,7 +586,8 @@ async def test_plan_wi_links_open_here_and_support_middle_click(screen_harness: 
         _entry_path(root, name).write_text(f"---\ntype: awi\nstate: inbox\n---\n\n{body}\n", encoding="utf-8")
     plan = plan_fixture.awi_plan(repo=root, related_wi=((filename, "確認する"),))
     (screen_harness.root / "01-0000_plan.md").write_text(
-        plan + f"\n本文: `{legacy}`、20261011-203736-1001.md、AGENTS.md、[既存の {filename}](/plans)\n", encoding="utf-8"
+        plan + f"\n本文: `{legacy}`、20261011-203736-1001.md、AGENTS.md、[既存の {filename}](https://example.org/)\n",
+        encoding="utf-8",
     )
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/plans")

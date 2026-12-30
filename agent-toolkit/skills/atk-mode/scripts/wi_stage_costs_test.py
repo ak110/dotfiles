@@ -910,3 +910,13 @@ def test_period_keeps_registration_loss_distinct_from_unreadable_sessions(homes,
     assert api["methods"]["weekly_forecast_usd"] is None
     assert any("担当の登録" in warning for warning in result["warnings"])
     assert _run(homes, capsys, *period, "--summary")["registration_gap"]
+
+
+def test_detail_keeps_the_previous_lane_and_its_reviews_before_the_period(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = _run(homes, capsys, "period", "--since", "2026-12-06T03:30:00Z", "--until", "2026-12-06T06:00:00Z")
+    lane = result["lanes"][0]
+    assert lane["lane_sessions"] == [LANE, SUCCESSOR]
+    assert lane["stages"]["計画"] == 101
+    assert lane["rounds"]["実行レビュー"] == {"1": 11, "2": 34}

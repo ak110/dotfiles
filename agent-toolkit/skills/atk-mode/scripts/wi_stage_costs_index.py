@@ -78,11 +78,11 @@ def _decode(values: list[Any], since: datetime.datetime) -> _Entry:
     return _Entry(usage, valid_from, saved)
 
 
-def _encode(entry: _Entry, detailed_from: datetime.datetime) -> list[Any]:
+def _encode(entry: _Entry, detailed_from: datetime.datetime | None) -> list[Any]:
     usage, valid_from, saved = entry
     moments = [response.moment for response, _, _ in usage.responses]
     # 時刻のない応答は、どの期間でも欠測として数えるため残す。 pyfltr: allow-comment(判断の理由)
-    if len(moments) > 1 and all(moment is not None and moment < detailed_from for moment in moments):
+    if detailed_from and len(moments) > 1 and all(moment is not None and moment < detailed_from for moment in moments):
         response, nested, _ = usage.responses[0]
         usage = dataclasses.replace(usage, responses=[(response, nested, {})], turns=[], points=[], rereads=[], tables=set())
         valid_from, saved = max(valid_from, detailed_from.timestamp()), None
@@ -100,7 +100,7 @@ def load_records(
     if since is None:
         cache.update(zip(ids, read_many([_request(sid, homes, None) for sid in ids]), strict=True))
         return
-    detailed_from = min(since, datetime.datetime.now(datetime.UTC) - _DETAILED)
+    detailed_from = since if homes.detailed else min(since, datetime.datetime.now(datetime.UTC) - _DETAILED)
     requests: dict[str, ReadRequest] = {}
     listed = []
     for sid in (*ids, *sorted(set(retained) - sessions)):
@@ -135,7 +135,7 @@ def load_records(
         _code(),
         listed,
         derive,
-        lambda entry: _encode(entry, detailed_from),
+        lambda entry: _encode(entry, None if homes.detailed else detailed_from),
         lambda values: _decode(values, since),
         prepare=prepare,
     )
@@ -143,4 +143,11 @@ def load_records(
 
 
 def _request(session_id: str, homes: _RecordSources, since: datetime.datetime | None) -> ReadRequest:
-    return _record_files(session_id, homes), since, session_id in homes.lanes, session_id in homes.orchestrators
+    return (
+        _record_files(session_id, homes),
+        since,
+        session_id in homes.lanes,
+        session_id in homes.orchestrators,
+        homes.detailed,
+        session_id in homes.reviews,
+    )

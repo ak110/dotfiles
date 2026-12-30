@@ -25,9 +25,9 @@ def test_record_labels_match_bugfix_documents() -> None:
     assert list(constants.CAUSE_RECORD_OPTIONAL_LABELS.items()) == _documented_optional_lines()
 
 
-def test_prevention_kinds_match_prevention_document() -> None:
-    text = (_BUGFIX / "references" / "prevention-and-ci.md").read_text(encoding="utf-8")
-    section = text.split("\n### `再発防止:`の行\n", 1)[1].split("\n## ", 1)[0]
+def test_prevention_kinds_match_bugfix_document() -> None:
+    text = (_BUGFIX / "SKILL.md").read_text(encoding="utf-8")
+    section = text.split("\n### `再発防止:`の行\n", 1)[1].split("\n### ", 1)[0]
     line = next(line for line in section.splitlines() if line.startswith("- 採らない場合は"))
     assert re.findall(r"`([^`]+)`", line) == [*prevention_kinds.NOT_ADOPTED_KINDS, "引き継ぎ"]
     assert re.findall(r"^`再発防止: (.+)`$", section, re.MULTILINE) == [

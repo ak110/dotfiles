@@ -7,6 +7,21 @@
 | `glatasks` | `aws.tqzh.tk`上の`https://glatasks.tqzh.tk/` | リリースワークフローのDeploy。healthcheckの成功を確かめる |
 | `aws-www`（前段のnginx） | `aws.tqzh.tk`の`~/aws-www` | 取り込みとプッシュの後、`ubuntu@aws.tqzh.tk`で`git pull --ff-only && make deploy`を実行し、`https://aws.tqzh.tk/`と`https://glatasks.tqzh.tk/`の応答を確かめる。失敗したら、変更を取り消すコミットをプッシュして同じ手順で戻す。接続はeuryaleから行う |
 
+## 公開とリリースのコマンドの書式
+
+引数はこのとおりで足りる（`--help`は、断られた時だけ読む）。
+`verify-command`・`publish-candidate`・`wait-ci`の書式は`agent-toolkit:publish-changes/SKILL.md`「プッシュ前」「CIの待機」にある。
+
+```sh
+# 要否の判定（読み取りだけ）と、リリースの実行
+releaser
+releaser <patch|minor>
+# run IDの分かるrunを1件だけ待つ（間隔は15秒以上）
+gh run watch <run ID> --repo <所有者/名前> --exit-status --interval 15
+# dotfilesのmasterのリリースをdevelopへ戻す（--accepted-headは、含めてよい未プッシュの取り込みがある時だけ付ける）
+atk run-script merge-release -- --target-worktree <統合先の絶対パス> --release-head <masterの完全OID> --upstream-head <origin/developの完全OID> --accepted-head <統合先HEADの完全OID>
+```
+
 ## `releaser`の動作
 
 `releaser` の実装は `pytools/releaser.py` にある。

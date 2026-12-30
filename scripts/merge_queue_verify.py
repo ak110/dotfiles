@@ -174,6 +174,19 @@ def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
     return ci_candidate._succeeded(ci_candidate._repository(), prefix, candidate) is not None
 
 
+def _passed_as_lane(candidate: str, base: str) -> bool:
+    try:
+        run = ci_owner.reusable_lane_run(ci_candidate._repository(), candidate, base)
+    except ci_owner.LOOKUP_ERRORS as error:
+        detail = ci_candidate._error_detail(error)
+        print(f"merge-queue: レーンのCIの合格を照会できないため、候補のCIで確かめる: {detail}", flush=True)
+        return False
+    if run is None:
+        return False
+    print(f"merge-queue: 候補{candidate}と同じ内容がレーンでCI全体に合格済み: {run['html_url']}", flush=True)
+    return True
+
+
 def carry(root: pathlib.Path, base: str, candidate: str) -> int:
     """`master`だけに入ったリリースより先に候補を入れると、`develop`への戻しのプッシュが断られるため、戻しを待つ。
     pyfltr: allow-comment(判断の理由)
@@ -212,13 +225,17 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     needs_ci = bool(platform or ci_candidate.required_reasons(changed))
     reduced = lane and needs_ci and not platform and not _ci_usable(candidate)
     prefix = ci_candidate.LANE_PREFIX if reduced else _PREFIX
-    if needs_ci and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
+    lane_passed = needs_ci and not lane and _passed_as_lane(candidate, base)
+    if needs_ci and not lane_passed and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
         return REBUILD
     if _failed_local_check(root, base):
         return FAILED
     if result := _function_hooks_result(root, changed):
         return result
-    if needs_ci:
+    if lane_passed:
+        # CIが実行した検査を、続く統合時の検証で繰り返さない。 pyfltr: allow-comment(判断の理由)
+        ci_candidate._record_success(candidate, prefix)
+    elif needs_ci:
         # ブランチをまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、マージキューの全員が遅れる。
         # pyfltr: allow-comment(判断の理由)
         code = ci_candidate.verify(None, prefix=prefix, timeout=_CI_SECONDS, local_check=False, check_previous_failures=lane)

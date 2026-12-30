@@ -62,6 +62,7 @@ atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=report --no
 
 - `question`: 疑問文で書く。
   `方針確認`では、技術的な手段の選択をユーザーに委ねず、エージェントが決めた方針を1つだけ示して追加の希望を聞く。
+  問いだけを読んでも何のために何を変えるかが分かるように書き、細部への合意は求めない。
   ユーザーが決める事項は、1文で直接問う。
   権限で拒否された操作の承認を尋ねる時は、先頭に、誤検出という判断・止まった操作・根拠の1行を置く（`agent-toolkit:handle-permission-denial/SKILL.md`「拒否を伝える文」）。
 - 既存の表示を指して「同じ」と言われた時は、同じコンポーネント・位置・出し方を使う案だけを示す。
@@ -133,7 +134,7 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 例外は次の4つだけとする。
 
 - ユーザーの発話ごとに1回、`agent-toolkit:delegate/roles/user-reply.subagent.md`「発話の理解の書式」で送る最初の返事
-- 通常変更通知（`--question-type=report --notice=change`、省略時を含む）
+- 通常変更通知（`--question-type=report`に`--notice=change`を付けたもの。`--notice`を省いた完了報告と週次報告はレビューを受ける）
 - 選択のみ回答への短い進行連絡（この方針で進める旨のみ）
 - 担当を起動できない時の理由付き保存（`question_review: {"status": "unavailable", "reason": "<理由>"}`または`--review-unavailable-reason <理由>`）
 

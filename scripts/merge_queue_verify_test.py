@@ -24,6 +24,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(ci_candidate, "queue_release_action", lambda _released: "次の操作: 待つ")
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
     monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": False)
+    monkeypatch.setattr(verify, "_passed_as_lane", lambda _candidate, _base: False)
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base: bool(calls.append(f"local {base}")))
     monkeypatch.setattr(
         ci_candidate, "verify", lambda _base, **kw: calls.append("review-static" if kw.get("local_check", True) else "ci") or 0
@@ -76,6 +77,7 @@ def test_non_ascii_name_needs_ci(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: waited.append("ci") or 0)
     monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": True)
+    monkeypatch.setattr(verify, "_passed_as_lane", lambda _candidate, _base: False)
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: False)
     monkeypatch.setattr(verify.pyfltr_precommit, "main", lambda _argv: 0)
     assert verify.main([candidate]) == verify.PASSED

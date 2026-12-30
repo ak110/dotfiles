@@ -74,6 +74,20 @@ def test_link_requires_an_existing_path_or_name(tmp_path: pathlib.Path, target: 
 
 
 @pytest.mark.parametrize(
+    ("body", "accepted"),
+    [
+        ("再起動では警告しない（20261227-113254-269.md）。", True),
+        ("再起動では警告しない。", False),
+        ("再起動では警告しない（2026-12-27の発話）。", False),
+        ("再起動では警告しない（120261227-113254-269.md）。", False),
+    ],
+)
+def test_user_decision_requires_a_wi_name(tmp_path: pathlib.Path, body: str, accepted: bool) -> None:
+    source = f"# {body} {MARK}(ユーザーの決定)\nx = 1\n"
+    assert _messages(tmp_path, "a.py", source) == ([] if accepted else [check_comments.MISSING_WI])
+
+
+@pytest.mark.parametrize(
     "definition",
     [
         "def test_x():",

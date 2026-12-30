@@ -248,7 +248,7 @@ def _landed(monkeypatch: pytest.MonkeyPatch, head: str) -> None:
     with monkeypatch.context() as patch:
         patch.setattr(lane_integration, "_finalize", stopped)
         with pytest.raises(OSError, match="採否の前に停止"):
-            lane_submit.submit(submit_arguments(head), frozenset({CONVERSATIONS["A"]}))
+            lane_submit.submit(submit_arguments(head), frozenset({CONVERSATIONS["A"]}), notify=lambda _body: None)
 
 
 def prepare_world(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: Scenario) -> World:

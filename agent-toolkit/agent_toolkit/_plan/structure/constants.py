@@ -78,7 +78,7 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
         "`<今回と原因が違うのに、同じ害が起きる例1つ> → <それを止めるか気付かせる変更>`と、"
         "変える成果物、同じ害への既存の対策を探した検索の結果。"
         f"採らない場合は{_PREVENTION_NOT_ADOPTED_WORDS}のどれかの区分名で始めて理由、"
-        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（ユーザーの是正で使う過去の指摘と書き方は、`agent-basics:bugfix/references/prevention-and-ci.md`「再発防止の選び方」にある）"
+        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（ユーザーの是正では、過去の同じ種類の指摘を探した範囲と結果も、0件でも書く。使い方は、`agent-basics:bugfix/SKILL.md`「`再発防止:`の行」にある）"
     ),
     "確認": "直ったことを確かめた方法と結果",
 }
@@ -88,4 +88,4 @@ CAUSE_RECORD_OPTIONAL_LABELS: dict[str, str] = {
     "類似見直し": "探した範囲と結果、一緒に直した箇所。または探さない理由",
     "再発": "防げなかった理由の区分の語で始め、前回の対策の所在と種類、今回の対策が原因にどう作用するか",
 }
-"""書く内容の定義元は`agent-basics:bugfix/SKILL.md`「記録」と「再発していた時」である。 pyfltr: allow-comment(連動先)"""
+"""書く内容の定義元は`agent-basics:bugfix/SKILL.md`「記録」と「`再発:`の行」である。 pyfltr: allow-comment(連動先)"""

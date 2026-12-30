@@ -21,17 +21,18 @@
 | WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「WI外の条項を基準にする時」 |
 | 条文を足す・移す・消すか、担当の起動の本文に入る資料を変える | `agent-basics:agent-document-standards/SKILL.md`「既存規範による被覆の判定」 |
 | 不具合を直す前（WIの原因分析がない、現物と合わない、同じ失敗が続く、のいずれか） | `agent-basics:bugfix/SKILL.md`で原因を確かめる |
+| 画面・コマンド・自動処理の今の動作を変えるのに、その動作を初めて入れた変更と理由（または「理由は不明」の記載）がWIにない（実装の前） | `agent-toolkit:draft-wi/SKILL.md`「今の動作になった理由の確認」 |
 | 画面・通知を書く・直す前 | `agent-basics:ui-ux-standards/SKILL.md` |
 | テストコードを書く・直す前か、検証方法を選ぶ前 | `agent-basics:testing-standards/SKILL.md` |
 | コード・スクリプト・CI設定を書く・直す前 | `agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は同スキルの表に当たる時だけ） |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行する処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
-| ユーザーだけが決める事項が出たか、指定された手段を替えたくなった | `agent-toolkit:confirm-with-user/SKILL.md` |
+| ユーザーだけが決める事項が出た、指定された手段を替えたくなった、ユーザーが了承した案を変えるか補う | `agent-toolkit:confirm-with-user/SKILL.md`（了承の重みは「承認源と適用範囲」） |
 | 差し戻し・途中成果・処置しないWIがある、割当にないWIのコミットを含む、`merge_branch`を持つAWIを取り込む | `agent-toolkit:process-wi/references/integration.md` |
 | 工程別モデルの保存値・候補の順・一時指定を変える | `agent-toolkit:delegate/SKILL.md`「候補列と設定の確認・変更」 |
 | 費用を減らすために、モデル・手順・読む量・レビューの範囲や回数を変える | `agent-toolkit:process-loop/references/upkeep.md`「費用を減らす変更の採否」 |
-| 既存の仕組みを別の作りへ置き換えたか、仕組みを新設した | `実行レビュー`の前に`agent-toolkit:implement/references/pre-check.md`「切り替える前の洗い出し」 |
+| 既存の仕組みを別の設計へ置き換えたか、仕組みを新設した | `実行レビュー`の前に`agent-toolkit:implement/references/pre-check.md`「切り替える前の洗い出し」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
 | 誤ると作り直しが大きい判断、常駐・定期の仕組みの追加か動く数・場所・主体の変更、並行する処理の順序かそれに依る試験の変更 | 実装の前に`agent-toolkit:implement/references/pre-check.md`の`実装前確認` |
 
@@ -54,7 +55,7 @@
 
 - WIが挙げた箇所は例であり、同じ誤りの残りを、ファイルの種類や件数を絞らずにリポジトリ全体から探して直す。
 - 不具合はWIの`原因分析`が現物と合うことを確かめて直す。
-  着手時に再発防止の警告が出たら、`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」の書式で原因分析に行を入れ、`atk wi edit <WI> --append --body-file <追記>`でWI本文へ残す。
+  着手時に再発防止の警告が出たら、`agent-basics:bugfix/SKILL.md`「`再発防止:`の行」の書式で原因分析に行を入れ、`atk wi edit <WI> --append --body-file <追記>`でWI本文へ残す。
 - 今起きている既存の不具合は別コミットで直し、直せないものは`atk agents notify --body-file <本文>`で委譲元へ伝える。
 - 依頼にない設計・画面の判断をしたら、選んだ案・対案・理由・変えやすさ・推測の有無をWIの`## 処理結果`へ`atk wi edit <WI> --append --body-file <追記>`で残す。
   バグ修正や自明な内部整理など、好みや設計の分かれ目がなければ省く。

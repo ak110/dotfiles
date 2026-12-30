@@ -214,15 +214,23 @@ export async function openTextAttachment(origin) {
   dialog.addEventListener('close', () => controller.abort());
   dialog.showModal();
   const current = () => dialog.open && document.body.dataset.screen === screen;
+  const markdown = /\.md$/i.test(origin.textContent);
   let response;
   try {
-    response = await recoverRead(screen, origin.href, {prompt: true, urgent: true, signal: controller.signal});
+    response = await recoverRead(screen, origin.href + (markdown ? '?view=html' : ''), {prompt: true, urgent: true, signal: controller.signal});
     if (!response.ok) throw new Error(String(response.status));
     const text = await response.text();
     if (!current()) return;
     const content = document.createElement('div');
-    content.className = 'attachment-text';
-    content.textContent = text || '空のファイルです。';
+    if (markdown && text) {
+      content.className = 'entry-content markdown-body';
+      content.dataset.density = 'compact';
+      content.innerHTML = text;
+      decorateWiReferences(content);
+    } else {
+      content.className = 'attachment-text';
+      content.textContent = text || '空のファイルです。';
+    }
     body.replaceChildren(content);
   } catch {
     if (!current()) return;

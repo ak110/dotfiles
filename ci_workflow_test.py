@@ -311,6 +311,7 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
         assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
     else:
         assert "--maxfail=0" in command
+        assert workflow_mapping(workflow_mapping(job["strategy"])["matrix"])["shard"] == ["1/4", "2/4", "3/4", "4/4"]
 
         assert 'shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"' in command
         assert 'junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"' in command
@@ -368,7 +369,7 @@ def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, obje
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
-    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/4", "2/4", "3/4", "4/4"]}}
+    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/5", "2/5", "3/5", "4/5", "5/5"]}}
     steps = expanded_workflow_steps(job)
     e2e = next(step for step in steps if step.get("uses") == "./.github/actions/ci-browser-e2e")
     assert job["if"] == "inputs.browser != 'false'" and "if" not in e2e

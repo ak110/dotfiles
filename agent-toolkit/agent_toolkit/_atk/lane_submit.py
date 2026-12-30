@@ -4,6 +4,7 @@ import argparse
 import dataclasses
 import json
 import pathlib
+import sqlite3
 import typing
 
 from agent_toolkit._atk import (
@@ -17,16 +18,19 @@ from agent_toolkit._atk import (
     lane_records,
     lane_result,
     lane_treatments,
+    outcome,
 )
 from agent_toolkit._atk.lane_integration_steps import EMPTY_RANGE_KEY, verification_summary
-from agent_toolkit._common import state_paths
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common import diagnostic_redaction, state_paths
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
 lazy from agent_toolkit._atk import publisher_gate
 lazy from agent_toolkit._atk.loop import lane_review_rounds
 
 _TARGET_ADVANCE_LIMIT = 5
+
+_CONTINUED_KEY = "continued"
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
@@ -236,14 +240,34 @@ def _integrate(request: lane_integration.Request, callers: frozenset[str], head:
     return result
 
 
-def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
+def submit(
+    args: argparse.Namespace, callers: frozenset[str], *, notify: typing.Callable[[str], object]
+) -> dict[str, typing.Any]:
     if not args.force and args.reason is not None:
         raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
     path = registration(args.lane, args.repo)
     # 仕上がりの記録を保存するまで、ほかの会話にレーンを回収させない。 pyfltr: allow-comment(判断の理由)
     operation = f"{lane_records.SUBMITTING}の事前の確認" if args.check_only else lane_records.SUBMITTING
     with lane_records.lane_locked(path, operation=operation):
-        return _submit(args, callers, path)
+        result = _submit(args, callers, path)
+    # 知らせを受けた委譲元がこのレーンをすぐ操作しても断られないよう、排他を離してから送る。 pyfltr: allow-comment(判断の理由)
+    if continued := result.pop(_CONTINUED_KEY, None):
+        _notify_integrated(result["report"], continued, notify)
+    return result
+
+
+def _notify_integrated(report: str, continued: typing.Sequence[str], notify: typing.Callable[[str], object]) -> None:
+    body = (
+        f"取り込み完了\n報告: {report}\n"
+        f"途中の取り込みである。{'、'.join(continued)}の残りを同じ担当が同じレーンで続けるため、このレーンは回収しない。"
+    )
+    try:
+        notify(body)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+        outcome.report_warning(
+            f"取り込みは完了したが、委譲元へ知らせられなかった: {diagnostic_redaction.exception_excerpt(error)}",
+            next_action=for_error(error, known="`atk agents notify`で、取り込み完了・`報告:`の行・続けるWIを委譲元へ伝える"),
+        )
 
 
 def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Path) -> dict[str, typing.Any]:
@@ -367,6 +391,8 @@ def _integrated(path: pathlib.Path, record: dict[str, typing.Any], state: dict[s
         output.update(bypass_warnings=state["bypass_warnings"], bypass_reason=state.get("bypass_reason"))
     continued = lane_treatments.of(state["input"]["wis"], {"continue"})
     output["next_action"] = _next_action("取り込み完了", report, continued)
+    if continued:
+        output[_CONTINUED_KEY] = continued
     return output
 
 

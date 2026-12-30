@@ -66,7 +66,7 @@ def _parse_documented_example(example: str, tmp_path: pathlib.Path) -> argparse.
                 "forge": forge,
                 "repository": repository,
                 "ref": "refs/heads/main",
-                "source_ref": "HEAD",
+                "source_ref": tokens[tokens.index("--source-ref") + 1] if "--source-ref" in tokens else None,
                 "sha": "a" * 40,
                 "run_ids": [],
             }

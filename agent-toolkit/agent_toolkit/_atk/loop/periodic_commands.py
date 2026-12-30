@@ -139,11 +139,14 @@ def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, 
     kept = previous[: _UPDATE_OUTPUTS - 1]
     digest = directory / f"dotfiles-digest-{name}"
     earlier = [old.read_text(encoding="utf-8") for old in kept]
-    atomic_write(digest, f"全文: {path}\n\n{update_digest.digest(text, earlier)}")
-    for pattern in ("dotfiles-output-*.txt", "dotfiles-digest-*.txt"):
+    content = f"全文: {path}\n\n{update_digest.digest(text, earlier)}"
+    atomic_write(digest, content)
+    request = directory / f"dotfiles-request-{name}"
+    atomic_write(request, update_digest.request(content, digest))
+    for pattern in ("dotfiles-output-*.txt", "dotfiles-digest-*.txt", "dotfiles-request-*.txt"):
         for old in sorted(directory.glob(pattern), reverse=True)[_UPDATE_OUTPUTS:]:
             old.unlink(missing_ok=True)
-    return f"点検用のファイル: {digest}\n- {head}\n- 全文（前後の行を見たい時だけ開く）: {path}"
+    return f"点検の依頼のファイル: {request}\n- {head}\n- 全文（前後の行を見たい時だけ開く）: {path}"
 
 
 def _published_elsewhere(repo: pathlib.Path) -> bool:

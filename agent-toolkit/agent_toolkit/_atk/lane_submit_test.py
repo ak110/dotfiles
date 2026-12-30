@@ -3,14 +3,15 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import sqlite3
 from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import lane_integration, lane_result, publisher_gate, runner_records_port
-from agent_toolkit._atk.loop import lane_review_rounds
+from agent_toolkit._atk.loop import lane_review_rounds, supervisor_lines
 from agent_toolkit._atk.wi import entries, uwi_thread
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import agents_db, state_paths
 from agent_toolkit._common.session_registry_records import LaunchInfo
 from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.process_flow_support import (
@@ -144,6 +145,77 @@ def test_a_return_without_one_reviewed_head_stops(flow: _Flow, monkeypatch: pyte
     monkeypatch.chdir(lane["worktree"])
     code, _, err = flow.atk("lane", "submit")
     assert code == 2 and "1つに決められない" in err, err
+
+
+def _worker(monkeypatch: pytest.MonkeyPatch, tree: str) -> None:
+    monkeypatch.setenv(agents_db.AGENT_ENV, "a2-worker")
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id="a2-worker",
+            owner_root="root",
+            owner_writer="writer",
+            launcher=None,
+            parent_id=None,
+            cwd=tree,
+            caller={},
+            plugin_root=tree,
+            launch={},
+            row={"turn_seq": 0},
+        )
+
+
+def _notices() -> list[str]:
+    with agents_db.connect() as connection:
+        rows = connection.execute("SELECT body FROM messages WHERE kind='notice' ORDER BY id").fetchall()
+    return [json.loads(row["body"])["body"] for row in rows]
+
+
+def test_integrating_a_part_notifies_the_launcher_while_the_lane_continues(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    lane = _create_lane(flow, "lane-01", first, second)
+    head = _implement(flow, lane, first)
+    _worker(monkeypatch, lane["worktree"])
+    monkeypatch.chdir(lane["worktree"])
+    submit = ("lane", "submit", "--reviewed-head")
+    flow.ok(*submit, head, "--continue", second, "--check-only")
+    assert not _notices()
+
+    result = json.loads(flow.ok(*submit, head, "--continue", second).splitlines()[0])
+    (notice,) = _notices()
+    assert supervisor_lines.report_paths(notice) == [result["report"]]
+    assert "取り込み完了" in notice and second in notice and first not in notice and "回収しない" in notice
+    assert "continued" not in result
+    assert not json.loads(flow.atk("lane", "delete", "--lane", "lane-01")[1])["removed"]
+
+    result = json.loads(flow.ok(*submit, _implement(flow, lane, second), "--adopt", second).splitlines()[0])
+    assert result["phase"] == "integrated" and _state(flow, second) == "adopted"
+    assert len(_notices()) == 1, "最後の取り込みは、担当の終了の返却で伝わる"
+
+
+@pytest.mark.parametrize("failure", ["not-delegated", "closed", "unwritable"])
+def test_integrating_a_part_succeeds_without_a_reachable_launcher(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    lane = _create_lane(flow, "lane-01", first, second)
+    head = _implement(flow, lane, first)
+    if failure == "closed":
+        monkeypatch.setenv(agents_db.AGENT_ENV, "a2-gone")
+    elif failure == "unwritable":
+        _worker(monkeypatch, lane["worktree"])
+
+        def post(*_args: Any, **_kwargs: Any) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(agents_db, "post", post)
+    monkeypatch.chdir(lane["worktree"])
+    code, out, err = flow.atk("lane", "submit", "--reviewed-head", head, "--continue", second)
+    assert code == 0 and json.loads(out.splitlines()[0])["integrated_head"] == head, err
+    assert (_state(flow, first), _state(flow, second)) == ("adopted", "processing")
+    assert ("委譲元へ知らせられなかった" in err) is (failure == "unwritable"), err
 
 
 @pytest.mark.parametrize("extra", [None, "commit", "merge"])

@@ -278,7 +278,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 | run | 動く検証 |
 | --- | --- |
 | 作業ブランチ・`ci-candidate/*`・リリースブランチへのプッシュ、作業ブランチから`master`へのPR | 共通の検証 |
-| `ci-lane/*`（`atk lane submit`が確かめるレーンの候補）へのプッシュ | 共通の検証から、`test-linux`、`update-dotfiles-upgrade (windows)`、`test-windows`で始まる4本、`skip-check`と、関係する変更がない時の`rust-lint`・`browser-e2e`を除いたもの |
+| `ci-lane/*`（`atk lane submit`が確かめるレーンの候補）へのプッシュ | 共通の検証から、`test-linux`、`update-dotfiles-upgrade (windows)`、`test-windows`で始まるジョブ、`skip-check`と、関係する変更がない時の`rust-lint`・`browser-e2e`を除いたもの |
 | `ci-candidate/*`のCIに成功したコミットの`develop`へのプッシュ | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
 | リリースブランチをマージした`master`へのプッシュ | 共通の検証は動かない |
 | リリースの採番を`develop`へ戻しただけのプッシュ | 共通の検証は動かない（条件は`docs/development/design-release.md`「必須チェックとCIの実処理所有権」） |
@@ -298,11 +298,12 @@ Windows・更新・導入・Rust・CIの定義など、省くジョブだけが�
 静的チェックは`python-lint / python-lint-other (3.15)`が担い、tyを含むlint（`pyfltr ci`）と性能回帰の比較を動かす。
 外すチェックは`.github/workflows/python-lint.yaml`の`--disable`にある。
 PowerShellの静的チェックは、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
-Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`が担う（分割は`--test-shard`）。
+Python 3.15のpytestは、直下を`pytest`、toolkitを`pytest-toolkit`が担う。
+各試験の分割数は対象のCIのジョブ名か、そのコミットの`.github/workflows/common-checks.yaml`の`matrix.shard`で確かめる。
 これらと次のジョブはローカルの`make test`の外にある。
 
 - `test-windows`で始まるジョブは3種類ある。
-  `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` マーカーの試験を分けて実行する。
+  `test-windows (tests, …)`は`windows` マーカーの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
 - `test-linux`: 旧バージョンを適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、コンテナーで動かせない試験（`linux_vm` マーカー）を、1つのジョブで順に実行する。
@@ -311,7 +312,7 @@ Python 3.15のpytestは、直下の`pytest (3.15, 1/1)`と、toolkitを5分割�
 - `skip-check`: どのジョブでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
 - `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
 - `plugin-version`: リリースブランチと`master`へのプッシュ、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
-- `browser-e2e (1/4)`〜`(4/4)`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
+- `browser-e2e`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
 
 `common-ci-owner`は、`rust-lint`と`browser-e2e`を変更領域で選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回プッシュと、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュでは両方を実行する。

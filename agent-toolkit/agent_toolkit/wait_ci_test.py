@@ -65,6 +65,30 @@ def test_wait_sha_rejects_incompatible_failure_record(tmp_path, capsys, field, v
 
 
 @pytest.mark.parametrize("forge", ["github", "gitlab"])
+@pytest.mark.parametrize(("first", "second"), [(None, None), ("HEAD", "HEAD"), (None, "HEAD"), ("HEAD", None)])
+def test_wait_sha_does_not_need_source_ref_but_compares_it(tmp_path, capsys, forge, first, second):
+    def arguments(source_ref: str | None) -> list[str]:
+        return [
+            f"--wait-sha={_FULL_SHA}",
+            f"--failure-record={tmp_path / 'wait.json'}",
+            f"--forge={forge}",
+            "--repo=gitlab.example.com/owner/repository" if forge == "gitlab" else "--repo=owner/repository",
+            "--ref=refs/heads/main",
+            *([] if source_ref is None else [f"--source-ref={source_ref}"]),
+        ]
+
+    with mock.patch.object(wait_ci, "wait_for_ci", return_value=wait_ci.EXIT_TIMEOUT) as waiter:
+        assert wait_ci.main(arguments(first)) == wait_ci.EXIT_TIMEOUT
+        assert waiter.call_args.args[0] == _FULL_SHA
+        again = wait_ci.main(arguments(second))
+        assert again == (wait_ci.EXIT_TIMEOUT if first == second else wait_ci.EXIT_GH_ERROR)
+        if first == second:
+            changed = [*arguments(second), "--ref=refs/heads/other"]
+            assert wait_ci.main(changed) == wait_ci.EXIT_GH_ERROR
+    assert "対象が不一致" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("forge", ["github", "gitlab"])
 @pytest.mark.parametrize("mode", ["baseline", "wait-sha"])
 @pytest.mark.parametrize("follow", [False, True])
 def test_main_resumes_after_reported_failure_and_returns_all_failures(

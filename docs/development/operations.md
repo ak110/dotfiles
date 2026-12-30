@@ -6,6 +6,7 @@
 - [tmuxと通知ベル](operations-terminal.md)
 - [Claude Codeの質問と出力設定](operations-claude-settings.md)
 - [dotfilesの更新と導入モード](operations-update.md)
+- [以前のバージョンが残した記録の点検](operations-old-records.md)
 - [補完キャッシュとstatusline](operations-shell-statusline.md)
 - [Codexの古いバージョン・コンテキスト](operations-codex.md)
 - [常駐サービス](operations-services.md)

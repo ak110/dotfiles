@@ -1,3 +1,4 @@
+import http.client
 import io
 import itertools
 import json
@@ -8,6 +9,7 @@ from typing import Any
 import ci_candidate
 import ci_owner
 import ci_result
+import merge_queue_verify
 import pytest
 import yaml
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
@@ -447,6 +449,7 @@ def test_develop_reuses_both_parents_only_when_a_release_changed_versions(
     [
         ("carried", True),
         ("next-release", True),
+        ("lane-passed", True),
         ("candidate-has-release", True),
         ("candidate-failed", False),
         ("release-failed", False),
@@ -484,7 +487,11 @@ def test_develop_reuses_the_candidate_joined_with_a_release(
     run_git(repository, "switch", "--quiet", "--detach", base)
     if case == "candidate-has-release":
         run_git(repository, "merge", "--quiet", "--no-edit", "master")
-    candidate = commit("candidate", code="1\n")
+    verified = candidate = commit("candidate", code="1\n")
+    if case == "lane-passed":
+        run_git(repository, "switch", "--quiet", "--detach", base)
+        run_git(repository, "merge", "--quiet", "--no-ff", "--no-edit", verified)
+        candidate = run_git(repository, "rev-parse", "HEAD").stdout.strip()
     run_git(repository, "switch", "--quiet", "develop")
     run_git(repository, "merge", "--no-ff", "--no-commit", "master")
     tip = commit(
@@ -497,7 +504,7 @@ def test_develop_reuses_the_candidate_joined_with_a_release(
 
     everything = list(_complete_jobs().values())
     everything[2] = _job("lint", steps=_lint_steps(base))
-    found = {(candidate, "ci-candidate/"): everything, (released, "release/"): everything}
+    found = {(verified, "ci-candidate/"): everything, (released, "release/"): everything}
     if case == "next-release":
         found[(release("1.2.0"), "release/")] = everything
         run_git(repository, "merge", "--quiet", "--no-ff", "--no-edit", "master")
@@ -520,6 +527,86 @@ def test_develop_reuses_the_candidate_joined_with_a_release(
     ci_owner.main()
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     assert values["owns"] == str(not reuses).lower()
+
+
+@pytest.mark.parametrize(
+    ("case", "reuses"),
+    [
+        ("same-content", True),
+        ("two-lanes", False),
+        ("lane-behind", False),
+        ("reduced", False),
+        ("failed", False),
+        ("running", False),
+        ("other-base", False),
+        ("unavailable", False),
+        ("cut-off", False),
+    ],
+)
+def test_queue_uses_the_full_ci_of_a_lane_with_the_same_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, reuses: bool
+) -> None:
+    repository = init_repository(tmp_path / "repository", initial_branch="develop")
+    monkeypatch.chdir(repository)
+
+    def commit(name: str) -> str:
+        (repository / f"{name}.py").write_text("1\n", encoding="utf-8")
+        return commit_all(repository, name)
+
+    fork = commit("fork")
+    develop = commit("develop")
+    lanes = []
+    for name in ("lane", "other") if case == "two-lanes" else ("lane",):
+        run_git(repository, "switch", "--quiet", "--detach", fork if case == "lane-behind" else develop)
+        lanes.append(commit(name))
+    run_git(repository, "switch", "--quiet", "--detach", develop)
+    for lane in lanes:
+        run_git(repository, "merge", "--quiet", "--no-ff", "--no-edit", lane)
+    candidate = run_git(repository, "rev-parse", "HEAD").stdout.strip()
+    run_git(repository, "remote", "add", "origin", str(repository))
+
+    jobs = _complete_jobs() | {"lint": _job("lint", steps=_lint_steps(fork if case == "other-base" else develop))}
+    del jobs["common-checks / python-lint / python-lint-other (3.15)"]
+    run = {
+        "id": 1,
+        "run_attempt": 1,
+        "head_branch": "ci-lane/a" if case == "reduced" else "ci-candidate/a",
+        "event": "push",
+        "head_repository": {"full_name": "example/dotfiles"},
+        "status": "in_progress" if case == "running" else "completed",
+        "conclusion": {"running": None, "failed": "failure"}.get(case, "success"),
+        "html_url": "https://example.org/lane",
+    }
+
+    def pages(path: str, key: str) -> list[dict[str, Any]]:
+        if case == "unavailable":
+            raise OSError("照会できない")
+        if case == "cut-off":
+            raise http.client.IncompleteRead(b"{")
+        if key == "jobs":
+            return list(jobs.values())
+        return [{**run, "head_sha": lane} for lane in lanes if lane in path]
+
+    started: list[str] = []
+    monkeypatch.setattr(ci_owner, "_paginated", pages)
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+    monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
+    monkeypatch.setattr(ci_candidate, "_succeeded", lambda *_args: None)
+    monkeypatch.setattr(ci_candidate, "verify", lambda *_args, **_kwargs: started.append("ci") or 0)
+    monkeypatch.setattr(merge_queue_verify, "_failed_local_check", lambda *_args: False)
+    monkeypatch.setattr(merge_queue_verify.pyfltr_precommit, "main", lambda _argv: 0)
+    assert merge_queue_verify.main([candidate]) == merge_queue_verify.PASSED
+    assert started == ([] if reuses else ["ci"])
+
+    output = _owner_input(tmp_path, monkeypatch, candidate)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
+    monkeypatch.setattr(ci_owner.ci_scope, "compare_base", lambda _event, _sha: develop)
+    ci_owner.main()
+    owned = output.read_text(encoding="utf-8").splitlines()
+    if reuses:
+        assert owned == ["owns=false", "lint_base="]
+    if case in ("unavailable", "cut-off"):
+        assert owned[0] == "owns=true"
 
 
 def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -29,6 +29,7 @@ from wi_stage_costs_records import (
     _Turn,
     _turn_inputs,
     _Usage,
+    read_usage,
 )
 
 _LANE_UNKNOWN = "レーン担当（区切り不明）"
@@ -191,7 +192,14 @@ def lane_costs(
     usage_cache: dict[str, _Usage],
 ) -> dict[str, Any]:
     def usage(session_id: str) -> _Usage:
-        return _cached(usage_cache, session_id, homes)
+        current = _cached(usage_cache, session_id, homes)
+        if current.historical:
+            # 期間中に取り込んだレーンでは、期間前に交代した担当とその子も全工程を数える。 pyfltr: allow-comment(判断の理由)
+            complete = read_usage(session_id, homes)
+            usage_cache[session_id] = complete
+            complete.integrations = current.integrations
+            return complete
+        return current
 
     children = _children(sessions)
     stages: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)

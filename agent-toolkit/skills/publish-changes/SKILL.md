@@ -99,7 +99,7 @@ GitHubは`.github/workflows`直下の`.yml`・`.yaml`、GitLabは有効なCI設�
 
 ```sh
 # 公開する完全OIDをチェックアウトした、未コミットの変更のない作業ツリーで実行する
-atk run-script verify-command -- -- <プロジェクトの検証コマンド>
+atk run-script verify-command -- --timeout 1200 -- <プロジェクトの検証コマンド>
 git -C <統合先の作業ツリー> fetch origin
 atk run-script publish-candidate -- --work-dir <統合先の作業ツリー> --repository <リポジトリの識別子> --branch <統合先> --base <統合先の追跡先端の完全OID> --candidate <公開する完全OID> --verification <verify-commandの出力のrecord_path>
 ```
@@ -127,8 +127,10 @@ atk run-script publish-candidate -- --work-dir <統合先の作業ツリー> --r
 ```sh
 atk run-script wait-ci -- --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref> --write-baseline <managed-tempの新ディレクトリ>/<ref名>.json
 atk run-script wait-ci -- --baseline <パス> --sha <40桁のSHA> --timeout 1200
-atk run-script wait-ci -- --wait-sha <40桁のSHA> --timeout 1200 --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --timeout 1200 --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref>
 ```
+
+リリースのワークフローなど、run IDの分かるrunを1件だけ待つ時は、`gh run watch <run ID> --exit-status --interval 15`を使う（間隔を省くか15秒未満にすると、フックが止める）。
 
 合否を判定できない時（照会の失敗、runの未登録など）は合格とせず、リリースとCIの合格を条件とする反映へ進まない。
 止まるたびに出力の`次の操作`に従い、失敗は原因を分け、全ジョブが終わるまで監視を続ける。

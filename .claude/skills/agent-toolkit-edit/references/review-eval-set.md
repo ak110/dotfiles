@@ -232,7 +232,7 @@ uv run --frozen python scripts/review_eval.py changes --role order-review --mode
 次のどれかを変えるか、整理で消す時に行う。
 
 - `agent-basics:bugfix/SKILL.md`「記録」の書式
-- `agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」
+- `agent-basics:bugfix/SKILL.md`「`再発防止:`の行」
 - `agent-toolkit:draft-wi/references/review.md`の`再発防止:`の1問
 
 標本と判定は`scripts/review_eval_materials/prevention-records/samples.json`にあり、本文はprivate-notesの固定のコミットから読む。

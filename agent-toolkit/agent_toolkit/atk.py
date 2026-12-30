@@ -20,6 +20,7 @@ from agent_toolkit._atk.environment import is_agent_environment, is_antigravity_
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import commands as _agents
+lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runner_client as _runner_client
 lazy from agent_toolkit._agents_server import tool_commands as _tool_commands
@@ -241,7 +242,11 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
     "agents-exit-session": lambda _invocation: _agents_exit_session.main(),
-    "lane": lambda invocation: _lane.dispatch(invocation.args, send=lambda **kwargs: _tool_commands.send_message(**kwargs)),
+    "lane": lambda invocation: _lane.dispatch(
+        invocation.args,
+        send=lambda **kwargs: _tool_commands.send_message(**kwargs),
+        notify=lambda body: _notify.notify_owner(body),
+    ),
     "run-script": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _run_script.dispatch),
     "run-skill": lambda invocation: _run_skill.dispatch(invocation.args),
     "serve": lambda invocation: _serve_command.dispatch(

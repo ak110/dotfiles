@@ -99,12 +99,12 @@ class _Place:
         )
         return self._capsys.readouterr().out
 
-    def without_index(self, since: float, until: float, output: str = "--table") -> str:
+    def without_index(self, since: float, until: float, output: str = "--table", *extra: str) -> str:
         index = self.state / "session-review" / "wi-stage-costs"
         kept = index.with_name("kept")
         index.rename(kept)
         try:
-            return self.table(since, until, output)
+            return self.table(since, until, output, *extra)
         finally:
             shutil.rmtree(index)
             kept.rename(index)
@@ -127,7 +127,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pyte
     return place
 
 
-@pytest.mark.parametrize("output", ["--table", "--summary"])
+@pytest.mark.parametrize("output", ["--table", "--summary", ""])
 def test_moved_period_reads_only_new_records(place: _Place, output: str) -> None:
     place.table(0, 6, output)
     assert set(place.read) == {ORCHESTRATOR, LANE, REVIEW, WRITER}
@@ -204,3 +204,29 @@ def test_missing_review_follows_the_summary(place: _Place) -> None:
     assert "| 合計 |  | 4.00 | 不明 | 4.00 | 不明 |" in combined(intact)
     assert "欠測" not in combined(intact)
     assert json.loads(place.table(0, 6, ""))["api_cost"]["methods"]["weekly_forecast_usd"] is not None
+
+
+@pytest.mark.parametrize("extra", [(), ("--self-reviews",)])
+def test_detail_skips_old_bodies_but_keeps_undated_and_updated_records(
+    place: _Place, monkeypatch: pytest.MonkeyPatch, extra: tuple[str, ...]
+) -> None:
+    place.register(ADDED, "add-wi", ORCHESTRATOR)
+    place.record(ADDED, _response("old", 1, 10), _response("unknown", None, 15))
+    loaded = []
+    original = records._load_records
+
+    def read(path: str) -> Any:
+        loaded.append(pathlib.Path(path).stem)
+        return original(path)
+
+    monkeypatch.setattr(records, "_load_records", read)
+    first = place.table(3, 7, "", *extra)
+    assert ADDED in loaded
+    assert REVIEW not in loaded and WRITER not in loaded
+    assert ADDED in json.loads(first)["api_cost"]["missing_sessions"]
+    place.record(WRITER, _response("w1", 1, 11), _response("w2", 5, 12), _response("w3", 9, 13))
+    moved = place.table(4, 8, "", *extra)
+    assert place.read == [WRITER]
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "historical_records", lambda *_args, **_options: None)
+        assert moved == place.without_index(4, 8, "", *extra)

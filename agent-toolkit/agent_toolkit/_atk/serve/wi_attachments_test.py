@@ -52,6 +52,26 @@ async def test_serve_attachment_dispositions(tmp_path: pathlib.Path) -> None:
     assert (await client.get("/api/wi-attachments/missing.md/pixel.png")).status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_markdown_attachment_is_rendered_for_reading_and_saved_as_written(tmp_path: pathlib.Path) -> None:
+    _write_detail_entry(tmp_path, "---\nstate: inbox\ntype: awi\n---\n\nattachment:notes.md\n")
+    folder = tmp_path / "attachments/entry"
+    folder.mkdir(parents=True)
+    source = "\ufeff---\r\nname: 例\r\n---\r\n\r\n# 見出し\r\n\r\n<script>alert(1)</script>\r\n".encode() + b"\xff\n"
+    (folder / "notes.md").write_bytes(source)
+    client = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path)).test_client()
+
+    shown = await client.get("/api/wi-attachments/entry.md/notes.md?view=html")
+    page = await shown.get_data(as_text=True)
+    assert shown.headers["Content-Type"] == "text/html; charset=utf-8"
+    assert "<th>name</th><td>例</td>" in page
+    assert "<h1>見出し</h1>" in page
+    assert "&lt;script&gt;" in page and "<script>" not in page
+    assert "\ufffd" in page
+    assert await (await client.get("/api/wi-attachments/entry.md/notes.md")).get_data() == source
+    assert (await client.get("/api/wi-attachments/entry.md/missing.md?view=html")).status_code == 404
+
+
 @pytest.mark.parametrize("step", ["_items", "paths"])
 @pytest.mark.asyncio
 async def test_attachment_removed_while_reading_does_not_hide_the_entry(

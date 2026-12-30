@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime
 import json
 import pathlib
@@ -14,6 +15,7 @@ from agent_toolkit._atk.wi import filters, frontmatter, layout, sections, uwi_th
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY, WI_ACTIVE_STATES
 from agent_toolkit._common import (
     background_priority,
+    correction_evidence,
     file_times,
     host_homes,
     markdown_headings,
@@ -24,6 +26,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
 from agent_toolkit._common.record_rows import is_codex_item, is_compact_summary, is_sidechain
+from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY
 from agent_toolkit._git import command as git_command
 
 DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホストで比較する。
@@ -41,6 +44,9 @@ add-awi-by-user、implement、intervene、glatasks、process-user-comments、ま
 記録がWIと結び付かないため含む）。
 所要時間が24時間を超えた要望は、対象週に採用したものと、対象週の終わりに未終了だったものを全件並べる。
 未終了のものの状態・延期・先行は、集計した時点の値である。
+UWIの是正は、エージェントが「発話の理解」に書いた分類で決め、返事の前に続いた投稿は1件にまとめる。
+分類がなく、示された選択肢そのままでもない投稿は、是正に数えず「分類できない投稿」に数える。
+対象週の終わりより後の投稿は使わない。
 """
 
 type Span = tuple[datetime.datetime, datetime.datetime]
@@ -50,6 +56,7 @@ _WEEKS = ("前週", "対象週")
 _MEAN = "採用までの平均（時間、ユーザーの応答待ちを除く）"
 _LONG = "24時間を超えた要望"
 _LONG_HOURS = 24
+_CORRECTED = "UWIの是正"
 _HUMAN = {None, "human", "add-awi-by-user", "implement", "intervene", "glatasks", "process-user-comments"}
 
 
@@ -178,6 +185,62 @@ def answer_waits(body: str, end: datetime.datetime) -> list[Span]:
     return waits if asked is None else [*waits, (asked, end)]
 
 
+@dataclasses.dataclass
+class Utterance:
+    at: datetime.datetime
+    categories: tuple[str, ...] = ()
+    chosen: bool = False
+    answered: bool = False
+
+    @property
+    def is_correction(self) -> bool:
+        return CORRECTION_CATEGORY in self.categories
+
+
+def utterances(posts: tuple[uwi_thread.Post, ...], end: datetime.datetime) -> list[Utterance]:
+    found: list[Utterance] = []
+    labels: set[str] = set()
+    for post in posts:
+        at = filters.parse_closed_timestamp(post.at)
+        if at >= end:
+            break
+        if post.author == uwi_thread.AUTHOR_USER:
+            chosen = post.body.strip() in labels
+            if found and not found[-1].answered:
+                found[-1].chosen &= chosen
+            else:
+                found.append(Utterance(at, chosen=chosen))
+            continue
+        if post.kind == uwi_thread.KIND_QUESTION:
+            labels = {choice.label for choice in post.choices}
+        if not found:
+            continue
+        categories = correction_evidence.understanding_categories(post.body)
+        if categories is None:
+            found[-1].answered = True
+        elif not found[-1].answered:
+            found[-1].categories += categories
+    return found
+
+
+def correction_replies(threads: list[list[Utterance]], bounds: Bounds, index: int) -> dict[str, Any]:
+    answered = repeated = unclassified = 0
+    for thread in threads:
+        for position, item in enumerate(thread):
+            if week(item.at, bounds) != index:
+                continue
+            unclassified += not item.categories and not item.chosen
+            if item.is_correction and item.answered:
+                answered += 1
+                repeated += any(later.is_correction for later in thread[position + 1 : position + 2])
+    return {
+        "返事をした件数": answered,
+        "返事の次の投稿もまた是正": repeated,
+        "割合（%）": round(repeated / answered * 100, 1) if answered else "該当なし",
+        "分類できない投稿": unclassified,
+    }
+
+
 def elapsed_hours(created: datetime.datetime, finished: datetime.datetime, waits: list[Span]) -> float:
     total = finished - created
     counted = created
@@ -202,6 +265,7 @@ def registered_at(name: str) -> datetime.datetime:
 
 def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
     posts = [0, 0]
+    threads: list[list[Utterance]] = []
     adopted = [0, 0]
     hours: list[list[float]] = [[], []]
     invalid: list[list[str]] = [[], []]
@@ -223,7 +287,9 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
         kind = wi_layout.normalized_wi_type(metadata.get("type"))
         if kind == "uwi":
             if uwi_thread.is_thread(body):
-                for post in uwi_thread.parse(body).posts:
+                thread_posts = uwi_thread.parse(body).posts
+                threads.append(utterances(thread_posts, bounds[2]))
+                for post in thread_posts:
                     if post.author == uwi_thread.AUTHOR_USER:
                         index = week(filters.parse_closed_timestamp(post.at), bounds)
                         if index is not None:
@@ -296,6 +362,7 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = [
         {
             "UWIユーザー投稿": posts[i],
+            _CORRECTED: correction_replies(threads, bounds, i),
             "採用AWI": adopted[i],
             "ユーザー起点": len(values) + len(invalid[i]),
             _MEAN: (

@@ -201,7 +201,7 @@ class CiBaseline:
     forge: str
     repository: str
     ref: str
-    source_ref: str
+    source_ref: str | None
     sha: str
     run_ids: frozenset[int]
     reported_failures: frozenset[str] = frozenset()
@@ -238,8 +238,10 @@ def load_baseline(path: pathlib.Path) -> CiBaseline:
         raise RunListError(f"baselineの読み込みに失敗: {path}: {exc}") from exc
     if not isinstance(payload, dict) or payload.get("version") != _BASELINE_VERSION:
         raise RunListError(f"baselineのversionまたはJSON構造が不正: {path}")
-    string_fields = ("forge", "repository", "ref", "source_ref", "sha")
-    if not all(isinstance(payload.get(field), str) and payload[field] for field in string_fields):
+    string_fields = ("forge", "repository", "ref", "sha", *(["source_ref"] if payload.get("source_ref") is not None else []))
+    if "source_ref" not in payload or not all(
+        isinstance(payload.get(field), str) and payload[field] for field in string_fields
+    ):
         raise RunListError(f"baselineの対象識別子が不正: {path}")
     run_ids = payload.get("run_ids")
     if not isinstance(run_ids, list):
@@ -278,7 +280,7 @@ def validate_baseline_context(
     forge: str,
     repository: str,
     ref: str,
-    source_ref: str,
+    source_ref: str | None,
     sha: str,
 ) -> None:
     actual = (baseline.forge, baseline.repository, baseline.ref, baseline.source_ref, baseline.sha)
