@@ -45,7 +45,8 @@ jobs:
       # mise等がGitHub APIを呼び出す際のレート制限（403）回避
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
@@ -56,7 +57,8 @@ jobs:
         if: steps.checkout.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
@@ -66,7 +68,8 @@ jobs:
         if: steps.checkout-retry.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
 
@@ -137,20 +140,11 @@ jobs:
       # mise等がGitHub APIを呼び出す際のレート制限（403）回避
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
 
       - name: Install dependencies
         run: uv sync --all-groups --all-extras
@@ -178,20 +172,11 @@ jobs:
       # mise等がGitHub APIを呼び出す際のレート制限（403）回避
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
 
       - uses: ./.github/actions/prepare-python-check
         with:
@@ -210,14 +195,16 @@ jobs:
     outputs:
       names: ${{ steps.names.outputs.names }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-audit-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-audit-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
@@ -225,7 +212,8 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-audit-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
@@ -264,26 +252,11 @@ jobs:
       # mise等がGitHub APIを呼び出す際のレート制限（403）回避
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+      - *checkout-audit-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+      - *checkout-audit-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+      - *checkout-audit-final
 
       - uses: ./.github/actions/prepare-python-check
         with:
@@ -310,20 +283,11 @@ jobs:
       # mise等がGitHub APIを呼び出す際のレート制限（403）回避
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
+      - *checkout-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
+      - *checkout-final
 
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
 
