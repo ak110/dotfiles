@@ -696,6 +696,7 @@ def test_runtime_uses_path_native_and_excludes_wrapper(monkeypatch: pytest.Monke
     native = tmp_path / "native-bin" / ("codex.exe" if windows else "codex")
     native.parent.mkdir()
     native.write_bytes(b"native")
+    native.chmod(0o755)
     monkeypatch.setenv("PATH", (";" if windows else os.pathsep).join(map(str, (root / "bin", alias, native.parent))))
     assert codex_runtime.find_runtime_launcher() == (None if windows else native)
     native.unlink()

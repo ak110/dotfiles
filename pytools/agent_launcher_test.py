@@ -505,3 +505,18 @@ def test_argcomplete_writes_claude_options_to_fd8(tmp_path: pathlib.Path) -> Non
     candidates = completion_output.read_text(encoding="utf-8").split("\v")
     assert "--model" in candidates
     assert "--permission-mode" in candidates
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの実行権限を確認する")
+def test_codex_ignores_non_executable_candidates(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_INSTALL_DIR", str(tmp_path / "empty"))
+    first, second = (tmp_path / name / "codex" for name in ("a", "b"))
+    for path in (first, second):
+        path.parent.mkdir()
+        path.touch()
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, (first.parent, second.parent))))
+    second.chmod(0o755)
+    assert agent_launcher._resolve_executable("codex", ()) == second
+    second.chmod(0o644)
+    assert agent_launcher._resolve_executable("codex", ()) is None
