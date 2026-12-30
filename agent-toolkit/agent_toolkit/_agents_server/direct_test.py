@@ -330,8 +330,9 @@ async def test_a_refused_antigravity_start_names_its_reason_without_values(
 
 @pytest.mark.asyncio
 async def test_the_upstream_conversation_takes_over_a_result_its_ended_agent_left(
-    conversation_id: str, place: Place, tmp_path: pathlib.Path
+    conversation_id: str, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _refuse_child_results(monkeypatch)
     async with _tools(tmp_path) as tools:
         parent = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
         async with _tools(tmp_path, **_agent_environment(parent)) as inner:
