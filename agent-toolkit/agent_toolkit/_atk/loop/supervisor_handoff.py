@@ -189,7 +189,7 @@ class Handoffs(Wakes):
                 text = f"引き継ぎの記録を読めなかった（{error}）。"
                 body = ""
             body += (
-                "新着の改善点は処置済みも含む受付（`atk run-script improvement-intake -- list`）と照合し、"
+                "新着の改善点は`atk run-script improvement-intake -- list --contains=<特徴的な語>`で処置済みも含む受付と照合し、"
                 f"未登録分だけをcaptureし、未処置分をdecideする。\n\n{text}"
             )
         origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"

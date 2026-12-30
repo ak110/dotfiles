@@ -322,3 +322,25 @@ def test_failed_plugin_check_ends_with_its_reasons(
     )
     assert all(reason in shown for reason in reasons)
     assert "merge-queue: 手元の検査に落ちた（終了1）" in shown
+
+
+def test_new_generated_file_rejects_candidate_without_changing_worktree(tmp_path, monkeypatch, capsys):
+    origin = tmp_path / "origin.git"
+    run_git(tmp_path, "init", "--bare", str(origin))
+    repository = init_repository(tmp_path / "repo", origin=str(origin))
+    scripts = repository / "scripts"
+    scripts.mkdir()
+    (scripts / "check_file_lines.py").touch()
+    (scripts / "sync_generated_files.py").write_text(
+        "import sys, pathlib\n"
+        "pathlib.Path('new.txt').write_text('new', encoding='utf-8')\n"
+        "if '--fail-on-change' in sys.argv: sys.exit('new.txt')\n",
+        encoding="utf-8",
+    )
+    candidate = commit_all(repository, "候補")
+    run_git(repository, "push", "origin", "HEAD:refs/heads/develop")
+    (repository / "other.txt").write_text("作業中", encoding="utf-8")
+    monkeypatch.setattr(verify, "_ci_usable", lambda *_args: True)
+    assert verify.verify(repository, candidate) == verify.FAILED
+    assert "new.txt" in capsys.readouterr().out
+    assert git_output(repository, "status", "--porcelain") == "?? other.txt"

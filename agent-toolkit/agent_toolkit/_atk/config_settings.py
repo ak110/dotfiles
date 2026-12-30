@@ -207,6 +207,14 @@ def load_shared_settings(path: pathlib.Path, *, defer_accounts: bool = False) ->
 
 
 def shared_settings_for_update(path: pathlib.Path, *, defer_accounts: bool) -> tuple[dict[str, str], dict[str, object]]:
+    values, unknown, _ = _read_shared_settings(path, defer_accounts=defer_accounts)
+    return values, unknown
+
+
+def _read_shared_settings(
+    path: pathlib.Path, *, defer_accounts: bool
+) -> tuple[dict[str, str], dict[str, object], config_repositories.Repositories]:
+    repositories: config_repositories.Repositories = {}
     try:
         if path.is_symlink():
             raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
@@ -225,11 +233,11 @@ def shared_settings_for_update(path: pathlib.Path, *, defer_accounts: bool) -> t
             if not isinstance(value, str):
                 raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
             if key == "repositories":
-                config_repositories.parse_shared(value)
+                repositories = config_repositories.parse_shared(value)
             elif key not in _EXTENSIBLE_KEYS:
                 validate_mutable_setting(key, value, stored=True)
     except FileNotFoundError:
-        return {}, {}
+        return {}, {}, {}
     except _next_action.ActionableError:
         raise
     except (OSError, ValueError) as error:
@@ -241,7 +249,7 @@ def shared_settings_for_update(path: pathlib.Path, *, defer_accounts: bool) -> t
                 hint=f"設定の保存先は{path}",
             ),
         ) from error
-    return data, unknown
+    return data, unknown, repositories
 
 
 @contextlib.contextmanager
@@ -409,9 +417,8 @@ def _merged_repositories(
     if not isinstance(local, str):
         raise ValueError(Check.MISTAKE.explain("repositoriesの保存値はJSON文字列で指定する"))
     path = shared_settings_path(fetch_if_stale=fetch_if_stale)
-    shared = load_shared_settings(path, defer_accounts=True).get("repositories") if path is not None else None
+    shared_entries = _read_shared_settings(path, defer_accounts=True)[2] if path is not None else {}
     local_entries = config_repositories.parse_local(local)
-    shared_entries = config_repositories.parse_shared(shared or "{}")
     short_names = {}
     if path is not None:
         for repo_id in shared_entries:
@@ -441,9 +448,7 @@ REPOSITORY_SCOPE_LABELS = {
 def repository_scopes() -> dict[str, str]:
     local = load_config_strict().get("repositories", "{}")
     path = shared_storage_path()
-    shared = config_repositories.parse_shared(
-        (load_shared_settings(path, defer_accounts=True).get("repositories") if path is not None else None) or "{}"
-    )
+    shared = _read_shared_settings(path, defer_accounts=True)[2] if path is not None else {}
     scopes = {}
     for repo_id in config_repositories.merge(
         shared, config_repositories.parse_local(local if isinstance(local, str) else "{}")

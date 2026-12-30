@@ -165,12 +165,13 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
         paths = run("claim", "--save-claim")
         assert set(paths) == {"materials", "submission"}
         source = Path(paths["submission"])
-        result = json.loads(source.read_text(encoding="utf-8"))
         materials = json.loads(Path(paths["materials"]).read_text(encoding="utf-8"))
-        assert "decision_schema" in materials and not {"read", "decision_draft"} & set(materials)
+        assert "decision_schema" in materials and "read" not in materials
+        assert materials["previous_reason"] is None
+        assert set(materials["snapshot"]) == {"permissions", "observations", "pacing"}
     else:
         source = tmp_path / "decision.json"
-        result = run("claim")
+        materials = run("claim")
     assert usage_control.review_due(), "材料を読んだだけでは見直しは済んでいない"
     candidate = {"engine": "codex", "payment": "subscription", "model": "gpt-6.3-astra", "effort": "high", "stage": "execute"}
     bad = ({"model": "unknown"}, {"effort": "low"}, {"payment": "credits"}, {"payment": "payg"}, {"stage": "none"})
@@ -183,22 +184,43 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
         assert "read" in capsys.readouterr().err and store.snapshot().last_decision is None
         saved = run(*args, json.dumps({"reason": decision["reason"], "candidates": rows}))
         assert source.read_bytes() == before
-        assert saved["reason"] == decision["reason"]
     else:
-        source.write_text(json.dumps({"read": result["read"], "decision": decision}))
+        source.write_text(
+            json.dumps({"read": materials["read"], "decision": decision}, ensure_ascii=False), encoding="utf-8-sig"
+        )
         saved = run("commit", "--decision-file", str(source))
     dropped = saved.pop("dropped")
     assert len(dropped) == len(bad) + 1 and all(f"candidates[{index}]" in row for index, row in enumerate(dropped, 1))
-    assert saved["current"] and saved["plan_revision"] == 1 and saved["next_check_at"] is None
     kept = store.snapshot().last_decision
     assert kept and [(row.model, row.account) for row in kept.decision.candidates] == [("gpt-6.3-astra", "fixture")]
-    if saved_claim:
-        assert [policy.model_dump(mode="json") for policy in kept.decision.limits] == result["decision"]["limits"]
+    assert saved == {"plan_revision": 1, "updated_at": kept.updated_at, "next_check_at": None}
+    assert kept.decision.reason == decision["reason"]
     assert _main(tmp_path, "config", "usage", "--json") == 0
-    assert json.loads(capsys.readouterr().out)["allocation"] == saved
+    projection = json.loads(capsys.readouterr().out)["allocation"]
+    assert projection["current"] and saved.items() <= projection.items()
     assert "allocation" not in config_usage.usage_display_snapshot(usage_observation.snapshot(), {})
+    if saved_claim:
+        assert [policy.model_dump(mode="json") for policy in kept.decision.limits] == materials["decision_draft"]["limits"]
+        paths = run("claim", "--save-claim", "--reset-check")
+        materials = json.loads(Path(paths["materials"]).read_bytes())
+        assert materials["decision_draft"]["candidates"] == [candidate]
+        assert not materials["previous_candidates_not_in_draft"]
+        checked = run(
+            "commit",
+            "--decision-file",
+            paths["submission"],
+            "--decision-json",
+            json.dumps({"reason": materials["previous_reason"]}),
+        )
+        assert not checked["dropped"] and checked["plan_revision"] == 2
+        assert run("show")["last_decision"]["decision"] == kept.decision.model_dump(mode="json")
     monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["low"]})
     assert not usage_control.review_due(), "effortの一覧だけの変化では見直さない"
+    if saved_claim:
+        paths = run("claim", "--save-claim")
+        materials = json.loads(Path(paths["materials"]).read_bytes())
+        assert not materials["decision_draft"]["candidates"]
+        assert materials["previous_candidates_not_in_draft"]["0"]["effort"] == "high"
     monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["high"], "gpt-6.4-astra": ["high"]})
     assert usage_control.review_due() and not usage_control.projection()["current"]
 
@@ -361,7 +383,8 @@ def test_claim_loads_a_missing_model_catalog(tmp_path: Path, monkeypatch):
         "effort": "high",
         "payment": "subscription",
     }
-    assert submit(tmp_path, claimed, candidates=[candidate])["stage_candidates"]
+    assert not submit(tmp_path, claimed, candidates=[candidate])["dropped"]
+    assert usage_control.projection()["stage_candidates"][0]["model"] == candidate["model"]
 
 
 def test_withdraw_budget_after_claim(tmp_path: Path, monkeypatch):
@@ -374,7 +397,7 @@ def test_withdraw_budget_after_claim(tmp_path: Path, monkeypatch):
     choices = [candidate | {"payment": payment} for payment in ("payg", "subscription")]
     _write_config(tmp_path, values | {"codex_payg_weekly_budget_usd": "0"})
     saved = submit(tmp_path, claimed, candidates=choices)
-    assert [row["payment"] for row in saved["stage_candidates"]] == ["subscription"]
+    assert [row["payment"] for row in usage_control.projection()["stage_candidates"]] == ["subscription"]
     assert "許可されていない支払い区分" in saved["dropped"][0]
     assert usage_control.review_due(), "判断の後の予算の変化を、次の見直しで扱う"
 
@@ -593,7 +616,8 @@ def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, m
     candidate = {"stage": "execute", "engine": "codex", "model": "gpt-6.3-astra", "effort": "high"}
     reason = "金曜修正の期限を優先し、週枠は月曜のリリースに残す"
     choices = [candidate | {"payment": "payg"}, candidate | {"payment": "subscription"}]
-    assert submit(tmp_path, usage_control.claim(), reason, candidates=choices)["reason"] == reason
+    submit(tmp_path, usage_control.claim(), reason, candidates=choices)
+    assert usage_control.projection()["reason"] == reason
     model = ("codex", "gpt-6.3-astra", "high")
     assert config_resolution.prefer_metered("execute", model)
     assert not config_resolution.prefer_metered("review", model)
@@ -685,15 +709,34 @@ def test_an_older_review_keeps_the_later_choice_of_the_reset_right(tmp_path, mon
 def test_a_hold_that_could_not_be_saved_is_saved_by_the_same_worker(tmp_path, monkeypatch):
     end = time.time() + 86400
     observed = _reset_right(tmp_path, monkeypatch, None)
-    claimed = usage_control.claim()
-    (dropped,) = submit(tmp_path, claimed, reset_hold=True)["dropped"]
+    monkeypatch.setenv("CODEX_THREAD_ID", "allocation-review-test")
+    claimed = usage_control.save_claim(work_revision=None, reset_check=False)
+    source = Path(claimed["submission"])
+    changes = json.dumps({"reason": "次の締切に備える", "reset_hold": True, "next_review_at": end})
+    (dropped,) = usage_control.commit(source, changes=changes)["dropped"]
     assert "温存は保存されていない" in dropped and not usage_control.reset_held("fixture", end)
     observed["end"] = end
-    assert not submit(tmp_path, claimed, reset_hold=True)["dropped"]
+    assert not usage_control.commit(source, changes=changes)["dropped"]
     assert usage_control.reset_held("fixture", end)
     observed["end"] = None
-    assert not submit(tmp_path, usage_control.claim(), reset_hold=True)["dropped"]
+    check = usage_control.save_claim(work_revision=None, reset_check=True)
+    material = Path(check["materials"])
+    text = material.read_text(encoding="utf-8")
+    assert len(text.splitlines()) <= 800
+    data = json.loads(text)
+    assert data["previous_reason"] == "次の締切に備える"
+    assert data["decision_draft"]["reset_hold"] is True
+    assert "decision" not in json.loads(Path(check["submission"]).read_bytes())
+    source = Path(check["submission"])
+    changes = json.dumps({"reason": data["previous_reason"]})
+    result = usage_control.commit(source, changes=changes)
+    assert not result["dropped"] and result["next_check_at"] == end
     assert usage_control.reset_held("fixture", end), "週の枠を観測できない間も、直前の温存を続ける"
+    data["decision_draft"]["reset_hold"] = False
+    material.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="原稿"):
+        usage_control.commit(source, changes=changes)
+    assert usage_control.reset_held("fixture", end)
 
 
 @pytest.mark.parametrize("wallet", ["claude", "codex", "gemini"])

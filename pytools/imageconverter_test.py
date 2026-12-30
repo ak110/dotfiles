@@ -12,6 +12,7 @@ import zlib
 import PIL.Image
 import PIL.ImageCms
 import PIL.ImageFile
+import PIL.PngImagePlugin
 import pytest
 import wand.exceptions
 
@@ -245,10 +246,11 @@ def test_convert_directory_unreadable_image_is_warned_and_kept(tmp_path: pathlib
 def test_convert_directory_random_bin_signature_skipped(tmp_path: pathlib.Path) -> None:
     bad = tmp_path / "data.bin"
     bad.write_bytes(b"random binary blob")
+    PIL.Image.new("RGB", (1, 1)).save(tmp_path / "data.jpg")
     result = imageconverter.convert_directory(tmp_path, output_type="jpeg", remove_failed=True)
     assert bad.exists(), "非画像と判定されたファイルは削除されない"
     assert not result.events
-    assert result.success_count == 0
+    assert result.success_count == 1
 
 
 def test_convert_directory_save_failure_is_error(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -706,6 +708,61 @@ def test_repack_failure_removes_only_corrupt_image(
     assert (tmp_path / "a.png").exists() is kept
     assert [severity for _, severity, _ in result.events] == ["error"]
     assert ("原本を保持します" in result.events[0][2]) is kept
+
+
+@pytest.mark.parametrize("collision", [True, False])
+def test_repack_keeps_original_on_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, collision: bool) -> None:
+    source = tmp_path / "a.png"
+    metadata = PIL.PngImagePlugin.PngInfo()
+    metadata.add_text("Comment", "original")
+    PIL.Image.new("RGB", (1, 1)).save(source, pnginfo=metadata)
+    if collision:
+        (tmp_path / "a.jpg").write_bytes(b"existing")
+    original = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    monkeypatch.setattr(imageconverter, "_require_wand", lambda: None)
+    monkeypatch.setattr(imageconverter, "_repack_png", lambda _source, output: _make_png(output))
+    monkeypatch.setattr(imageconverter, "_normalize_mode", unittest.mock.Mock(side_effect=ValueError("invalid mode")))
+
+    result = imageconverter.convert_paths([source], repack_png=True)
+
+    assert result.success_count == 0
+    assert [severity for _, severity, _ in result.events] == ["warning" if collision else "error"]
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == original
+
+
+@pytest.mark.parametrize("repack_png", [False, True])
+def test_output_created_during_conversion_survives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repack_png: bool
+) -> None:
+    source = tmp_path / "a.png"
+    _make_png(source)
+    original = source.read_bytes()
+    target = tmp_path / "a.jpg"
+    monkeypatch.setattr(pathlib.Path, "hardlink_to", unittest.mock.Mock(side_effect=OSError(errno.EPERM, "links")))
+    read = imageconverter.open_image_with_exif
+
+    def read_with_collision(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
+        target.write_bytes(b"other")
+        return read(path)
+
+    monkeypatch.setattr(imageconverter, "_require_wand", lambda: None)
+    monkeypatch.setattr(imageconverter, "_repack_png", lambda _source, output: _make_png(output, (1, 1)))
+    monkeypatch.setattr(imageconverter, "open_image_with_exif", read_with_collision)
+    result = imageconverter.convert_paths([source], repack_png=repack_png)
+
+    assert result.success_count == 0
+    assert [severity for _, severity, _ in result.events] == ["warning"]
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == {source: original, target: b"other"}
+
+
+def test_save_without_hard_links(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "a.png"
+    _make_png(source)
+    monkeypatch.setattr(pathlib.Path, "hardlink_to", unittest.mock.Mock(side_effect=OSError(errno.EPERM, "links")))
+    assert imageconverter.convert_paths([source]).success_count == 1
+    assert not source.exists()
+    with PIL.Image.open(tmp_path / "a.jpg") as image:
+        assert image.format == "JPEG"
 
 
 def test_repack_write_failure_keeps_image(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

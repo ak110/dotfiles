@@ -187,7 +187,7 @@ def test_every_job_limits_token_permissions(path: Path) -> None:
 def test_diagnostic_logs_are_saved_when_job_times_out() -> None:
     saving = []
     for action in sorted((REPO_ROOT / ".github" / "actions").glob("*/action.yml")):
-        runs = workflow_mapping(workflow_mapping(yaml.load(action.read_text(encoding="utf-8"), Loader=yaml.BaseLoader))["runs"])
+        runs = workflow_mapping(load_workflow_file(str(action))["runs"])
         for step in workflow_steps(runs):
             if str(step.get("uses", "")).endswith("/upload-diagnostic-logs"):
                 saving.append(action.parent.name)
@@ -199,36 +199,41 @@ def test_diagnostic_logs_are_saved_when_job_times_out() -> None:
 
 def test_diagnostic_log_uploads_stay_on_one_drive() -> None:
     action = REPO_ROOT / ".github" / "actions" / "upload-diagnostic-logs" / "action.yml"
-    runs = workflow_mapping(workflow_mapping(yaml.load(action.read_text(encoding="utf-8"), Loader=yaml.BaseLoader))["runs"])
-    staging_condition = "always()"
+    runs = workflow_mapping(load_workflow_file(str(action))["runs"])
     steps = workflow_steps(runs)
-    (collection_index,) = (index for index, step in enumerate(steps) if step.get("shell") == "pwsh")
-    collection = steps[collection_index]
-    assert collection["if"] == staging_condition
+    (upgrade,) = (step for step in steps if step.get("if") == "always()" and "uses" in step)
+    assert workflow_mapping(upgrade["with"])["path"] == "${{ runner.temp }}/upgrade-diagnostics/"
     for system, shell in (("Linux", "bash"), ("Windows", "pwsh")):
         condition = "${{ always() && runner.os == '" + system + "' }}"
-        collect = next(step for step in steps if step.get("shell") == shell)
-        assert collect["if"] in (condition, staging_condition)
-        assert "ci_copy_diagnostic.py" in str(collect["run"])
+        (collect,) = (step for step in steps if step.get("shell") == shell)
+        assert collect["if"] == condition
         (upload,) = (step for step in steps if step.get("if") == condition and "uses" in step)
-        assert steps.index(collect) < steps.index(upload)
-        settings = workflow_mapping(upload["with"])
-        assert settings["path"] == "${{ runner.temp }}/" + system.lower() + "-diagnostics/"
+        assert steps.index(collect) < min(steps.index(upload), steps.index(upgrade))
+        assert workflow_mapping(upload["with"])["path"] == "${{ runner.temp }}/" + system.lower() + "-diagnostics/"
+    uploads = [step for step in steps if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert len(uploads) == 3
+    for step in uploads:
+        settings = workflow_mapping(step["with"])
         assert settings["if-no-files-found"] == "ignore"
-    staged_paths = []
-    for index, step in enumerate(steps):
-        if not str(step.get("uses", "")).startswith("actions/upload-artifact@"):
-            continue
-        patterns = [line.strip() for line in str(workflow_mapping(step["with"])["path"]).splitlines() if line.strip()]
-        roots = {pattern.split("/", 1)[0] for pattern in patterns}
-        assert len(roots) == 1, patterns
-        assert not any("update-dotfiles-upgrade-" in pattern for pattern in patterns), patterns
-        if step.get("if") == staging_condition:
-            assert collection_index < index
-            staged_paths.extend(patterns)
-    assert staged_paths == ["${{ runner.temp }}/upgrade-diagnostics/"]
-    staging_dir = staged_paths[0].removeprefix("${{ runner.temp }}/").rstrip("/")
-    assert f"$destination = Join-Path $env:RUNNER_TEMP '{staging_dir}'" in str(collection["run"])
+        assert settings["include-hidden-files"] == "true"
+        assert settings["retention-days"] == "7"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux導入ジョブのbashとpython3で検証する")
+def test_linux_diagnostic_collection_runs_with_system_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    action = REPO_ROOT / ".github/actions/upload-diagnostic-logs"
+    runs = workflow_mapping(load_workflow_file(str(action / "action.yml"))["runs"])
+    (collect,) = (step for step in workflow_steps(runs) if step.get("shell") == "bash")
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("RUNNER_OS", "Linux")
+    monkeypatch.setenv("GITHUB_ACTION_PATH", str(action))
+    log = Path("update-dotfiles-upgrade-x/home/.local/state/agent-toolkit/update.log")
+    (tmp_path / log).parent.mkdir(parents=True)
+    (tmp_path / log).write_text("stage=install token=example-install-value", encoding="utf-8")
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", str(collect["run"])], capture_output=True, check=True)
+    assert not result.stdout and not result.stderr
+    saved = (tmp_path / "upgrade-diagnostics" / log).read_text(encoding="utf-8")
+    assert "stage=install" in saved and "example-install-value" not in saved and "[REDACTED]" in saved
 
 
 def _makefile_variable(name: str) -> str:

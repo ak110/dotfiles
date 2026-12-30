@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import datetime
 import itertools
 import os
 import re
@@ -26,7 +27,7 @@ from session_evidence_extract import (
     _unresolved_events,
     _UnresolvedRecord,
 )
-from session_evidence_user_events import _query_user_events
+from session_evidence_user_events import _query_user_events, user_event_in_period
 
 _UNRELATED = frozenset(
     {
@@ -128,7 +129,9 @@ def _read_many(keys: list[str], projects: Path, codex_home: Path) -> Iterator[_R
         yield from pool.map(_read, keys, itertools.repeat(projects), itertools.repeat(codex_home), buffersize=workers * 2)
 
 
-def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
+def scan_users(
+    pattern: re.Pattern[str], since: datetime.datetime | None = None, boundary: datetime.datetime | None = None
+) -> list[dict[str, Any]]:
     roots = (
         host_homes.claude_config_dir() / "projects",
         *session_record_paths.codex_record_roots(host_homes.codex_home().absolute()),
@@ -160,14 +163,19 @@ def scan_users(pattern: re.Pattern[str]) -> list[dict[str, Any]]:
             elif pattern.search(event["text"]) and (
                 tree is None or "user_response" in event or tree.parent(event["session_id"]) is None
             ):
-                matches.append(event)
+                selected = user_event_in_period(event, since, boundary)
+                if selected is not None:
+                    if selected["kind"] == "user":
+                        matches.append(selected)
+                    else:
+                        diagnostics.append(selected)
     matches.sort(key=lambda event: (event.get("timestamp") or "", event["record"], event["line"]))
     summary = {
         "kind": "summary",
         "count": len(matches),
         "scan_roots": [str(root) for root in roots],
         "record_count": len(values),
-        "unresolved_record_count": len({event["record"] for event in diagnostics}),
+        "unresolved_record_count": len({event["record"] for event in diagnostics if event["kind"] == "unresolved-record"}),
     }
     return [*matches, *diagnostics, summary]
 

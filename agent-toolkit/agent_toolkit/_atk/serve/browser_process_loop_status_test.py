@@ -250,19 +250,20 @@ async def test_publisher_guidance_is_left_to_the_cli(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
+    from agent_toolkit._atk import config_settings, publisher  # noqa: PLC0415
     from agent_toolkit._atk.loop import publisher_status, snapshot  # noqa: PLC0415
+    from agent_toolkit._atk.loop_state import place_status  # noqa: PLC0415
 
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     repo = "github.com/example/project"
     owner = publisher.Publisher("peer", "dev", "Linux")
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {}})
     monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
-    monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: "stopped")
+    remotes = [place_status.RemoteState("peer", "dev@peer", place_status.STOPPED, "Linux")]
     wi_entry_files.entry_path(tmp_path, "20261201-120000-001.md").write_text(
         f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\nmerge_branch: example\n---\n\n# Changes\n", encoding="utf-8"
     )
-    (guidance,) = publisher_status.notices(lambda: snapshot.scan_entries(tmp_path))
+    (guidance,) = publisher_status.notices(lambda: snapshot.scan_entries(tmp_path), remotes)
     assert f"publisher {owner} 停止" in guidance and "取り込み待ち 1件" in guidance
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         for width in (1280, 390, 320):

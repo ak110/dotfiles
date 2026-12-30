@@ -10,7 +10,7 @@ from collections.abc import Callable
 from agent_toolkit._atk import managed_temp, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, defect_origin, high_reason, notices, origins, prevention
+from agent_toolkit._atk.wi import add, defect_origin, high_reason, notices, origins, prevention, provisional
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
@@ -359,7 +359,7 @@ def _cmd_add(
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
                 raise WebInputError(
                     Check.AUTHORITY.explain(_user_comment.AGENT_USER_COMMENT_ADD_ERROR),
-                    next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
+                    next_action=provisional.comment_guidance(message, _user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION),
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
             review_question(

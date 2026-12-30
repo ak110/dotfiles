@@ -113,10 +113,11 @@ class _Agents(LaunchStops):
 class _Waiter:
     process = None
 
-    def __init__(self, log: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
+    def __init__(self, log: pathlib.Path, *, status_host: str | None = None) -> None:
         self.log = log
         self.status_host = status_host
-        self.retry_absent = retry_absent
+        self.started_backlog: tuple[str, ...] = ()
+        self.absent_backlog: tuple[str, ...] = ()
 
     def busy(self) -> bool:
         return False
@@ -303,7 +304,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     successor_prompt = agents.launches[1][1]["prompt"]
     assert "前任 orch-1 から交代した（理由: オーケストレーターの求め）" in successor_prompt
     assert "lane-02はCI待ち" in successor_prompt, "引き継ぎの全文を起動の依頼で渡す"
-    assert "improvement-intake -- list" in successor_prompt and "処置済み" in successor_prompt
+    assert "improvement-intake -- list --contains" in successor_prompt and "処置済み" in successor_prompt
     assert not agents.stopped, "会話を替えるだけで、担当は破棄しない"
 
 

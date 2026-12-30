@@ -14,6 +14,7 @@ from agent_toolkit._atk import (
     config_repositories,
     config_repositories_cli,
     config_repository_readers,
+    config_repository_schema,
     config_resolution,
     config_screen,
     config_settings,
@@ -115,7 +116,7 @@ def test_every_repository_attribute_has_one_storage() -> None:
     assert host == {"path", "process_loop"}
     sidecar = {"short_name"}
     assert len(host | shared | sidecar) == len(host) + len(shared) + len(sidecar)
-    assert host | shared | sidecar == config_repositories.RepositoryAttributes.model_fields.keys()
+    assert host | shared | sidecar == config_repository_schema.RepositoryAttributes.model_fields.keys()
     units = [field for unit in config_repositories.SHARED_UNITS for field in unit]
     assert set(units) == shared and len(units) == len(shared)
 
@@ -533,7 +534,7 @@ def test_new_shared_repository_attributes_survive_settings_and_repository_edits(
 def test_new_repository_choices_stay_denied_and_survive_other_edits(hosts, capsys, monkeypatch):
     new_attributes = pydantic.create_model(
         "NewAttributes",
-        __base__=config_repositories.RepositoryAttributes,
+        __base__=config_repository_schema.RepositoryAttributes,
         edit=(Literal["allow", "awi", "deny", "future"], ...),
         platforms=(list[Literal["linux", "windows", "macos"]], ["linux", "windows"]),
     )
@@ -543,7 +544,7 @@ def test_new_repository_choices_stay_denied_and_survive_other_edits(hosts, capsy
     third = "example.test/team/third"
     hosts.use("a")
     with monkeypatch.context() as newer:
-        newer.setattr(config_repositories, "RepositoryAttributes", new_attributes)
+        newer.setattr(config_repository_schema, "RepositoryAttributes", new_attributes)
         assert _main(hosts.tmp_path, "config", "repos", "add", first, "--edit", "deny", "--platforms", "macos") == 0
         config_screen.update_settings({"action": "repo", "operation": "add", "repo": second, "edit": "future"})
         original = config_settings.repository_settings()
@@ -565,7 +566,7 @@ def test_new_repository_choices_stay_denied_and_survive_other_edits(hosts, capsy
     assert _main(hosts.tmp_path, "config", "get", "repositories") == 0
 
     hosts.use("a")
-    monkeypatch.setattr(config_repositories, "RepositoryAttributes", new_attributes)
+    monkeypatch.setattr(config_repository_schema, "RepositoryAttributes", new_attributes)
     assert _get(hosts, capsys, "session_review_auto_start")[0] == ["false"]
     saved = config_settings.repository_settings()
     assert saved.pop(third)["edit"] == "awi"

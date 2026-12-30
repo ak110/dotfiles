@@ -62,7 +62,7 @@ def _environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
     environment = mcp_environment.shared_service_environment(
         environment, retained=(*storage_locations.RESOLUTION_ENVIRONMENT_NAMES, "AGENT_TOOLKIT_RUNTIME_DATA")
     )
-    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV, agents_db.REPLACES_ENV, agents_db.WITHHELD_ENV):
+    for name in agents_db.RUNNER_ENV_NAMES:
         environment.pop(name, None)
     return environment
 
@@ -149,7 +149,7 @@ def _yields_cpu(agent_id: str) -> bool:
     if not sys.platform.startswith("linux"):
         return False
     try:
-        with agents_db.connect() as connection:
+        with agents_db.connect(create=False) as connection:
             agent = agents_db.agent(connection, agent_id)
         return agent is not None and json.loads(agent["row"] or "{}").get("model_type") != "orchestrate"
     except sqlite3.Error, OSError, ValueError:
@@ -220,7 +220,27 @@ def serve(*, successor: bool = False) -> int:
             return 1
         if not claimed:
             return 0
-        with agents_db.connect() as connection:
+        database = agents_db.database_path()
+        try:
+            original = database.stat()
+        except FileNotFoundError:
+            return 0
+
+        def same_database() -> bool:
+            try:
+                return os.path.samestat(original, database.stat())
+            except FileNotFoundError:
+                return False
+
+        with contextlib.ExitStack() as stack:
+            try:
+                connection = stack.enter_context(agents_db.connect(create=False))
+            except sqlite3.OperationalError:
+                if not same_database():
+                    return 0
+                raise
+            if not same_database():
+                return 0
             agents_db.prune(connection)
             spawned: dict[str, tuple[windows_job.IndependentProcess, float]] = {}
             retry_after: dict[str, float] = {}
@@ -230,7 +250,7 @@ def serve(*, successor: bool = False) -> int:
                 current = connection.execute("PRAGMA data_version").fetchone()[0]
                 if current != version or moment - scanned >= RESCAN_SECONDS:
                     version, scanned = current, moment
-                    if not agents_db.exists():
+                    if not same_database():
                         return 0
                     if open_agents := agents_db.runnable(connection, float("inf")):
                         busy = moment
@@ -243,6 +263,8 @@ def serve(*, successor: bool = False) -> int:
                         agent_id = agent["id"]
                         if agent_id in retry_after:
                             continue
+                        if not same_database():
+                            return 0
                         try:
                             _start(agent_id, pathlib.Path(agent["plugin_root"]), spawned)
                         except OSError as error:

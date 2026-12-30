@@ -133,6 +133,14 @@ def _parent_values(parent: str | None) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def overlay_settings(base: Mapping[str, object], overrides: Mapping[str, object]) -> dict[str, object]:
+    settings = dict(base)
+    for key, value in overrides.items():
+        current = settings.get(key)
+        settings[key] = overlay_settings(current, value) if isinstance(current, dict) and isinstance(value, dict) else value
+    return settings
+
+
 def merge_settings(
     parent: str | None,
     env: dict[str, str],
@@ -153,9 +161,7 @@ def merge_settings(
     except OSError, ValueError:
         settings = {}
     if startup_overrides is not None:
-        for key, override in startup_overrides.items():
-            current = settings.get(key)
-            settings[key] = {**current, **override} if isinstance(current, dict) and isinstance(override, dict) else override
+        settings = overlay_settings(settings, startup_overrides)
     inherited = settings.get("env")
     if isolate_auth and (
         "apiKeyHelper" in settings or "apiKeyHelper" in claude_settings_sources.setting_keys(cwd, project=project_settings)

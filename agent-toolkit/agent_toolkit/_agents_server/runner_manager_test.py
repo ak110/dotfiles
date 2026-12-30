@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import (
     turn_state,
     wait_summary,
 )
+from agent_toolkit._atk import output_file
 from agent_toolkit._common import agents_db, codex_usage_limit
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
@@ -37,6 +38,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 async def test_resume_receives_only_delivered_results(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, delivery: str
 ) -> None:
+    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda _connection: None)
     parent = "a2-parent"
     children = ["a2-a", "a2-b"]
     add_child(parent, None, status="running", label="親")
@@ -105,7 +107,7 @@ async def test_long_result_is_saved_for_the_successor(tmp_path: pathlib.Path, mo
     add_child("a2-child", "a2-parent", status="completed", label="調査", received=True)
     session = state.SessionState("parent-session", str(tmp_path), engine="codex")
     resume_waits.begin_auto_resume_wait(session, {"status": "completed", "agent_message": "待機中: a2-child", "error": None})
-    body = "長い調査結果" * (wait_summary.BODY_BUDGET_BYTES // 6)
+    body = "長い調査結果" * (output_file.AUTO_SAVE_THRESHOLD_BYTES // 6)
     with agents_db.connect() as connection:
         agents_db.add_result(
             connection, "a2-child", 2, {"status": "completed", "turn_seq": 2, "finalized_at": "t2", "agent_message": body}
@@ -247,6 +249,64 @@ async def test_an_early_result_wakes_the_parent_while_another_child_runs(
         await manager._advance_child_session_wait(session)
         assert sent.await_count == 2
         assert "結果long" in sent.call_args.args[1] and "結果first" not in sent.call_args.args[1]
+
+
+@pytest.mark.parametrize("running", [False, True], ids=["ended-only", "another-runs"])
+@pytest.mark.asyncio
+async def test_a_final_result_is_returned_after_the_ended_child_is_received(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, running: bool
+) -> None:
+    children = ("a2-ended", "a2-long") if running else ("a2-ended",)
+    final = {"status": "completed", "agent_message": "状態: completed\n結果: 子の結果はlogsで読んだ", "error": None}
+    async with _waiting_parent(tmp_path, monkeypatch, children) as (connection, session, manager, sent):
+        end_child("a2-ended", "子の結果")
+        resume_waits.begin_auto_resume_wait(session, final)
+        await manager._advance_child_session_wait(session)
+        sent.assert_awaited_once()
+        assert "子の結果" in sent.call_args.args[1]
+        assert not session.result_available
+        assert not agents_db.pending_reports(connection, children)
+
+        resume_waits.begin_auto_resume_wait(session, final)
+        await manager._advance_child_session_wait(session)
+        sent.assert_awaited_once()
+        assert session.status == "completed" and session.result_available
+        assert session.agent_message == final["agent_message"]
+        assert [child["session_id"] for child in agents_db.unsettled_children("a2-parent")] == list(children[1:])
+
+
+@pytest.mark.parametrize("engine", ["codex", "claude"])
+@pytest.mark.asyncio
+async def test_a_final_result_stays_completed_when_the_ended_child_cannot_be_delivered(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    final = {"status": "completed", "agent_message": "状態: completed\n結果: 終えた", "error": None}
+    async with _waiting_parent(tmp_path, monkeypatch, ("a2-ended",)) as (connection, session, manager, sent):
+        end_child("a2-ended", "子の結果")
+        session.engine = engine
+        if engine == "claude":
+            install_backend(manager, "claude", claude.ClaudeServerManager(manager.sessions, manager._condition))
+        sent.side_effect = RuntimeError("会話を再開できない")
+        resume_waits.begin_auto_resume_wait(session, final)
+        for _ in range(3):
+            await manager._advance_child_session_wait(session)
+        assert session.status == "completed" and session.result_available
+        assert session.agent_message == final["agent_message"]
+        assert len(agents_db.pending_reports(connection, ["a2-ended"])) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_handoff_leaves_the_ended_child_to_the_successor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    message = "続行できない区分: context_handoff\n続行できない理由: 引き継ぎ記録は/tmp/handoff.md"
+    async with _waiting_parent(tmp_path, monkeypatch, ("a2-ended",)) as (connection, session, manager, sent):
+        end_child("a2-ended", "子の結果")
+        resume_waits.begin_auto_resume_wait(session, {"status": "completed", "agent_message": message, "error": None})
+        await manager._advance_child_session_wait(session)
+        sent.assert_not_awaited()
+        assert session.result_available and session.agent_message == message
+        assert len(agents_db.pending_reports(connection, ["a2-ended"])) == 1
 
 
 def _end_long_ago(connection: sqlite3.Connection, child: str) -> None:

@@ -128,7 +128,8 @@ class Place:
 
 
 @pytest.fixture(name="place")
-def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
+def _place(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -> Generator[Place]:
+    del agents_server_isolation
     place = Place()
 
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
@@ -241,7 +242,15 @@ def add_failed_start(agent_id: str, parent_id: str | None, *, label: str, owner_
         assert agents_db.withdraw(connection, agent_id, {"message": "起動を拒否した"})
 
 
-def add_child(agent_id: str, parent_id: str | None, *, status: str, label: str, received: bool = False) -> None:
+def add_child(
+    agent_id: str,
+    parent_id: str | None,
+    *,
+    status: str,
+    label: str,
+    received: bool = False,
+    launcher: str = "root-session",
+) -> None:
     row = {"turn_seq": 1, "status": status, "label": label, "finalized_at": "t", "prompt": "", "engine": "claude"}
     with agents_db.connect() as connection:
         agents_db.create(
@@ -249,7 +258,7 @@ def add_child(agent_id: str, parent_id: str | None, *, status: str, label: str, 
             agent_id=agent_id,
             owner_root="root-session",
             owner_writer="root.json",
-            launcher="root-session",
+            launcher=launcher,
             parent_id=parent_id,
             cwd="/",
             caller={},

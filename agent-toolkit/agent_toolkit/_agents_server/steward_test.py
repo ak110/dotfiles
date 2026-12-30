@@ -100,6 +100,68 @@ def test_serve_starts_waiting_agents_and_ends_when_idle(
     assert not agents_db.held(steward.LOCK)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="開いたDBの削除はWindowsではできない")
+@pytest.mark.parametrize("recreate", [False, True])
+def test_serve_stops_when_its_database_disappears(
+    spawned: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch, recreate: bool
+) -> None:
+    _create("a2-open")
+    path = agents_db.database_path()
+
+    def remove(_seconds: float) -> None:
+        assert spawned == [("runner", "a2-open")]
+        path.unlink()
+        if recreate:
+            path.touch()
+
+    monkeypatch.setattr(steward, "RESCAN_SECONDS", 0.0)
+    monkeypatch.setattr(steward.time, "sleep", remove)
+    assert steward.serve() == 0
+    assert spawned == [("runner", "a2-open")]
+    assert path.exists() == recreate
+
+
+@pytest.mark.parametrize("recreate", [False, True])
+@pytest.mark.skipif(os.name == "nt", reason="開いたDBの削除はWindowsではできない")
+def test_serve_stops_between_runner_launches(monkeypatch: pytest.MonkeyPatch, recreate: bool) -> None:
+    for agent_id in ("a2-one", "a2-two", "a2-three"):
+        _create(agent_id)
+    started: list[str] = []
+
+    def spawn(module: str, agent_id: str, **_options: Any) -> Any:
+        assert module == "runner"
+        started.append(agent_id)
+        assert len(started) <= 4
+        if len(started) == 4:
+            path = agents_db.database_path()
+            path.unlink()
+            if recreate:
+                path.touch()
+        return SimpleNamespace(poll=lambda: 0, pid=1)
+
+    monkeypatch.setattr(steward, "spawn", spawn)
+    monkeypatch.setattr(steward, "RESCAN_SECONDS", 0.0)
+    monkeypatch.setattr(steward.time, "sleep", lambda _: None)
+    assert steward.serve() == 0
+    assert sorted(started[:3]) == ["a2-one", "a2-three", "a2-two"]
+    assert len(started) == 4
+
+
+def test_serve_does_not_recreate_a_database_deleted_before_connect(monkeypatch: pytest.MonkeyPatch) -> None:
+    _create("a2-one")
+    path = agents_db.database_path()
+    connect = agents_db.connect
+
+    def remove_then_connect(**options: Any) -> Any:
+        path.unlink()
+        return connect(**options)
+
+    monkeypatch.setattr(agents_db, "connect", remove_then_connect)
+    monkeypatch.setattr(steward, "IDLE_EXIT_SECONDS", 0.0)
+    assert steward.serve() == 0
+    assert not path.exists()
+
+
 def test_serve_retries_only_failed_runner_after_delay(monkeypatch, caplog) -> None:
     _create("a2-broken")
     _create("a2-ready")

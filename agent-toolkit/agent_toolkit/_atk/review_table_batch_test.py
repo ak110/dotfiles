@@ -29,7 +29,7 @@ def test_public_add_items_preserves_bodies_and_uses_one_locked_save_and_readback
         {"location": "別の位置", "issue": "結合文字e\u0301を保持\n"},
     ]
     source = tmp_path / "items.json"
-    source.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    source.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8-sig")
     events: list[str] = []
     original_lock = table._table_lock
     original_write = table._write_atomic

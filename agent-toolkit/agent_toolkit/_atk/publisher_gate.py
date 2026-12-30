@@ -14,13 +14,13 @@ Caller = Literal["service", "standalone", "interactive"]
 State = Literal["running", "stopped", "unknown"]
 
 
-def publisher_state(owner: publisher.Publisher) -> State:
+def publisher_state(owner: publisher.Publisher, remotes: list[place_status.RemoteState] | None = None) -> State:
     if owner == publisher.here():
         return "running" if state_file.is_running(orchestrator_identity.supervisor_directory()) else "stopped"
     try:
         matches = {
             item.state
-            for item in place_status.remote_states()
+            for item in (place_status.remote_states() if remotes is None else remotes)
             if item.name == f"{owner.user}@{owner.host}" and item.system == owner.system
         }
     except OSError, ValueError:

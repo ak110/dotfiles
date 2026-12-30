@@ -283,7 +283,9 @@ def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tm
         "--bump",
         "demo=patch",
     ]
+    monkeypatch.setenv(agents_db.AGENT_ENV, "publisher")
     assert release_dotfiles.main(argv) == 0
+    assert publication_mark.repository("publisher") == repo.resolve()
     result = json.loads(capsys.readouterr().out)
 
     head = str(result["head"])
@@ -447,7 +449,7 @@ def test_refused_master_merge_shows_the_reason_from_git(repo, tmp_path, monkeypa
 def test_failure_shows_the_output_and_the_cause(repo, tmp_path, local_checks, monkeypatch, capsys):
     _origin, candidate = _prepare_origin(repo, tmp_path)
     monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
-    monkeypatch.setattr(release_dotfiles.publication_mark, "begin", lambda repo: None)
+    monkeypatch.setenv(agents_db.AGENT_ENV, "publisher")
     original = local_checks.run
 
     def run(repo, *args, timeout=None):
@@ -458,6 +460,7 @@ def test_failure_shows_the_output_and_the_cause(repo, tmp_path, local_checks, mo
     monkeypatch.setattr(release_verification, "_run", run)
     args = ["prepare", "--worktree", str(repo), "--candidate", candidate, "--branch", "release/new", "--bump", "demo=patch"]
     assert release_dotfiles.main(args) == 2
+    assert publication_mark.repository("publisher") is None
     err = capsys.readouterr().err
     assert "記録の出力" in err and "fatal: database locked" in err
 
@@ -467,6 +470,7 @@ def test_failure_shows_the_output_and_the_cause(repo, tmp_path, local_checks, mo
 
     monkeypatch.setattr(release_dotfiles, "prepare", refuse)
     assert release_dotfiles.main(args) == 2
+    assert publication_mark.repository("publisher") is None
     err = capsys.readouterr().err
     assert all(text in err for text in ("検証の失敗", "標準出力の診断", "標準エラーの診断"))
 
@@ -839,3 +843,18 @@ def test_successful_develop_runs_uses_only_concluded_runs_of_each_commit(monkeyp
         release_dotfiles.subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 0, json.dumps(runs), "")
     )
     assert [run["url"] for run in release_dotfiles.successful_develop_runs()] == ["a-success"]
+
+
+def test_candidate_lookup_failure_releases_publication(repo, tmp_path, monkeypatch):
+    _prepare_origin(repo, tmp_path)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv(agents_db.AGENT_ENV, "publisher")
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
+
+    def fail():
+        assert publication_mark.repository("publisher") == repo.resolve()
+        raise subprocess.CalledProcessError(1, ["gh", "run", "list"])
+
+    monkeypatch.setattr(release_dotfiles, "successful_develop_runs", fail)
+    assert release_dotfiles.main(["candidate", "--cutoff", "2026-12-05T08:00:00+09:00"]) == 2
+    assert publication_mark.repository("publisher") is None

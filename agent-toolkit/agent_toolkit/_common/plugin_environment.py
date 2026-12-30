@@ -441,6 +441,12 @@ def cli_instructions(root: Path, *, windows: bool | None = None) -> str:
         command = shell_tokens.ATK_POSIX
         version_note = "SSHの接続先でも`atk`で呼び、`releases/`の下のバージョンは選ばない。"
     shell = "Windows PowerShell 5.1で" if is_windows else ""
+    if is_windows:
+        argument_note += (
+            "\nPowerShellではUTF-8の文書を Get-Content -LiteralPath '<絶対パス>' -Encoding utf8 -ErrorAction Stop で読む。"
+            "JSONなら -Raw | ConvertFrom-Json、行範囲なら | Select-Object -Skip <開始行-1> -First <行数> を続ける。"
+            "BOMなしで保存する時は [IO.File]::WriteAllText($絶対パス, $本文, [Text.UTF8Encoding]::new($false)) を使う。"
+        )
     return (
         f"起動部分: {command}\n{shell}この起動部分へサブコマンドと引数を続けよ。"
         "長い出力は`atk`が保存先を示すので、原則としてパイプやリダイレクト（`2>&1`を含む）を使わず"

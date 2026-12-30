@@ -14,7 +14,7 @@ from agent_toolkit._common.storage_locations import UserStorageRefused
 HOLD_REASON = "今回のユーザー発話に結び付く未処理の是正が作業契約に残っているため、この完了操作を一度止めた。"
 HOLD_NEXT_ACTION = (
     "同じ発話ではこの遮断を繰り返しません。操作が通っても是正済みにはなりません。"
-    "是正なら`agent-basics:bugfix`で原因と再発防止を確かめ、是正でなければ直近の発話の正しい`分類:`を明示してください。"
+    "是正なら`agent-basics:bugfix`で原因と再発防止を確かめ、是正でなければ直近の「発話の理解」で正しい分類を明示してください。"
     "処置または誤分類を確認したら、作業契約の「完遂事項」から該当する「未処理の是正」の行を消してください。"
 )
 _UNRESOLVED_CORRECTION = re.compile(r"^\s*[-*+]\s+未処理の是正[:：]\s*(.*\S)\s*$")

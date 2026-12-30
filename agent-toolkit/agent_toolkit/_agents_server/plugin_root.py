@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import time
 from pathlib import Path
 
 from agent_toolkit._agents_server import plugin_binding, role_runtime
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import plugin_environment, plugin_manifest, plugin_root_leases, service_distribution
+lazy from agent_toolkit._agents_server import steward
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.plugin-root")
 
@@ -95,7 +97,8 @@ def _resolve_shared_root(root: Path) -> Path:
         "digest": service_distribution.content_digest(root),
     }
     with plugin_root_leases.plugin_root_lock(root):
-        for area in _managed_temp.list_managed_temp(STABLE_PLUGIN_ROOT_PREFIX):
+        held = _managed_temp.list_managed_temp(STABLE_PLUGIN_ROOT_PREFIX)
+        for area in held:
             with plugin_root_leases.plugin_root_lock(area):
                 try:
                     marker = json.loads((area / _SHARED_MARKER).read_text(encoding="utf-8"))
@@ -129,7 +132,18 @@ def _resolve_shared_root(root: Path) -> Path:
         except OSError:
             _managed_temp.cleanup_managed_temp(area)
             raise
-        return destination
+    _start_expired_copy_removal(held, destination)
+    return destination
+
+
+def _start_expired_copy_removal(held: list[Path], destination: Path) -> None:
+    """消す複製がある時だけ、起動を待たせないよう別のプロセスで消す。 pyfltr: allow-comment(判断の理由)"""
+    if not _managed_temp.expired_plugin_copies(held, time.time()):
+        return
+    try:
+        steward.spawn("plugin_copy_sweep", plugin_root=destination)
+    except (OSError, ValueError) as error:
+        _LOG.warning("期限を過ぎた配布物の複製の削除を始められない。日次の掃引で消す: error=%s", error)
 
 
 SERVER_RUNTIME_CODE = role_runtime.RuntimeCode.capture(Path(__file__).resolve().parents[2])

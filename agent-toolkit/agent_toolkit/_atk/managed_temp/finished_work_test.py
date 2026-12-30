@@ -146,7 +146,7 @@ def test_sweep_keeps_unsafe_worktree(tmp_path: pathlib.Path, monkeypatch: pytest
     elif keep == "unique-detached":
         run_git(trial, "commit", "--allow-empty", "-m", "unique")
     elif keep == "pending":
-        monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda *_: {"keep"})
+        monkeypatch.setattr(sweep.registry_index, "pending_conversations", lambda *_: {"keep"})
     monkeypatch.setattr(resources, "process_references", lambda: [trial] if keep == "live-reference" else [])
     _age(area)
 

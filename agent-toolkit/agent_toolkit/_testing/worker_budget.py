@@ -27,10 +27,9 @@ pyfltr: allow-comment(判断の理由)
 """
 
 
-SATURATED_LOAD_FACTOR = 1.0
+SATURATED_LOAD_FACTOR = 0.75
 """1分の負荷平均が論理CPU数のこの倍率に届いたら、CPUが足りないとみなす。
-新しい担当の起動を断る線（`admission.LOAD_FACTOR`）と同じ1.5倍にしていた時は、ホストの負荷平均を論理CPU数以下に収める
-目標を超えても、1.5倍までは試験がワーカーを減らさなかった（2026年12月26日のeuryaleで、1時間のうち22分）。
+試験を始めてからは並行数を変えられないので、ほかの担当が検査や検索を始める余地を残す。
 pyfltr: allow-comment(判断の理由)
 """
 

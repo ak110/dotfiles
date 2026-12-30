@@ -245,7 +245,7 @@ def test_windows_diagnostic_artifact_redacts_home_and_service_logs(
     monkeypatch.setenv("RUNNER_OS", "Windows")
     monkeypatch.setenv("GITHUB_ACTION_PATH", str(REPO_ROOT / ".github/actions/upload-diagnostic-logs"))
     monkeypatch.setenv("UV_PYTHON", sys.executable)
-    logs = ["install.log", "services/agents-server-1/stderr.log.1"]
+    logs = ["install.log", "sync-report.json", "services/agents-server-1/stderr.log.1"]
     for log in logs:
         source = tmp_path / "local/agent-toolkit" / log
         source.parent.mkdir(parents=True, exist_ok=True)

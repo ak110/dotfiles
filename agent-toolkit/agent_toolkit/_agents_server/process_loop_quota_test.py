@@ -957,7 +957,10 @@ async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, mon
             encoding="utf-8",
         )
         assert _main(tmp_path, *command, "commit", "--decision-file", str(source)) == 0
-        assert json.loads(capsys.readouterr().out)["current"]
+        saved = json.loads(capsys.readouterr().out)
+        assert not saved["dropped"]
+        projection = usage_control.projection()
+        assert projection["current"] and projection["plan_revision"] == saved["plan_revision"]
         _record_codex_weekly(100)
         supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
         assert await _step(supervisor, NOW) == "continue"

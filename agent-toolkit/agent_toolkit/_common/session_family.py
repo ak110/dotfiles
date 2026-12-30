@@ -154,7 +154,7 @@ def _unidentified_starts(record: _Record, calls: dict[str, _StartCall]) -> list[
         and (call := calls.get(result.identifier)) is not None
         and call.launches
         and result.is_error is not True
-        and _REFUSED_REPLY not in (text := _result_text(result))
+        and _REFUSED_REPLY not in (text := _result_text(record.entry, result))
         and _SUBMITTED_REPLY.search(text) is None
     ]
 
@@ -377,7 +377,7 @@ def _collect_records(
             if start_item is not None and not thread_ids and not _codex_mcp_start_rejected(start_item):
                 unresolved.append(_UnresolvedRecord(source.record_id, record.line, "unresolved-delegation"))
             for start in () if thread_ids or continues else _unidentified_starts(record, start_reply_calls):
-                text = "\n".join(_result_text(result) for result in tool_results(record.entry))
+                text = "\n".join(_result_text(record.entry, result) for result in tool_results(record.entry))
                 named = {agent_id for agent_id in launched_ids if agent_id in text}
                 identified.update(named)
                 if not named:

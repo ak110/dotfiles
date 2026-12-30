@@ -8,6 +8,7 @@ import pathlib
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -24,7 +25,7 @@ from agent_toolkit._atk import usage_control
 from agent_toolkit._common import agents_db, connection_limit, runtime_environment, session_activity, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
-from agent_toolkit._testing.runner_support import HAIKU, Place, ended, until
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, ended, until
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation", "place")
@@ -232,12 +233,18 @@ def _agent_environment(agent_id: str) -> dict[str, str]:
     }
 
 
+def _refuse_child_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    """終わった子の結果は先に親へ渡るため、親へ送れずに上流が引き取る場面を作る。 pyfltr: allow-comment(判断の理由)"""
+    monkeypatch.setattr(Engine, "send_message", AsyncMock(side_effect=RuntimeError("会話を再開できない")))
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("conversation_id")
 @pytest.mark.parametrize("known", ["agent", "conversation"])
 async def test_another_agent_takes_over_the_children_of_an_ended_agent(
     place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, known: str
 ) -> None:
+    _refuse_child_results(monkeypatch)
     async with _tools(tmp_path) as tools:
         former = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
         successor = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
@@ -323,8 +330,9 @@ async def test_a_refused_antigravity_start_names_its_reason_without_values(
 
 @pytest.mark.asyncio
 async def test_the_upstream_conversation_takes_over_a_result_its_ended_agent_left(
-    conversation_id: str, place: Place, tmp_path: pathlib.Path
+    conversation_id: str, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _refuse_child_results(monkeypatch)
     async with _tools(tmp_path) as tools:
         parent = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
         async with _tools(tmp_path, **_agent_environment(parent)) as inner:
@@ -342,8 +350,9 @@ async def test_the_upstream_conversation_takes_over_a_result_its_ended_agent_lef
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read", [False, True], ids=["unread", "read-by-its-launcher"])
 async def test_a_submitted_start_that_failed_before_its_parent_ended_reaches_the_upstream(
-    conversation_id: str, place: Place, tmp_path: pathlib.Path, read: bool
+    conversation_id: str, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, read: bool
 ) -> None:
+    _refuse_child_results(monkeypatch)
     request_id = str(uuid.uuid4())
     async with _tools(tmp_path) as tools:
         parent = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]

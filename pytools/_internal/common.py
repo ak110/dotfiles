@@ -289,16 +289,32 @@ def read_settings_text(path: Path, *, newline: str | None = None) -> str | None:
         raise ValueError(f"{path} をUTF-8として読めません: {error}。{_SAVE_AS_UTF8}") from error
 
 
-def write_settings_text(path: Path, content: str, *, mode: int | None = None, tag: str | None = None) -> bool:
+def write_settings_text(
+    path: Path, content: str, *, source: str | None, mode: int | None = None, tag: str | None = None
+) -> bool:
     destination, current = _settings_destination(path)
-    return atomic_write_text(destination, content, mode=current if mode is None else mode, tag=tag)
+    expected = source.encode("utf-8") if source is not None else None
+
+    def verify_source() -> None:
+        try:
+            actual = destination.read_bytes()
+        except FileNotFoundError:
+            actual = None
+        if actual != expected:
+            raise OSError("設定を読み取った後に別の処理が編集したため保存を中止しました")
+
+    return _atomic_write(destination, content, mode=current if mode is None else mode, tag=tag, before_replace=verify_source)
+
+
+def normalized_settings_text(source: str | None) -> str:
+    return (source or "").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def read_settings(path: Path) -> tuple[str | None, dict]:
     source = read_settings_text(path, newline="")
     if source is None:
         return None, {}
-    text = source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    text = normalized_settings_text(source).removeprefix("\ufeff")
     if not text.strip():
         return source, {}
     try:
@@ -410,9 +426,7 @@ def _edit_jsonc_values(source: str, updates: Mapping[Sequence[str | int], object
     updates = {path: placeholders.get(id(value), value) for path, value in updates.items()}
     prefix = "\ufeff" if source.startswith("\ufeff") else ""
     text = source.removeprefix(prefix)
-    line_endings = iter(re.findall(r"\r\n?|\n", text))
-    edited = pytilpack.jsonc.edit(re.sub(r"\r\n?", "\n", text), updates)
-    edited = re.sub("\n", lambda _: next(line_endings), edited)
+    edited = pytilpack.jsonc.edit(text, updates)
     for name, value in appended.items():
         elements = [json.dumps(element, ensure_ascii=False) for element in (value.last, *value.values)]
         edited = re.sub(
@@ -423,68 +437,92 @@ def _edit_jsonc_values(source: str, updates: Mapping[Sequence[str | int], object
     return prefix + edited
 
 
-def _insert_root_settings(source: str, additions: dict, *, has_members: bool) -> str:
-
-    tokens = re.finditer(r"//[^\r\n]*|/\*.*?\*/|\{", source, re.DOTALL)
-    start = next(token.end() for token in tokens if token[0] == "{")
+def _insert_settings(source: str, additions: dict, *, has_members: bool, path: tuple[str, ...]) -> str:
+    # オブジェクトをnullに置換した時、最初に違う文字が対象の開き波括弧。 pyfltr: allow-comment(判断の理由)
+    text = source.removeprefix("\ufeff")
+    replaced = pytilpack.jsonc.edit(text, {path: None})
+    start = len(source) - len(text) + next(i for i, ch in enumerate(replaced) if text[i] != ch) + 1
     rest = source[start:]
     indent = rest[: len(rest) - len(rest.lstrip())]
     entries = [f"{json.dumps(key)}: {json.dumps(value, ensure_ascii=False)}" for key, value in additions.items()]
     return source[:start] + indent + ("," + indent).join(entries) + ("," if has_members else "") + rest
 
 
+_JSONC_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*(?:\r\n?|\n|$)|/\*.*?\*/|[,:{}]', re.DOTALL)
+
+
+def _replace_setting(source: str, path: Sequence[str | int], replacement: str | None) -> str:
+    marker = str(uuid.uuid4())
+    marked = _edit_jsonc_values(source, {path: marker})
+    quoted = json.dumps(marker)
+    before, _, after = marked.partition(quoted)
+    previous = source[len(before) : len(source) - len(after)]
+    comments = "".join(token[0] for token in _JSONC_TOKEN.finditer(previous) if token[0].startswith("/"))
+    if replacement is not None:
+        return before + comments + replacement + after
+    edited = before + comments + quoted + after
+    tokens = [token for token in _JSONC_TOKEN.finditer(edited) if not token[0].startswith("/")]
+    index = next(i for i, token in enumerate(tokens) if token[0] == quoted)
+    removed = tokens[index - 2 : index + 1]
+    if tokens[index + 1][0] == ",":
+        removed.append(tokens[index + 1])
+    elif tokens[index - 3][0] == ",":
+        removed.insert(0, tokens[index - 3])
+    for token in reversed(removed):
+        edited = edited[: token.start()] + edited[token.end() :]
+    return edited
+
+
+def _edit_settings(source: str, original: dict, data: dict, owned: tuple[str, ...] | None) -> str:
+    edited = source
+    for key in original.keys() - data.keys():
+        edited = _replace_setting(edited, (key,), None)
+    additions = {key: value for key, value in data.items() if key not in original}
+    if additions:
+        edited = _insert_settings(edited, additions, has_members=bool(original.keys() & data.keys()), path=())
+    updates: dict[Sequence[str | int], object] = {}
+    for key, value in data.items():
+        if key not in original or json_values_equal(original[key], value):
+            continue
+        previous = original[key]
+        if isinstance(previous, dict) and isinstance(value, dict) and owned != (key,):
+            additions = {k: v for k, v in value.items() if k not in previous}
+            if additions:
+                edited = _insert_settings(edited, additions, has_members=bool(previous), path=(key,))
+                previous = previous | additions
+        changes = _collect_value_only_updates(previous, value, (key,), owned)
+        if changes is None:
+            edited = _replace_setting(edited, (key,), json.dumps(value, ensure_ascii=False))
+        else:
+            if owned is not None and owned in changes:
+                edited = _replace_setting(edited, owned, json.dumps(changes.pop(owned), ensure_ascii=False))
+            updates.update(changes)
+    if updates:
+        edited = _edit_jsonc_values(edited, updates)
+    if not json_values_equal(pytilpack.jsonc.loads(edited.removeprefix("\ufeff")), data):
+        raise ValueError("設定の編集結果が一致しません")
+    return edited
+
+
 def write_settings_hybrid(
     path: Path,
-    original: object,
-    data: object,
+    original: dict,
+    data: dict,
     *,
+    source: str | None,
     tag: str | None = None,
-    source: str | None = None,
     preserve_bom: bool = False,
-    check_source: bool = False,
     owned: tuple[str, ...] | None = None,
 ) -> bool:
-    path, mode = _settings_destination(path)
-    expected = source.encode("utf-8") if source is not None else None
-
-    def verify_source() -> None:
+    if source is not None and source.removeprefix("\ufeff").strip():
         try:
-            current = path.read_bytes()
-        except FileNotFoundError:
-            current = None
-        if current != expected:
-            raise OSError("設定を読み取った後に別の処理が編集したため保存を中止しました")
-
-    def save(content: str) -> bool:
-        if not check_source:
-            return atomic_write_bytes(path, content.encode("utf-8"), mode=mode, tag=tag)
-        return _atomic_write(
-            path,
-            content.encode("utf-8"),
-            mode=mode,
-            tag=tag,
-            before_replace=verify_source,
-        )
-
-    if source is not None and not source.removeprefix("\ufeff").strip():
-        source = None
-    unedited = source
-    if source is not None and isinstance(original, dict) and isinstance(data, dict):
-        additions = {key: value for key, value in data.items() if key not in original}
-        if additions:
-            source = _insert_root_settings(source, additions, has_members=bool(original))
-            original = original | additions
-    if source is not None or (not check_source and path.exists()):
-        updates = _collect_value_only_updates(original, data, owned=owned)
-        if updates is not None:
-            with contextlib.suppress(KeyError, IndexError, TypeError, ValueError):
-                if source is None:
-                    source = unedited = path.read_text(encoding="utf-8", newline="")
-                if updates:
-                    source = _edit_jsonc_values(source, updates)
-                return source == unedited or save(source)
-    bom = "\ufeff" if preserve_bom and expected is not None and expected.startswith(codecs.BOM_UTF8) else ""
-    return save(bom + json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            edited = _edit_settings(source, original, data, owned)
+        except KeyError, IndexError, TypeError, ValueError:
+            pass
+        else:
+            return edited == source or write_settings_text(path, edited, source=source, tag=tag)
+    bom = "\ufeff" if preserve_bom and source and source.startswith("\ufeff") else ""
+    return write_settings_text(path, bom + json.dumps(data, ensure_ascii=False, indent=2) + "\n", source=source, tag=tag)
 
 
 def atomic_write_json(path: Path, data: object, *, tag: str | None = None, preserve_bom: bool = False) -> bool:

@@ -36,7 +36,7 @@ def parse_report_name(path: pathlib.Path) -> tuple[str, int, str] | None:
 
 
 def read_report(path: pathlib.Path) -> LaneResult:
-    return LaneResult.model_validate_json(path.read_text(encoding="utf-8"))
+    return LaneResult.model_validate_json(path.read_text(encoding="utf-8-sig"))
 
 
 def save(record_path: pathlib.Path, result: LaneResult) -> pathlib.Path:

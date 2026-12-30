@@ -532,6 +532,22 @@ def _hidden_action(args: tuple[str, ...], post: _Post) -> re.Pattern[str] | None
     return None
 
 
+def frequent_run_watch(command: str, cwd: str, *, powershell: bool) -> bool:
+    for invocation in (_powershell_posts if powershell else _bash_posts)(command, cwd):
+        tokens = invocation.tokens[1:]
+        parsed = _arguments(tokens)
+        if invocation.tokens[0] == _SPREAD or not parsed or parsed[0][:2] != ("run", "watch"):
+            continue
+        intervals = [value for _, value in _options(tokens, {"-i", "--interval"})]
+        try:
+            interval = int(intervals[-1], 0) if intervals else 0
+        except ValueError:
+            return True
+        if interval < 15:
+            return True
+    return False
+
+
 def post_not_executed(command: str, *, powershell: bool) -> str:
     if powershell:
         commands, outputs = powershell_commands(command)

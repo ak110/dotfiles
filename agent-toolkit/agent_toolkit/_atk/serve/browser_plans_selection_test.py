@@ -802,6 +802,17 @@ async def test_a_host_removed_by_the_cli_takes_its_failures_away(screen_harness:
     await expect(page.locator("#files .file")).to_have_count(1)
 
 
+async def _open_shared_plan(harness: _MultiRootHarness) -> None:
+    page = harness.page
+    context = harness.plans_context
+    context.remote_hosts[:] = ["peer"]
+    name = harness.new_plan.name
+    context.state.remote_files["peer"] = [FileEntry("peer", name, name, "", "", 0, 0, serve_plans.NEW_SOURCE_ID)]
+    harness.new_plan.write_text("# 計画\n\nneedle-only-here\n", encoding="utf-8")
+    await page.goto(harness.base_url + "/plans")
+    await page.locator("#files .file").first.wait_for()
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_a_shared_match_stays_after_the_representative_host_is_searched_again(
     multi_root_harness: _MultiRootHarness, monkeypatch: pytest.MonkeyPatch
@@ -821,14 +832,7 @@ async def test_a_shared_match_stays_after_the_representative_host_is_searched_ag
     page = harness.page
     expect = playwright.async_api.expect
     monkeypatch.setattr(plan_views, "search_remote_files", search)
-    context = harness.plans_context
-    context.remote_hosts[:] = ["peer"]
-    context.allowed_remote_hosts.add("peer")
-    name = harness.new_plan.name
-    context.state.remote_files["peer"] = [FileEntry("peer", name, name, "", "", 0, 0, serve_plans.NEW_SOURCE_ID)]
-    harness.new_plan.write_text("# 計画\n\nneedle-only-here\n", encoding="utf-8")
-    await page.goto(harness.base_url + "/plans")
-    await page.locator("#files .file").first.wait_for()
+    await _open_shared_plan(harness)
     await page.locator("#plans-filter").fill("needle-only-here")
     found = page.locator("#files .file")
     try:
@@ -855,14 +859,7 @@ async def test_failures_of_a_stopped_host_point_to_that_host(
     expect = playwright.async_api.expect
     monkeypatch.setattr(plan_views, "search_remote_files", fail)
     monkeypatch.setattr(plan_views, "fetch_remote_file", fail)
-    context = harness.plans_context
-    context.remote_hosts[:] = ["peer"]
-    context.allowed_remote_hosts.add("peer")
-    name = harness.new_plan.name
-    context.state.remote_files["peer"] = [FileEntry("peer", name, name, "", "", 0, 0, serve_plans.NEW_SOURCE_ID)]
-    harness.new_plan.write_text("# 計画\n\nneedle-only-here\n", encoding="utf-8")
-    await page.goto(harness.base_url + "/plans")
-    await page.locator("#files .file").first.wait_for()
+    await _open_shared_plan(harness)
     advice = page.locator("#update-status [data-update-advice]")
     await page.locator("#plans-filter").fill("needle-only-here")
     await expect(advice).to_contain_text("peerの電源とSSHの接続を確かめてください。", timeout=15_000)

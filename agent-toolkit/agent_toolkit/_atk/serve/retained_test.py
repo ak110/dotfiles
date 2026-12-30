@@ -21,6 +21,7 @@ from agent_toolkit._atk.serve import (
     retained,
     sessions,
     settings_routes,
+    shell_routes,
     usage_routes,
 )
 from agent_toolkit._atk.serve.notice_queue import NoticeQueue
@@ -194,6 +195,7 @@ async def test_hosts_changed_by_the_cli_reach_every_screen(tmp_path: pathlib.Pat
     hosts = ("zeta", "alpha")
     records = _context(tmp_path, remote_hosts=hosts, ssh_runner=answer)
     documents = plans.create_context(root=tmp_path, hostname=records.hostname, remote_hosts=hosts)
+    shell_routes.register_plan_routes(app, documents)
     app.config.update(SESSIONS_CONTEXT=records, PLANS_CONTEXT=documents)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
     agent_routes.register_agent_routes(app, records, None)
@@ -220,11 +222,12 @@ async def test_hosts_changed_by_the_cli_reach_every_screen(tmp_path: pathlib.Pat
         tasks = [*records.state.tasks, *documents.state.remote_tasks]
         assert sorted(task.get_name() for task in tasks) == ["beta", "beta", "zeta", "zeta"]
         assert set(records.state.clients) == set(documents.state.remote_watchers) == {"beta", "zeta"}
-        assert documents.allowed_remote_hosts == {"beta", "zeta"}
         assert "alpha" not in records.state.remote_lists
         assert await plans.all_entries(documents) == []
         client = app.test_client()
         assert (await (await client.get("/api/agents/hosts")).get_json())["remote"] == ["beta", "zeta"]
+        assert (await client.post("/api/review-records/retry-host?host=beta")).status_code == 204
+        assert (await client.post("/api/review-records/retry-host?host=alpha")).status_code == 404
         assert {host for kind, host in store.samples if kind in {"agents-list", "settings"}} == {"beta", "zeta"}
         sent = [json.loads(await notices.get()) for _ in range(4)]
         assert {"type": "host-status", "host": "alpha", "status": None} in sent

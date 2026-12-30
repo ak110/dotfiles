@@ -149,7 +149,7 @@ def _activity(scene: _Scene) -> object:
 def _state_sweep(scene: _Scene) -> object:
     scene.set(session_state, "automated_session_records", lambda _root: (set(), set()))
     scene.set(registry_index, "entries", lambda _root=None: {_ID: None})
-    scene.set(registry_index, "pending_session_ids", lambda _root=None: set())
+    scene.set(registry_index, "pending_conversations", lambda _root=None: set())
     scene.set(session_state, "session_id_from_state_filename", lambda _name: _ID)
     return bool(session_state._automated_expired_states([scene.root], state_root=scene.root, protected_sessions=None))
 

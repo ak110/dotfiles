@@ -209,6 +209,16 @@ class Submission(pydantic.BaseModel):
     decision: dict[str, Any]
 
 
+class SavedClaim(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(strict=True, hide_input_in_errors=True, extra="forbid")
+    read: ReadMark
+    materials: str = pydantic.Field(pattern=r"^materials-[a-zA-Z0-9_-]+[.]json$")
+    draft_digest: str
+
+
+_SUBMISSION = pydantic.TypeAdapter(Submission | SavedClaim)
+
+
 def _accept_decision(snapshot: allocation.Snapshot, submitted: dict[str, Any]) -> tuple[allocation.Decision, list[str]]:
     reason = submitted.get("reason")
     if not isinstance(reason, str) or not reason.strip():
@@ -432,18 +442,48 @@ def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str
     directory = managed_temp.resolve_session_temp(session)
     response = claim(work_revision=work_revision, reset_check=reset_check)
     response["next_action"] = (
-        "submissionはそのまま使い、decisionの変更分だけを指定する。"
+        "両ファイルを保ち、decision_draftの変更分だけを指定する。"
         """atk config allocation commit --decision-file <submission> --decision-json '{"reason":"判断の理由"}'"""
     )
     with (
         tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as submission,
-        tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as materials,
+        tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=directory, delete=False, prefix="materials-", suffix=".json"
+        ) as materials,
     ):
-        json.dump({"read": response["read"], "decision": response["decision_draft"]}, submission, ensure_ascii=False, indent=2)
-        json.dump(
-            {k: v for k, v in response.items() if k not in {"read", "decision_draft"}}, materials, ensure_ascii=False, indent=2
+        draft = response["decision_draft"]
+        reference = SavedClaim(
+            read=ReadMark.model_validate(response["read"]), materials=Path(materials.name).name, draft_digest=digest(draft)
         )
+        submission.write(reference.model_dump_json())
+        for part in json.JSONEncoder(ensure_ascii=False, separators=(",", ":")).iterencode(_review_input(response)):
+            materials.write(part)
+            if part == "}":
+                materials.write("\n")
         return {"materials": materials.name, "submission": submission.name}
+
+
+def _review_input(response: Claimed) -> dict[str, Any]:
+    snapshot = response["snapshot"]
+    data = {key: value for key, value in response.items() if key not in {"read", "snapshot"}}
+    data["snapshot"] = {
+        "permissions": snapshot["permissions"],
+        "observations": snapshot["observations"],
+        "pacing": snapshot["pacing"],
+    }
+    previous = snapshot["last_decision"]
+    data["previous_reason"] = previous["decision"]["reason"] if previous else None
+    if previous:
+        prior = previous["decision"]
+        data["previous_reset_hold"] = prior.get("reset_hold")
+        data["previous_next_review_at"] = prior["next_review_at"]
+        data["previous_candidates_not_in_draft"] = {
+            index: row
+            for index, row in enumerate(prior["candidates"])
+            if {k: v for k, v in row.items() if k != "account" and v is not None}
+            not in response["decision_draft"]["candidates"]
+        }
+    return data
 
 
 def _decision_schema() -> dict[str, Any]:
@@ -492,7 +532,10 @@ class Claimed(TypedDict):
     next_action: str
 
 
-class Committed(Projection):
+class Committed(TypedDict):
+    plan_revision: int
+    updated_at: float
+    next_check_at: float | None
     dropped: list[str]
 
 
@@ -549,15 +592,22 @@ class DecisionChanges(pydantic.BaseModel):
 
 def commit(source: Path, *, changes: str | None = None) -> Committed:
     try:
-        submission = Submission.model_validate_json(source.read_bytes())
+        submission = _SUBMISSION.validate_json(source.read_text(encoding="utf-8-sig"))
+        if isinstance(submission, SavedClaim):
+            data = json.loads(source.with_name(submission.materials).read_bytes())
+            draft = data.get("decision_draft") if isinstance(data, dict) else None
+            if not isinstance(draft, dict) or digest(draft) != submission.draft_digest:
+                raise ValueError(Check.MISTAKE.explain("材料の原稿が取得時と異なります"))
+        else:
+            draft = submission.decision
         if changes is not None:
-            submission.decision.update(DecisionChanges.model_validate_json(changes).model_dump(exclude_unset=True))
+            draft.update(DecisionChanges.model_validate_json(changes).model_dump(exclude_unset=True))
     except pydantic.ValidationError as error:
         raise ValueError(Check.MISTAKE.explain(f"配分のJSONを読めません（{_brief(error)}）")) from error
     store = local_store()
     usage_materials.load_model_catalogs()
     snapshot = usage_materials.synchronize(store)
-    decision, dropped = _accept_decision(snapshot, submission.decision)
+    decision, dropped = _accept_decision(snapshot, draft)
     read = submission.read
     account = config_resolution.current_account("codex")
     identity = account.removeprefix("codex:") if account else None
@@ -572,4 +622,10 @@ def commit(source: Path, *, changes: str | None = None) -> Committed:
     if saved.decision.reset_hold != decision.reset_hold:
         kept = "する" if saved.decision.reset_hold is not None else "しない"
         dropped.append(f"reset_hold: 材料を読んだ後に別の判断が保存されたため、その判断の「温存{kept}」を残した")
-    return {**projection(), "dropped": dropped}
+    next_review = saved.decision.next_review_at
+    return {
+        "plan_revision": saved.revision,
+        "updated_at": saved.updated_at,
+        "next_check_at": next_review if next_review < allocation.NO_REVIEW_TIME else None,
+        "dropped": dropped,
+    }
