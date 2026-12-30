@@ -29,8 +29,8 @@ description: >
 
 ### 選定
 
-1. 候補は`atk wi process-loop candidates --pull`、担当は`atk agents list`、レーンは`atk lane delete --list --summary`で見る。
-   起動直後は、候補のほかは起動依頼の「起動時点の状態」を使う。
+1. 候補は`atk wi process-loop candidates --pull`で見る。
+   担当・レーン・処理量・公開は、起動直後は起動依頼の「起動時点の状態」、その後は伝言で分かる変化を使い、足りない時だけ`atk agents list`と`atk lane delete --list --summary`で見る。
    読んだ量は以後の全応答で読み直されるため、`atk wi list`の全文と内部の記録は開かず、WIの本文は判断に要るものだけを読む。
 2. 表の「次の割り当て」のコマンドを順に実行し、外したWIの判断を`atk wi process-loop judgment selection --file <JSON>`で記録する。
    この場所だけの段取り（`lane_reason`）が変わったら、同じ応答で次の操作と一緒に`atk wi process-loop judgment lane-reason --part <名前> --text <段取り>`を実行する。
@@ -45,7 +45,8 @@ description: >
 
 ### レーンの進め方
 
-- 毎ターン`atk wi process-loop status --local`と`atk wi process-loop snapshot`を見て、詰まっている工程（レビュー・取り込み・公開の待ち）を先に解く。
+- 詰まっている工程（レビュー・取り込み・公開の待ち）を先に解く。
+  伝言どうしが食い違う時と、進みが止まって見える時は、`atk wi process-loop status --local`と`atk wi process-loop snapshot`で確かめる。
   止まったレーンは工程別の所要と待ちから原因を特定し、直しても止まるなら`agent-basics:bugfix`で分析する。
   放置されたWIには、同じターンで担当を付けるか、待つ条件を付けるか、閉じる。
   原因分析と起票は自分の場所のレーンだけについて行う。
@@ -133,6 +134,15 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
 
 - 伝言は全文を読み、1件ごとに処置の結果か、残工程・担当・再開条件を残して処理済みにする。
 - 起動は`atk agents start --role <役割名> --param <名前>=<値>`、追送は`atk agents send-message <ID> '<本文>'`を使う。
+  よく使う役割は次の形で起動し、入力を調べ直さない（ほかの役割と任意の入力は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる）。
+  - レーン担当: `atk agents start --role exec -C <レーンの作業ツリー> --param 担当種別=レーン担当 --param 所有登録=<登録> --param 統合先worktree=<主作業ツリー> --param 統合先branch=<ブランチ>`。
+    登録は`atk lane create`の`record_path`とする。
+    その仕事だけの事情があれば`--param 固有指示=<本文>`を足す。
+  - 公開: `atk agents start --role publication -C <主作業ツリー> --param bump種別=<種別> --param 引き継ぎ記録先=<記録>`。
+    `bump種別`は手順書が定める採番の種類（採番しなければ`bump不要`）、記録は状態領域の`process-loop/publications/<名前>/pending.md`とし、リポジトリごとに1件ずつ起動する。
+  - WIの投入: `atk agents start --role add-wi -C <投入先の作業ツリー> --param 投入する要求=<ファイル> --param 投入経路=専念型`。
+    ファイルには要求ごとに、識別子、投入先のリポジトリとAWI・UWIの別、趣旨、確定した要件、自分の判断、`source`、確かめた観測、発話の原文を書く。
+  - 返事: 伝言か候補の表に出たコマンドをそのまま使う。
   レーン担当を自由本文で起動する時は`所有登録: <絶対パス>`の行を置く。
   動いている担当がいるレーンでは、その担当を待つか追送する。
 - 起動・指示・記録を済ませたら、`atk agents wait`で待たずにターンを終える。
