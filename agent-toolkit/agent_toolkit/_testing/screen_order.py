@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import urllib.parse
+import weakref
 from collections.abc import Generator
 from typing import Any
 
@@ -138,18 +140,37 @@ def applied(app: Any) -> Generator[None]:
                 operation = getattr(playwright.async_api.Locator, name)
                 patch.setattr(playwright.async_api.Locator, name, _after_update(operation, app))
         elif _current == SLOW_READS:
+            import playwright.async_api
             import quart
 
-            async def delay() -> None:
-                path = quart.request.path
+            def slow(method: str, path: str) -> bool:
                 # 3秒以内に応答がないと接続を作り直す確認は、読み取りの遅れの対象から外す。 pyfltr: allow-comment(判断の理由)
-                if (
-                    quart.request.method == "GET"
-                    and "/api/" in path
-                    and "events" not in path
-                    and "runtime-identity" not in path
-                ):
+                return method == "GET" and "/api/" in path and "events" not in path and "runtime-identity" not in path
+
+            async def delay() -> None:
+                if slow(quart.request.method, quart.request.path):
                     await asyncio.sleep(_READ_SECONDS)
 
+            def slow_url(method: str, url: str) -> bool:
+                return slow(method, urllib.parse.unquote(urllib.parse.urlsplit(url).path))
+
+            fetched: weakref.WeakSet[playwright.async_api.Route] = weakref.WeakSet()
+            fetch = playwright.async_api.Route.fetch
+            fulfill = playwright.async_api.Route.fulfill
+
+            async def fetch_real(route: playwright.async_api.Route, **kwargs: Any) -> playwright.async_api.APIResponse:
+                response = await fetch(route, **kwargs)
+                if slow_url(kwargs.get("method") or route.request.method, response.url):
+                    fetched.add(route)
+                return response
+
+            async def fulfill_mock(route: playwright.async_api.Route, **kwargs: Any) -> None:
+                request = route.request
+                if route not in fetched and slow_url(request.method, request.url):
+                    await asyncio.sleep(_READ_SECONDS)
+                await fulfill(route, **kwargs)
+
+            patch.setattr(playwright.async_api.Route, "fetch", fetch_real)
+            patch.setattr(playwright.async_api.Route, "fulfill", fulfill_mock)
             app.before_request(delay)
         yield
