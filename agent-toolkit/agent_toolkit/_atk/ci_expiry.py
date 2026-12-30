@@ -1,20 +1,25 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import pathlib
 import re
 import shutil
+import subprocess
 import time
+from collections.abc import Iterator
 
 import filelock
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import layout
 from agent_toolkit._common import ci_cache, json_file, private_notes, state_paths
+from agent_toolkit._git import command
 
 _DAY = 86400
 _OID = re.compile(r"[0-9a-f]{64}|[0-9a-f]{40}")
 _CANDIDATE = re.compile(r"(?:[\w.-]+[-.])?([0-9a-f]{64}|[0-9a-f]{40})(?:[-.][\w.-]+)?\.json(?:\.logs)?")
+_LAST_FAILURE = re.compile(r"last-failure-[0-9a-f]{12}\.json")
 _JOB = re.compile(r"job-\d+\.log")
 _RELEASE = re.compile(r"(?:claude-plugin-validate|function-hooks-types)\.json")
 
@@ -27,11 +32,15 @@ def _protected(notes: pathlib.Path) -> set[str]:
     references: set[str] = set()
     for path in layout.iter_entry_paths(notes, on_error=_fail):
         data = path.read_bytes()
-        if not any(name in data for name in (b"ci-candidate", b"ci-lane", b"ci-first-failures", b"release-verification")):
+        if not any(
+            name in data
+            for name in (b"ci-candidate", b"ci-lane", b"ci-first-failures", b"release-verification", b"last-failure-")
+        ):
             continue
         text = data.decode("utf-8-sig")
         if layout.entry_state_of(path, text) not in {"adopted", "rejected"}:
             references.update(_OID.findall(text))
+            references.update(_LAST_FAILURE.findall(text))
     return references
 
 
@@ -64,28 +73,37 @@ def discard_superseded(repository: str, prefix: str, heads: dict[str, str]) -> N
     directory = state_paths.state_dir() / "ci-candidate"
     if not _directory(directory) or not prefix:
         return
-    notes = private_notes.default_private_notes()
+    try:
+        with ci_cache.sweep_lock().acquire_write(timeout=0):
+            _discard_baselines(directory, repository, prefix, heads)
+    except filelock.Timeout:
+        logging.getLogger(__name__).info("CIの記録が使用中。次の%sの照会でbaselineの回収をやり直す", prefix)
+    except OSError, ValueError:
+        logging.getLogger(__name__).debug("CIのbaselineの回収に失敗した", exc_info=True)
+
+
+def _discard_baselines(directory: pathlib.Path, repository: str, prefix: str, heads: dict[str, str]) -> None:
     cutoff = time.time() - 7 * _DAY
-    with contextlib.suppress(OSError, ValueError), ci_cache.sweep_lock().acquire_write(timeout=0):
-        obsolete = {}
-        for path in directory.glob("*.json"):
-            if (match := _CANDIDATE.fullmatch(path.name)) and _expired(path, cutoff):
-                record = json_file.read_object(path) or {}
-                ref = record.get("ref")
-                if (
-                    record.get("repository") == repository
-                    and record.get("sha") == match[1]
-                    and isinstance(ref, str)
-                    and ref.startswith(f"refs/heads/{prefix}")
-                    and match[1] not in heads.values()
-                ):
-                    obsolete[path] = match[1]
-        if obsolete:
-            with git_sync.repo_lock(notes, timeout=0):
-                protected = _protected(notes) if notes.exists() else set()
-                for path, candidate in obsolete.items():
-                    if candidate not in protected:
-                        path.unlink()
+    obsolete = {}
+    for path in directory.glob("*.json"):
+        if (match := _CANDIDATE.fullmatch(path.name)) and _expired(path, cutoff):
+            record = json_file.read_object(path) or {}
+            ref = record.get("ref")
+            if (
+                record.get("repository") == repository
+                and record.get("sha") == match[1]
+                and isinstance(ref, str)
+                and ref.startswith(f"refs/heads/{prefix}")
+                and match[1] not in heads.values()
+            ):
+                obsolete[path] = match[1]
+    if obsolete:
+        notes = private_notes.default_private_notes()
+        with git_sync.repo_lock(notes, timeout=0):
+            protected = _protected(notes) if notes.exists() else set()
+            for path, candidate in obsolete.items():
+                if candidate not in protected:
+                    path.unlink()
 
 
 def finish_rerun(sha: str, run: int, attempt: int) -> None:
@@ -95,71 +113,118 @@ def finish_rerun(sha: str, run: int, attempt: int) -> None:
     for path in directory.glob(f"*{sha}*.rerun.json"):
         if (match := _CANDIDATE.fullmatch(path.name)) and match[1] == sha and not path.is_symlink():
             with contextlib.suppress(OSError):
-                if json_file.read_object(path) == {"run": run, "attempt": attempt}:
+                record = json_file.read_object(path) or {}
+                record.pop("worktree", None)
+                if record == {"run": run, "attempt": attempt}:
                     path.unlink()
 
 
-def _sweep_candidates(directory: pathlib.Path, cutoff: float, protected: set[str]) -> None:
+def _abandoned(record: dict[str, object], *, rerun: str | None = None) -> bool:
+    value = record.get("worktree")
+    if not isinstance(value, str) or not (tree := pathlib.Path(value)).is_absolute():
+        return False
+    try:
+        tree.lstat()
+    except FileNotFoundError:
+        return tree.parent.is_dir()
+    if not rerun or not _directory(tree) or not (tree / ".git").exists():
+        return False
+    # 前回の失敗は次の提出にも要る。再実行の印だけは、元の候補から先へ進んだら役目を終える。
+    # pyfltr: allow-comment(判断の理由)
+    head = command.run(["rev-parse", "--verify", "HEAD"], tree, capture_output=True, text=True, check=True).stdout.strip()
+    return bool(
+        head != rerun
+        and _OID.fullmatch(head)
+        and command.run(["merge-base", "--is-ancestor", rerun, head], tree, capture_output=True).returncode == 0
+    )
+
+
+def _candidate_targets(directory: pathlib.Path, cutoff: float) -> Iterator[tuple[str, pathlib.Path]]:
     groups: dict[str, list[pathlib.Path]] = {}
+    protected: set[str] = set()
     for item in directory.iterdir():
-        if re.fullmatch(r"last-failure-[0-9a-f]{12}\.json", item.name):
+        if _LAST_FAILURE.fullmatch(item.name):
             record = json_file.read_object(item)
-            if record and isinstance(candidate := record.get("candidate"), str):
-                protected.add(candidate)
+            if record and isinstance(candidate := record.get("candidate"), str) and _OID.fullmatch(candidate):
+                if _expired(item, cutoff) and _expired_failure(record):
+                    yield candidate, item
+                else:
+                    protected.add(candidate)
         elif match := _CANDIDATE.fullmatch(item.name):
-            if item.name.endswith(".json"):
-                protected.add(match[1])
-            else:
+            if item.name.endswith(".logs"):
                 groups.setdefault(match[1], []).append(item)
+            elif item.name.endswith(".rerun.json") and _expired(item, cutoff) and _expired_rerun(item, match[1]):
+                yield match[1], item
+            else:
+                protected.add(match[1])
         elif (
             item.name.startswith(".")
             and item.name.endswith(".json.logs.expired")
             and _CANDIDATE.fullmatch(item.name[1:-8])
             and _old_bundle(item, _JOB, float("inf"))
         ):
-            with contextlib.suppress(OSError):
-                shutil.rmtree(item)
+            shutil.rmtree(item)
     for candidate, paths in groups.items():
-        if candidate in protected:
-            continue
-        with contextlib.suppress(OSError):
-            if not all(_old_bundle(path, _JOB, cutoff) for path in paths):
-                continue
+        if candidate not in protected and all(_old_bundle(path, _JOB, cutoff) for path in paths):
             for path in paths:
-                _remove_bundle(path)
+                yield candidate, path
+
+
+def _expired_failure(record: dict[str, object]) -> bool:
+    if set(record) != {"branch", "candidate", "prefix", "run_id", "url", "shown_job_ids", "worktree"}:
+        return False
+    if record["run_id"] is not None and not isinstance(record["run_id"], int):
+        return False
+    with contextlib.suppress(OSError, ValueError):
+        return _abandoned(record)
+    return False
+
+
+def _expired_rerun(path: pathlib.Path, sha: str) -> bool:
+    record = json_file.read_object(path)
+    if (
+        record
+        and set(record) == {"run", "attempt", "worktree"}
+        and all(isinstance(record[key], int) and record[key] > 0 for key in ("run", "attempt"))
+    ):
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            return _abandoned(record, rerun=sha)
+    return False
+
+
+def _targets(
+    failures: pathlib.Path, candidates: pathlib.Path, releases: pathlib.Path, now: float
+) -> Iterator[tuple[str, pathlib.Path]]:
+    if _directory(failures):
+        for path in failures.iterdir():
+            if re.fullmatch(r"[0-9a-f]{64}\.json", path.name) and _expired(path, now - 30 * _DAY):
+                yield path.stem, path
+    if _directory(candidates):
+        yield from _candidate_targets(candidates, now - 7 * _DAY)
+    if _directory(releases):
+        for path in releases.iterdir():
+            if _OID.fullmatch(path.name) and _old_bundle(path, _RELEASE, now - 30 * _DAY):
+                yield path.name, path
 
 
 def sweep(now: float) -> None:
     root = state_paths.state_dir()
-    failures = root / "ci-first-failures"
-    candidates = root / "ci-candidate"
-    releases = root / "release-verification"
-    if not any(map(_directory, (failures, candidates, releases))):
+    directories = root / "ci-first-failures", root / "ci-candidate", root / "release-verification"
+    if not any(map(_directory, directories)):
         return
-    notes = private_notes.default_private_notes()
-    with (
-        contextlib.suppress(filelock.Timeout),
-        ci_cache.sweep_lock().acquire_write(timeout=0),
-        git_sync.repo_lock(notes, timeout=0),
-    ):
-        protected = _protected(notes) if notes.exists() else set()
-        if _directory(failures):
-            for path in failures.iterdir():
-                with contextlib.suppress(OSError):
-                    if (
-                        re.fullmatch(r"[0-9a-f]{64}\.json", path.name)
-                        and path.stem not in protected
-                        and _expired(path, now - 30 * _DAY)
-                    ):
-                        path.unlink()
-        if _directory(candidates):
-            _sweep_candidates(candidates, now - 7 * _DAY, protected)
-        if _directory(releases):
-            for path in releases.iterdir():
-                with contextlib.suppress(OSError):
-                    if (
-                        _OID.fullmatch(path.name)
-                        and path.name not in protected
-                        and _old_bundle(path, _RELEASE, now - 30 * _DAY)
-                    ):
-                        shutil.rmtree(path)
+    with ci_cache.sweep_lock().acquire_write(timeout=0):
+        if not (targets := list(_targets(*directories, now))):
+            return
+        notes = private_notes.default_private_notes()
+        with git_sync.repo_lock(notes, timeout=0):
+            protected = _protected(notes) if notes.exists() else set()
+            protected.update(key for key, path in targets if path.name in protected)
+            for key, path in targets:
+                if key in protected:
+                    continue
+                if path.name.endswith(".json"):
+                    path.unlink()
+                elif path.name.endswith(".logs"):
+                    _remove_bundle(path)
+                else:
+                    shutil.rmtree(path)

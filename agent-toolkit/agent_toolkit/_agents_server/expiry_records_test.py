@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._agents_server import expiry_sweep, shared_sweep
 from agent_toolkit._atk import ci_expiry, git_sync, plans_checkout, review_table, wait_ci_records
 from agent_toolkit._common import ci_cache, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
 from agent_toolkit._testing.plans_support import _create_saved_plan, _init_local_notes
 
 _DAY = 86400
@@ -119,7 +120,7 @@ def test_only_unused_checkout_expires(tmp_path: pathlib.Path, directory: str) ->
     metadata.write_bytes(original)
     _age(metadata)
     with git_sync.repo_lock(notes):
-        assert expiry_sweep.sweep(None)
+        assert not expiry_sweep.sweep(None)
         assert record.exists()
     assert expiry_sweep.sweep(None)
     assert not record.exists()
@@ -151,7 +152,7 @@ def test_ci_expiry_respects_evidence_groups_and_active_checks() -> None:
     release = _old(root / "release-verification" / ("d" * 40) / "function-hooks-types.json", 31)
     _age(release.parent, 31)
     with ci_cache.in_use():
-        assert expiry_sweep.sweep(None)
+        assert not expiry_sweep.sweep(None)
         assert old.exists() and gone.exists()
     assert expiry_sweep.sweep(None)
     assert not old.exists() and not gone.parent.exists() and not retired.parent.exists() and not release.parent.exists()
@@ -192,3 +193,92 @@ def test_only_the_completed_rerun_is_forgotten(prefix: str) -> None:
     assert marker.is_file()
     ci_expiry.finish_rerun(sha, 3, 2)
     assert not marker.exists()
+
+
+def test_retry_busy_ci_sweep_after_one_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = time.time()
+    monkeypatch.setattr(expiry_sweep.steward, "spawn", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(expiry_sweep.time, "time", lambda: now)
+    path = _old(state_paths.state_dir() / "ci-first-failures" / ("e" * 64 + ".json"), 31)
+    for lock in (ci_cache.in_use(), git_sync.repo_lock(private_notes.default_private_notes())):
+        assert expiry_sweep.launch(None)
+        with lock:
+            assert not expiry_sweep.sweep(None)
+        record = expiry_sweep.read()
+        assert record and not record.finished and "Timeout" in record.error and path.exists()
+        now += expiry_sweep.RETRY_SECONDS - 1
+        assert not expiry_sweep.launch(None)
+        now += 1
+    assert expiry_sweep.launch(None)
+    assert expiry_sweep.sweep(None)
+    record = expiry_sweep.read()
+    assert record and record.finished and not path.exists()
+
+
+def test_no_wi_scan_without_expired_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    root = state_paths.state_dir()
+    _old(root / "ci-first-failures" / ("a" * 64 + ".json"))
+    _old(root / "ci-candidate" / ("b" * 40 + ".json"))
+    _old(root / "release-verification" / ("c" * 40) / "function-hooks-types.json")
+    private_notes.default_private_notes().mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(ci_expiry, "_protected", lambda *_args: pytest.fail("WIを走査した"))
+    ci_expiry.sweep(time.time())
+
+
+@pytest.mark.parametrize("prefix", ["", "ci-lane-"])
+def test_expired_rerun_only_after_candidate_advanced(tmp_path: pathlib.Path, prefix: str) -> None:
+    tree = init_repository(tmp_path / "tree", commit_message="候補")
+    sha = git_output(tree, "rev-parse", "HEAD")
+    directory = state_paths.state_dir() / "ci-candidate"
+    log = _old(directory / f"{prefix}{sha}.json.logs" / "job-1.log")
+    _age(log.parent)
+    marker = directory / f"{prefix}{sha}.rerun.json"
+    marker.write_text(json.dumps({"run": 2, "attempt": 2, "worktree": str(tree)}), encoding="utf-8")
+    _age(marker)
+    assert expiry_sweep.sweep(None)
+    assert marker.exists() and log.exists()
+    (tree / "fix").touch()
+    commit_all(tree, "修正")
+    wi = private_notes.default_private_notes() / "2026/12/20261201-123456-001.md"
+    wi.parent.mkdir(parents=True, exist_ok=True)
+    wi.write_text(f"---\nstate: hold\n---\n{log}", encoding="utf-8")
+    assert expiry_sweep.sweep(None)
+    assert marker.exists() and log.exists()
+    wi.unlink()
+    assert expiry_sweep.sweep(None)
+    assert not marker.exists() and not log.exists()
+
+
+def test_failure_log_kept_until_last_worktree_disappears(tmp_path: pathlib.Path) -> None:
+    directory = state_paths.state_dir() / "ci-candidate"
+    sha = "e" * 40
+    log = _old(directory / f"{sha}.json.logs" / "job-1.log")
+    _age(log.parent)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    failure = directory / "last-failure-aaaaaaaaaaaa.json"
+    failure.write_text(
+        json.dumps(
+            {
+                "candidate": sha,
+                "run_id": None,
+                "worktree": str(tree),
+                "branch": "develop",
+                "prefix": "ci-lane/",
+                "url": "",
+                "shown_job_ids": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _age(failure)
+    rerun = directory / f"{sha}.rerun.json"
+    rerun.write_text(json.dumps({"run": 2, "attempt": 2, "worktree": str(tree)}), encoding="utf-8")
+    assert expiry_sweep.sweep(None)
+    assert log.exists() and failure.exists()
+    tree.rmdir()
+    assert expiry_sweep.sweep(None)
+    assert log.exists() and rerun.exists() and not failure.exists()
+    _age(rerun)
+    assert expiry_sweep.sweep(None)
+    assert not log.exists() and not rerun.exists()

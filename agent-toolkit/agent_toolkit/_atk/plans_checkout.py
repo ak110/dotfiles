@@ -166,7 +166,7 @@ def sweep_checkouts(cutoff: float) -> None:
     if not base.is_dir() or base.is_symlink() or base.is_junction():
         return
     notes = _plan_file.private_notes_root().resolve()
-    with contextlib.suppress(_atk_git_sync.RepoLockTimeoutError), _atk_git_sync.repo_lock(notes, timeout=0):
+    with _atk_git_sync.repo_lock(notes, timeout=0):
         for directory in _plan_file.PLAN_DIRECTORIES:
             parent = base if directory == _plan_file.NEW_PLANS_DIRECTORY else base / directory
             if parent.is_symlink() or parent.is_junction() or not parent.is_dir():
