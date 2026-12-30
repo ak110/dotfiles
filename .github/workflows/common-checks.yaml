@@ -187,10 +187,11 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - 1/4
-          - 2/4
-          - 3/4
-          - 4/4
+          - 1/5
+          - 2/5
+          - 3/5
+          - 4/5
+          - 5/5
     env:
       PYTHONDEVMODE: '1'
       UV_FROZEN: '1'
@@ -372,11 +373,10 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - 1/5
-          - 2/5
-          - 3/5
-          - 4/5
-          - 5/5
+          - 1/4
+          - 2/4
+          - 3/4
+          - 4/4
   interleaving:
     # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
     if: inputs.interleavings != ''
