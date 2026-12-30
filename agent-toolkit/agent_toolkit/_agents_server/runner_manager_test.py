@@ -2,8 +2,8 @@ import asyncio
 import contextlib
 import contextvars
 import datetime
+import json
 import pathlib
-import re
 import sqlite3
 import time
 from collections.abc import AsyncGenerator
@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
     session_handoff,
     state,
     turn_state,
+    wait_journal,
     wait_summary,
 )
 from agent_toolkit._atk import output_file
@@ -52,6 +53,8 @@ async def test_resume_receives_only_delivered_results(
         assert agent is not None
         manager = runner_manager.RunnerManager(agent, connection)
 
+        agents_db.post(connection, children[0], "notice", {"body": "通知内容", "sent_at": agents_db.now()})
+
         async def send(current: state.SessionState, prompt: str) -> dict[str, str]:
             assert current is session
             assert runner_wait.collect(children, lambda *_: pytest.fail("二重受領"), lambda _: None) == 0
@@ -72,10 +75,17 @@ async def test_resume_receives_only_delivered_results(
             await manager._advance_child_session_wait(session)
         sent.assert_awaited_once()
         prompt = sent.call_args.args[1]
+        if delivery in {"reply_started", "reply_ambiguous"}:
+            assert _read_results(prompt).count("結果") == 2
+            assert _read_results(prompt).count("通知内容") == 1
+        else:
+            assert len(_result_paths(prompt)) == 3 and not any(path.exists() for path in _result_paths(prompt))
         for child in children:
             assert wait_summary.body_block(child, "結果") not in prompt
             assert f"session_id={child}" in prompt
-        pending = [(report["agent_id"], report["turn_seq"]) for report in agents_db.pending_reports(connection, children)]
+        reports = agents_db.pending_reports(connection, children)
+        pending = [(report["agent_id"], report["turn_seq"]) for report in reports if report["kind"] == "result"]
+        assert len(reports) - len(pending) == int(delivery != "reply_started")
         assert pending == (
             [(children[0], 2)] if delivery == "reply_started" else [(children[0], 1), (children[0], 2), (children[1], 1)]
         )
@@ -126,14 +136,18 @@ async def test_long_result_is_saved_for_the_successor(tmp_path: pathlib.Path, mo
         saved = session_handoff._collected_wait_results(session.session_id)
         assert len(saved) == 1 and saved[0][0] == "a2-child"
         path = saved[0][1]
-        assert f"agent_message_path={path}" in prompt and path.read_text(encoding="utf-8") == body
+        assert _result_paths(prompt) == [path] and _read_results(prompt) == body
         assert not agents_db.pending_reports(connection, ["a2-child"])
         await manager.close()
 
 
+@pytest.mark.parametrize("folder", ["results", "with space"])
 @pytest.mark.parametrize("order", ["together", "during", "separate", "silent"])
 @pytest.mark.asyncio
-async def test_notice_and_completion_order(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str) -> None:
+async def test_notice_and_completion_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str, folder: str
+) -> None:
+    monkeypatch.setattr(wait_journal, "BODY_DIRECTORY", folder)
     add_child("a2-parent", None, status="running", label="親")
     session = state.SessionState("parent-session", str(tmp_path), engine="codex")
     for child in ("a2-a", "a2-b"):
@@ -762,10 +776,22 @@ async def test_a_followup_turn_ending_ahead_of_the_resume_keeps_the_undelivered_
         assert sent.await_count == 2 and "a2-child" in sent.call_args.args[1]
 
 
+def _result_paths(prompt: str) -> list[pathlib.Path]:
+    paths = []
+    for line in prompt.splitlines():
+        if line.startswith(wait_summary.NOTICE_FILE_PREFIX):
+            paths.append(pathlib.Path(line.removeprefix(wait_summary.NOTICE_FILE_PREFIX)))
+        elif line.startswith(wait_summary.TERMINAL_LINE_PREFIX):
+            value = line.split("agent_message_path=", 1)[1]
+            name = json.JSONDecoder().raw_decode(value)[0] if value.startswith('"') else value.split()[0]
+            if name != "なし":
+                paths.append(pathlib.Path(name))
+    return paths
+
+
 def _read_results(prompt: str) -> str:
     assert wait_summary.WAIT_BODY_START_PREFIX not in prompt
-    paths = re.findall(r"(?:agent_message_path=|通知本文ファイル: )([^\n]+?\.md)(?: |$)", prompt, re.MULTILINE)
-    return "".join(pathlib.Path(path).read_text(encoding="utf-8") for path in paths)
+    return "".join(path.read_text(encoding="utf-8") for path in _result_paths(prompt))
 
 
 def test_unsaved_resume_result_keeps_the_whole_body() -> None:

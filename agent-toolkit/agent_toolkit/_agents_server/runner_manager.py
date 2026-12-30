@@ -251,10 +251,12 @@ class RunnerManager(AgentsServerManager):
             told = [child for child in identifiers if child in threads or child in silent or child in shown]
             self._sent = _Sent(session.turn_seq, frozenset(batch.consumed), frozenset(silent.values()))
             try:
-                if await self._deliver_child_results(session, told, unobserved, summary):
+                delivered = await self._deliver_child_results(session, told, unobserved, summary)
+                # 開始の返事が遅れても、受け取った親が参照先を開けるようにする。 pyfltr: allow-comment(判断の理由)
+                if delivered is not False:
                     files.pop_all()
-                    if batch.consumed or silent:
-                        agents_db.consume(self._connection, batch.consumed, told=silent.values())
-                        await run_file_operation(route.record_runner_rows, batch.items())
+                if delivered and (batch.consumed or silent):
+                    agents_db.consume(self._connection, batch.consumed, told=silent.values())
+                    await run_file_operation(route.record_runner_rows, batch.items())
             finally:
                 self._sent = None
