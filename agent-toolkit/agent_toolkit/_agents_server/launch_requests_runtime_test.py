@@ -212,6 +212,7 @@ async def test_public_task_start_delivers_the_actual_child_host_and_project_mate
             backend = extra_backends.get(engine, codex_backend if engine == "codex" else claude_backend)
             received = backend.prompts[-1]
             assert expected + "だけの品質本文" in received
+            assert received.count(response["handoff_record_path"]) == 1
             assert all(label + "だけの品質本文" not in received for label in roots if label != expected)
             assert task_documents.task_prompt_inputs(delivery_payload(received)) == {
                 **params,
