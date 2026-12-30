@@ -455,9 +455,10 @@ async def test_encrypted_transport_saves_an_item_sized_upload(
         content = dialog.locator("#create-content")
         image = await _paste_image(page, content)
         data = b"x" * (5 * _MIB - 10000)
-        await dialog.locator("#create-attachment-input").set_input_files(
-            [{"name": f"{n}.bin", "mimeType": "", "buffer": data} for n in range(4)]
-        )
+        files = [tmp_path / f"{n}.bin" for n in range(4)]
+        for path in files:
+            path.write_bytes(data)
+        await dialog.locator("#create-attachment-input").set_input_files(files)
         await dialog.get_by_role("button", name="追加", exact=True).click()
         await _expect(dialog).to_be_hidden(timeout=60000)
         (folder,) = (path for path in (tmp_path / "attachments").iterdir() if path.is_dir())
