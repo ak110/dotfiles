@@ -2,14 +2,12 @@ import base64
 import hashlib
 import json
 import logging
-import math
 import re
 import typing
 
 import quart
 import werkzeug.exceptions
 
-from agent_toolkit._atk.loop import queue_progress
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
@@ -318,24 +316,21 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             raise _wi_operations.WebApiInputError(f"未知のqueryです: {', '.join(sorted(unknown))}")
         filters = dict(quart.request.args.items())
         _validate_entry_filters(filters)
-        result, warnings = await workers.run(ops.entries_with_warnings, filters)
         requested_page = _entry_page(filters)
         if requested_page is not None:
-            total_count = len(result)
-            page_count = max(1, math.ceil(total_count / _ENTRY_PAGE_SIZE))
-            page = min(requested_page, page_count)
-            start = (page - 1) * _ENTRY_PAGE_SIZE
+            shown = await workers.run(ops.entry_page, filters, requested_page, _ENTRY_PAGE_SIZE)
             return quart.jsonify(
-                entries=result[start : start + _ENTRY_PAGE_SIZE],
-                warnings=warnings,
+                entries=shown.entries,
+                warnings=shown.warnings,
                 pagination={
-                    "page": page,
+                    "page": shown.page,
                     "page_size": _ENTRY_PAGE_SIZE,
-                    "page_count": page_count,
-                    "total_count": total_count,
+                    "page_count": shown.page_count,
+                    "total_count": shown.total_count,
                 },
-                **({} if filters.get("view") == "waiting" else {"state_counts": queue_progress.state_counts(result)}),
+                **({} if filters.get("view") == "waiting" else {"state_counts": shown.state_counts}),
             )
+        result, warnings = await workers.run(ops.entries_with_warnings, filters)
         return quart.jsonify(entries=result, warnings=warnings)
 
     @app.get("/api/wi-attachments/<filename>/<name>")

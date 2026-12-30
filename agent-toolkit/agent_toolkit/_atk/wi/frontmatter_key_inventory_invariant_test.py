@@ -73,7 +73,7 @@ _SAVED_READERS = {
     "wi/alerts.py": {"existing_github_sources"},
     "wi/branches.py": {"target_branch"},
     "wi/constants.py": {"batch_ids", "priority_of", "is_detailed", "is_confirm_plan"},
-    "wi/filters.py": {"closed_timestamp"},
+    "wi/filters.py": {"adopted_timestamp"},
     "wi/formatters.py": {"parse_alert_keys"},
     "wi/frontmatter.py": {"is_observation"},
     "wi/lease_owner.py": {"holder_of"},
