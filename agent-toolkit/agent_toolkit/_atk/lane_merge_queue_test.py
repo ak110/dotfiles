@@ -115,7 +115,7 @@ def test_remote_url_uses_registered_default_branch(queue: _Queue, monkeypatch: p
     assert not queue.listed()["entries"]
 
 
-def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
+def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
     old = queue.add("old", {"a": "1"})
     high = queue.add("high", {"b": "1"}, priority="high")
     line = re.search("`(取り消すcommit: .*?)`", HELP["atk lane queue"]["description"])
@@ -123,7 +123,21 @@ def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
     revert = queue.add("revert", {"c": "1"}, extra=line[1].replace("<完全OID>", queue.base))
     fetched = pathlib.Path(queue.git("rev-parse", "--absolute-git-dir")) / "FETCH_HEAD"
     fetched.write_text("ほかの担当が取得した結果\n", encoding="utf-8")
-    listed = queue.listed()
+    remote_queries: list[tuple[str, ...]] = []
+    reads: list[str] = []
+    git = lane_records.git
+
+    def record(tree: pathlib.Path, *args: str) -> str:
+        if args[0] == "ls-remote":
+            remote_queries.append(args)
+        return git(tree, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_records, "git", record)
+        patch.setattr(pathlib.Path, "read_text", _recording(pathlib.Path.read_text, reads))
+        listed = queue.listed()
+    assert len(remote_queries) == 1
+    assert reads.count(revert[0]) == 1
     assert fetched.read_text(encoding="utf-8") == "ほかの担当が取得した結果\n", (
         "共用の作業ツリーで読んでも、ほかの担当の取得を変えない"
     )

@@ -1,3 +1,4 @@
+import base64
 import dataclasses
 import datetime
 import hashlib
@@ -5,9 +6,11 @@ import json
 import os
 import pathlib
 import stat
+import sys
 import threading
 import time
 import typing
+import zlib
 
 from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -19,7 +22,7 @@ from agent_toolkit._common.next_action import ActionableError
 
 _RESCAN_SECONDS = 30.0
 
-_CACHE_VERSION = 3
+_CACHE_VERSION = 4
 
 
 def _checksum(entries: dict[str, typing.Any]) -> str:
@@ -36,6 +39,7 @@ def default_cache_path() -> pathlib.Path:
 class _ParsedFile:
     __slots__ = (
         "_body_offset",
+        "_compressed",
         "_lock",
         "_path",
         "_stamp",
@@ -57,6 +61,7 @@ class _ParsedFile:
         kind: str | None,
         frontmatter_broken: bool,
         text: str | None = None,
+        compressed: str | None = None,
     ) -> None:
         self._path = path
         self._stamp = stamp
@@ -64,6 +69,7 @@ class _ParsedFile:
         self._body_offset = body_offset
         self.kind = kind
         self.frontmatter_broken = frontmatter_broken
+        self._compressed = compressed
         self._text = text
         self._text_folded: str | None = None
         self._lock = threading.Lock()
@@ -92,6 +98,8 @@ class _ParsedFile:
         return self._body_offset
 
     def _read(self) -> str:
+        if self._compressed is not None:
+            return zlib.decompress(base64.b64decode(self._compressed)).decode()
         try:
             text = pathlib.Path(self._path).read_text(encoding="utf-8")
             current = os.stat(self._path)
@@ -168,6 +176,32 @@ def _json_round_trips(metadata: dict[str, typing.Any]) -> bool:
         return False
 
 
+@dataclasses.dataclass(frozen=True)
+class CliScan:
+    rows: list[IndexedEntry]
+    warnings: list[dict[str, str]]
+    paths: list[pathlib.Path]
+
+
+def _change_ns(path: pathlib.Path, info: os.stat_result) -> int | None:
+    if sys.platform != "win32":
+        return info.st_ctime_ns
+    import ctypes  # noqa: PLC0415
+    import msvcrt  # noqa: PLC0415
+
+    # Windowsのctimeは作成時刻になりうるため、FILE_BASIC_INFOのChangeTimeでmtimeを戻した編集を見分ける。
+    # pyfltr: allow-comment(外部制約)
+    basic = (ctypes.c_int64 * 5)()
+    try:
+        with path.open("rb") as source:
+            handle = ctypes.c_void_p(msvcrt.get_osfhandle(source.fileno()))
+            if ctypes.windll.kernel32.GetFileInformationByHandleEx(handle, 0, basic, ctypes.sizeof(basic)) and basic[3]:
+                return (basic[3] - 116444736000000000) * 100
+    except OSError:
+        return None
+    return None
+
+
 class EntryIndex:
     def __init__(
         self,
@@ -177,6 +211,7 @@ class EntryIndex:
         verify_content: bool = False,
         save: bool = True,
     ) -> None:
+        self._cli_paths: list[pathlib.Path] | None = None
         self._save = save
         self._verify_content = verify_content
         self._private_notes = private_notes
@@ -193,37 +228,19 @@ class EntryIndex:
 
         self._pending: set[pathlib.Path] = set()
 
+    @classmethod
+    def scan_cli(cls, notes: pathlib.Path) -> CliScan:
+        index = cls(notes, cache_path=default_cache_path())
+        paths: list[pathlib.Path] = []
+        index._cli_paths = paths
+        rows, warnings = index.scan(wi_constants.WI_STATES)
+        return CliScan(rows, warnings, paths)
+
     def enable_change_tracking(self) -> None:
         self._tracking = True
 
     def mark_changed(self) -> None:
         self._changed = True
-
-    def verified_texts(self) -> list[tuple[pathlib.Path, str, dict[str, typing.Any], int, bool]] | None:
-        if not self._saved:
-            return None
-        rows = []
-        directories: dict[str, str] = {}
-        for path in iter_entry_paths(self._private_notes):
-            filename = os.fspath(path)
-            directory, name = os.path.split(filename)
-            if directory not in directories:
-                directories[directory] = os.path.realpath(directory)
-            saved = self._saved.get(os.path.join(directories[directory], name))
-            if saved is None:
-                return None
-            try:
-                with open(filename, "rb") as source:
-                    raw = source.read()
-                if b"\r" in raw:
-                    raw = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-                if hashlib.sha256(raw).hexdigest() != saved[6]:
-                    return None
-                text = raw.decode("utf-8")
-            except OSError, UnicodeError:
-                return None
-            rows.append((path, text, saved[2], saved[3], saved[5]))
-        return rows
 
     def scan(
         self, states: typing.Iterable[str], *, stop: threading.Event | None = None
@@ -333,9 +350,15 @@ class EntryIndex:
             warnings.append(warning)
 
         for path in iter_entry_paths(self._private_notes, on_error=unreadable):
+            if self._cli_paths is not None:
+                self._cli_paths.append(path)
             if stop is not None and stop.is_set():
                 return [], []
             indexed = self._index_path(path, previous_cache, real_directories, scan_started_ns, warnings, pending)
+            if indexed is None and self._cli_paths is not None and path in pending:
+                warnings.pop()
+                pending.remove(path)
+                indexed = self._index_path(path, previous_cache, real_directories, scan_started_ns, warnings, pending)
             if indexed is None:
                 continue
             real_path, cached, entry = indexed
@@ -368,7 +391,9 @@ class EntryIndex:
             key: value
             for key, value in entries.items()
             if isinstance(value, list)
-            and len(value) == 8
+            and len(value) == 10
+            and (value[9] is None or isinstance(value[9], int))
+            and (value[8] is None or isinstance(value[8], str))
             and isinstance(value[0], int)
             and isinstance(value[1], int)
             and isinstance(value[2], dict)
@@ -428,10 +453,17 @@ class EntryIndex:
         stamp = file_stat.st_mtime_ns, file_stat.st_size, file_stat.st_ctime_ns
         reusable = cached is not None and cached.trusted and (cached.mtime_ns, cached.size, cached.ctime_ns) == stamp
         saved = self._saved.get(real_path)
-        if saved is not None and (saved[5] or (saved[0], saved[1], saved[7]) != stamp):
+        if saved is not None and ((saved[5] and self._cli_paths is None) or (saved[0], saved[1], saved[7]) != stamp):
             saved = None
         text = None
         digest = None
+        change_ns = _change_ns(path, file_stat) if self._cli_paths is not None else None
+        if (
+            self._cli_paths is not None
+            and saved is not None
+            and (saved[8] is None or change_ns is None or saved[9] != change_ns)
+        ):
+            saved = None
         if self._verify_content or not reusable and saved is None:
             try:
                 text = path.read_text(encoding="utf-8")
@@ -464,6 +496,7 @@ class EntryIndex:
                     kind=saved[4],
                     frontmatter_broken=saved[5],
                     text=text,
+                    compressed=saved[8] if self._cli_paths is not None else None,
                 ),
                 trusted=True,
                 updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
@@ -502,11 +535,16 @@ class EntryIndex:
             except OSError:
                 warnings.append(_warning(path, state, "ファイル情報を読み取れません", _unreadable_next_action(path)))
                 return None
-            if (current_stat.st_mtime_ns, current_stat.st_size, current_stat.st_ctime_ns) != stamp:
+            if (current_stat.st_mtime_ns, current_stat.st_size, current_stat.st_ctime_ns) != stamp or (
+                change_ns is not None and _change_ns(path, current_stat) != change_ns
+            ):
                 warnings.append(_warning(path, state, "読み取り中にWIが更新されました", "一覧を再読み込みする"))
                 pending.add(path)
                 return None
             if cached.trusted and self._cache_path is not None and _json_round_trips(metadata):
+                compressed = None
+                if change_ns is not None and file_times.settled(change_ns, read_started_ns=scan_started_ns):
+                    compressed = base64.b64encode(zlib.compress(text.encode(), 1)).decode("ascii")
                 self._saved[real_path] = [
                     file_stat.st_mtime_ns,
                     file_stat.st_size,
@@ -516,6 +554,8 @@ class EntryIndex:
                     parsed.frontmatter_broken,
                     digest,
                     file_stat.st_ctime_ns,
+                    compressed,
+                    change_ns,
                 ]
                 self._saved_dirty = True
         assert cached is not None

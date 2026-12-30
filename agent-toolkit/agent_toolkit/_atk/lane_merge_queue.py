@@ -96,11 +96,20 @@ class Queue(typing.TypedDict):
 
 
 def _fetch_base(tree: pathlib.Path, base_branch: str) -> str:
+    return _fetch_tips(tree, base_branch, ())[base_branch]
+
+
+def _fetch_tips(tree: pathlib.Path, base_branch: str, branches_to_check: Collection[str]) -> dict[str, str]:
     # 統合先の作業ツリーでは、ほかの担当も`FETCH_HEAD`を使うため、読みも書きもしない。 pyfltr: allow-comment(判断の理由)
     ref = f"refs/heads/{base_branch}"
-    tip = lane_records.git(tree, "ls-remote", "--exit-code", "origin", ref).partition("\t")[0]
+    listed = lane_records.git(
+        tree, "ls-remote", "--refs", "--exit-code", "origin", ref, *(f"refs/heads/{branch}" for branch in branches_to_check)
+    )
+    tips = {name.removeprefix("refs/heads/"): oid for oid, _, name in (line.partition("\t") for line in listed.splitlines())}
+    if base_branch not in tips:
+        raise ValueError(f"originに統合先の{ref}がない")
     lane_records.git(tree, "fetch", "--no-tags", "--no-write-fetch-head", "origin", ref)
-    return tip
+    return tips
 
 
 def _require_publisher(repository: str) -> None:
@@ -123,12 +132,14 @@ def _recorded_head(text: str) -> str | None:
     return heads[-1] if heads else None
 
 
-def _read(repository: str, base_branch: str | None) -> dict[str, list[tuple[str, str, str]]]:
+def _read(
+    repository: str, base_branch: str | None, scan: entry_index.CliScan | None = None
+) -> dict[str, list[tuple[str, str, str]]]:
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
     notes = locations.private_notes_root()
     for path, _, text, state, _ in entries.iter_entries(
-        notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True, archive_states=()
+        notes, WI_ACTIVE_STATES, repository, WI_TYPE_AWI, indexed=True if scan is None else scan, archive_states=()
     ):
         data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
         branch = str(data.get("merge_branch") or "").strip()
@@ -146,17 +157,14 @@ def _watched_index(notes: pathlib.Path) -> entry_index.EntryIndex:
 
 
 def _read_watched(
-    repository: str, base_branch: str | None, index: entry_index.EntryIndex
+    repository: str, base_branch: str | None, rows: list[entry_index.IndexedEntry]
 ) -> dict[str, list[tuple[str, str, str]]]:
-    rows, warnings = index.scan(WI_ACTIVE_STATES)
-    if warnings:
-        return _read(repository, base_branch)
     matcher = wi_filters.TargetRepoMatcher(repository)
     registry = branches.registry()
     groups: dict[str, list[tuple[str, str, str]]] = {}
     for row in rows:
         branch = str(row.metadata.get("merge_branch") or "").strip()
-        if not branch or row.kind != WI_TYPE_AWI:
+        if row.state not in WI_ACTIVE_STATES or not branch or row.kind != WI_TYPE_AWI:
             continue
         repo = parse_target_repo(row.text)
         if matcher.matches(repo) and branches.effective(row.text, repository, registry) in {None, base_branch}:
@@ -166,26 +174,28 @@ def _read_watched(
 
 def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
     """担当を起こすかを決めるため、通信せずにWIだけを読む。 pyfltr: allow-comment(判断の理由)"""
-    index = _watched_index(locations.private_notes_root())
-    groups = {
-        branch: rows
-        for branch, rows in _read_watched(repository, base_branch, index).items()
-        if all(state == WI_STATE_INBOX for _, state, _ in rows)
-    }
+    notes = locations.private_notes_root()
+    rows, warnings = _watched_index(notes).scan(WI_STATES)
+    if warnings:
+        scan = entry_index.EntryIndex.scan_cli(notes)
+        watched = _read(repository, base_branch, scan)
+        rows, warnings = scan.rows, scan.warnings
+    else:
+        watched = _read_watched(repository, base_branch, rows)
+    groups = {branch: items for branch, items in watched.items() if all(state == WI_STATE_INBOX for _, state, _ in items)}
     if not groups:
         return []
-    blocked = _waits(groups, index)
+    blocked = _waits(groups, rows, warnings)
     return sorted(branch for branch, rows in groups.items() if not any(name in blocked for name, _, _ in rows))
 
 
-def _waits(groups: dict[str, list[tuple[str, str, str]]], index: entry_index.EntryIndex | None = None) -> dict[str, str]:
+def _waits(
+    groups: dict[str, list[tuple[str, str, str]]], rows: list[entry_index.IndexedEntry], warnings: list[dict[str, str]]
+) -> dict[str, str]:
     """同じブランチで一緒に入る先行は、変更を入れるのを待つ理由ではない。 pyfltr: allow-comment(判断の理由)"""
     names = [name for rows in groups.values() for name, _, _ in rows]
     branch_names = [frozenset(name for name, _, _ in rows) for rows in groups.values()]
     notes = locations.private_notes_root()
-    if index is None:
-        index = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), verify_content=True, save=False)
-    rows, warnings = index.scan(WI_STATES)
     if warnings:
         raise ValueError(f"読めないWIがあるため、待ちを確かめられない: {'、'.join(map(str, warnings))}")
     cache: dict[str, str | None] = {}
@@ -232,14 +242,14 @@ def queue(tree: pathlib.Path, base_branch: str | None) -> Queue:
             )
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(locations.private_notes_root(), push_pending=True):
         pass
-    base = _fetch_base(tree, base_branch)
-    groups = _read(repository, base_branch)
+    scan = entry_index.EntryIndex.scan_cli(locations.private_notes_root())
+    groups = _read(repository, base_branch, scan)
+    tips = _fetch_tips(tree, base_branch, groups)
+    base = tips[base_branch]
     result: Queue = {"target_branch": base_branch, "base": base, "entries": [], "unfit": [], "waiting": []}
     if not groups:
         return result
-    blocked = _waits(groups)
-    listed = lane_records.git(tree, "ls-remote", "--refs", "origin", *(f"refs/heads/{branch}" for branch in groups))
-    tips = {ref.removeprefix("refs/heads/"): oid for oid, _, ref in (line.partition("\t") for line in listed.splitlines())}
+    blocked = _waits(groups, scan.rows, scan.warnings)
     for branch, rows in groups.items():
         names = sorted(name for name, _, _ in rows)
         if busy := [f"{name}（{state}）" for name, state, _ in rows if state != WI_STATE_INBOX]:

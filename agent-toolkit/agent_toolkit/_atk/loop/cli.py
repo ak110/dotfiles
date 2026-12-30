@@ -606,12 +606,20 @@ def build_candidates_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
-    from agent_toolkit._atk.wi import listing  # noqa: PLC0415
+    from agent_toolkit._atk import config  # noqa: PLC0415
+    from agent_toolkit._atk.wi import constants, entries, entry_index, listing  # noqa: PLC0415
 
     notes = wi_sync.ensure_environment(home)
     listing.refresh(notes, skip_pull=False, force_pull=args.pull)
-    snapshots = listing_candidates.configured_repo_snapshot(notes)
-    if not snapshots:
+    targets = config.resolve_configured_repositories()
+    if targets:
+        scan = entry_index.EntryIndex.scan_cli(notes)
+        records = entries.iter_entries(notes, constants.WI_STATES, None, indexed=scan, archive_states=())
+        snapshots = listing_candidates.configured_repo_snapshot(notes, targets, entries=tuple(records))
+        rows = [] if scan.warnings else scan.rows
+    else:
+        snapshots = ()
+        rows = snapshot.scan_entries(notes) or []
         outcome.report_warning(
             "process-loopの対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる"
         )
@@ -630,9 +638,7 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
             assigned,
             datetime.datetime.now().astimezone(),
             show_all=args.show_all,
-            undecided=snapshot.undecided_names(
-                snapshot.scan_entries(notes) or [], selection.observer(runner.root()).supervisor_id
-            ),
+            undecided=snapshot.undecided_names(rows, selection.observer(runner.root()).supervisor_id),
         )
     )
     unattended_returns.warn(snapshots, assigned)
