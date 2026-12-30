@@ -488,9 +488,6 @@ def _queue(
         if entry[4] == WI_TYPE_UWI or entry[3] == WI_STATE_PROCESSING or _is_merge(entry)
     }
     prerequisites = {name: names for item in snapshots for name, names in item.readiness.internal_prerequisites}
-    # 返事が決まる前に、同じWIの作業を別のホストで始めさせない。 pyfltr: allow-comment(判断の理由)
-    for name, reports in replied_wis.replying(entry for item in snapshots for entry in item.entries).items():
-        prerequisites[name] = tuple(dict.fromkeys((*prerequisites.get(name, ()), *reports)))
     checks = {entry[0].name for _snapshot, entry in entries if _is_check(entry)}
     immediate |= checks - prerequisites.keys()
     surplus = {entry[0].name for _snapshot, entry in entries if parse_source(entry[2]) == SURPLUS_SOURCE} - immediate
