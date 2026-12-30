@@ -255,6 +255,15 @@ def test_changed_screens_are_read_from_arrays_lists_and_prose(value: str, expect
         ),
         ("判定: 合格\n```text\n変更画面の実描画: 1 | {capture} | 観測\n変更画面の実描画: 2 | {capture} | 観測\n```", ()),
         ("判定: 合格\nS = {base}\n変更画面の実描画: 1 | E/round1.png | 観測", ("番号1", "番号2")),
+        ("判定: 合格\n保存先はS＝{base}\n変更画面の実描画: 1 | 画像はS/round1.png", ("番号2",)),
+        (
+            "判定: 合格\n記録: {record}\n保存先: {base}\n変更画面の実描画: 1 | …/shots/round1.png\n変更画面の実描画: 2 | …/round1.png",
+            (),
+        ),
+        (
+            "判定: 合格\nA = {base}\n保存先: {other}\n変更画面の実描画: 1 | …/shots/round1.png\n変更画面の実描画: 2 | …/round1.png",
+            ("番号1", "番号2"),
+        ),
         (
             "判定: 合格\nA = {base}\nB = {other}\n変更画面の実描画: 1 | A/round1.png\n変更画面の実描画: 2 | …/shots/round1.png",
             ("番号2",),

@@ -215,18 +215,18 @@ def _missing_renderings(session: SessionState, document: pathlib.Path, message: 
 def _capture_bases(lines: list[str]) -> dict[str, set[pathlib.Path]]:
     bases: dict[str, set[pathlib.Path]] = {}
     for line in lines:
-        for name, value in re.findall(
-            r"(?<![\w.…-])([\w.…-]+)>?\s*[=＝:：]\s*((?:/|[A-Za-z]:[\\/])[^\s|、。（）()「」]+)", line
-        ):
+        for name, value in re.findall(r"([\w.…-]+)>?\s*[=＝:：]\s*((?:/|[A-Za-z]:[\\/])[^\s|、。（）()「」]+)", line):
             path = pathlib.Path(value)
             if path.is_absolute() and path.is_dir():
                 bases.setdefault(name, set()).add(path)
+                if alias := re.search(r"[A-Za-z0-9_.…-]+$", name):
+                    bases.setdefault(alias[0], set()).add(path)
     return bases
 
 
 def _shows_saved_file(line: str, bases: dict[str, set[pathlib.Path]]) -> bool:
     candidates = [cell.strip() for cell in line.split("|")]
-    candidates += re.findall(r"(?:[A-Za-z]:[\\/]|(?<![\w.…-])<?[A-Za-z0-9_.…-]+>?/|/)[^\s|、。（）()「」]+", line)
+    candidates += re.findall(r"(?:[A-Za-z]:[\\/]|(?<![A-Za-z0-9_.…-])<?[A-Za-z0-9_.…-]+>?/|/)[^\s|、。（）()「」]+", line)
     for candidate in candidates:
         with contextlib.suppress(OSError, ValueError):
             path = pathlib.Path(candidate)
