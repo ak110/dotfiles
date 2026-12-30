@@ -54,6 +54,8 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 
 ## 手順
 
+工程5の起草と投稿前レビューの試行結果は`docs/development/audit-records-norm-trials.md`「.claude/skills/release-dotfiles/SKILL.md：手順：2026年12月30日」にある。
+
 各工程は完成条件を満たしてから次へ進む。
 失敗した工程は自動で再試行もロールバックもせず、工程8に従う（工程6でマージした後の失敗は、`merge-pr/SKILL.md`「失敗時の対応」に従って直して続ける）。
 
