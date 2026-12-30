@@ -498,8 +498,10 @@ def _run_pyfltr(
     prefix: list[str] | None = None,
 ) -> int:
     argv = [
+        *(prefix or []),
         executable,
         "ci",
+        *(["--plan"] if listing.active() else []),
         "--disable",
         ",".join(excluded),
         *([] if always_targets else ["--no-always-targets"]),
@@ -508,11 +510,11 @@ def _run_pyfltr(
         *paths,
     ]
     if listing.active():
-        return listing.add_pyfltr(root, argv, excluded, timeout=_QUERY_TIMEOUT_SECONDS)
+        return listing.add_pyfltr(root, argv, excluded, env=env, timeout=_QUERY_TIMEOUT_SECONDS)
     if summary.active() is not None and "pytest" not in excluded:
         argv.insert(argv.index("--no-quiet"), f"--pytest-args={shlex.quote(summary.junit_argument())}")
-        return _launch([*(prefix or []), *argv], root, env, paths)
-    return _launch([*(prefix or []), *argv], root, env, [])
+        return _launch(argv, root, env, paths)
+    return _launch(argv, root, env, [])
 
 
 def _launch(argv: list[str], root: pathlib.Path, env: dict[str, str] | None, targets: list[str]) -> int:

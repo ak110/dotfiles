@@ -43,6 +43,7 @@ def _integration(monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[s
     return _Integration(monkeypatch, capfd)
 
 
+@pytest.mark.windows
 def test_list_checks_command_prints_only_the_names(tmp_path: pathlib.Path) -> None:
     repo, base = _repository(tmp_path)
     (repo / "feature.txt").write_text("x\n", encoding="utf-8")

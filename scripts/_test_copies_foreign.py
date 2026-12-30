@@ -16,17 +16,23 @@ def _tokens(source: str, rust: bool) -> tuple[list[_Token], dict[int, str]]:
     quoted = (
         r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])\'' if rust else r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`'
     )
-    regex = r"(?P<regex>/(?:\\.|[^/\\\n\[]|\[(?:\\.|[^\]\\])*\])+/[a-z]*)|" if not rust else ""
+    regex = re.compile(r"(?P<regex>/(?:\\.|[^/\\\n\[]|\[(?:\\.|[^\]\\])*\])+/[a-z]*)")
     pattern = re.compile(
         r"(?P<space>\s+)|(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)|"
         r'(?P<raw>r(?P<hash>\#*)"[\s\S]*?"(?P=hash))|'
-        f"(?P<string>{quoted})|" + regex + r"(?P<word>[\w$]+)|(?P<operator>=>|===|!==|==|!=|::|&&|\|\||.)",
+        f"(?P<string>{quoted})|" + r"(?P<word>[\w$]+)|(?P<operator>=>|===|!==|==|!=|::|&&|\|\||\+\+|--|.)",
         re.UNICODE,
     )
     tokens: list[_Token] = []
     comments: dict[int, str] = {}
     line = 1
-    for match in pattern.finditer(source):
+    position = 0
+    allows_regex = True
+    control_parens: list[bool] = []
+    while match := pattern.match(source, position):
+        if not rust and allows_regex and match.group() == "/":
+            match = regex.match(source, position) or match
+        position = match.end()
         value = match.group()
         group = match.lastgroup
         if group == "comment":
@@ -38,6 +44,33 @@ def _tokens(source: str, rust: bool) -> tuple[list[_Token], dict[int, str]]:
             if value in {'"', "`"} or (value == "'" and not rust):
                 raise ValueError(Check.MISTAKE.explain(f"{line}行: 閉じていない文字列"))
             tokens.append(_Token(value, line, group in {"string", "raw", "regex"} or value.isdecimal()))
+            if not rust and value != "!":
+                if value == "(":
+                    control_parens.append(
+                        len(tokens) >= 2
+                        and tokens[-2].value in {"if", "while", "for", "with"}
+                        and (len(tokens) < 3 or tokens[-3].value != ".")
+                    )
+                    allows_regex = True
+                elif value == ")":
+                    allows_regex = bool(control_parens) and control_parens.pop()
+                elif group == "operator":
+                    allows_regex = value not in {"]", "}", "++", "--"}
+                else:
+                    allows_regex = (len(tokens) < 2 or tokens[-2].value not in {".", "#"}) and value in {
+                        "return",
+                        "throw",
+                        "case",
+                        "yield",
+                        "await",
+                        "typeof",
+                        "void",
+                        "delete",
+                        "in",
+                        "instanceof",
+                        "else",
+                        "do",
+                    }
         line += value.count("\n")
     return tokens, comments
 
