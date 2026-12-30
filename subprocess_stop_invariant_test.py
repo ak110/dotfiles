@@ -634,11 +634,10 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
 
 @dataclasses.dataclass
 class _GitCalls:
-    """呼び出しごとに、時間切れを最初に受けて外へ出さない節を持つ（なければNone）。 pyfltr: allow-comment(判断の理由)"""
+    """呼び出しごとに、失敗を隠す節の行番号を持つ。伝播はNone、捕捉して隠さない時は0。 pyfltr: allow-comment(判断の理由)"""
 
     path: str
-    tree: ast.Module
-    calls: list[tuple[str, ast.Try | None, ast.ExceptHandler | None]] = dataclasses.field(default_factory=list)
+    calls: list[tuple[str, int | None]] = dataclasses.field(default_factory=list)
 
 
 def _git_module(path: pathlib.PurePath) -> str:
@@ -662,7 +661,7 @@ class _GitCallReader(ast.NodeVisitor):
         self.tree = tree
         self.scopes: list[tuple[str, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef]] = []
         self.owner = ""
-        self.catchers: list[tuple[ast.Try, ast.ExceptHandler]] = []
+        self.catchers: list[int] = []
         self.functions: dict[str, _GitCalls] = {}
         self.names: dict[str, str] = {}
         self.visit(tree)
@@ -708,7 +707,7 @@ class _GitCallReader(ast.NodeVisitor):
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self.scopes.append((node.name, node))
-        self.functions[self._qualified()] = _GitCalls(self.path, self.tree)
+        self.functions[self._qualified()] = _GitCalls(self.path)
         catchers, self.catchers = self.catchers, []
         for child in node.body:
             self.visit(child)
@@ -731,7 +730,7 @@ class _GitCallReader(ast.NodeVisitor):
             isinstance(item, ast.Raise) for part in handler.body for item in ast.walk(part)
         )
         if handler is not None and caught:
-            self.catchers.append((node, handler))
+            self.catchers.append(handler.lineno if _hides_failure(self.tree, node, handler) else 0)
         for child in node.body:
             self.visit(child)
         if caught:
@@ -743,14 +742,14 @@ class _GitCallReader(ast.NodeVisitor):
         self.generic_visit(node)
         if (calls := self.functions.get(self._qualified())) is None:
             return
-        attempt, handler = self.catchers[-1] if self.catchers else (None, None)
+        caught = self.catchers[-1] if self.catchers else None
         direct = any(
             isinstance(item, ast.List) and item.elts and isinstance(item.elts[0], ast.Constant) and item.elts[0].value == "git"
             for item in node.args
         )
         name = _dotted(node.func)
         called = [_GIT_RUN] if direct else self._resolve(name, len(self.scopes)) if name else []
-        calls.calls.extend((name, attempt, handler) for name in called)
+        calls.calls.extend((name, caught) for name in called)
 
 
 def _is_empty(value: ast.expr | None) -> bool:
@@ -788,9 +787,12 @@ def _hides_failure(tree: ast.Module, attempt: ast.Try, handler: ast.ExceptHandle
 
 
 def _hidden_git_failures(sources: Iterable[tuple[pathlib.PurePath, str]]) -> list[str]:
-    readers = [_GitCallReader(path, ast.parse(source, filename=str(path))) for path, source in sources]
-    exported = {f"{reader.module}.{name}": target for reader in readers for name, target in reader.names.items()}
-    functions = {name: calls for reader in readers for name, calls in reader.functions.items()}
+    exported: dict[str, str] = {}
+    functions: dict[str, _GitCalls] = {}
+    for path, source in sources:
+        reader = _GitCallReader(path, ast.parse(source, filename=str(path)))
+        exported.update((f"{reader.module}.{name}", target) for name, target in reader.names.items())
+        functions.update(reader.functions)
 
     def original(name: str) -> str:
         seen: set[str] = set()
@@ -801,9 +803,9 @@ def _hidden_git_failures(sources: Iterable[tuple[pathlib.PurePath, str]]) -> lis
 
     callers: dict[str, set[str]] = collections.defaultdict(set)
     for name, item in functions.items():
-        item.calls = [(original(called), attempt, handler) for called, attempt, handler in item.calls]
-        for called, attempt, _ in item.calls:
-            if attempt is None:
+        item.calls = [(original(called), caught) for called, caught in item.calls]
+        for called, caught in item.calls:
+            if caught is None:
                 callers[called].add(name)
     failing = {_GIT_RUN}
     pending = [_GIT_RUN]
@@ -813,14 +815,10 @@ def _hidden_git_failures(sources: Iterable[tuple[pathlib.PurePath, str]]) -> lis
         pending.extend(added)
     return sorted(
         {
-            f"{item.path}:{handler.lineno}: {name.rpartition('.')[2]}"
+            f"{item.path}:{line}: {name.rpartition('.')[2]}"
             for name, item in functions.items()
-            for called, attempt, handler in item.calls
-            if called in failing
-            and attempt is not None
-            and handler is not None
-            and (item.path, name.rpartition(".")[2]) not in _EMPTY_ON_GIT_FAILURE
-            and _hides_failure(item.tree, attempt, handler)
+            for called, line in item.calls
+            if called in failing and line and (item.path, name.rpartition(".")[2]) not in _EMPTY_ON_GIT_FAILURE
         }
     )
 
