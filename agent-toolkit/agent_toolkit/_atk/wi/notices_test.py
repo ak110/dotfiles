@@ -110,6 +110,19 @@ def test_daily_decisions_follow_display_order(notes: pathlib.Path, tmp_path: pat
     assert "## First: 結果" + choices.replace("1", "3") + extra.replace("2", "4") + other in body
 
 
+def test_daily_updates_keep_precautions_and_only_the_latest_steps(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    for index, title in enumerate(("v1.6.2", "v1.6.3", "v1.7.0")):
+        text = f"# 報告: らんちゃを{title}に更新できる\n\n注意{index}\n\n## 更新手順\n\n{title}を入れる"
+        assert _add(tmp_path / str(index), text, "--notice=action", at=_YESTERDAY + index * _MINUTE) == 0
+    assert _add(tmp_path / "other", "# 報告: 設定を保存\n\n別の操作", "--notice=action") == 0
+    assert _add(tmp_path / "app", "# 報告: 別製品をv2に更新できる\n\n## 更新手順\n\n再起動", "--notice=action") == 0
+    assert notices.deliver(notes, _MORNING)
+    body = _delivered(notes)[0][1].posts[0].body
+    assert body.count("らんちゃ") == 1 and "v1.6." not in body
+    assert "らんちゃをv1.7.0に更新できる\n\n注意0\n\n注意1\n\n注意2\n\n### 更新手順\n\nv1.7.0を入れる" in body
+    assert "別の操作" in body and "別製品をv2に更新できる" in body and "再起動" in body
+
+
 def test_a_day_gets_no_second_notice(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
     _add(tmp_path / "1", "# 報告: 先に届いた分\n\n本文")
     assert notices.deliver(notes, _MORNING) is not None

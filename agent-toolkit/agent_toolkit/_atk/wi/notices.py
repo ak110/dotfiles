@@ -136,12 +136,39 @@ def _lowered(body: str, numbers: Iterator[int]) -> str:
     return "\n".join(lines)
 
 
+def _latest_updates(notices: list[_Notice]) -> list[_Notice]:
+    updates: dict[tuple[str, str], int] = {}
+    result: list[_Notice] = []
+    for notice in notices:
+        product, _, version = notice.title.rpartition("を")
+        if notice.kind != NOTICE_ACTION or not product or not version.endswith("に更新できる"):
+            result.append(notice)
+            continue
+        key = notice.repo, product.casefold()
+        if key not in updates:
+            updates[key] = len(result)
+            result.append(notice)
+            continue
+        index = updates[key]
+        previous = result[index]
+        notes = previous.body
+        for token, title in top_level_atx_headings(previous.body, 2):
+            if title == "更新手順" and token.map is not None:
+                notes = "\n".join(previous.body.split("\n")[: token.map[0]]).rstrip()
+                break
+        result[index] = notice._replace(
+            body="\n\n".join(filter(None, (notes, notice.body))),
+            roots=tuple(dict.fromkeys(previous.roots + notice.roots)),
+        )
+    return result
+
+
 def _compose(notices: list[_Notice], at: datetime.datetime) -> str:
     names = {notice.repo: notice.repo.rsplit("/", 1)[-1] for notice in notices}
     sections: dict[str, list[tuple[str, str]]] = {"行ってほしい操作": []}
     sections.update({name: [] for name in names.values()})
     sections["調べた結果など"] = []
-    for notice in notices:
+    for notice in _latest_updates(notices):
         name = names[notice.repo]
         if notice.kind == NOTICE_CHANGE:
             section, title = name, notice.title
