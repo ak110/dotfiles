@@ -98,7 +98,14 @@ def install(
     changed = current != content
     if changed and not common.atomic_write_bytes(destination, content, mode=mode, tag=binary.crate):
         return Installed(not_replaced(destination))
-    common.atomic_write_text(binary.marker_path, marker(release, content), tag=binary.crate)
+    if not common.atomic_write_text(binary.marker_path, marker(release, content), tag=binary.crate):
+        return Installed(
+            post_apply_outcome.PostApplyOutcome(
+                changed=changed,
+                failure=f"{binary.crate}のリリース情報を保存できなかった: {binary.marker_path}",
+                next_action=post_apply_outcome.CHECK_UPDATE_LOG,
+            )
+        )
     logger.info(log_format.format_status(binary.crate, f"{release}を導入しました: {destination}"))
     return Installed(post_apply_outcome.PostApplyOutcome(changed=changed), content)
 

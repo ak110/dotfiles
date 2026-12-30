@@ -51,6 +51,20 @@ def test_persistent_log_redacts_plugin_output_only(capsys: pytest.CaptureFixture
     assert "[REDACTED]" in saved
 
 
+def test_visible_warnings_and_errors_do_not_point_to_log(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    path = tmp_path / "update-dotfiles.log"
+    with post_apply._configure_logging():
+        logger = logging.getLogger("visible")
+        logger.warning("画面の警告", extra=log_format.SHOW)
+        logger.error("画面のエラー", extra=log_format.SHOW)
+    screen = capsys.readouterr().err
+    saved = path.read_text(encoding="utf-8")
+    for message in ("画面の警告", "画面のエラー"):
+        assert message in screen and message in saved
+    assert str(path) not in screen
+    assert "post-apply診断:" not in saved
+
+
 @pytest.mark.parametrize("unwritable", ["open", "append", None])
 def test_failure_detail_reaches_stderr_if_not_saved(tmp_path, capsys, unwritable):
     path = tmp_path / "update-dotfiles.log"

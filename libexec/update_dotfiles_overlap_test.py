@@ -85,3 +85,25 @@ def test_late_post_apply_preserves_running_update(running: dict[str, object]) ->
     assert sync_report.read() == running
     sync_report.write_post_apply("A", report)
     assert sync_report.read() == {**running, "post_apply": report}
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+@pytest.mark.parametrize("late_write", ["finish", "post_apply"])
+@pytest.mark.usefixtures("running")
+def test_late_writes_preserve_completed_update(exit_code: int, late_write: str) -> None:
+    sync_report.write_finish(
+        "A",
+        status="succeeded" if exit_code == 0 else "failed",
+        exit_code=exit_code,
+        failed_stage=None if exit_code == 0 else "git pull",
+        stderr_tail=None,
+        finished_at="t1",
+    )
+    completed = sync_report.read()
+    assert completed["exit_code"] == exit_code
+    if late_write == "finish":
+        sync_report.write_finish("B", status="failed", exit_code=1, failed_stage="lock", stderr_tail=None, finished_at="t2")
+    else:
+        report = sync_report.PostApplyReport(updated=1, skipped=0, failed=0, failed_steps=[], notices=[])
+        sync_report.write_post_apply("B", report)
+    assert sync_report.read() == completed
