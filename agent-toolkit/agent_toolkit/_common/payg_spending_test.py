@@ -605,6 +605,45 @@ def test_consecutive_turns_and_copied_records_count_each_response_once(
     ), "終了の記録がなくても、次の仕事が始まった方の見込みは外す"
 
 
+@pytest.mark.parametrize("start", [_NOW, _SUNDAY - datetime.timedelta(minutes=5)], ids=["same-week", "across-weeks"])
+@pytest.mark.parametrize("following", [False, True], ids=["grace-expired", "next-turn"])
+@pytest.mark.parametrize("unpriced", [False, True], ids=["no-response", "unknown-price"])
+def test_failed_turn_releases_only_without_a_response(tmp_path, spending, clock, monkeypatch, start, following, unpriced):
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    clock.now = start
+    turn = _open(spending, "ten", "s", now=start)
+    clock.now += datetime.timedelta(minutes=3)
+    if unpriced:
+        record = _write_claude_record(tmp_path, "s", [clock.now])
+        entry = json.loads(record.read_text(encoding="utf-8"))
+        entry["message"]["model"] = "unpriced"
+        record.write_text(json.dumps(entry), encoding="utf-8")
+    clock.now += datetime.timedelta(minutes=4)
+    spending.end(turn, "failed", session_id="s")
+    clock.now += datetime.timedelta(minutes=1 if following else 35)
+    if following:
+        spending.open(_status(), launch="s", turn="2", model="ten", role="delegate", session_id="s")
+    spending.refresh("claude")
+    assert spending.reserved_usd("claude") == (10 if following else 0) + (10 if unpriced else 0)
+
+
+def test_unmeasured_previous_week_is_not_zero_cost_history(tmp_path, spending, clock):
+    clock.now = _SUNDAY - datetime.timedelta(minutes=5)
+    model = "claude-opus-5-5"
+    estimate = spending.estimate_usd("claude", model, "delegate")
+    turns = {name: _open(spending, model, name, now=clock.now) for name in ("a", "b", "c")}
+    for name, turn in turns.items():
+        _write_claude_record(tmp_path, name, [clock.now])
+        spending.end(turn, "finished", session_id=name)
+    clock.now = _SUNDAY + datetime.timedelta(minutes=35)
+    assert spending.refresh("claude")
+    assert spending.reserved_usd("claude") == 0
+    assert spending.estimate_usd("claude", model, "delegate") == estimate
+    with spending._read() as db:
+        assert db is not None
+        assert [row[0] for row in db.execute("SELECT actual FROM payg_turn")] == [-1, -1, -1]
+
+
 def test_a_finished_turn_without_any_record_is_held_only_during_its_week(
     spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

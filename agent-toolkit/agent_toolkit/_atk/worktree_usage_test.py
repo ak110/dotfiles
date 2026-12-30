@@ -42,10 +42,6 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 _LEASED_WI = "20261023-000000-001.md"
 
 
-def _lease_lane_wi(monkeypatch: pytest.MonkeyPatch, holder: str) -> dict[str, str | None]:
-    return hold_leases(monkeypatch, {_LEASED_WI: holder})
-
-
 def _commit_unmerged(worktree: pathlib.Path) -> None:
     (worktree / "unmerged.txt").write_text("未統合の成果", encoding="utf-8")
     git_repository.commit_all(worktree, "未統合の成果")
@@ -82,11 +78,9 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], condition: str
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    settle(record)
     worktree = pathlib.Path(record["worktree"])
-    leases = None
     if condition == "leased":
-        leases = _lease_lane_wi(monkeypatch, "lane-test-session")
+        hold_leases(monkeypatch, {_LEASED_WI: "lane-test-session"})
     elif condition == "unmerged":
         _commit_unmerged(worktree)
     else:
@@ -96,6 +90,8 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
         legacy_registry.publish(
             "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=processes
         )
+    if condition != "leased":
+        settle(record)
     code, held, _stderr = _invoke(capsys, "delete")
     assert code == 1 and held["retained"] and worktree.is_dir()
     assert pathlib.Path(record["record_path"]).is_file()
@@ -104,8 +100,9 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
     assert code == 0, stderr
     assert listed["records"][0]["record_path"] == record["record_path"]
     assert pathlib.Path(record["record_path"]).read_bytes() == before
-    if leases is not None:
-        leases.clear()
+    if condition == "leased":
+        assert "割当のWIが処理中" in held["retained"][0]["reason"]
+        settle(record)
     elif condition == "unmerged":
         git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
     else:

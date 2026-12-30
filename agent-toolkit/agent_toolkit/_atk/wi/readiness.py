@@ -47,6 +47,7 @@ REWORK_WAIT = "rework-elsewhere"
 @dataclasses.dataclass(frozen=True)
 class QueueEntry:
     filename: str
+    in_inbox: bool
     text: str
     kind: str | None
     target_repo: str | None
@@ -126,6 +127,8 @@ def _queue_entry(
     entry_repo: str,
     text: str,
     entry_type: str | None,
+    *,
+    in_inbox: bool = False,
 ) -> QueueEntry:
     text = text if isinstance(text, EntryText) else EntryText(text)
     parsed = parse_frontmatter(text)
@@ -136,6 +139,7 @@ def _queue_entry(
     cooldown = data.get("cooldown_until")
     return QueueEntry(
         filename=path.name,
+        in_inbox=in_inbox,
         text=text,
         kind=entry_type,
         target_repo=entry_repo,
@@ -463,11 +467,9 @@ class PreparedQueue:
     terminal: tuple[QueueEntry, ...]
     grouped: dict[str, tuple[QueueEntry, ...]]
     by_name: dict[str, QueueEntry]
-    states: dict[str, str]
     dependencies: Callable[[QueueEntry], tuple[str, ...] | None]
     held: set[tuple[str, str | None]]
     unfinished: set[tuple[str, str | None]]
-    inbox: set[tuple[str, str | None]]
     cycles: set[str]
     replies: dict[str, set[str]]
 
@@ -481,7 +483,9 @@ def prepare_queue(
     by_repository: bool,
 ) -> PreparedQueue:
     all_active = tuple(
-        _queue_entry(path, repo, text, kind) for path, repo, text, state, kind in snapshot if state in WI_PROCESSABLE_STATES
+        _queue_entry(path, repo, text, kind, in_inbox=state == WI_STATE_INBOX)
+        for path, repo, text, state, kind in snapshot
+        if state in WI_PROCESSABLE_STATES
     )
     saved = {path.name: (state, text) for path, _repo, text, state, _kind in snapshot}
 
@@ -522,10 +526,18 @@ def prepare_queue(
         terminal += (dataclasses.replace(archived, uwi_answered=record.answered),)
     compared, ambiguous = _repository_comparison_names(all_active, (*held, *terminal), all_dependency_map, dependency_names)
 
+    @functools.cache
+    def remote_only(value: str) -> str:
+        try:
+            return _git_remote.normalize_remote_url(value)
+        except ValueError:
+            return value
+
     def normalized(entry: QueueEntry, *, needed: bool) -> QueueEntry:
-        if not needed:
-            return entry
-        repo = _normalized_repo_or_none(entry.target_repo, resolver_cache)
+        if needed or not entry.target_repo:
+            repo = _normalized_repo_or_none(entry.target_repo, resolver_cache)
+        else:
+            repo = remote_only(entry.target_repo)
         return entry if repo == entry.target_repo else dataclasses.replace(entry, target_repo=repo)
 
     all_active = tuple(
@@ -552,11 +564,9 @@ def prepare_queue(
         terminal=terminal,
         grouped=grouped,
         by_name={name: group[-1] for name, group in grouped.items()},
-        states={name: value[0] for name, value in saved.items()},
         dependencies=effective_dependencies,
         held=held_pairs,
         unfinished={(entry.filename, entry.target_repo) for entry in all_active} | held_pairs,
-        inbox={(path.name, repo) for path, repo, _text, state, _kind in snapshot if state == WI_STATE_INBOX},
         cycles=_cycle_members({name: deps for name, deps in all_dependency_map.items() if deps is not None}),
         replies=_replies_in_progress(snapshot),
     )
@@ -726,7 +736,7 @@ def calculate_readiness(
         # pyfltr: allow-comment(判断の理由)
         if (
             entry.filename in replies
-            and queue.states[entry.filename] == WI_STATE_INBOX
+            and entry.in_inbox
             and not has_merge_branch((parse_frontmatter(entry.text) or ({}, ""))[0])
         ):
             replying = tuple(target for target in all_active if target.filename in replies[entry.filename])
@@ -760,6 +770,7 @@ def calculate_readiness(
             internal_wait_targets[key] = waiting_targets
     internal_waits = _internal_dependency_waits(internal_wait_targets, ready)
     eligible = ready | internal_waits
+    inbox = {(entry.filename, entry.target_repo) for entry in active if entry.in_inbox}
     return ReadinessResult(
         ready=tuple(sorted({name for name, _repo in ready})),
         blocked=tuple(sorted(blocked)),
@@ -793,7 +804,5 @@ def calculate_readiness(
                 if (name, repo) in internal_waits
             )
         ),
-        startable_together=frozenset(
-            name for name, _repo in _startable_together(internal_waits, internal_wait_targets, queue.inbox)
-        ),
+        startable_together=frozenset(name for name, _repo in _startable_together(internal_waits, internal_wait_targets, inbox)),
     )
