@@ -1,12 +1,10 @@
 import argparse
-import json
 import pathlib
 import re
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
@@ -29,19 +27,6 @@ from agent_toolkit._testing.serve_browser_wi_support import (
 pytestmark = [
     pytest.mark.browser,
 ]
-
-
-@pytest.fixture
-def registered_create_targets(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(
-        config_settings.config_env_name("repositories"),
-        json.dumps(
-            {
-                "github.com/example/repo": {"edit": "awi"},
-                "github.com/ignored/repo": {"edit": "awi"},
-            }
-        ),
-    )
 
 
 @routed_responses

@@ -9,9 +9,8 @@ import pytest
 
 from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.serve import process_loop_remote, retained
-from agent_toolkit._atk.serve.browser_process_loop_hosts_test import (  # noqa: F401
+from agent_toolkit._atk.serve.browser_process_loop_hosts_test import (
     _host_records,
-    _no_repository_counts,
     _open_log,
     _places,
 )
@@ -28,7 +27,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import _hold_route, _serve
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
-pytestmark = [pytest.mark.browser]
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("_no_repository_counts")]
 
 
 @routed_responses

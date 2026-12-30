@@ -31,17 +31,7 @@ from agent_toolkit._testing.serve_browser_support import (
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
-pytestmark = [pytest.mark.browser]
-
-
-@pytest.fixture(autouse=True)
-def _no_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-    collect = process_loop_remote._collect
-
-    def without_counts(at: float | None, previous: typing.Any) -> dict[str, typing.Any]:
-        return {"repositories": []} if at is None else collect(at, previous)
-
-    monkeypatch.setattr(process_loop_remote, "_collect", without_counts)
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("_no_repository_counts")]
 
 
 def _places(*hosts: str | None) -> tuple[RunningPlace, ...]:

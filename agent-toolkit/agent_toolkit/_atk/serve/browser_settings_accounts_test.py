@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.serve.browser_settings_repositories_test import _seed_shared_repository
-from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _open_setting  # noqa: F401
+from agent_toolkit._atk.serve.browser_settings_test import _FakeRemotes, _open_setting
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import _at_viewport, _hold_route, expect_saved

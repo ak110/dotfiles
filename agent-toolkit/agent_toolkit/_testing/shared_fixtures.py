@@ -407,3 +407,32 @@ async def _remote_sessions_harness_fixture(
 
     async with serve_browser_sessions_support.open_remote_sessions_harness(tmp_path, monkeypatch, browser) as value:
         yield value
+
+
+@pytest.fixture
+def registered_create_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from agent_toolkit._atk import config_settings
+
+    monkeypatch.setenv(
+        config_settings.config_env_name("repositories"),
+        json.dumps(
+            {
+                "github.com/example/repo": {"edit": "awi"},
+                "github.com/ignored/repo": {"edit": "awi"},
+            }
+        ),
+    )
+
+
+@pytest.fixture
+def _no_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._atk.serve import process_loop_remote
+
+    collect = process_loop_remote._collect
+
+    def without_counts(at: float | None, previous: Any) -> dict[str, Any]:
+        return {"repositories": []} if at is None else collect(at, previous)
+
+    monkeypatch.setattr(process_loop_remote, "_collect", without_counts)

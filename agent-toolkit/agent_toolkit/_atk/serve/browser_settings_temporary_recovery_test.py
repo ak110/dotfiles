@@ -8,11 +8,9 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_recovery_test import _READ_AGAIN
-from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
-    _observe_settings_reads,
+from agent_toolkit._atk.serve.browser_settings_test import (
     _open_setting,
     _temporary_host,
-    _wait_settings_read,
     add_temporary,
 )
 from agent_toolkit._common import usage_settings
