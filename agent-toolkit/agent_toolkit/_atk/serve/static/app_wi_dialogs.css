@@ -13,15 +13,17 @@
     }
   }
   .wi-reference-dialog {
-    scroll-padding-block-end: calc(var(--control-height) + 2 * var(--space-row));
     &[open] {
       display: grid;
       grid-template-rows: [banner] auto [header] auto [body] minmax(max-content, 1fr) [footer] auto;
     }
-    .ui-dialog-footer {
-      position: sticky;
-      inset-block-end: 0;
-      z-index: var(--layer-raised);
+    &:not(:has(> .update-status:not([hidden]))) {
+      scroll-padding-block-end: calc(var(--control-height) + 2 * var(--space-row));
+      .ui-dialog-footer {
+        position: sticky;
+        inset-block-end: 0;
+        z-index: var(--layer-raised);
+      }
     }
     .ui-dialog-header .page-heading:not(.ui-cluster) { max-block-size: 25svh; overflow-y: auto; }
   }

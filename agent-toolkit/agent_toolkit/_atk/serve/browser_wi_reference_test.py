@@ -7,9 +7,13 @@ from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
 )
+from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
+    retry_pressed,
+    watch_retry_presses,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
@@ -61,6 +65,40 @@ async def test_work_item_summary_keeps_both_destinations(browser_harness: _Brows
         await _assert_middle_click(page, own, _SOURCE)
         await own.click()
         await expect(page.locator("#detail-filename")).to_have_text(_SOURCE)
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reference_retry_above_footer(browser_harness: _BrowserHarness) -> None:
+    wi_entry_files.entry_path(browser_harness.root, _SOURCE).write_text(
+        f"---\ntype: awi\nstate: inbox\n---\n\n参照先 {_TARGET}\n", encoding="utf-8"
+    )
+    page = browser_harness.page
+    await page.goto(f"{browser_harness.base_url}/?filename={_SOURCE}")
+    await watch_retry_presses(page)
+
+    async def fail_until_retry(route: playwright.async_api.Route) -> None:
+        if await retry_pressed(page):
+            await route.continue_()
+        else:
+            await route.fulfill(status=503, json={"error": "一時失敗"})
+
+    await page.route(f"**/api/entries/{_TARGET}*", fail_until_retry)
+    async with _at_viewport(page, 320, 256):
+        await page.locator("#detail-content").get_by_role("link", name=_TARGET).press("Enter")
+        dialog = page.locator(".wi-reference-dialog[open]")
+        retry = dialog.get_by_role("button", name="再取得")
+        await playwright.async_api.expect(retry).to_be_in_viewport(ratio=1)
+        assert await measure(
+            retry,
+            """button => {
+              const box = button.getBoundingClientRect();
+              return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            }""",
+        )
+        await retry.click()
+        await playwright.async_api.expect(dialog).to_contain_text("編集対象の本文")
+        await page.keyboard.press("Escape")
 
 
 @routed_responses
