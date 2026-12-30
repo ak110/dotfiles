@@ -176,7 +176,8 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-sha-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
@@ -184,7 +185,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-sha-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
@@ -193,7 +195,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-sha-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
@@ -250,29 +253,11 @@ jobs:
       BINARY: ${{ matrix.binary }}
       ASSET: atk-launcher-${{ matrix.target }}${{ matrix.os == 'windows-latest' && '.exe' || '' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - *checkout-sha-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - *checkout-sha-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - *checkout-sha-final
       - uses: ./.github/actions/ci-atk-launcher
         with:
           verify: 'false'
