@@ -12,14 +12,14 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     import update_dotfiles_runtime  # noqa: E402
     import update_dotfiles_stages  # noqa: E402
     from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
 
 pytestmark = pytest.mark.windows
 
 
 @pytest.fixture(name="running")
-def _running(sync_report_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> dict[str, object]:
+def _running(sync_report_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     del sync_report_path
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     monkeypatch.setattr(update_dotfiles, "_run_post_update", lambda _no_sudo: 0)
     sync_report.write_start("A", "t0")
     return sync_report.read()

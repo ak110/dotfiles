@@ -127,3 +127,17 @@ def _make_input(tmp_path: pathlib.Path, kind: str) -> pathlib.Path:
         target = tmp_path / "book.pdf"
         target.write_bytes(b"%PDF-1.4\n%placeholder\n")
     return target
+
+
+def _make_source(tmp_path: pathlib.Path, source_kind: str, files: dict[str, bytes]) -> pathlib.Path:
+    source = tmp_path / ("book" if source_kind == "directory" else f"book.{source_kind}")
+    if source_kind == "directory":
+        for name, content in files.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+    elif source_kind == "tar":
+        _make_tar(source, files)
+    else:
+        _make_zip(source, files)
+    return source

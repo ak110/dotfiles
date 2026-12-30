@@ -11,21 +11,14 @@ import zipfile
 import pytest
 
 from pytools import repack_archive
-from pytools._internal.repack_archive_test_helpers import _make_tar, _make_zip, _png_bytes, _run_main, _zip_entries
-
-
-def _make_source(tmp_path: pathlib.Path, source_kind: str, files: dict[str, bytes]) -> pathlib.Path:
-    source = tmp_path / ("book" if source_kind == "directory" else f"book.{source_kind}")
-    if source_kind == "directory":
-        for name, content in files.items():
-            path = source / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content)
-    elif source_kind == "tar":
-        _make_tar(source, files)
-    else:
-        _make_zip(source, files)
-    return source
+from pytools._internal.repack_archive_test_helpers import (
+    _make_source,
+    _make_tar,
+    _make_zip,
+    _png_bytes,
+    _run_main,
+    _zip_entries,
+)
 
 
 class TestConditionalDirectoryExclusion:
@@ -186,77 +179,31 @@ class TestProcessArchive:
         entries = _zip_entries(tmp_path / "foo.zip")
         assert entries == {"keep.txt"}
 
-    def test_ignore_dirs_are_removed_after_flattening(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        archive = tmp_path / "foo.zip"
-        _make_zip(
-            archive,
-            {
-                "keep/a.txt": b"a",
-                "NoText/b.txt": b"b",
-                "PDF/c.txt": b"c",
-            },
-        )
+    @pytest.mark.parametrize("source_kind", ["zip", "tar", "directory"])
+    @pytest.mark.parametrize(
+        ("files", "expected"),
+        [
+            pytest.param(
+                {"keep/a.txt": b"a", "NoText/b.txt": b"b", "PDF/c.txt": b"c"}, {"a.txt"}, id="removed-after-flattening"
+            ),
+            pytest.param({"NoText/b.txt": b"b"}, {"b.txt"}, id="only-ignored-dir-is-promoted"),
+        ],
+    )
+    def test_ignore_dirs_follow_flattening(
+        self,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+        source_kind: str,
+        files: dict[str, bytes],
+        expected: set[str],
+    ) -> None:
+        source = _make_source(tmp_path, source_kind, files)
         config_yaml = tmp_path / "repack-archive.yaml"
         config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt', '^PDF$']\n", encoding="utf-8")
-        exit_code = _run_main(
-            monkeypatch,
-            ["--no-trash", "--config", str(config_yaml), str(archive)],
-        )
-        assert exit_code == 0
-        entries = _zip_entries(tmp_path / "foo.zip")
 
-        assert entries == {"a.txt"}
+        assert _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(source)]) == 0
 
-    def test_ignore_dir_only_archive_promotes_contents_before_removal(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        archive = tmp_path / "foo.zip"
-        _make_zip(archive, {"NoText/b.txt": b"b"})
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt']\n", encoding="utf-8")
-
-        exit_code = _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(archive)])
-
-        assert exit_code == 0
-        assert _zip_entries(tmp_path / "foo.zip") == {"b.txt"}
-
-    def test_ignore_dirs_are_removed_after_flattening_for_libarchive(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        archive = tmp_path / "foo.tar"
-        _make_tar(
-            archive,
-            {
-                "keep/a.txt": b"a",
-                "NoText/b.txt": b"b",
-            },
-        )
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt']\n", encoding="utf-8")
-
-        exit_code = _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(archive)])
-
-        assert exit_code == 0
-        assert _zip_entries(tmp_path / "foo.zip") == {"a.txt"}
-
-    def test_ignore_dir_only_archive_promotes_contents_for_libarchive(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        archive = tmp_path / "foo.tar"
-        _make_tar(archive, {"NoText/b.txt": b"b"})
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt']\n", encoding="utf-8")
-
-        exit_code = _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(archive)])
-
-        assert exit_code == 0
-        assert _zip_entries(tmp_path / "foo.zip") == {"b.txt"}
+        assert _zip_entries(tmp_path / "book.zip") == expected
 
     def test_flatten_single_root(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         archive = tmp_path / "foo.zip"
@@ -491,40 +438,6 @@ class TestProcessDirectory:
         assert (source / "page.txt").read_bytes() == b"page"
         assert existing.read_bytes() == b"previous"
         assert {path.name for path in tmp_path.iterdir()} == {"book", "bk", "book.zip.tmp"}
-
-    def test_directory_ignore_dirs_are_removed_between_flattening_passes(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        src = tmp_path / "book"
-        (src / "keep").mkdir(parents=True)
-        (src / "NoText").mkdir()
-        (src / "keep" / "01.txt").write_bytes(b"1")
-        (src / "NoText" / "drop.txt").write_bytes(b"drop")
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt']\n", encoding="utf-8")
-
-        exit_code = _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(src)])
-
-        assert exit_code == 0
-        assert _zip_entries(tmp_path / "book.zip") == {"01.txt"}
-
-    def test_directory_ignore_dir_only_promotes_contents(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        src = tmp_path / "book"
-        (src / "NoText").mkdir(parents=True)
-        (src / "NoText" / "01.txt").write_bytes(b"1")
-        config_yaml = tmp_path / "repack-archive.yaml"
-        config_yaml.write_text("ignore_dirs: ['No[-_ ]?Te?xt']\n", encoding="utf-8")
-
-        exit_code = _run_main(monkeypatch, ["--no-trash", "--config", str(config_yaml), str(src)])
-
-        assert exit_code == 0
-        assert _zip_entries(tmp_path / "book.zip") == {"01.txt"}
 
     def test_directory_input_send2trash(
         self,
