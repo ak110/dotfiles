@@ -7,8 +7,7 @@
 この間はagent-toolkitのスキルを使えず、APIキーなどを伏せる働きも止まる。
 
 - モデルは`--model <名前>`で替える
-- 先頭の`--full`で、通常は止めているclaude.aiの自動連携とChrome連携を有効にする。
-  `poteto-mode`以外ではPlaywrightプラグイン（`playwright@claude-plugins-official`）の無効化も解除する
+- 先頭の`--full`で、通常は止めているclaude.aiの自動連携・Chrome連携・Playwrightプラグイン（`playwright@claude-plugins-official`）を止めずに起動する
 - `opus`・`sonnet`・`fable`では、作業が終わると端末に完了報告と再開コマンドを残して自動終了する。
   対象は、`/atk-mode`（作業名なしの依頼や質問も含む）・`/add-awi-by-user`・`/implement`・`/process-user-comments`・`/intervene`で始めた会話と、普通の依頼からAWIの登録・実装・AWIのユーザーコメントの反映へ進んだ会話である。
   `/atk-mode process-wi`と`/atk-mode process-loop`は対象外で、終わっても閉じない。
