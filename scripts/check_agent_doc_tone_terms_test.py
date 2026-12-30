@@ -418,6 +418,7 @@ def test_cli_rejects_attribution_notes_with_reason_and_fix(
         "条文に`（ユーザーの決定）`のような注記を書かない。\n",
         "費用の上限はユーザーが決めた要件である（docs/development/concepts.md「所要時間とコスト」）。\n",
         "> 開始時点のOIDでpushする（ユーザーの決定）。\n",
+        "再起動では警告しない（20261227-113254-269.md）。 pyfltr: allow-comment(ユーザーの決定)\n",
     ],
 )
 def test_cli_accepts_domain_wording_without_attribution_note(

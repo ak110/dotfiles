@@ -207,6 +207,7 @@ button.choice-button[aria-current="page"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 注意の色を処理中には使わない。未回答のUWIと止まっているものが埋もれるため。 pyfltr: allow-comment(判断の理由) */
 .status-chip[data-state="processing"],
 .status-chip[data-state="running"] {
   color: var(--color-primary);

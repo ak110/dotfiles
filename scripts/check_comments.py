@@ -14,12 +14,14 @@ from check_rejection import Check
 from pyfltr.comment_check.check import SUFFIXES, Comment, candidates
 
 LINKED = "連動先"
+DECISION = "ユーザーの決定"
 KINDS = {
     LINKED: "一緒に直す実在のパスか名前をバッククォートで囲んで書く",
     "外部制約": "OS・外部ツール・プロトコルなど、このリポジトリで変えられない制約",
     "実行時に参照": "ヘルプやツールの説明として実行時に読む",
     "公開API": "配布するライブラリの公開APIの説明",
     "判断の理由": "採らなかった案や、値を決めた実測。1〜2文",
+    DECISION: "ユーザーが自分の言葉で求めた・断ったか、推奨以外を選んだ動作。決めた内容とWIのファイル名だけを1行で書く",
 }
 MARK = "pyfltr: allow-comment"
 _HIDDEN_MARK = MARK.upper()
@@ -27,18 +29,23 @@ _MARKED = re.compile(re.escape(_HIDDEN_MARK) + r"(?:[(（]([^)）\n]*)[)）])?")
 _DIRECTIVE = re.compile(r"PYTHON_ARGCOMPLETE_OK|agent-doc-tone: test-data|MIT License")
 _QUOTED = re.compile(r"`([^`\n]+)`")
 _SKILL_REFERENCE = re.compile(r"^([\w-]+):(?=[\w-]+/)", re.ASCII)
+_WI_NAME = re.compile(r"(?<!\d)\d{8}-\d{6}-\d{3}\.md\b", re.ASCII)
 _NAME = re.compile(r"[^\W\d][\w.-]{2,}")
 REMOVE = (
     "説明を消してください。動作・手順・試験の内容は、名前と型とコードで表します。コードで表せない次の種類だけは、"
     f"末尾に`{MARK}(<種類>)`を付けて残せます: "
     + "、".join(f"{kind}（{meaning}）" for kind, meaning in KINDS.items())
-    + "。動作の説明は、どの種類にも当たりません。"
+    + "。動作の説明、作業の都合、後で直す予定は、どの種類にも当たりません。"
 )
 REMOVE_AGAIN = "説明を消してください。残せる種類と書き方は、同じファイルの最初の文と同じです。"
 TEST_DOCSTRING = "試験の関数のdocstringを消してください。確かめる内容は関数名と試験のコードで表します。どの種類でも残せません。"
 MISSING_LINK = (
     f"種類「{LINKED}」に、実在するパスか名前がありません。連動先がなければ説明を消してください。"
     "あれば、一緒に直すファイルのパスか、別の場所にある名前をバッククォートで囲んで書いてください。"
+)
+MISSING_WI = (
+    f"種類「{DECISION}」に、ユーザーの発話があるWIのファイル名（`20261227-113254-269.md`の形）がありません。ファイル名を足してください。"
+    "推奨への了承だけで決まった動作なら、この種類を使わず、説明を消してください。"
 )
 
 
@@ -153,6 +160,8 @@ def diagnose(relative: str, source: str, links: Links) -> list[tuple[Comment, st
             problems.append((comment, REMOVE_AGAIN if any(message == REMOVE for _, message in problems) else REMOVE))
         elif LINKED in (kind.strip() for kind in marks) and not links.exists(relative, hidden, comment.body):
             problems.append((comment, MISSING_LINK))
+        elif DECISION in (kind.strip() for kind in marks) and not _WI_NAME.search(comment.body):
+            problems.append((comment, MISSING_WI))
     return problems
 
 
