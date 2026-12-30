@@ -27,7 +27,7 @@ class TestRun:
             ("旧配布物の削除", _make_step("cleanup", calls)),
             ("npm/pnpm サプライチェーン対策", _make_step("npmrc", calls, changed=True)),
             ("mise セットアップ", _make_step("mise", calls)),
-            ("Claude Codeプラグインのインストール", _make_step("plugins", calls)),
+            ("Claude Codeプラグインの導入・削除", _make_step("plugins", calls)),
             ("Codexプラグインのインストール", _make_step("codex-plugins", calls)),
             ("libarchive (Windows)", _make_step("libarchive", calls)),
             ("atk serve 再起動 (Linux)", _make_step("atk-serve-restart-linux", calls)),

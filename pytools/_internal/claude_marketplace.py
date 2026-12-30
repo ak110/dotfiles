@@ -264,6 +264,5 @@ def _rewrite_settings_extra_known_entry(dotfiles_root: Path) -> bool:
         tag="marketplace",
         source=source,
         preserve_bom=True,
-        check_source=True,
         owned=(key, name) if name in extra else (key,),
     )

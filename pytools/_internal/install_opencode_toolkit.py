@@ -107,9 +107,15 @@ def _registration(destination: Path, path: Path, replaced: str | None) -> Callab
     instructions = original.get("instructions", [])
     if not isinstance(instructions, list) or not all(isinstance(item, str) for item in instructions):
         raise ValueError(f"OpenCode設定のinstructionsが文字列配列でない: {config}")
-    updated = [path.as_posix() if item == replaced else item for item in instructions]
-    if path.as_posix() not in updated:
-        updated.append(path.as_posix())
+    current = path.as_posix()
+    updated: list[str] = []
+    for item in instructions:
+        if item not in (replaced, current):
+            updated.append(item)
+        elif current not in updated:
+            updated.append(current)
+    if current not in updated:
+        updated.append(current)
 
     def register() -> bool:
         if updated == instructions:

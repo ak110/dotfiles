@@ -141,12 +141,15 @@ def test_switching_the_source_updates_without_copies(claude: _FakeClaude) -> Non
         assert checked == [version]
 
 
-def test_failed_install_is_reported_and_completed_by_the_next_run(claude: _FakeClaude) -> None:
+def test_failed_install_is_reported_and_completed_by_the_next_run(
+    claude: _FakeClaude, caplog: pytest.LogCaptureFixture
+) -> None:
     claude.failing = {"agent-basics@ak110-dotfiles"}
-    failure = install_claude_plugins.run().failure
-    assert failure is not None
-    assert "agent-basics (install)" in failure
-    assert "agent-toolkit" not in failure
+    with caplog.at_level("WARNING"):
+        failure = install_claude_plugins.run().failure
+    assert failure is not None and "1 件" in failure
+    assert "claude plugin install agent-basics@ak110-dotfiles" in caplog.text
+    assert "agent-toolkit" not in caplog.text
     prune_claude_plugin_cache.run()
 
     claude.failing = set()

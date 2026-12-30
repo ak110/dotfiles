@@ -570,6 +570,10 @@ def test_file_added_during_removal_leaves_no_partial_version(plugins_root: Path,
     refused: list[OSError] = []
 
     def write_while_removing(path: Path, ignore_errors: bool = False) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(shutil, "rmtree", original)
+            assert not prune_claude_plugin_cache.run().changed
+        assert path.is_dir()
         try:
             (old / ".orphaned_at").write_text("1", encoding="utf-8")
         except OSError as error:
