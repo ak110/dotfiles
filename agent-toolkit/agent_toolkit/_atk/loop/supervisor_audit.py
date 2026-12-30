@@ -159,19 +159,27 @@ class Audits(FailureStreaks):
             if delay > 600:
                 delay = min(600, remaining - _REMOTE_START_MARGIN)
             st.audit_retry_at = now + delay
+            st.audit_remote_next_at = now + remaining
             st.audit_running_hosts = running
             st.audit_rechecking = []
             print(f"process-loop: 監査役の起動の判断: {observed}。{key}の監査に任せて見送る", flush=True)
             self._save()
             return False
         # 稼働中だった相手の一時的な無応答で監査が重なるため、1回だけ照会し直す。 pyfltr: allow-comment(判断の理由)
-        if (silent := _silenced(st.audit_running_hosts, remotes, bool(failure))) and not st.audit_rechecking:
+        # 照会し直しが遅れた時の無応答は、新しい1回として扱う。 pyfltr: allow-comment(判断の理由)
+        rechecked = st.audit_rechecking if now - st.audit_retry_at <= 2 * _REMOTE_RECHECK_SECONDS else []
+        silent = _silenced(st.audit_running_hosts, remotes, bool(failure))
+        if [host for host in silent if host not in rechecked]:
+            retry_at = now + _REMOTE_RECHECK_SECONDS
+            # 相手が次の監査を始める時刻の前後は、両方が起動を決めうるため避ける。 pyfltr: allow-comment(判断の理由)
+            if (expected := st.audit_remote_next_at) is not None and abs(retry_at - expected) < _REMOTE_START_MARGIN:
+                retry_at = expected + _REMOTE_START_MARGIN
             st.audit_deferred_to = None
-            st.audit_retry_at = now + _REMOTE_RECHECK_SECONDS
+            st.audit_retry_at = retry_at
             st.audit_rechecking = silent
             print(
                 f"process-loop: 監査役の起動の判断: {observed}。"
-                f"直前に稼働中だった{'、'.join(silent)}が答えないため、{_REMOTE_RECHECK_SECONDS}秒後に照会し直す",
+                f"直前に稼働中だった{'、'.join(silent)}が答えないため、{int(retry_at - now)}秒後に照会し直す",
                 flush=True,
             )
             self._save()
@@ -179,6 +187,7 @@ class Audits(FailureStreaks):
         print(f"process-loop: 監査役の起動の判断: {observed}。監査役を起動する（点検する場所 {', '.join(places)}）", flush=True)
         st.audit_deferred_to = None
         st.audit_retry_at = 0
+        st.audit_remote_next_at = None
         st.audit_running_hosts = running
         st.audit_rechecking = []
         st.audit_places = places

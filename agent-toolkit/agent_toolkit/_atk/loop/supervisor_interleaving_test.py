@@ -711,6 +711,77 @@ def test_remote_silence_is_rechecked_once(request, tmp_path, monkeypatch, silenc
         assert supervisor._plan_audit(recheck + 3600), _REMOTE_SILENCE.violated("初回から答えない時に監査を始めない")
 
 
+def test_remote_silence_recheck_avoids_the_next_remote_start(request, tmp_path, monkeypatch):
+    MUTANTS.apply(request)
+    world = World()
+    supervisor = Supervisor(tmp_path / "supervisor", world)
+    local = supervisor_audit.local_key()
+    interval = supervisor_records.AUDIT_INTERVAL_SECONDS
+    margin = supervisor_audit._REMOTE_START_MARGIN
+    unanswered = place_status.RemoteState("peer", "peer", place_status.UNANSWERED)
+    for age in range(interval - 1020, interval - margin, 30):
+        supervisor = Supervisor(tmp_path / f"supervisor-{age}", world)
+        audit = {"age": age, "status": "success", "places": [local]}
+        monkeypatch.setattr(
+            world,
+            "audit_remotes",
+            lambda audit=audit: [place_status.RemoteState("peer", "peer", place_status.RUNNING, "Linux", audit)],
+        )
+        assert not supervisor._plan_audit(NOW), _REMOTE_SILENCE.violated("別の場所の監査を見落とした")
+        retry = supervisor.state.audit_retry_at
+        start = NOW + interval - age
+        monkeypatch.setattr(world, "audit_remotes", lambda: [unanswered])
+        if retry >= start - margin:
+            continue
+        assert not supervisor._plan_audit(retry), _REMOTE_SILENCE.violated("1回の無応答で監査を始める")
+        recheck = supervisor.state.audit_retry_at
+        assert abs(recheck - start) >= margin and recheck <= retry + 600, _REMOTE_SILENCE.violated(
+            "照会し直しが相手の次の起動と重なる"
+        )
+
+
+def test_remote_silence_after_a_late_recheck_is_rechecked_again(request, tmp_path, monkeypatch):
+    MUTANTS.apply(request)
+    world = World()
+    supervisor = Supervisor(tmp_path / "supervisor", world)
+    local = supervisor_audit.local_key()
+    covering = place_status.RemoteState(
+        "peer", "peer", place_status.RUNNING, "Linux", {"age": 600, "status": "success", "places": [local]}
+    )
+    monkeypatch.setattr(world, "audit_remotes", lambda: [covering])
+    supervisor._plan_audit(NOW)
+    monkeypatch.setattr(world, "audit_remotes", lambda: [place_status.RemoteState("peer", "peer", place_status.UNANSWERED)])
+    assert not supervisor._plan_audit(supervisor.state.audit_retry_at)
+    late = supervisor.state.audit_retry_at + 3600
+    assert not supervisor._plan_audit(late), _REMOTE_SILENCE.violated("遅れた照会し直しの無応答で監査を始める")
+    assert supervisor._plan_audit(supervisor.state.audit_retry_at), _REMOTE_SILENCE.violated("続けて答えない時に監査を始めない")
+
+
+def test_remote_silence_of_another_place_is_rechecked(request, tmp_path, monkeypatch):
+    MUTANTS.apply(request)
+    world = World()
+    supervisor = Supervisor(tmp_path / "supervisor", world)
+    local = supervisor_audit.local_key()
+
+    def running(name, places):
+        return place_status.RemoteState(
+            name, name, place_status.RUNNING, "Linux", {"age": 600, "status": "success", "places": places}
+        )
+
+    def silent(name):
+        return place_status.RemoteState(name, name, place_status.UNANSWERED)
+
+    monkeypatch.setattr(world, "audit_remotes", lambda: [running("a", [local]), running("b", [])])
+    assert not supervisor._plan_audit(NOW)
+    monkeypatch.setattr(world, "audit_remotes", lambda: [silent("a"), running("b", [])])
+    assert not supervisor._plan_audit(supervisor.state.audit_retry_at)
+    monkeypatch.setattr(world, "audit_remotes", lambda: [running("a", []), silent("b")])
+    assert not supervisor._plan_audit(supervisor.state.audit_retry_at), _REMOTE_SILENCE.violated(
+        "別の場所の1回の無応答で監査を始める"
+    )
+    assert supervisor._plan_audit(supervisor.state.audit_retry_at), _REMOTE_SILENCE.violated("続けて答えない時に監査を始めない")
+
+
 def test_audit_plan_logs_each_place(request, tmp_path, monkeypatch, capsys):
     MUTANTS.apply(request)
     world = World()
