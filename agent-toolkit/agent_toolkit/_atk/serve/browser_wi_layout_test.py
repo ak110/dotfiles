@@ -756,12 +756,38 @@ _FITTING_TABLE = """\
 | --- | --- | --- | --- |
 | 正本 | 259 | 6 | 1 |
 """
+_EVIDENCE = "記録したコマンドの出力と画面の表示を照らし合わせた。" * 8
 _REVIEW_TABLE = f"""\
 | 確かめたこと | 判定 | 観測した根拠と残る範囲 | 扱い |
 | --- | --- | --- | --- |
-| {"保存した直後に画面を読み直しても、入力した内容が残る。" * 3} | 合格 | {"記録したコマンドの出力と画面の表示を照らし合わせた。" * 8} | 対応状況 |
-| {"通信の切断の後に再接続する。" * 3} | 合格 | {"切断と再接続の後の表示を確かめた。" * 8} | 修正済み |
+| {"保存した直後に画面を読み直しても、入力した内容が残る。" * 3} | 合格 | {_EVIDENCE} | 対応状況 |
+
+段落
+
+| 番号 | 判定 | 状態 | 担当 | 時期 | 根拠 |
+| --- | --- | --- | --- | --- | --- |
+| A211 | 合格 | 対応状況 | レーン | 公開後 | {_EVIDENCE} |
+
+段落
+
+| コミット | 要点 | 根拠 |
+| --- | --- | --- |
+| `dd9e975b` | {_EVIDENCE} | {_EVIDENCE} |
 """
+_SHORT_CELLS = ["合格", "対応状況", "A211", "合格", "対応状況", "レーン", "公開後", "dd9e975b"]
+
+
+async def _short_cell_lines(body: playwright.async_api.Locator) -> list[tuple[str, int]]:
+    measured = await measure_all(
+        body.locator(".table-scroll td"),
+        """cells => cells.filter(cell => cell.textContent.trim().length <= 8).map(cell => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            const rects = [...range.getClientRects()];
+            return [cell.textContent.trim(), rects.filter(rect => rect.top >= rects[0].bottom).length + 1];
+        })""",
+    )
+    return [(word, lines) for word, lines in measured if word in _SHORT_CELLS]
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -805,20 +831,11 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
                 assert await measure(fitting, "element => element.scrollWidth <= element.clientWidth")
     async with _at_viewport(page, 1280, 800):
         assert await measure(wide, "element => element.scrollWidth <= element.clientWidth")
-        review = body.locator(".table-scroll").nth(1)
-        assert await measure(review, "element => element.scrollWidth <= element.clientWidth")
-        for word, count in (("合格", 2), ("対応状況", 1), ("修正済み", 1)):
-            cells = review.get_by_role("cell", name=word, exact=True)
-            await playwright.async_api.expect(cells).to_have_count(count)
-            lines = await measure_all(
-                cells,
-                """cells => cells.map(cell => {
-                    const range = document.createRange();
-                    range.selectNodeContents(cell);
-                    return new Set([...range.getClientRects()].map(rect => rect.top)).size;
-                })""",
-            )
-            assert lines == [1] * count, (word, lines)
+        assert await _short_cell_lines(body) == [(word, 1) for word in _SHORT_CELLS]
+        scrolls = await measure_all(
+            body.locator(".table-scroll"), "all => all.filter(e => e.scrollWidth > e.clientWidth).length"
+        )
+        assert scrolls == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")
