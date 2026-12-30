@@ -329,7 +329,7 @@ def _render_frontmatter_table(metadata: dict[str, typing.Any]) -> str:
 
 
 @functools.lru_cache(maxsize=128)
-def _render_content(text: str) -> str:
+def render_content(text: str) -> str:
     parsed = frontmatter.parse_frontmatter(text)
     if parsed is None:
         return MARKDOWN.render(text)
@@ -464,7 +464,7 @@ def read_detail(
             "content_html": (
                 _render_frontmatter_table(metadata) + str(thread_fields["body_html"])
                 if thread_fields is not None and "body_html" in thread_fields
-                else _render_content(display_text)
+                else render_content(display_text)
             ),
             "body_html": _render_body(display_text),
             "frontmatter_entries": (

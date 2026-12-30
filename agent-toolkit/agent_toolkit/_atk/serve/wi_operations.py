@@ -25,6 +25,7 @@ from agent_toolkit._atk.serve.wi_presentation import _Entry as _Entry
 from agent_toolkit._atk.serve.wi_presentation import _entry as _entry
 from agent_toolkit._atk.serve.wi_presentation import _json_compatible, read_detail
 from agent_toolkit._atk.serve.wi_presentation import _without_source_frontmatter as _without_source_frontmatter
+from agent_toolkit._atk.serve.wi_presentation import render_content as render_content
 from agent_toolkit._atk.wi import add as awi_add
 from agent_toolkit._atk.wi import add_drafts, attachments, entry_index, frontmatter
 from agent_toolkit._atk.wi import background_sync as wi_background_sync

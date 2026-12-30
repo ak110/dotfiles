@@ -340,7 +340,9 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
         for name in ("notes.MD", "log.txt"):
             text = path.stem
             if name == "notes.MD":
-                text = f"# {path.name}\n  <button>{name}</button>\n" + ("a" * 300 + "\n") * 16
+                text = (
+                    f"# {path.name}\n\n- 項目\n\n| 列 |\n| --- |\n| 値 |\n\n<button>{name}</button>\n" + ("a" * 300 + "\n") * 16
+                )
             (folder / name).write_bytes(text.encode())
             samples[path, name] = (page.locator(selector).get_by_role("link", name=name, exact=True), text)
     git_repository.init_repository(root, commit_message="同名の添付")
@@ -350,11 +352,17 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
     downloads: asyncio.Queue[playwright.async_api.Download] = asyncio.Queue()
     page.context.on("page", lambda opened: opened.on("download", downloads.put_nowait))
     page.on("download", downloads.put_nowait)
-    for (_, name), (link, text) in samples.items():
+    for (path, name), (link, text) in samples.items():
         await link.press("Enter")
         dialog = page.get_by_role("dialog", name=name)
         body = dialog.locator(".dialog-body")
-        await expect(body).to_have_js_property("textContent", text)
+        if name == "log.txt":
+            await expect(body).to_have_js_property("textContent", text)
+        else:
+            await expect(body.get_by_role("heading", level=1)).to_have_text(path.name)
+            await expect(body.get_by_role("listitem")).to_have_text("項目")
+            await expect(body.get_by_role("cell")).to_have_text("値")
+            await expect(body).to_contain_text(f"<button>{name}</button>")
         assert await measure(body, "e => e.scrollWidth <= e.clientWidth")
         await dialog.get_by_role("link", name="ダウンロード").press("Enter")
         download = await downloads.get()
@@ -368,7 +376,7 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
     assert pathlib.Path(await patch.path()).read_bytes() == b"patch"
 
     original, short_text = samples[source, "log.txt"]
-    other, expected = samples[question, "notes.MD"]
+    other, _ = samples[question, "notes.MD"]
     url = f"**/api/wi-attachments/{source.name}/log.txt"
     async with _hold_route(page, url, first_only=True) as (started, _):
         await original.click()
@@ -378,9 +386,9 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
         await pending.get_by_role("button", name="閉じる").click()
         await other.click()
         current = page.get_by_role("dialog", name="notes.MD")
-        await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
+        await expect(current.get_by_role("heading", level=1)).to_have_text(question.name)
     await expect(pending).to_be_hidden()
-    await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
+    await expect(current.get_by_role("heading", level=1)).to_have_text(question.name)
     await page.keyboard.press("Escape")
     await page.route(url, lambda route: route.fulfill(status=404, body="not found"), times=1)
     await original.click()
@@ -397,7 +405,7 @@ async def test_text_attachments_in_question_and_origin(browser_harness: _Browser
             assert bottom_gap == pytest.approx(0, abs=1)
             await page.keyboard.press("Escape")
             await other.press("Enter")
-            await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
+            await expect(current.get_by_role("heading", level=1)).to_have_text(question.name)
             await current.evaluate("d => d.scrollTop = 900")
             assert await measure(current, "d => d.scrollTop") == 900
             close = current.get_by_role("button", name="閉じる")

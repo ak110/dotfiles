@@ -357,6 +357,13 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                 content_type="text/plain; charset=utf-8",
                 headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
             )
+        if quart.request.args.get("view") == "html":
+            text = data.decode("utf-8-sig", errors="replace")
+            return quart.Response(
+                await workers.run(_wi_operations.render_content, text),
+                content_type="text/html; charset=utf-8",
+                headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+            )
         disposition = "inline" if raster else "attachment"
         return quart.Response(
             data,
