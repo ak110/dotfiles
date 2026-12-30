@@ -192,21 +192,46 @@ function handleClearFilters(event) {
   }
 }
 
+function showFilterHint(select, hint) {
+  const field = select.closest('.filter-field');
+  const scroller = field.closest('.wi-screen-scroll');
+  hint.style.gridRow = '';
+  hint.hidden = false;
+  // 低い画面では、同じ段の最後の欄の直後に説明を置く。 pyfltr: allow-comment(判断の理由)
+  if (hint.getBoundingClientRect().bottom - field.getBoundingClientRect().top > scroller.clientHeight) {
+    const fields = [...field.parentElement.querySelectorAll('.filter-field')];
+    const rows = new Set(fields.filter(item => item.offsetHeight && item.offsetTop <= field.offsetTop).map(item => item.offsetTop));
+    hint.style.gridRow = String(rows.size + 1);
+  }
+  hint.scrollIntoView({block: 'nearest', behavior: 'instant'});
+}
+
 function bindFilterHints() {
   const filters = byId('wi-filter-options');
-  const hideInactive = () => {
-    for (const select of filters.querySelectorAll('select[aria-describedby]:not(:focus)')) {
-      byId(select.getAttribute('aria-describedby')).hidden = true;
-    }
+  // 一覧を押したまま行が動くのを防ぐ。タッチの擬似マウス操作ではpointerupの後にblurが発生する。
+  // pyfltr: allow-comment(判断の理由)
+  let deferred;
+  const release = () => {
+    if (!deferred) return;
+    deferred.hidden = true;
+    deferred.style.visibility = '';
+    deferred = null;
   };
-  // 押した時点で説明を畳むと、その下の一覧が動いて別の行で指を離すことになる。 pyfltr: allow-comment(判断の理由)
-  document.addEventListener('pointerup', hideInactive);
-  document.addEventListener('pointercancel', hideInactive);
+  document.addEventListener('mouseup', release, true);
+  window.addEventListener('blur', release);
   for (const select of filters.querySelectorAll('select[aria-describedby]')) {
     const hint = byId(select.getAttribute('aria-describedby'));
-    select.addEventListener('focus', () => { hint.hidden = false; });
+    select.addEventListener('focus', () => {
+      release();
+      showFilterHint(select, hint);
+    });
     select.addEventListener('blur', () => {
-      if (!document.querySelector(':active')) hint.hidden = true;
+      if (document.querySelector(':active')) {
+        hint.style.visibility = 'hidden';
+        deferred = hint;
+      } else {
+        hint.hidden = true;
+      }
     });
     select.addEventListener('keydown', event => {
       if (event.key === 'Escape') hint.hidden = true;
@@ -214,8 +239,8 @@ function bindFilterHints() {
     // タッチでも選択肢を開かずに説明を読めるよう、ラベルと選択欄で操作を分ける。 pyfltr: allow-comment(判断の理由)
     select.labels[0].addEventListener('click', event => {
       event.preventDefault();
-      select.focus();
-      hint.hidden = false;
+      if (document.activeElement === select) showFilterHint(select, hint);
+      else select.focus();
     });
   }
 }
