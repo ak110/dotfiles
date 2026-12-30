@@ -6,6 +6,7 @@ import sys
 import pytest
 import review_eval
 import review_eval_changes
+from agent_toolkit._common import atomic_file
 
 _REPO = pathlib.Path(__file__).resolve().parent.parent
 
@@ -133,6 +134,24 @@ def test_agy_failure_is_not_counted_as_a_review_without_findings(tmp_path, monke
 
 @pytest.mark.linux_vm
 @pytest.mark.skipif(sys.platform != "linux", reason="隔離はLinuxの名前空間を使う")
+def test_claude_isolation_without_subdirectories(tmp_path) -> None:
+    if subprocess.run(["unshare", "-Urm", "true"], capture_output=True, check=False).returncode:
+        pytest.skip("ユーザーの名前空間を作れない")
+    home, case = tmp_path / "home", tmp_path / "case"
+    (home / ".claude").mkdir(parents=True)
+    (case / "repo").mkdir(parents=True)
+    result = subprocess.run(
+        ["unshare", "-Urm", "bash", "-c", review_eval_changes._ISOLATE, "isolate", str(home), str(case)]
+        + ["/bin/echo", "/bin/true", "claude", "started"],
+        env={"PATH": f"{home}/bin:/usr/bin:/bin"},
+        capture_output=True,
+        check=True,
+    )
+    assert result.stdout == b"started\n"
+
+
+@pytest.mark.linux_vm
+@pytest.mark.skipif(sys.platform != "linux", reason="隔離はLinuxの名前空間を使う")
 def test_agy_isolation_hides_home_and_protects_the_login(tmp_path) -> None:
     if subprocess.run(["unshare", "-Urm", "true"], capture_output=True, check=False).returncode:
         pytest.skip("ユーザーの名前空間を作れない")
@@ -166,21 +185,55 @@ def test_agy_isolation_hides_home_and_protects_the_login(tmp_path) -> None:
     assert (state / "antigravity-oauth-token").read_text(encoding="utf-8") == "login"
 
 
-def test_failed_case_keeps_other_results_and_is_the_only_one_repeated(tmp_path, monkeypatch, capsys) -> None:
+@pytest.mark.parametrize("count", [0, 1])
+def test_detection_requires_an_existing_finding(tmp_path, monkeypatch, count) -> None:
+    defects = (review_eval_changes.Defect("甲", "a"), review_eval_changes.Defect("乙", "b"))
+    change = review_eval_changes.Change("example", "0" * 40, "1" * 40, defects=defects)
+    reviewer = review_eval_changes.Reviewer("m", "medium", _REPO, tmp_path, "m")
+    judges = []
+
+    def isolated(_directory, name, _command):
+        if name == "review":
+            output = {"findings": [{"location": "x", "issue": "乙", "additional_improvement": False}] * count}
+        else:
+            judges.append(name)
+            output = {"same": [0, 2] if name == "judge-1" else [1, 2], "reason": "判定"}
+        return [{"type": "result", "structured_output": output, "total_cost_usd": 1.0}], ""
+
+    monkeypatch.setattr(review_eval_changes, "_prepare", lambda *args: (args[-1] / "repo").mkdir())
+    monkeypatch.setattr(review_eval_changes, "_isolated", isolated)
+    result = review_eval_changes.evaluate(change, reviewer, _REPO, tmp_path)
+    assert len(judges) == 2 * count
+    assert result["same"] == [[], [1] if count else []]
+    assert (result["found"], result["defects"]) == (count, 2)
+    path = tmp_path / change.id / "result.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved.update(same=[[2], [1]], found=2)
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    assert review_eval_changes.evaluate(change, reviewer, _REPO, tmp_path) == result
+
+
+@pytest.mark.parametrize("failure", ["APIの失敗", "保存中断"])
+def test_failed_case_keeps_other_results_and_is_the_only_one_repeated(tmp_path, monkeypatch, capsys, failure) -> None:
     changes = [review_eval_changes.Change(name, "0" * 40, "1" * 40) for name in ("first", "broken", "last")]
     norms = tmp_path / "norms"
     (norms / "agent-toolkit/skills/delegate/references").mkdir(parents=True)
     (norms / "agent-toolkit/skills/delegate/references/subagent.md").write_text("共通\n", encoding="utf-8")
     reviewed: list[str] = []
-    broken = {"broken"}
+    replace = atomic_file.replace_file
+
+    def interrupt(source, destination):
+        if destination == tmp_path / "out/broken/result.json":
+            raise OSError("保存中断")
+        replace(source, destination)
 
     def prepare(change, _reviewer, _repo, directory) -> None:
         reviewed.append(change.id)
         (directory / "repo").mkdir()
 
     def claude(directory, *_args, **_kwargs):
-        if directory.name in broken:
-            raise RuntimeError("APIの失敗")
+        if failure == "APIの失敗" and directory.name == "broken":
+            raise RuntimeError(failure)
         return {"structured_output": {"findings": [], "report": ""}, "total_cost_usd": 1.0}
 
     monkeypatch.setattr(review_eval_changes, "_executables", lambda _program: None)
@@ -190,13 +243,16 @@ def test_failed_case_keeps_other_results_and_is_the_only_one_repeated(tmp_path, 
     monkeypatch.setattr(review_eval_changes, "load_changes", lambda _path: changes)
     command = ["changes", "--out", str(tmp_path / "out"), "--norms", str(norms), "--model"]
 
-    assert review_eval.main([*command, "m"]) == 1
+    with monkeypatch.context() as patch:
+        patch.setattr(atomic_file, "replace_file", interrupt)
+        assert review_eval.main([*command, "m"]) == 1
+    assert not (tmp_path / "out/broken/result.json").exists()
     captured = capsys.readouterr()
     assert [json.loads(line).get("case") for line in captured.out.splitlines()] == ["first", "last", None]
-    assert "broken" in captured.err and "APIの失敗" in captured.err
+    assert "broken" in captured.err and failure in captured.err
 
     reviewed.clear()
-    broken.clear()
+    failure = ""
     assert review_eval.main([*command, "m"]) == 0
     assert reviewed == ["broken"]
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["total"]["usd"] == 3.0

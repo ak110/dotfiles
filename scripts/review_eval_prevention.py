@@ -69,6 +69,8 @@ def read_rows(path: pathlib.Path) -> dict[str, str]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             label, value = line.split("\t", 1)
+            if label in rows:
+                raise ValueError(f"{path}: ラベルが重複している: {label}")
             rows[label] = value.strip()
     return rows
 
@@ -127,8 +129,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         key = mix(read_rows(args.before), read_rows(args.after), args.seed)
         written = (args.out / "write-input.md").read_text(encoding="utf-8")
         parts = []
-        for text in re.split(r"^(?=## S\d\d$)", written, flags=re.MULTILINE)[1:]:
-            label = text[3:6]
+        for text in re.split(r"^(?=## S\d{2,}$)", written, flags=re.MULTILINE)[1:]:
+            label = text.partition("\n")[0].removeprefix("## ")
             lines = [f"- {number}: {shown(row['text'])}" for number, row in key.items() if row["sample"] == label]
             parts.append(f"{text.strip()}\n\n### 判定する記載\n\n" + "\n".join(lines) + "\n")
         (args.out / "judge-input.md").write_text("\n".join(parts), encoding="utf-8")
