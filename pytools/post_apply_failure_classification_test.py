@@ -319,7 +319,7 @@ def _ssh_config_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     conf_d = tmp_path / ".ssh" / "conf.d"
     conf_d.mkdir(parents=True)
     (conf_d / "a.conf").write_text("Host a\n", encoding="utf-8")
-    monkeypatch.setattr(common, "atomic_write_text", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(common, "write_settings_text", lambda *_args, **_kwargs: False)
 
 
 def _cleanup_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

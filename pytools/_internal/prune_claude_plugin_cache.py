@@ -171,9 +171,7 @@ def _unregister_vanished_projects() -> bool:
                 kept[key] = remaining
         if not removed:
             return False
-        if common.write_settings_hybrid(
-            claude_common.installed_plugins_path(), data, data | {"plugins": kept}, source=source, check_source=True
-        ):
+        if common.write_settings_hybrid(claude_common.installed_plugins_path(), data, data | {"plugins": kept}, source=source):
             logger.info(log_format.format_status(_TAG, f"存在しない作業ツリーのプラグインの登録 {removed} 件を削除"))
             return True
     logger.info(

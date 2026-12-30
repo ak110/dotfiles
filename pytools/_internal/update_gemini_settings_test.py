@@ -60,7 +60,7 @@ def test_run_distributes_managed_settings_and_preserves_user_values(
 def test_run_keeps_jsonc_comments_for_value_only_change(tmp_path: pathlib.Path) -> None:
     settings = tmp_path / ".gemini/settings.json"
     settings.parent.mkdir()
-    settings.write_text('{\n  // ユーザーメモ\n  "general": {"topicUpdateNarration": true}\n}\n', encoding="utf-8")
+    settings.write_text('{\n  // ユーザーメモ\n  "general": {"topicUpdateNarration": 0}\n}\n', encoding="utf-8")
     result = update_gemini_settings.run(home=tmp_path, dotfiles_root=REPO_ROOT)
     assert result.changed is True
     assert "// ユーザーメモ" in settings.read_text(encoding="utf-8")
@@ -110,4 +110,18 @@ def test_run_accepts_empty_and_bom_settings(tmp_path: pathlib.Path, content: str
     settings.parent.mkdir()
     settings.write_text(content, encoding="utf-8")
     assert update_gemini_settings.run(home=tmp_path, dotfiles_root=REPO_ROOT).changed
-    assert pytilpack.jsonc.loads(settings.read_text(encoding="utf-8"))["general"]["topicUpdateNarration"] is False
+    assert pytilpack.jsonc.loads(settings.read_text(encoding="utf-8-sig"))["general"]["topicUpdateNarration"] is False
+
+
+@pytest.mark.parametrize("section", ["", '"general": { // nested\r\n\t"other" : 3},'])
+def test_insert_key_preserves_user_text(tmp_path: pathlib.Path, section: str) -> None:
+    settings = tmp_path / ".gemini/settings.json"
+    settings.parent.mkdir()
+    suffix = '// note\r\n\t"theme" : "dark"\r\n}'
+    settings.write_bytes(("\ufeff{\r\n\t" + section + suffix).encode())
+    assert update_gemini_settings.run(home=tmp_path, dotfiles_root=REPO_ROOT).changed
+    source, data = common.read_settings(settings)
+    assert source and source.startswith("\ufeff{\r\n\t") and source.endswith(suffix)
+    assert data["general"]["topicUpdateNarration"] is False
+    if section:
+        assert '// nested\r\n\t"other" : 3' in source
