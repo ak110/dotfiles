@@ -595,6 +595,7 @@ async def test_connected_remote_list_reuses_only_unchanged_successes(
     runner, calls = _runner_returning({"ok": True, "entries": []})
     context = _context(tmp_path, remote_hosts=["away"], ssh_runner=runner)
     client, _ = _connected_client(context, "away")
+    client.watching = True
     requests = []
 
     async def request(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -616,7 +617,9 @@ async def test_connected_remote_list_reuses_only_unchanged_successes(
     await listed(1)
     for number, kind in enumerate(("refresh", "record", "ready"), start=2):
         stream = asyncio.StreamReader()
-        stream.feed_data(json.dumps({"type": kind, "engine": "claude", "path": "/r/a.jsonl"}).encode() + b"\n")
+        stream.feed_data(
+            json.dumps({"type": kind, "engine": "claude", "path": "/r/a.jsonl", "watching": True}).encode() + b"\n"
+        )
         stream.feed_eof()
         await client._read_events(stream)
         await listed(number)
@@ -625,6 +628,12 @@ async def test_connected_remote_list_reuses_only_unchanged_successes(
     _, warnings = await sessions.list_sessions(context)
     assert [warning["host"] for warning in warnings] == ["away"]
     await listed(6)
+    stream = asyncio.StreamReader()
+    stream.feed_data(b'{"type":"ready","watching":false}\n')
+    stream.feed_eof()
+    await client._read_events(stream)
+    await listed(7)
+    await listed(8)
     client._connected = False
     assert await sessions.list_sessions(context) == ([], [])
     assert len(calls) == 1

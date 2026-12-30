@@ -148,7 +148,7 @@ async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSe
         kept = context.state.remote_lists[host] = await _saved_remote_list(context, host)
     if kept.read is None:
         client = context.state.clients.get(host)
-        connected = client is not None and client.is_connected()
+        connected = client is not None and client.is_connected() and client.watching
         if kept.shown is not None and not (kept.changed or kept.appended):
             age = time.monotonic() - kept.received_at
             if (connected and kept.connected_read and age < LOCAL_LIST_REUSE_SEC) or (

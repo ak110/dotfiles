@@ -529,6 +529,7 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
     opened = _count_record_opens(monkeypatch)
 
     assert helper._serve() == 0
+    assert json.loads(output.getvalue().splitlines()[0])["watching"] is False
 
     responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
     assert [response["ok"] for response in responses if response["id"] == -1] == [False, False]
