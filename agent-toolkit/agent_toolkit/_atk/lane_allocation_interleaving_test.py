@@ -85,9 +85,10 @@ _SCENARIOS = (
     ),
     Scenario(
         "handover-leased",
-        "handoverと同じ割当で、作った会話がWIを処理中のまま持つ",
+        "一部を取り込んだ割当で、作った会話が残りのWIを処理中のまま持つ",
         2,
-        ("lane", "commit", "integrated", "settled"),
+        ("lane", "commit", "integrated", "partial"),
+        wis=(WI_X, WI_Y),
         leased=True,
     ),
     Scenario("integrate-vs-delete", "統合に、別の会話の回収が重なる", 2, ("lane", "commit")),

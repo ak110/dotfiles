@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 
 import psutil
 
-from agent_toolkit._atk import lane_launch_cache, lane_retirement, lane_stage, place, prepare_outputs
+from agent_toolkit._atk import lane_claims, lane_launch_cache, lane_retirement, lane_stage, place, prepare_outputs
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
@@ -576,12 +576,13 @@ def _has_submodules(worktree: pathlib.Path) -> bool:
 
 def _busy_wis(record: dict[str, typing.Any], *, handed_off: bool) -> list[str]:
     if not handed_off:
-        return sorted(set(_lane_records.processing_wis(record)) - _lane_records.taken_elsewhere(record))
+        return _lane_records.processing_wis(record)
     here = place.current()
     return sorted(
         path.name
         for path, _, text, state, _ in lane_stage.returned_entries(record)
-        if state == WI_STATE_PROCESSING
+        if path.name in record["wis"]
+        and state == WI_STATE_PROCESSING
         and (holder := lease.holder_of((frontmatter.parse_frontmatter(text) or ({}, ""))[0]))
         and holder.place.same(here)
     )
@@ -640,16 +641,17 @@ def eligibility(
             record, _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
         )
     )
+    active = {**record, "wis": sorted(lane_claims.active(record))}
     if discard:
-        if foreign := _lane_records.foreign_leases(record, callers):
+        if foreign := _lane_records.foreign_leases(active, callers):
             return WorktreeData([f"割当のWIは、別の会話が所有して処理中: {', '.join(foreign)}"])
-    elif busy := _busy_wis(record, handed_off=handed_off):
+    elif busy := _busy_wis(active, handed_off=handed_off):
         reason = (
             f"割当のWIが処理中: {', '.join(busy)}。採否を確定するか、所有が外れた後に回収する"
             "（担当を起動せずにやめる時は、`--discard`で自分が所有するWIをinboxへ戻して回収する）"
         )
         if force:
-            if foreign := _lane_records.foreign_leases(record, callers):
+            if foreign := _lane_records.foreign_leases(active, callers):
                 return WorktreeData([f"割当のWIは、別の会話が所有して処理中: {', '.join(foreign)}"])
             data.bypass_warnings.append(f"割当のWIが処理中（{', '.join(busy)}）だが--forceにより続行した")
         else:
@@ -740,8 +742,12 @@ def eligibility(
             data.reasons.insert(0, str(error))
             return data
     remaining = set(_lane_records.allocation(dict(record))["remaining_wis"])
-    settled = handed_off or lane_stage.stage(record) is lane_stage.Stage.INTEGRATED
-    if not settled and remaining and lane_stage.finalized(record) is not None:
+    stage = None if handed_off else lane_stage.stage(record)
+    settled = handed_off or stage is lane_stage.Stage.INTEGRATED
+    returned_with_handoff = (
+        stage is lane_stage.Stage.WORKING and record.get("handoff") and remaining & _lane_records.returned_at(record).keys()
+    )
+    if not settled and remaining and (lane_stage.finalized(record) or returned_with_handoff):
         # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みとして扱う。
         # pyfltr: allow-comment(判断の理由)
         remaining -= _lane_records.settled_wis(record, remaining)
