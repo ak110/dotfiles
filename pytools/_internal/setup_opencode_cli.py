@@ -46,7 +46,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
     mise = setup_mise.find_mise_binary()
     if mise is not None:
-        common.run_subprocess([str(mise), "reshim"], timeout=common.COMMAND_TIMEOUT, tag="opencode")
+        reshim = common.run_subprocess([str(mise), "reshim"], timeout=common.COMMAND_TIMEOUT, tag="opencode")
+        if reshim is None or reshim.returncode != 0:
+            logger.warning(
+                log_format.format_status(
+                    "opencode",
+                    f"`mise reshim`に失敗: {common.format_cli_error(reshim)}。"
+                    "表示された原因を解消して`update-dotfiles`を再実行する",
+                )
+            )
+            return post_apply_outcome.PostApplyOutcome()
     launcher = find_launcher()
     if launcher is None:
         logger.warning(

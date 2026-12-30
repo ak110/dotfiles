@@ -1,5 +1,6 @@
 import logging
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -91,27 +92,21 @@ def _refresh_record(plugin: _Plugin) -> str:
 def _clone(plugin: _Plugin) -> bool:
     post_apply_cache.invalidate_refresh(_refresh_record(plugin))
     plugin.dest.parent.mkdir(parents=True, exist_ok=True)
-    result = common.run_subprocess(
-        [
-            "git",
-            "clone",
-            "--depth",
-            "1",
-            "--branch",
-            plugin.pin,
-            _effective_origin(plugin),
-            str(plugin.dest),
-        ],
-        tag=_TAG,
-        timeout=_GIT_TRANSFER_TIMEOUT,
-    )
-    if result is None or result.returncode != 0:
-        logger.warning(
-            log_format.format_status(
-                _TAG, f"クローン失敗: {plugin.dest}: {common.format_cli_error(result)}。`update-dotfiles`を再実行する"
-            ),
+    with tempfile.TemporaryDirectory(dir=plugin.dest.parent) as staging:
+        checkout = Path(staging) / plugin.dest.name
+        result = common.run_subprocess(
+            ["git", "clone", "--depth", "1", "--branch", plugin.pin, _effective_origin(plugin), str(checkout)],
+            tag=_TAG,
+            timeout=_GIT_TRANSFER_TIMEOUT,
         )
-        return False
+        if result is None or result.returncode != 0:
+            logger.warning(
+                log_format.format_status(
+                    _TAG, f"クローン失敗: {plugin.dest}: {common.format_cli_error(result)}。`update-dotfiles`を再実行する"
+                ),
+            )
+            return False
+        checkout.rename(plugin.dest)
     post_apply_cache.mark_external_refreshed(_refresh_record(plugin), plugin.pin)
     logger.info(log_format.format_status(_TAG, f"クローン: {plugin.dest} ({plugin.pin})"))
     return True

@@ -47,8 +47,9 @@ def test_classify_selects_removal_by_installer(tmp_path: Path, monkeypatch: pyte
     _package(windows_prefix / "node_modules", "pnpm", {"pnpm": "bin/pnpm.cjs", "pnpx": "bin/pnpx.cjs"})
     windows_launcher = _shim(windows_prefix / "pnpm.cmd", "pnpm", "bin\\pnpm.cjs")
     posix_prefix = tmp_path / "usr-local"
-    _package(posix_prefix / "lib" / "node_modules", "typescript", {"tsc": "bin/tsc"})
+    _package(posix_prefix / "lib" / "node_modules", "typescript", {"Tool.js": "bin/tool", "tsc": "bin/tsc"})
     posix_launcher = _shim(posix_prefix / "bin" / "tsc", "typescript", "bin\\tsc")
+    dotted = _shim(posix_prefix / "bin" / "Tool.js", "typescript", "bin/tool")
     machine = _executable(tmp_path / "Program Files" / "GitHub CLI" / "gh.exe")
 
     node_windows = tmp_path / "Program Files" / "nodejs"
@@ -75,6 +76,9 @@ def test_classify_selects_removal_by_installer(tmp_path: Path, monkeypatch: pyte
     assert prune_foreign_tools.classify(node_windows_npm, "npm", layout) is None
     monkeypatch.setattr(prune_foreign_tools.sys, "platform", "linux")
     assert prune_foreign_tools.classify(posix_launcher, "tsc", layout) == prune_foreign_tools.Removal(
+        "npm", "typescript", posix_prefix
+    )
+    assert prune_foreign_tools.classify(dotted, "Tool.js", layout) == prune_foreign_tools.Removal(
         "npm", "typescript", posix_prefix
     )
     assert prune_foreign_tools.classify(node_posix_npm, "npm", layout) is None

@@ -39,6 +39,8 @@ def _install_env(
         **_kwargs: object,
     ) -> subprocess.CompletedProcess[str]:
         calls.append(cmd)
+        if cmd[1] == "clone":
+            Path(cmd[-1]).mkdir()
         stdout = ""
         if cmd[:4] == ["git", "-C", str(plugin.dest), "remote"]:
             stdout = f"{plugin.origin}\n"
@@ -153,7 +155,8 @@ def test_effective_origin_uses_override_when_set(
     plugins_dir, calls = branch_env
     monkeypatch.setenv("DOTFILES_TMUX_PLUGIN_ORIGIN_BASE", "file:///tmp/mirrors")
     assert setup_tmux_plugins.run().changed is True
-    assert calls == [
+    assert (plugins_dir / "tpm").is_dir()
+    assert [cmd[:-1] for cmd in calls] == [
         [
             "git",
             "clone",
@@ -162,7 +165,6 @@ def test_effective_origin_uses_override_when_set(
             "--branch",
             "master",
             "file:///tmp/mirrors/tmux-plugins/tpm.git",
-            str(plugins_dir / "tpm"),
         ],
     ]
 
@@ -244,8 +246,14 @@ def test_transfer_timeout_warns_and_continues(
     monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin, following))
     original_run = common.run_subprocess
 
+    timed_out = False
+
     def run(cmd, **kwargs):
-        if operation in cmd and str(plugin.dest) in cmd:
+        nonlocal timed_out
+        if "clone" in cmd:
+            Path(cmd[-1]).mkdir()
+        if operation in cmd and not timed_out:
+            timed_out = True
             assert kwargs["timeout"] == 60
             return original_run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.05, tag=kwargs["tag"])
         output = plugin.origin if "get-url" in cmd else ""
@@ -258,3 +266,8 @@ def test_transfer_timeout_warns_and_continues(
     assert f"{label}失敗" in caplog.text
     assert "秒以内に終わらず中断した" in caplog.text
     assert str(following.dest) in caplog.text
+    if operation == "clone":
+        assert not plugin.dest.exists()
+        monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
+        assert setup_tmux_plugins.run().changed
+        assert plugin.dest.is_dir()
