@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import _append_jsonl,
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _hold_route,
     _observe_screen_requests,
     _wait_screen_requests_consumed,
 )
@@ -410,26 +411,19 @@ async def test_question_updates_keep_the_title_and_the_pressed_choice(browser_ha
 async def test_plan_updates_below_a_diagram_keep_the_reading_position(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await route_mermaid(page)
-    drawable = asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        await drawable.wait()
-        await route.fallback()
-
-    await page.route(MERMAID_CDN_URL, hold)
 
     def plan(last: str) -> str:
         return _valid_diagram_markdown("図") + "\n\n".join(f"段落{number}の本文" for number in range(40)) + f"\n\n{last}\n"
 
-    screen_harness.plan_path.write_text(plan("最初の末尾"), encoding="utf-8")
-    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
-    preview = page.locator("#preview")
-    diagram = preview.locator(".diagram-mermaid svg")
-    reading = preview.get_by_text("段落12の本文")
-    await reading.evaluate("node => node.scrollIntoView({block: 'center'})")
-    before = await measured_box(reading)
-    assert await diagram.count() == 0
-    drawable.set()
+    async with _hold_route(page, MERMAID_CDN_URL, fallback=True):
+        screen_harness.plan_path.write_text(plan("最初の末尾"), encoding="utf-8")
+        await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+        preview = page.locator("#preview")
+        diagram = preview.locator(".diagram-mermaid svg")
+        reading = preview.get_by_text("段落12の本文")
+        await reading.evaluate("node => node.scrollIntoView({block: 'center'})")
+        before = await measured_box(reading)
+        assert await diagram.count() == 0
     for last in ("最初の末尾", "末尾0", "末尾1", "末尾2"):
         if last != "最初の末尾":
             await screen_harness.notify_file_update(plan(last))

@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 import typing
 from pathlib import Path
 
@@ -47,8 +48,9 @@ def test_classify_selects_removal_by_installer(tmp_path: Path, monkeypatch: pyte
     _package(windows_prefix / "node_modules", "pnpm", {"pnpm": "bin/pnpm.cjs", "pnpx": "bin/pnpx.cjs"})
     windows_launcher = _shim(windows_prefix / "pnpm.cmd", "pnpm", "bin\\pnpm.cjs")
     posix_prefix = tmp_path / "usr-local"
-    _package(posix_prefix / "lib" / "node_modules", "typescript", {"tsc": "bin/tsc"})
+    _package(posix_prefix / "lib" / "node_modules", "typescript", {"Tool.js": "bin/tool", "tsc": "bin/tsc"})
     posix_launcher = _shim(posix_prefix / "bin" / "tsc", "typescript", "bin\\tsc")
+    dotted = _shim(posix_prefix / "bin" / "Tool.js", "typescript", "bin/tool")
     machine = _executable(tmp_path / "Program Files" / "GitHub CLI" / "gh.exe")
 
     node_windows = tmp_path / "Program Files" / "nodejs"
@@ -67,14 +69,17 @@ def test_classify_selects_removal_by_installer(tmp_path: Path, monkeypatch: pyte
         "pnpm-standalone", str(layout.pnpm_home), layout.pnpm_home
     )
 
-    monkeypatch.setattr(prune_foreign_tools.sys, "platform", "win32")
+    monkeypatch.setattr(prune_foreign_tools, "sys", types.SimpleNamespace(platform="win32"))
     assert prune_foreign_tools.classify(windows_launcher, "pnpm", layout) == prune_foreign_tools.Removal(
         "npm", "pnpm", windows_prefix
     )
     assert prune_foreign_tools.classify(machine, "gh", layout) is None
     assert prune_foreign_tools.classify(node_windows_npm, "npm", layout) is None
-    monkeypatch.setattr(prune_foreign_tools.sys, "platform", "linux")
+    monkeypatch.setattr(prune_foreign_tools, "sys", types.SimpleNamespace(platform="linux"))
     assert prune_foreign_tools.classify(posix_launcher, "tsc", layout) == prune_foreign_tools.Removal(
+        "npm", "typescript", posix_prefix
+    )
+    assert prune_foreign_tools.classify(dotted, "Tool.js", layout) == prune_foreign_tools.Removal(
         "npm", "typescript", posix_prefix
     )
     assert prune_foreign_tools.classify(node_posix_npm, "npm", layout) is None
@@ -92,7 +97,7 @@ def test_classify_selects_removal_by_installer(tmp_path: Path, monkeypatch: pyte
 def test_classify_excludes_legacy_cli_packages_and_launchers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package: str, bins: dict[str, str]
 ) -> None:
-    monkeypatch.setattr(prune_foreign_tools.sys, "platform", "win32")
+    monkeypatch.setattr(prune_foreign_tools, "sys", types.SimpleNamespace(platform="win32"))
     _package(tmp_path / "node_modules", package, bins)
     launcher = _executable(tmp_path / "legacy.cmd")
 
@@ -104,7 +109,7 @@ def test_classify_excludes_legacy_cli_packages_and_launchers(
 def test_windows_duplicate_prune_leaves_legacy_npm_guidance_to_setup(tmp_path, monkeypatch, caplog):
     _package(tmp_path / "node_modules", "@openai/codex", {"codex": "bin/codex.js"})
     launcher = _executable(tmp_path / "codex.cmd")
-    monkeypatch.setattr(prune_foreign_tools.sys, "platform", "win32")
+    monkeypatch.setattr(prune_foreign_tools, "sys", types.SimpleNamespace(platform="win32"))
     monkeypatch.setattr(setup_mise_binary, "find_mise_binary", lambda: tmp_path / "mise.exe")
     monkeypatch.setattr(prune_foreign_tools, "_managed_names", lambda _mise: {"codex"})
     monkeypatch.setattr(prune_foreign_tools, "_foreign_executables", lambda *_args: [("codex", launcher, True)])
@@ -304,7 +309,7 @@ def test_run_keeps_unreadable_pnpm_home_with_retry_guidance(
 
 @pytest.mark.parametrize("scenario", ["matching", "registry_only", "other", "denied"])
 def test_windows_pnpm_cleanup_before_clearing_environment(host, monkeypatch, caplog, scenario):
-    monkeypatch.setattr(prune_foreign_tools.sys, "platform", "win32")
+    monkeypatch.setattr(prune_foreign_tools, "sys", types.SimpleNamespace(platform="win32"))
     _executable(host.pnpm_home / "pnpm.exe")
     monkeypatch.setattr(prune_foreign_tools, "_managed_names", lambda mise: {"pnpm"})
     path = r"%PNPM_HOME%\;%pnpm_home%;C:\keep"

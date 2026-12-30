@@ -48,10 +48,8 @@ def add_preconditions(root: pathlib.Path, base: str, *, ci_passed: bool, timeout
         _add(["ci-candidate-record"])
 
 
-def add_pyfltr(root: pathlib.Path, argv: list[str], disabled: list[str], *, timeout: float) -> int:
-    planned = process_tree.run_with_timeout(
-        [argv[0], argv[1], "--plan", *argv[2:]], cwd=root, stdout=subprocess.PIPE, timeout=timeout
-    )
+def add_pyfltr(root: pathlib.Path, argv: list[str], disabled: list[str], *, env: dict[str, str] | None, timeout: float) -> int:
+    planned = process_tree.run_with_timeout(argv, cwd=root, env=env, stdout=subprocess.PIPE, timeout=timeout)
     if planned.returncode:
         return planned.returncode
     for line in json_lines.split_lines(planned.stdout.decode("utf-8")):

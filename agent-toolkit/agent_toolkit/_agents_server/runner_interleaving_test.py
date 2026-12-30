@@ -149,7 +149,7 @@ _ANSWERED = Property(
 )
 _RESULT_ONCE = Property(
     "結果が1つだけ届く",
-    "実行した依頼の結果は、会話とターンごとに1つだけ届く（止める依頼がある実行と、起動か交代が失敗を返した実行を除く）",
+    "実行した依頼の結果は、会話とターンごとに1つだけ届く。保留追送で続く間は最後の結果だけが届く（停止と起動・交代の失敗を除く）",
     "成果が届かないか、同じ結果へ2回処置する",
 )
 _WAIT = Property(
@@ -224,10 +224,14 @@ def _violations(world: World) -> list[str]:
             found.append(_RESULT_ONCE.violated(f"実行した依頼の結果が届かない {missing}"))
         replaced = world.operation in RENEWING and any(result["status"] == "interrupted" for result in results)
         lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
+        held = world.operation in HELD and not world.ended_before_arrival
+        if held and len(results) != 1:
+            found.append(_RESULT_ONCE.violated("保留追送の途中で結果が届いた"))
         # 受け取った追送を渡す前に止まると、直前に終わったターンの結果は、追送のターンの結果だけに含まれる。
         # pyfltr: allow-comment(判断の理由)
         if (
             lost
+            and not held
             and not replaced
             and not (
                 world.operation in {"send-overloaded", "send-children", "receive-children", "send-children-ended"}
@@ -438,8 +442,16 @@ MUTANTS = Mutants(
                 Swap(runner.Runner, "_settle", _nothing),
                 Swap(agents_db, "add_result", _nothing),
             ),
-            ("test_every_kill_and_arrival_keeps_requests_and_results[send-held]",),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send]",),
             detail="次のターンの前に終わったターンの結果が届かない",
+        ),
+        Mutant(
+            "finish-before-held-send",
+            "保留した追送の前に完了を返す。",
+            _RESULT_ONCE,
+            (Swap(runner.Runner, "_continues_turn", lambda _real: lambda _self: False),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-held]",),
+            detail="保留追送の途中で結果が届いた",
         ),
         Mutant(
             "drop-batched-sends",

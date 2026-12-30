@@ -21,7 +21,7 @@ def _judge(monkeypatch: pytest.MonkeyPatch, verdict: str) -> None:
 
 
 def _restart_result(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]], result: tuple[int, str] | None) -> None:
-    monkeypatch.setattr(restart_codex_daemon.common, "resolve_executable", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(codex_runtime, "find_runtime_launcher", lambda: "/bin/codex")
 
     def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
         calls.append(args)
@@ -94,7 +94,7 @@ sys.exit(codex_daemon_restart.main([]))
 """
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="PATH上の代用codexをシェルスクリプトで置くため")
+@pytest.mark.skipif(sys.platform == "win32", reason="代用codexをシェルスクリプトで置くため")
 def test_restart_child_does_not_inherit_the_launching_conversation_marks(tmp_path: pathlib.Path) -> None:
     record = tmp_path / "environment.json"
     codex = tmp_path / "bin" / "codex"
@@ -109,7 +109,12 @@ def test_restart_child_does_not_inherit_the_launching_conversation_marks(tmp_pat
     codex.chmod(0o755)
     runner = tmp_path / "runner.py"
     runner.write_text(_RESTART_RUNNER, encoding="utf-8")
-    environment = dict(os.environ, **_MARKS, PATH=f"{codex.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    other = tmp_path / "other" / "codex"
+    other.parent.mkdir()
+    other.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    other.chmod(0o755)
+    environment = dict(os.environ, **_MARKS, PATH=f"{other.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    environment["CODEX_INSTALL_DIR"] = str(codex.parent)
     environment["CODEX_RESTART_KEPT"] = "kept"
     result = process_tree.run_with_timeout(
         [sys.executable, str(runner)], capture_output=True, encoding="utf-8", env=environment, timeout=30

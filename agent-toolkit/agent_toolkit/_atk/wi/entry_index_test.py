@@ -59,13 +59,14 @@ def test_index_reuses_unchanged_files_without_reading_or_parsing(
 ) -> None:
     _age(_write_entry(tmp_path, "inbox", "one.md", "本文1"))
     _age(_write_entry(tmp_path, "inbox", "two.md", "本文2"))
-    index = entry_index.EntryIndex(tmp_path)
+    index = entry_index.EntryIndex(tmp_path, cache_path=tmp_path / "cache.json")
     first, warnings = index.scan(("inbox",))
     assert len(first) == 2
     assert not warnings
 
     reads = _count_reads(monkeypatch)
     parses = _count_parses(monkeypatch)
+    monkeypatch.setattr(entry_index, "_change_ns", lambda *_args: pytest.fail("Windowsでファイルを開く"))
 
     second, second_warnings = index.scan(("inbox",))
 

@@ -37,7 +37,9 @@ def _isolate(tmp_path, monkeypatch, *, codex: bool = True) -> Path:
     home = tmp_path / ".codex"
     monkeypatch.setenv("CODEX_HOME", str(home))
     monkeypatch.setattr(prune_codex_sessions, "_state_directory", lambda: tmp_path / "state")
-    monkeypatch.setattr(common, "resolve_executable", lambda name: Path("/fixture/codex") if codex else None)
+    monkeypatch.setattr(
+        prune_codex_sessions.codex_runtime, "find_runtime_launcher", lambda: Path("/fixture/codex") if codex else None
+    )
     return home
 
 

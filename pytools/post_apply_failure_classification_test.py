@@ -167,7 +167,7 @@ def _claude_plugins_install_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
 
 
 def _codex_plugins_add_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: tmp_path / "codex")
+    monkeypatch.setattr(install_codex_plugins.codex_runtime, "find_runtime_launcher", lambda: tmp_path / "codex")
     monkeypatch.setattr(install_codex_plugins, "_remove_unused_plugins", _raise(RuntimeError("Codex plugin addに失敗")))
 
 
@@ -360,7 +360,7 @@ def _codex_link_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     (tmp_path / "dotfiles" / "src").mkdir(parents=True)
     (tmp_path / ".codex" / "skills" / "x").mkdir(parents=True)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path / "dotfiles")
-    monkeypatch.setattr(setup_codex_links, "CODEX_HOME", tmp_path / ".codex")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
     monkeypatch.setattr(setup_codex_links, "_LINKS", {Path("skills/x"): Path("src")})
 
 
@@ -385,7 +385,7 @@ def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 
 def _codex_session_prune_start_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(prune_codex_sessions, "_state_directory", lambda: tmp_path / "state")
-    monkeypatch.setattr(prune_codex_sessions.common, "resolve_executable", lambda _name: tmp_path / "codex")
+    monkeypatch.setattr(prune_codex_sessions.codex_runtime, "find_runtime_launcher", lambda: tmp_path / "codex")
     monkeypatch.setattr(prune_codex_sessions.prune_installation, "start_detached_post_apply", _raise(OSError("spawn failed")))
 
 
@@ -398,7 +398,7 @@ def _codex_daemon_restart_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
         "judge",
         lambda: restart_codex_daemon.codex_daemon_clients.Judgement("no-clients"),
     )
-    monkeypatch.setattr(restart_codex_daemon.common, "resolve_executable", lambda _name: "codex")
+    monkeypatch.setattr(restart_codex_daemon.codex_runtime, "find_runtime_launcher", lambda: "codex")
     monkeypatch.setattr(restart_codex_daemon.common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, "", "denied"))
 
 

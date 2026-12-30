@@ -66,6 +66,7 @@ def _setup(
         return _STARTUP_OUTCOME(True, "起動確認済み")
 
     monkeypatch.setattr(_warmup, "_check_startup", ready)
+    monkeypatch.setattr(_warmup.plugin_warmup.codex_runtime, "find_runtime_launcher", lambda: pathlib.Path("codex"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setattr(_warmup.install_codex_plugins, "CODEX_HOME", tmp_path / "codex")
 

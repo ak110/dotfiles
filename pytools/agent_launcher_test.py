@@ -3,6 +3,7 @@ import pathlib
 import stat
 import subprocess
 import sys
+import types
 from collections.abc import Callable
 from typing import NoReturn
 
@@ -260,6 +261,25 @@ def test_codex_options_refused_with_a_remote_server_start_without_the_relay(
         (["e", "--json", "help"], []),
         (["exec", "--color", "always", "help"], []),
         (["exec", "--color=always", "help"], []),
+        (
+            [
+                "exec",
+                "--web-search",
+                "cached",
+                "--approvals-reviewer",
+                "user",
+                "--service-tier",
+                "fast",
+                "--reasoning-summary",
+                "auto",
+                "--verbosity",
+                "low",
+                "--effort",
+                "high",
+                "help",
+            ],
+            [],
+        ),
         (["--oss"], []),
         (["-c", 'model_provider="custom"'], []),
         (["--config='model_provider' = custom", "-m", "explicit"], []),
@@ -342,6 +362,27 @@ def test_codex_selection_failure_is_distinguished_and_safe(
     error = capsys.readouterr().err
     assert ("sol系列がありません" if missing_series else "モデル一覧を取得できません") in error
     assert "--modelで完全なID" in error and "private catalog error" not in error
+
+
+@pytest.mark.parametrize("standalone", [True, False])
+def test_astra_uses_configured_codex(monkeypatch, tmp_path, standalone):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_INSTALL_DIR", str(tmp_path / "configured"))
+    monkeypatch.setenv("PATH", str(tmp_path / "other"))
+    if standalone:
+        binary = tmp_path / "packages/standalone/current/bin" / ("codex.exe" if sys.platform == "win32" else "codex")
+    else:
+        binary = tmp_path / "configured/codex"
+        other = tmp_path / "other/codex"
+        other.parent.mkdir()
+        other.touch(mode=0o755)
+        monkeypatch.setattr(agent_launcher.codex_runtime, "sys", types.SimpleNamespace(platform="linux"))
+    binary.parent.mkdir(parents=True)
+    binary.touch(mode=0o755)
+    commands = []
+    with pytest.raises(SystemExit, match="^0$"):
+        agent_launcher.main_astra(["exec", "--effort", "high", "help"], os_name="nt", run=_capture_command(commands))
+    assert commands == [[str(binary), "exec", "--effort", "high", "help"]]
 
 
 def test_codex_missing_returns_127(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path) -> None:
@@ -464,3 +505,18 @@ def test_argcomplete_writes_claude_options_to_fd8(tmp_path: pathlib.Path) -> Non
     candidates = completion_output.read_text(encoding="utf-8").split("\v")
     assert "--model" in candidates
     assert "--permission-mode" in candidates
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの実行権限を確認する")
+def test_codex_ignores_non_executable_candidates(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_INSTALL_DIR", str(tmp_path / "empty"))
+    first, second = (tmp_path / name / "codex" for name in ("a", "b"))
+    for path in (first, second):
+        path.parent.mkdir()
+        path.touch()
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, (first.parent, second.parent))))
+    second.chmod(0o755)
+    assert agent_launcher._resolve_executable("codex", ()) == second
+    second.chmod(0o644)
+    assert agent_launcher._resolve_executable("codex", ()) is None

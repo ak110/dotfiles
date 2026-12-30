@@ -13,6 +13,8 @@ function assertOutputPolicy(profile: keyof typeof outputPolicy.acceptance, text:
 function queue(on: On, session: string, id: string) {
   on("fs.list", () => ({ value: [{ name: `ui-request-${session}-${id}.txt`, kind: "file", size: 1, mtimeMs: 0, isLink: false }] }));
   on("fs.exists", () => ({ value: true }));
+  on("session.id", () => ({ value: session }));
+  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
 }
 
 for (const interactive of [false, true]) {
@@ -21,8 +23,6 @@ for (const interactive of [false, true]) {
     const clock = mock.clock(on);
     const id = "1".repeat(32);
     queue(on, "interactive-main", id);
-    on("session.id", () => ({ value: "interactive-main" }));
-    on("turn.start", (_$, e) => ({ turnId: e.turnId }));
     on("session.surfaces", () => ({ value: interactive ? ["terminal"] : [] }));
     on("session.version", () => ({ value: { version: "2.1.325" } }));
     on("settings.read", (_$, e) => ({ value: e.source === "flag" ? {} : { autoMode: { soft_deny: ["Soft: requires consent"], hard_deny: ["Hard: blocked"] } } }));
@@ -48,8 +48,6 @@ for (const placed of [true, false]) {
     queue(on, "ui-session", id);
     let placements = 0;
     const responses: string[] = [];
-    on("session.id", () => ({ value: "ui-session" }));
-    on("turn.start", (_$, e) => ({ turnId: e.turnId }));
     on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "表示する本文" }, expires: 99999999999 }) }));
     on("fs.write", (_$, e) => { responses.push(e.text); return { value: undefined }; });
     on("ui.place", () => {
@@ -91,8 +89,6 @@ for (const [label, input, placed, launched, writable, expected] of [
     const clock = mock.clock(on);
     const id = "a".repeat(32);
     queue(on, "ui-session", id);
-    on("session.id", () => ({ value: "ui-session" }));
-    on("turn.start", (_$, e) => ({ turnId: e.turnId }));
     on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input, expires: 99999999999 }) }));
     const writes = new Map<string, string>();
     on("fs.write", (_$, e) => {
@@ -166,8 +162,6 @@ test("未展開の本文参照は表示しない", async ($, on) => {
   const clock = mock.clock(on);
   const id = "f".repeat(32);
   queue(on, "ui-session", id);
-  on("session.id", () => ({ value: "ui-session" }));
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "別の本文", body_ref: "未展開の参照" }, expires: 99999999999 }) }));
   let placements = 0;
   on("ui.place", () => { placements++; return { value: { isPlaced: true, requestId: "placed-row" } }; });
@@ -212,8 +206,6 @@ test("呼出しを識別できる報告でも時刻や項目の書式警告を�
   const id = "f".repeat(32);
   queue(on, "warn-session", id);
   const responses: { reason: string }[] = [];
-  on("session.id", () => ({ value: "warn-session" }));
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "終了時刻は15:2xです。\n気付いた改善点:\n- 未処置", tool_use_id: "toolu_warn" }, expires: 99999999999 }) }));
   on("fs.write", (_$, e) => { if (e.path.includes("/ui-response-")) responses.push(JSON.parse(e.text)); return { value: undefined }; });
   on("ui.place", () => ({ value: { isPlaced: true, requestId: "placed-row" } }));
@@ -233,8 +225,6 @@ test("報告の記録欄を送達資格にせず一度配置する", async ($, o
   let placements = 0;
   const responses: string[] = [];
   const message = "期待: 一覧が表示される。\n原因: 設定の読み違い。\n対策: 直した。\n確認: 再実行した。";
-  on("session.id", () => ({ value: "ui-session" }));
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message }, expires: 99999999999 }) }));
   on("fs.write", (_$, e) => { responses.push(e.text); return { value: undefined }; });
   on("ui.place", () => { placements++; return { value: { isPlaced: true, requestId: "placed-row" } }; });
@@ -255,8 +245,6 @@ test("MCP圧縮要求を表示要求と分けて予約受付する", async ($, o
   const id = "b".repeat(32);
   const responses: string[] = [];
   queue(on, "compact-ui-session", id);
-  on("session.id", () => ({ value: "compact-ui-session" }));
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("fs.read", () => ({ value: JSON.stringify({ id, operation: "compact_conversation", input: {}, expires: 99999999999 }) }));
   on("fs.write", (_$, e) => { responses.push(e.text); return { value: undefined }; });
   on("ui.place", () => { throw new Error("圧縮予約で画面へ配置しない"); });
@@ -421,8 +409,6 @@ test("会話の再開後は置いた行が無い送達本文をツール入力�
   const clock = mock.clock(on);
   const id = "b".repeat(32);
   queue(on, "resume-session", id);
-  on("session.id", () => ({ value: "resume-session" }));
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "稼働中に置いた本文", tool_use_id: "use-live" }, expires: 99999999999 }) }));
   on("fs.write", () => ({ value: undefined }));
   on("ui.place", () => ({ value: { isPlaced: true, requestId: "placed-row" } }));
@@ -463,8 +449,6 @@ test("成功の同一送達だけを配置済みとして扱い、本文が同�
   const id = completionId;
   const other = "b".repeat(32);
   queue(on, "live-owner", id);
-  on("session.id", () => ({ value: "live-owner" }));
-  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
   on("fs.read", (_$, e) => ({ value: e.path.endsWith(`/${other}.json`) ? JSON.stringify(completionBody) :
     JSON.stringify({ id, operation: "send_to_user", input: { kind: "completion", message: completionBody }, expires: 99999999999 }),
   }));

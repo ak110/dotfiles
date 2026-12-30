@@ -256,7 +256,7 @@ def test_update_dotfiles_public_entry_restores_all_previous_plugin_caches(
     state: dict[str, object] = {"version": "1.2.2", "enabled": True}
 
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
-    monkeypatch.setattr(common, "resolve_executable", Path)
+    monkeypatch.setattr(install_codex_plugins.codex_runtime, "find_runtime_launcher", lambda: Path("codex"))
     monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
     monkeypatch.setattr(install_codex_plugins, "CODEX_HOME", home / ".codex")
     monkeypatch.setattr(install_codex_plugins, "_hook_bin", lambda: home / ".local/bin")

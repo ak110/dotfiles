@@ -190,6 +190,16 @@ class CliScan:
     paths: list[pathlib.Path]
 
 
+def _file_info(path: pathlib.Path, real_directories: dict[str, str]) -> tuple[os.stat_result, str]:
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        return path.stat(), str(path.resolve())
+    directory, name = os.path.split(os.fspath(path))
+    if directory not in real_directories:
+        real_directories[directory] = os.path.realpath(directory)
+    return info, os.path.join(real_directories[directory], name)
+
+
 def _change_ns(path: pathlib.Path, info: os.stat_result) -> int | None:
     if sys.platform != "win32":
         return info.st_ctime_ns
@@ -215,12 +225,12 @@ class EntryIndex:
         private_notes: pathlib.Path,
         *,
         cache_path: pathlib.Path | None = None,
-        verify_content: bool = False,
+        use_saved_text: bool = False,
         save: bool = True,
     ) -> None:
         self._cli_paths: list[pathlib.Path] | None = None
         self._save = save
-        self._verify_content = verify_content
+        self._use_saved_text = use_saved_text
         self._private_notes = private_notes
         self._cache_path = cache_path
         self._saved: dict[str, list[typing.Any]] = self._load_saved(cache_path) if cache_path is not None else {}
@@ -237,11 +247,30 @@ class EntryIndex:
 
     @classmethod
     def scan_cli(cls, notes: pathlib.Path) -> CliScan:
-        index = cls(notes, cache_path=default_cache_path())
+        return cls(notes, cache_path=default_cache_path(), use_saved_text=True).scan_with_paths()
+
+    def scan_with_paths(self) -> CliScan:
         paths: list[pathlib.Path] = []
-        index._cli_paths = paths
-        rows, warnings = index.scan(wi_constants.WI_STATES)
+        self._cli_paths = paths
+        rows, warnings = self.scan(wi_constants.WI_STATES)
         return CliScan(rows, warnings, paths)
+
+    def unchanged_metadata(self, path: pathlib.Path, real_directories: dict[str, str]) -> dict[str, typing.Any] | None:
+        try:
+            info, real_path = _file_info(path, real_directories)
+        except OSError:
+            return None
+        saved = self._saved.get(real_path)
+        if saved is None or saved[8] is None or saved[9] is None:
+            return None
+        if (info.st_mtime_ns, info.st_size, info.st_ctime_ns, _change_ns(path, info)) != (
+            saved[0],
+            saved[1],
+            saved[7],
+            saved[9],
+        ):
+            return None
+        return saved[2]
 
     def enable_change_tracking(self) -> None:
         self._tracking = True
@@ -471,15 +500,7 @@ class EntryIndex:
     ) -> tuple[str, _CacheEntry, IndexedEntry | None] | None:
         state = "unknown"
         try:
-            file_stat = os.lstat(path)
-            if stat.S_ISLNK(file_stat.st_mode):
-                file_stat = path.stat()
-                real_path = str(path.resolve())
-            else:
-                directory, name = os.path.split(os.fspath(path))
-                if directory not in real_directories:
-                    real_directories[directory] = os.path.realpath(directory)
-                real_path = os.path.join(real_directories[directory], name)
+            file_stat, real_path = _file_info(path, real_directories)
         except FileNotFoundError:
             return None
         except OSError:
@@ -493,14 +514,14 @@ class EntryIndex:
             saved = None
         text = None
         digest = None
-        change_ns = _change_ns(path, file_stat) if self._cli_paths is not None else None
-        if (
-            self._cli_paths is not None
-            and saved is not None
-            and (saved[8] is None or change_ns is None or saved[9] != change_ns)
-        ):
-            saved = None
-        if self._verify_content or not reusable and saved is None:
+        needs_change = self._use_saved_text or (not reusable and saved is None)
+        change_ns = _change_ns(path, file_stat) if self._cache_path is not None and needs_change else None
+        verify = self._use_saved_text and (saved is None or change_ns is None or saved[9] != change_ns or saved[8] is None)
+        if verify:
+            reusable = False
+            if self._cli_paths is not None:
+                saved = None
+        if not reusable and (saved is None or verify):
             try:
                 text = path.read_text(encoding="utf-8")
             except FileNotFoundError:
@@ -519,8 +540,7 @@ class EntryIndex:
                 warnings.append(_warning(path, state, "ファイルを読み取れません", _unreadable_next_action(path)))
                 return None
             digest = hashlib.sha256(text.encode()).hexdigest()
-        reused = reusable and (digest is None or cached is not None and cached.digest == digest)
-        if not reused and saved is not None and (digest is None or saved[6] == digest):
+        if not reusable and saved is not None and (digest is None or saved[6] == digest):
             cached = _CacheEntry(
                 mtime_ns=file_stat.st_mtime_ns,
                 size=file_stat.st_size,
@@ -532,14 +552,14 @@ class EntryIndex:
                     kind=saved[4],
                     frontmatter_broken=saved[5],
                     text=text,
-                    compressed=saved[8] if self._cli_paths is not None else None,
+                    compressed=saved[8] if self._use_saved_text else None,
                 ),
                 trusted=True,
                 updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
                 digest=saved[6],
                 ctime_ns=file_stat.st_ctime_ns,
             )
-        elif not reused:
+        elif not reusable:
             assert text is not None and digest is not None
             parsed_frontmatter = frontmatter.parse_frontmatter(text)
             metadata = parsed_frontmatter[0] if parsed_frontmatter is not None else {}
@@ -564,6 +584,8 @@ class EntryIndex:
                 ctime_ns=file_stat.st_ctime_ns,
             )
 
+        if text is not None:
+            assert cached is not None and digest is not None
             try:
                 current_stat = path.stat()
             except FileNotFoundError:
@@ -577,7 +599,9 @@ class EntryIndex:
                 warnings.append(_warning(path, state, "読み取り中にWIが更新されました", "一覧を再読み込みする"))
                 pending.add(path)
                 return None
-            if cached.trusted and self._cache_path is not None and _json_round_trips(metadata):
+            parsed = cached.parsed
+            metadata = parsed.metadata
+            if cached.trusted and self._save and self._cache_path is not None and _json_round_trips(metadata):
                 compressed = None
                 if change_ns is not None and file_times.settled(change_ns, read_started_ns=scan_started_ns):
                     compressed = base64.b64encode(zlib.compress(text.encode(), 1)).decode("ascii")
@@ -586,7 +610,7 @@ class EntryIndex:
                     file_stat.st_size,
                     metadata,
                     parsed.body_offset,
-                    kind,
+                    parsed.kind,
                     parsed.frontmatter_broken,
                     digest,
                     file_stat.st_ctime_ns,

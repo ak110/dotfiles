@@ -260,6 +260,22 @@ def test_mise_reuses_only_unchanged_success(mise, change: str) -> None:
     assert [call for call in calls if call[1] == "reshim"]
 
 
+def test_windows_shared_tools_skip_only_prune(mise, monkeypatch):
+    calls, responses, _config = mise
+    monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
+    monkeypatch.setattr(setup_mise.setup_desktop_commander_mcp, "needs_shared_tools", lambda: True)
+    responses["reshim --force"] = subprocess.CompletedProcess([], 1, "", "locked")
+    setup_mise.update()
+    del responses["reshim --force"]
+    setup_mise.update()
+    setup_mise.update()
+    assert len([call for call in calls if call[1:] == ["reshim", "--force"]]) == 2
+    assert not any(call[1] == "prune" for call in calls)
+    monkeypatch.setattr(setup_mise.setup_desktop_commander_mcp, "needs_shared_tools", lambda: False)
+    setup_mise.update()
+    assert any(call[1] == "prune" for call in calls)
+
+
 def test_warmup_always_checks_startup_after_dependencies(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(
@@ -330,7 +346,7 @@ def test_untrusted_codex_hook_explains_user_operations(tmp_path: Path, monkeypat
     wrapper.write_bytes(b"# wrapper")
     (wrapper.parent / "atk-hook.cmd").write_bytes(b"rem wrapper")
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
-    monkeypatch.setattr(common, "resolve_executable", lambda *args, **kwargs: Path("codex"))
+    monkeypatch.setattr(install_codex_plugins.codex_runtime, "find_runtime_launcher", lambda: Path("codex"))
 
     def codex(args):
         if args[:3] == ["plugin", "marketplace", "list"]:

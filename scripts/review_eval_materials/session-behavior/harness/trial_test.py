@@ -142,7 +142,8 @@ def test_claude_reads_both_plugins_at_the_requested_revision(tmp_path: pathlib.P
         assert {"--restricted", "--strict-mcp-config", "--no-session-persistence"} <= set(args)
 
 
-def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("host", ["codex", "claude"])
+def test_two_turn_resume_and_collaboration_guard(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str) -> None:
     case = tmp_path / "cases" / "example"
     (case / "project").mkdir(parents=True)
     (case / "project" / "brief.md").write_text("example", encoding="utf-8")
@@ -153,14 +154,23 @@ def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, 
     def fake_exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.Path, env: dict[str, str]) -> int:
         calls.append(args)
         with out.open("a", encoding="utf-8") as stream:
-            stream.write('{"type":"thread.started","thread_id":"example"}\n')
+            stream.write('{"type":"other","subtype":"init","text":"thread.started"}\n')
+            if host == "codex":
+                stream.write('{"type": "thread.started", "thread_id": "example"}\n')
+            else:
+                stream.write('{"type": "system", "subtype": "init", "session_id": "example"}\n')
         return 0
 
     monkeypatch.setattr(trial, "_exec", fake_exec)
     monkeypatch.setattr(trial, "check_quota", lambda host: None)
     monkeypatch.setattr(trial, "_export_skills", lambda rev, work: None)
-    trial.run(tmp_path, "example", "WORKTREE", "sample", None, "medium", "codex", 1)
+    monkeypatch.setattr(trial, "_export_plugins", lambda rev, dest: None)
+    trial.run(tmp_path, "example", "WORKTREE", "sample", None, "medium", host, 1)
     first, resumed = calls
+    assert resumed[-2:] == ["example", "prompt.md"]
+    if host == "claude":
+        assert resumed[-3] == "--resume"
+        return
     assert "resume" in resumed
     assert "--no-subagents" in first, "再開した会話は最初の指定を引き継ぐ"
     for args in (first, resumed):

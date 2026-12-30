@@ -6,8 +6,6 @@ pyfltr: allow-comment(外部制約)
 """
 
 import asyncio
-import shutil
-import sys
 import typing
 
 from wsproto.utilities import ProtocolError
@@ -23,7 +21,7 @@ class QueryError(RuntimeError):
 
 
 def unsettled_threads() -> tuple[str, ...]:
-    binary = codex_runtime.find_runtime_launcher(windows=sys.platform == "win32") or shutil.which("codex")
+    binary = codex_runtime.find_runtime_launcher()
     if binary is None:
         raise QueryError("codexが見つからない")
     try:
