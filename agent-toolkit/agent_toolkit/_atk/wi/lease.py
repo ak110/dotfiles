@@ -19,7 +19,6 @@ from agent_toolkit._atk.wi.frontmatter import (
     parse_frontmatter,
     serialize_frontmatter,
 )
-from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._atk.wi.layout import unique_dated_entry_path as unique_dated_entry_path
 from agent_toolkit._atk.wi.lease_owner import KEY as KEY
 from agent_toolkit._atk.wi.lease_owner import LEGACY_KEY as LEGACY_KEY
@@ -238,21 +237,20 @@ class Result:
     released: tuple[tuple[str, str], ...] = ()
     updated: tuple[str, ...] = ()
     unleased: tuple[Unleased, ...] = ()
+    scan: entry_index.CliScan | None = dataclasses.field(default=None, compare=False)
 
 
 type _Entries = list[tuple[pathlib.Path, dict[str, object]]]
 
 
 def _processing(
-    private_notes: pathlib.Path, index: entry_index.EntryIndex | None = None
+    private_notes: pathlib.Path, scan: entry_index.CliScan | None = None
 ) -> Iterable[tuple[pathlib.Path, dict[str, object]]]:
-    if index is None:
-        index = entry_index.EntryIndex(private_notes, cache_path=entry_index.default_cache_path())
-    directories: dict[str, str] = {}
-    for path in iter_entry_paths(private_notes):
-        if (metadata := index.unchanged_metadata(path, directories)) is not None and metadata.get(
-            "state"
-        ) != WI_STATE_PROCESSING:
+    if scan is None:
+        scan = entry_index.EntryIndex.scan_cli(private_notes, closed_text=False)
+    states = {entry.path: entry.state for entry in scan.rows}
+    for path in scan.paths:
+        if states.get(path, WI_STATE_PROCESSING) != WI_STATE_PROCESSING:
             continue
         try:
             text = normalize_newlines(path.read_bytes().decode("utf-8"))
@@ -456,13 +454,15 @@ def _reconcile(
     storage: _wi_sync.Storage,
     index: entry_index.EntryIndex | None,
 ) -> Result:
-    entries = list(_processing(private_notes, index))
+    scan = index.scan_with_paths() if index is not None else None
+    entries = list(_processing(private_notes, scan))
     if _plan(private_notes, entries, now=now, observer=observer):
         result = _apply_changes(private_notes, now=now, observer=observer, storage=storage)
-        entries = list(_processing(private_notes, index))
+        scan = index.scan_with_paths() if index is not None else None
+        entries = list(_processing(private_notes, scan))
     else:
         result = Result()
-    return dataclasses.replace(result, unleased=_unleased(private_notes, entries))
+    return dataclasses.replace(result, unleased=_unleased(private_notes, entries), scan=scan)
 
 
 def _apply_changes(

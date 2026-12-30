@@ -7,6 +7,7 @@ import logging
 import math
 import os
 import pathlib
+import re
 import threading
 import time
 import typing
@@ -165,11 +166,39 @@ class SessionSummary:
         return result
 
 
+# 記録の行にそのままの並びで残る文字だけの並び。JSONの区切りとエスケープ、整形で変わる空白、復号の置換文字を除く。
+# pyfltr: allow-comment(外部制約)
+_LITERAL_RUN = re.compile(r"""[^\s\x00-\x1f"\\/{}\[\],:\ufffd]+""")
+_CASELESS_RUN = re.compile(r"[\u3041-\u9fff]+")
+_NUMBER_LIKE = re.compile(r"[0-9e.+-]+")
+# 表示の整形が足す語。記録の行には無いことがある。 `session_record_format`の`detail`と合わせる。 pyfltr: allow-comment(連動先)
+_ADDED_WORDS = ("commandexecution", "infinity", "input", "is_error", "window_number", "true", "false", "null", "nan")
+
+
+def _line_filter(query: str) -> typing.Callable[[bytes], bool]:
+    """検索語を含みえない行を、JSONとして読まずに見分ける関数を返す。含みうる行は必ず真にする。 pyfltr: allow-comment(判断の理由)"""
+    literal = max(_LITERAL_RUN.findall(query), key=len, default="")
+    if not literal or _NUMBER_LIKE.fullmatch(literal) or any(literal in word for word in _ADDED_WORDS):
+        return lambda _raw: True
+    caseless = max(_CASELESS_RUN.findall(literal), key=len, default="").encode()
+
+    def may_match(raw: bytes) -> bool:
+        # 続けて送った指示の本文は、区切りなしでつないで表示する。 pyfltr: allow-comment(外部制約)
+        if b"\\u" in raw or b"queued_command" in raw:
+            return True
+        return caseless in raw if caseless else literal in raw.decode("utf-8", "replace").casefold()
+
+    return may_match
+
+
 def record_matches(path: pathlib.Path, engine: str, query: str, *, deadline: float) -> bool:
+    may_match = _line_filter(query)
     with path.open("rb") as stream:
         for raw in stream:
             if time.monotonic() >= deadline:
                 raise TimeoutError("記録の検索が上限時間に達しました")
+            if not may_match(raw):
+                continue
             records, _ = session_record_format.parse_records(raw)
             for event in session_record_format.record_events(
                 engine, records, subagent=session_record_format.is_subagent_record(path)

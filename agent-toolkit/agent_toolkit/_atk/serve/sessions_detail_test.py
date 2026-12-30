@@ -1,13 +1,18 @@
+import asyncio
 import base64
 import json
 import os
 import pathlib
+import subprocess
+import sys
+import threading
 
 import pytest
 
-from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models
+from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models, wi_operations
 from agent_toolkit._common import display_time
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _runner_returning, _write
+from agent_toolkit._testing.serve_support import _three_screen_app
 
 
 @pytest.mark.parametrize(
@@ -442,3 +447,47 @@ def test_local_detail_reuses_parse_only_for_the_same_record_version(
     path.unlink()
     with pytest.raises(sessions.SessionNotFoundError):
         sessions.read_local_detail(context, engine, str(path))
+
+
+@pytest.mark.asyncio
+async def test_detail_formats_messages_without_blocking_and_only_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "claude" / "projects" / "repo" / "11111111-2222-3333-4444-555555555555.jsonl"
+    path.parent.mkdir(parents=True)
+    texts = [f"**整形の試験{index}**" for index in range(3)]
+    path.write_text("".join(json.dumps({"type": "assistant", "message": {"content": text}}) + "\n" for text in texts))
+    started, release = threading.Event(), threading.Event()
+    rendered: list[str] = []
+
+    class Markdown:
+        def render(self, text: str) -> str:
+            rendered.append(text)
+            started.set()
+            release.wait()
+            return f"<p>{text}</p>"
+
+    monkeypatch.setattr(wi_operations, "MARKDOWN", Markdown())
+    client = _three_screen_app(tmp_path).test_client()
+    query = {"engine": "claude", "path": str(path)}
+    first = asyncio.create_task(client.get("/api/sessions/detail", query_string=query))
+    try:
+        while not started.is_set():
+            await asyncio.sleep(0)
+        assert (await client.get("/api/sessions/host-status")).status_code == 200
+        assert not first.done()
+    finally:
+        release.set()
+    detail = await (await first).get_json()
+    assert [event["html"] for event in detail["events"]] == [f"<p>{text}</p>" for text in texts]
+    assert await (await client.get("/api/sessions/detail", query_string=query)).get_json() == detail
+    assert rendered == texts
+
+
+def test_shared_markdown_is_ready_before_threads_use_it() -> None:
+    code = (
+        "from agent_toolkit._atk.serve.wi_operations import MARKDOWN as m\n"
+        "print(all(r.__cache__ is not None for r in (m.core.ruler, m.block.ruler, m.inline.ruler, m.inline.ruler2)))"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "True"

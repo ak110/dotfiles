@@ -853,16 +853,16 @@ async def test_detail_closed_before_empty_list_arrives(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, move_focus: bool
 ) -> None:
     page = browser_harness.page
-    entries = browser_harness.operations.entries_with_warnings
+    entry_page = browser_harness.operations.entry_page
     release = threading.Event()
 
-    def delay_empty_list(filters: dict[str, str]) -> tuple[list[wi_operations.ListEntry], list[dict[str, str]]]:
-        result = entries(filters)
-        if filters.get("answered") == "no" and not result[0]:
+    def delay_empty_list(filters: dict[str, str], page: int, page_size: int) -> wi_operations.EntryPage:
+        result = entry_page(filters, page, page_size)
+        if filters.get("answered") == "no" and not result.entries:
             release.wait()
         return result
 
-    monkeypatch.setattr(browser_harness.operations, "entries_with_warnings", delay_empty_list)
+    monkeypatch.setattr(browser_harness.operations, "entry_page", delay_empty_list)
     try:
         await _answer_last_question(browser_harness)
         await page.keyboard.press("Escape")

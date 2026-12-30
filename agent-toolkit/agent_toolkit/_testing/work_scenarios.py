@@ -409,7 +409,7 @@ def serve_progress(workdir: pathlib.Path, size: int) -> dict[str, object]:
     from agent_toolkit._atk import serve_config as config  # noqa: PLC0415
     from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
     from agent_toolkit._atk.serve import session_costs, session_watch, sessions_local, state  # noqa: PLC0415
-    from agent_toolkit._atk.wi import entry_index  # noqa: PLC0415
+    from agent_toolkit._atk.wi import entry_index, entry_store  # noqa: PLC0415
     from agent_toolkit._common import file_times, state_paths  # noqa: PLC0415
 
     # 置いた直後のファイルの本文も、時間がたったファイルと同じように保存させる。 pyfltr: allow-comment(判断の理由)
@@ -471,11 +471,14 @@ def serve_progress(workdir: pathlib.Path, size: int) -> dict[str, object]:
                 await app.shutdown()
 
     written = asyncio.run(scenario())
-    saved = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path(), use_saved_text=True, save=False)
-    kept = [saved.unchanged_metadata(path, {}) for path in paths]
+    saved, _texts = entry_store.EntryStore(entry_index.default_cache_path()).load()
     return {
         "counts": {"write_bytes": written},
-        "checks": {"全てのWIを索引へ保存した": None not in kept},
+        "checks": {
+            "全てのWIを索引へ保存した": all(
+                str(path.resolve()) in saved and saved[str(path.resolve())].has_text for path in paths
+            )
+        },
     }
 
 

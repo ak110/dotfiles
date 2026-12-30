@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state, wi_operations, wi_routes
+from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing.serve_app_support import _fixed_path, _serve_app
 from agent_toolkit._testing.serve_support import AWI_TEXT, _write_repo_entry
@@ -233,6 +234,34 @@ def test_target_repos_keeps_recent_terminal_values(tmp_path: pathlib.Path) -> No
         "github.com/x/reopened",
         "github.com/x/reopened-old",
     ]
+
+
+def test_target_repos_reads_closing_times_only_for_repositories_not_found_yet(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.datetime(2026, 9, 13, 12, tzinfo=datetime.UTC)
+    closed = "\n## 処理結果\n\n- 採否: rejected\n- 処理日時: 2026-09-13T00:00:00+00:00\n"
+    for index, name in enumerate(("active", "active", "recent", "recent")):
+        _write_repo_entry(tmp_path, "rejected", f"closed-{index}.md", f"github.com/x/{name}")
+        path = entry_path(tmp_path, f"closed-{index}.md")
+        path.write_text(path.read_text(encoding="utf-8") + closed, encoding="utf-8")
+    _write_repo_entry(tmp_path, "inbox", "z.md", "github.com/x/active")
+    for name, stamp in (("adopted", "2026-09-12T00:00:00+00:00"), ("old", "2026-09-01T00:00:00+00:00")):
+        _write_repo_entry(tmp_path, "adopted", f"{name}.md", f"github.com/x/{name}")
+        path = entry_path(tmp_path, f"{name}.md")
+        text = path.read_text(encoding="utf-8").replace("type: awi", f"type: awi\nadopted_at: '{stamp}'")
+        path.write_text(text, encoding="utf-8")
+    read: list[str] = []
+    closed_timestamp = wi_filters.closed_timestamp
+
+    def counted(text: str, state: str, entry_type: str | None) -> datetime.datetime | None:
+        read.append(text)
+        return closed_timestamp(text, state, entry_type)
+
+    monkeypatch.setattr(wi_filters, "closed_timestamp", counted)
+    operations = wi_operations.Operations(tmp_path)
+    assert operations.target_repos(now=now) == [f"github.com/x/{name}" for name in ("active", "adopted", "recent")]
+    assert len(read) == 1 and "github.com/x/recent" in read[0]
 
 
 @pytest.mark.parametrize("entry_type", ["", "type: foo\n", "type: [awi]\n"])

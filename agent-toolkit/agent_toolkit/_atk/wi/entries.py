@@ -1,3 +1,4 @@
+import contextlib
 import dataclasses
 import datetime
 import heapq
@@ -13,6 +14,7 @@ from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
+    WI_CLOSED_STATES,
     WI_MERGE_KEYS,
     WI_STATES,
     WI_TYPE_UWI,
@@ -29,6 +31,7 @@ from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
+lazy from agent_toolkit._atk.wi import readiness
 
 __all__ = [
     "CommitMetadata",
@@ -210,7 +213,11 @@ def iter_entries(
     texts = texts if texts is not None else EntryTexts()
     selected_states = set(states)
     if indexed:
-        scan = entry_index.EntryIndex.scan_cli(private_notes) if indexed is True else indexed
+        scan = (
+            entry_index.EntryIndex.scan_cli(private_notes, closed_text=not selected_states.isdisjoint(WI_CLOSED_STATES))
+            if indexed is True
+            else indexed
+        )
         rows = _indexed_entries(scan, selected_states, texts, on_undecodable)
     else:
         rows = _read_entries(iter_entry_paths(private_notes), texts, on_undecodable)
@@ -251,12 +258,21 @@ def _indexed_entries(
     on_undecodable: Callable[[pathlib.Path], None] | None,
 ) -> Iterator[tuple[pathlib.Path, EntryText]]:
     indexed = {entry.path: entry for entry in scan.rows}
+    needed = None if scan.closed_text or scan.warnings else readiness.dependency_names(scan.rows)
     for path in scan.paths:
         entry = indexed.get(path)
         if entry is None:
             if scan.warnings:
                 yield from _read_entries((path,), texts, on_undecodable)
         elif entry.state in states or entry.kind is None:
+            if not scan.closed_text and entry.state in WI_CLOSED_STATES:
+                if needed is not None and path.name not in needed:
+                    yield path, EntryText.from_parsed("", (entry.metadata, ""))
+                else:
+                    # 間にGitの履歴へ移されたWIは、使う側が台帳から読む。 pyfltr: allow-comment(判断の理由)
+                    with contextlib.suppress(FileNotFoundError):
+                        yield from _read_entries((path,), texts, on_undecodable)
+                continue
             parsed = None if entry.parsed.frontmatter_broken else (entry.metadata, entry.body)
             yield path, EntryText.from_parsed(entry.text, parsed)
 

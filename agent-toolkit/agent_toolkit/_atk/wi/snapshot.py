@@ -176,6 +176,22 @@ def _save_start(
     atomic_write(directory / "source.json", json.dumps(source, ensure_ascii=False).encode())
 
 
+def _recording_session(*, candidate_list: bool, output: pathlib.Path | None) -> str | None:
+    if not candidate_list and output is None:
+        return None
+    if delegated_session.is_delegated(os.environ):
+        return None
+    session_id = delegated_session.current_conversation_session_id(os.environ)
+    if not session_id or not session_state.read_state(session_id).get(session_state.PROCESS_WI_STATE_KEY):
+        return None
+    return session_id
+
+
+def records_list_start(*, candidate_list: bool, output: pathlib.Path | None) -> bool:
+    session_id = _recording_session(candidate_list=candidate_list, output=output)
+    return session_id is not None and _registered_directory(session_state.read_state(session_id)) is None
+
+
 def record_list_start(
     private_notes: pathlib.Path,
     entries: tuple[EntryRecord, ...],
@@ -185,12 +201,8 @@ def record_list_start(
     output: pathlib.Path | None,
     configured_output: bool,
 ) -> bool:
-    if not candidate_list and output is None:
-        return False
-    if delegated_session.is_delegated(os.environ):
-        return False
-    session_id = delegated_session.current_conversation_session_id(os.environ)
-    if not session_id or not session_state.read_state(session_id).get(session_state.PROCESS_WI_STATE_KEY):
+    session_id = _recording_session(candidate_list=candidate_list, output=output)
+    if session_id is None:
         return False
     try:
         root = managed_temp.resolve_session_temp(session_id)

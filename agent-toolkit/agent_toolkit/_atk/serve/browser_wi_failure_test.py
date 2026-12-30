@@ -200,6 +200,10 @@ async def _verify_operation_failure(
     stopped = result == "conflict-unread" or changed and not operation.reads_latest
     if result == "lost":
         alert = page.locator("#delete-alert") if name == "delete" else alert
+        if name == "delete":
+            await _expect(page.locator("#delete-status")).to_contain_text("自動で送り直しています")
+            await _expect(page.locator("#delete-status")).to_have_attribute("data-tone", "warning")
+            await _expect(detail.locator("#detail-status")).to_be_hidden()
         await wait_out_resends(page, alert, f"target.md{operation.action}たか確かめられません。")
         await _expect(alert).to_contain_text(
             ("入力は残っています。" if typed else "") + "もう一度押すと、結果を確かめられます。"
@@ -209,6 +213,10 @@ async def _verify_operation_failure(
         alert = page.locator("#delete-alert") if name == "delete" else alert
         await _expect(alert).to_contain_text(refused if name != "delete" else refused.strip())
         await _expect(alert).to_contain_text("合成の断り")
+        if name == "delete":
+            await _expect(detail.locator("#detail-alert")).to_be_hidden()
+            await _expect(notice).to_be_hidden()
+            assert path.exists()
     elif stopped and operation.moved_to == "rejected" and result == "moved":
         await _expect(alert).to_have_text(f"target.mdは、もうrejectedへ移っています。{operation.after_move}")
     elif stopped:
@@ -239,6 +247,11 @@ async def _verify_operation_failure(
     if name == "priority":
         await _expect(page.locator("#priority-select")).to_have_value("high")
     await (_expect(button).to_be_disabled if stopped or unable else _expect(button).to_be_enabled)()
+    if name == "delete" and result == "lost":
+        await _expect(page.locator("#delete-status")).to_be_hidden()
+        await page.locator("#delete-close-button").click()
+        await _expect(detail.locator("#detail-alert")).to_contain_text("削除できたか確かめられません")
+        await _expect(detail.locator("#detail-status")).to_be_hidden()
 
 
 _REOPEN = (

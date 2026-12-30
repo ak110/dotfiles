@@ -1,5 +1,7 @@
 import collections.abc
 import datetime
+import itertools
+import math
 import os
 import pathlib
 import shlex
@@ -42,6 +44,7 @@ from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._atk.wi.mutations import awi_settings
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
@@ -70,10 +73,21 @@ EDIT_CONFLICT_MESSAGE = "編集中に他プロセスが対象を変更しまし�
 
 _WINDOWS = os.name == "nt"
 
+type _ReadArchived = collections.abc.Callable[[list[ListEntry | wi_archive.Record]], list[ListEntry]]
+
 
 def _git_status_command(repository: pathlib.Path) -> str:
     argv = ["git", "-C", str(repository), "status"]
     return subprocess.list2cmdline(argv) if _WINDOWS else shlex.join(argv)
+
+
+class EntryPage(typing.NamedTuple):
+    entries: list[ListEntry]
+    warnings: list[dict[str, str]]
+    page: int
+    page_count: int
+    total_count: int
+    state_counts: dict[str, int]
 
 
 class SyncIncompleteError(Exception):
@@ -142,8 +156,13 @@ class Operations:
     def reference_names(self) -> list[str]:
         return sorted({path.name for path in iter_entry_paths(self.private_notes) if not DATED_NAME.fullmatch(path.name)})
 
-    def _entries(self, filters: dict[str, str]) -> tuple[list[ListEntry], list[dict[str, str]]]:
-        result: list[ListEntry] = []
+    def _entries(
+        self, filters: dict[str, str]
+    ) -> tuple[list[ListEntry | wi_archive.Record], list[dict[str, str]], _ReadArchived]:
+        """Gitの履歴へ移したWIのうち、台帳だけで一致が決まる項目は、本文を読まずに台帳の記録のまま返す。
+        pyfltr: allow-comment(判断の理由)
+        """
+        result: list[tuple[str, ListEntry | wi_archive.Record]] = []
         owners = wi_listing.OwnerView()
         waiting = filters.get("view") == "waiting"
         if waiting:
@@ -221,18 +240,20 @@ class Operations:
 
         selected = [row for row in scanned if matches(row.path.name, row.state, row.kind, row.metadata)]
         records = {} if waiting else self._entry_index.archived_records(selected_states, scanned)
-        selected.extend(
-            self._entry_index.archived_entries(
-                {
-                    name: record
-                    for name, record in records.items()
-                    if matches(name, record.metadata["state"], record.metadata["type"], record.metadata)
-                }
-            )
-        )
-        for indexed in selected:
-            if not wi_filters.answered_matches(indexed.kind, indexed.text, answered_filter):
+        body_needed: dict[str, wi_archive.Record] = {}
+        for name, record in records.items():
+            if not matches(name, record.metadata["state"], record.metadata["type"], record.metadata):
                 continue
+            if query_terms or (
+                answered_filter != "all" and record.metadata.get("question_type") == wi_constants.QUESTION_TYPE_REPORT
+            ):
+                body_needed[name] = record
+            elif answered_filter == "all" or record.answered == (answered_filter == "yes"):
+                result.append((name, record))
+
+        def listed(indexed: entry_index.IndexedEntry) -> ListEntry | None:
+            if not wi_filters.answered_matches(indexed.kind, indexed.text, answered_filter):
+                return None
             metadata = indexed.metadata
             source = _json_compatible(metadata.get("source"))
             item_target_repo = _json_compatible(metadata.get("target_repo"))
@@ -245,31 +266,40 @@ class Operations:
                     str(source or "").casefold(),
                 )
                 if not all(any(term in value for value in search_values) for term in query_terms):
-                    continue
+                    return None
 
             entry = _cached_entry(indexed)
             if filters.get("view") == "normal" and entry["awaiting_observation"] is True:
-                continue
+                return None
             if waiting and entry["answered"] is None and not entry["report"]:
-                continue
+                return None
 
             filename = indexed.path.name
             repo_id = short_name = None
             if repo_names and isinstance(item_target_repo, str) and item_target_repo:
                 repo_id = _git_remote.canonical_repo(item_target_repo, resolver_cache)
                 short_name = repo_names.get(repo_id or item_target_repo)
-            result.append(
-                {
-                    **entry,
-                    **self._notice_path(indexed),
-                    **({"target_repo_name": short_name} if short_name else {}),
-                    **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
-                    **queue.of(indexed),
-                    "owner": owners.describe(filename, metadata) if indexed.state == wi_constants.WI_STATE_PROCESSING else None,
-                    **_branch_field(item_branch),
-                }
-            )
-        return sorted(result, key=lambda item: str(item["filename"]), reverse=not waiting), warnings
+            return {
+                **entry,
+                **self._notice_path(indexed),
+                **({"target_repo_name": short_name} if short_name else {}),
+                **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
+                **queue.of(indexed),
+                "owner": owners.describe(filename, metadata) if indexed.state == wi_constants.WI_STATE_PROCESSING else None,
+                **_branch_field(item_branch),
+            }
+
+        def read_archived(rows: list[ListEntry | wi_archive.Record]) -> list[ListEntry]:
+            wanted = {pathlib.PurePosixPath(row.path).name: row for row in rows if isinstance(row, wi_archive.Record)}
+            read = {indexed.path.name: listed(indexed) for indexed in self._entry_index.archived_entries(wanted)}
+            found = [read[pathlib.PurePosixPath(row.path).name] if isinstance(row, wi_archive.Record) else row for row in rows]
+            return [row for row in found if row is not None]
+
+        for indexed in itertools.chain(selected, self._entry_index.archived_entries(body_needed)):
+            if (row := listed(indexed)) is not None:
+                result.append((indexed.path.name, row))
+        result.sort(key=lambda item: item[0], reverse=not waiting)
+        return [row for _name, row in result], warnings, read_archived
 
     def _notice_path(self, indexed: entry_index.IndexedEntry) -> _NoticePath:
         if indexed.kind != wi_constants.WI_TYPE_UWI:
@@ -283,7 +313,17 @@ class Operations:
         self,
         filters: dict[str, str],
     ) -> tuple[list[ListEntry], list[dict[str, str]]]:
-        return self._entries(filters)
+        rows, warnings, read_archived = self._entries(filters)
+        return read_archived(rows), warnings
+
+    def entry_page(self, filters: dict[str, str], page: int, page_size: int) -> EntryPage:
+        rows, warnings, read_archived = self._entries(filters)
+        page_count = max(1, math.ceil(len(rows) / page_size))
+        page = min(page, page_count)
+        # Gitの履歴へ移すのは処理を終えたWIだけなので、状態ごとの件数には数えない。 pyfltr: allow-comment(判断の理由)
+        counts = queue_progress.state_counts(row for row in rows if not isinstance(row, wi_archive.Record))
+        shown = read_archived(rows[(page - 1) * page_size : page * page_size])
+        return EntryPage(shown, warnings, page, page_count, len(rows), counts)
 
     def notification_entries(self) -> tuple[list[NotificationEntry], list[dict[str, str]]]:
         scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES)
@@ -362,20 +402,26 @@ class Operations:
             repo = record.metadata["target_repo"]
             if repo:
                 found.add(_git_remote.canonical_repo(repo, resolver_cache) or repo)
-        for indexed in indexed_entries:
+        for indexed in sorted(indexed_entries, key=lambda entry: entry.state not in wi_constants.WI_ACTIVE_STATES):
+            target_repo = indexed.metadata.get("target_repo")
+            if not isinstance(target_repo, str) or not target_repo:
+                continue
+            name = _git_remote.canonical_repo(target_repo, resolver_cache) or target_repo
+            if name in found:
+                continue
             if status == "active" and indexed.state not in wi_constants.WI_ACTIVE_STATES:
                 if datetime.datetime.fromisoformat(indexed.updated_at) < cutoff - _PROCESSED_TIME_CLOCK_MARGIN:
                     continue
                 if _PROCESSED_AT_KEY not in indexed.derived:
-                    indexed.derived[_PROCESSED_AT_KEY] = wi_filters.closed_timestamp(indexed.text, indexed.state, indexed.kind)
+                    indexed.derived[_PROCESSED_AT_KEY] = (
+                        wi_filters.adopted_timestamp(indexed.metadata)
+                        if wi_filters.records_adoption(indexed.metadata, indexed.state, indexed.kind)
+                        else wi_filters.closed_timestamp(indexed.text, indexed.state, indexed.kind)
+                    )
                 processed_at = indexed.derived[_PROCESSED_AT_KEY]
                 if processed_at is None or not cutoff <= processed_at <= current_time:
                     continue
-            target_repo = indexed.metadata.get("target_repo")
-            if isinstance(target_repo, str) and target_repo:
-                canonical_target_repo = _git_remote.canonical_repo(target_repo, resolver_cache)
-
-                found.add(canonical_target_repo if canonical_target_repo is not None else target_repo)
+            found.add(name)
         return sorted(found)
 
     def edit(
