@@ -143,9 +143,9 @@ def _held_by_the_creator(real: Callable[[dict[str, Any]], list[str]]) -> Callabl
 
 
 def _reading_the_worktree(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
-    def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
+    def submit(args: argparse.Namespace, callers: frozenset[str], **options: Any) -> dict[str, Any]:
         record = json.loads(lane_submit.registration(args.lane, args.repo).read_text(encoding="utf-8"))
-        result = real(args, callers)
+        result = real(args, callers, **options)
         modelcheck.step(("lane-branch",), write=False, label="read-worktree")
         lane_records.require_worktree(record)
         return result
@@ -157,8 +157,8 @@ _LATE_REPORTS: list[Callable[[], str]] = []
 
 
 def _saving_late(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
-    def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, Any]:
-        result = real(args, callers)
+    def submit(args: argparse.Namespace, callers: frozenset[str], **options: Any) -> dict[str, Any]:
+        result = real(args, callers, **options)
         while _LATE_REPORTS:
             modelcheck.step(("records",), write=True, label="report-late")
             _LATE_REPORTS.pop()()
@@ -220,7 +220,11 @@ def _actors(world: World, scenario: Scenario) -> dict[str, Callable[[], Any]]:
         return result
 
     def integrate() -> Any:
-        return attempt_operation(lambda: lane_submit.submit(submit_arguments(str(world.head)), frozenset({CONVERSATIONS["A"]})))
+        return attempt_operation(
+            lambda: lane_submit.submit(
+                submit_arguments(str(world.head)), frozenset({CONVERSATIONS["A"]}), notify=lambda _body: None
+            )
+        )
 
     def publish() -> Any:
         modelcheck.step(("records",), write=False, label="publish-read")

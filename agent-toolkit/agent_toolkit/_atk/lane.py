@@ -246,7 +246,12 @@ def _print_result(result: object) -> None:
     print(json.dumps(_without_execution_conditions(result), ensure_ascii=False))
 
 
-def dispatch(args: argparse.Namespace, *, send: typing.Callable[..., dict[str, typing.Any]]) -> int:
+def dispatch(
+    args: argparse.Namespace,
+    *,
+    send: typing.Callable[..., dict[str, typing.Any]],
+    notify: typing.Callable[[str], object],
+) -> int:
     # マージキューの担当は変更が並ぶ間ずっと動き、起動した時の配布物を使い続ける。
     # 取り込みの修正が次の1回から効くように、この3つだけは公開中の配布物で動かす。 pyfltr: allow-comment(判断の理由)
     if args.lane_subcommand in {"queue", "land", "unqueue"} and (
@@ -282,7 +287,7 @@ def dispatch(args: argparse.Namespace, *, send: typing.Callable[..., dict[str, t
             if result["reused"] and result["started_wis"]:
                 result["notification"] = lane_workers.notify_started(result, args.session_id, send)
         elif args.lane_subcommand == "submit":
-            result = _lane_submit.submit(args, callers)
+            result = _lane_submit.submit(args, callers, notify=notify)
         elif args.lane_subcommand in {"queue", "land", "unqueue"}:
             from agent_toolkit._atk import lane_merge_queue
 
