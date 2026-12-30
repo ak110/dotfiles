@@ -41,6 +41,7 @@ _REPOSITORY_ATK_BIN = pathlib.Path(__file__).resolve().parents[1] / "agent-toolk
 @pytest.fixture(autouse=True)
 def _separate_git_recovery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", tmp_path / "state" / "update-dotfiles.log")
+    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
     for name, value in (
         ("current_run_id", None),
         ("current_stage_title", None),
@@ -96,7 +97,6 @@ def _fake_run(
     stdout_by_command: dict[str, str] | None = None,
     stderr_by_command: dict[str, str] | None = None,
     environments: list[dict[str, str]] | None = None,
-    encodings: list[str | None] | None = None,
 ) -> Any:
     stdout_by_command = stdout_by_command or {}
     stderr_by_command = stderr_by_command or {}
@@ -105,8 +105,6 @@ def _fake_run(
         calls.append(list(argv))
         if environments is not None:
             environments.append(cast(dict[str, str], kwargs["env"]))
-        if encodings is not None:
-            encodings.append(cast(str | None, kwargs.get("encoding")))
         if argv[0] == "chezmoi":
             key = argv[1]
         elif argv[0] == _FAKE_CODEX:
@@ -232,6 +230,21 @@ def _fake_popen(
         )
 
     return fake_popen
+
+
+def _fake_commands(
+    monkeypatch: pytest.MonkeyPatch,
+    returncodes: dict[str, int] | None = None,
+    *,
+    communicate_timeouts: list[int | None] | None = None,
+    **options: Any,
+) -> list[list[str]]:
+    calls: list[list[str]] = []
+    codes = returncodes or {}
+    popen = _fake_popen(codes, calls, communicate_timeouts=communicate_timeouts, **options)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(subprocess, "run", _fake_run(codes, calls, **options))
+    return calls
 
 
 _INTERLEAVED_CHILD_CODE = """

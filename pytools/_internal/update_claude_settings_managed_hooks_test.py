@@ -5,15 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from pytools._internal._test_helpers import run_update_claude_settings
 from pytools._internal.update_claude_settings import _substitute_home_placeholder, update_claude_settings
+from pytools._internal.update_claude_settings_test_helpers import _run
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PROD_MANAGED_SETTINGS = _REPO_ROOT / "share" / "claude_settings_json_managed.json"
-
-
-def _run(tmp_path: Path, managed: dict, existing: dict | None = None) -> dict:
-    return run_update_claude_settings(tmp_path, managed, existing)
 
 
 class TestRemovedHookCommands:
@@ -70,12 +66,12 @@ class TestRemovedHookCommands:
 
 class TestWarnOrphanDotfilesHookCommands:
     def test_warns_orphan_dotfiles_hook_command(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
         orphan_command = "sh -c 'uv run --script ~/dotfiles/scripts/orphan_hook.py'"
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
+
+        with caplog.at_level(logging.INFO, logger="pytools._internal.update_claude_settings"):
+            _run(
+                tmp_path,
+                {},
                 {
                     "hooks": {
                         "PreToolUse": [
@@ -91,13 +87,7 @@ class TestWarnOrphanDotfilesHookCommands:
                         ]
                     }
                 },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
-        with caplog.at_level(logging.INFO, logger="pytools._internal.update_claude_settings"):
-            update_claude_settings(managed_path, target_path)
+            )
 
         assert (
             f"配布原本に存在しないフックコマンド（settings.json）: {orphan_command}。"
@@ -107,64 +97,51 @@ class TestWarnOrphanDotfilesHookCommands:
     def test_does_not_warn_for_commands_present_in_either_platform_source(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        posix_path = tmp_path / "managed.posix.json"
-        posix_path.write_text(
-            json.dumps(
-                {
-                    "hooks": {
-                        "PreToolUse": [
-                            {
-                                "matcher": "Write",
-                                "hooks": [
-                                    {
-                                        "type": "command",
-                                        "command": "sh -c 'uv run --script ~/dotfiles/scripts/exist_hook.py'",
-                                    }
-                                ],
-                            }
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {
-                    "hooks": {
-                        "PreToolUse": [
-                            {
-                                "matcher": "Write",
-                                "hooks": [
-                                    {
-                                        "type": "command",
-                                        "command": "sh -c 'uv run --script ~/dotfiles/scripts/exist_hook.py'",
-                                    }
-                                ],
-                            }
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
         with caplog.at_level(logging.INFO, logger="pytools._internal.update_claude_settings"):
-            update_claude_settings(managed_path, target_path, overrides=[posix_path])
+            _run(
+                tmp_path,
+                {},
+                {
+                    "hooks": {
+                        "PreToolUse": [
+                            {
+                                "matcher": "Write",
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": "sh -c 'uv run --script ~/dotfiles/scripts/exist_hook.py'",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                },
+                overrides=[
+                    {
+                        "hooks": {
+                            "PreToolUse": [
+                                {
+                                    "matcher": "Write",
+                                    "hooks": [
+                                        {
+                                            "type": "command",
+                                            "command": "sh -c 'uv run --script ~/dotfiles/scripts/exist_hook.py'",
+                                        }
+                                    ],
+                                }
+                            ]
+                        }
+                    }
+                ],
+            )
 
         assert not any("exist_hook.py" in message for message in caplog.messages)
 
     def test_does_not_warn_for_non_dotfiles_hook_command(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
+        with caplog.at_level(logging.INFO, logger="pytools._internal.update_claude_settings"):
+            _run(
+                tmp_path,
+                {},
                 {
                     "hooks": {
                         "PreToolUse": [
@@ -175,13 +152,7 @@ class TestWarnOrphanDotfilesHookCommands:
                         ]
                     }
                 },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
-        with caplog.at_level(logging.INFO, logger="pytools._internal.update_claude_settings"):
-            update_claude_settings(managed_path, target_path)
+            )
 
         assert not any("custom-hook-from-plugin" in message for message in caplog.messages)
 

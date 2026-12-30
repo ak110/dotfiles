@@ -86,7 +86,6 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
     subprocess.run(["git", "clone", "--quiet", str(remote), str(plugin)], check=True)  # noqa: S603, S607
     monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
     seen: list[tuple[list[str], str | None]] = []
     real_popen = subprocess.Popen
@@ -162,7 +161,6 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
 
     monkeypatch.setattr(update_dotfiles_process, "_git_capture", git_capture)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     pulls: list[int] = []
 
     def fake_pull(*_args: object, **_kwargs: object) -> int:
@@ -361,7 +359,6 @@ class TestStashLifecycle:
         _git(local, "add", "staged.txt")
         (local / "untracked.txt").write_text("untracked\n", encoding="utf-8")
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
         monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
         monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pull_code)
         monkeypatch.setattr(update_dotfiles, "_run_step", lambda *_args, **_kwargs: (0, ""))
@@ -670,7 +667,6 @@ def test_update_pending_operation_explains_completion_and_abort(
     before = _dirty_snapshot(local)
     (local / ".git" / state).touch()
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
     assert update_dotfiles.main() == 1
     assert _dirty_snapshot(local) == before

@@ -515,19 +515,6 @@ class TestJsoncCommentPreservation:
         assert target_path.read_bytes() == written
 
 
-class TestUpdateClaudeConfig:
-    def test_new_file(self, tmp_path: Path):
-        result = _run(tmp_path, {"verbose": True})
-        assert result == {"verbose": True}
-
-    def test_merge_preserves_existing_keys(self, tmp_path: Path):
-        existing = {"numStartups": 100, "verbose": False, "theme": "light"}
-        result = _run(tmp_path, {"verbose": True}, existing)
-        assert result["numStartups"] == 100
-        assert result["theme"] == "light"
-        assert result["verbose"] is True
-
-
 class TestMergeRecursive:
     def test_nested_dict_merge(self, tmp_path: Path):
         existing = {"outer": {"keep": 1, "override": "old"}}

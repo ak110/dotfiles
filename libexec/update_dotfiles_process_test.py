@@ -22,6 +22,7 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     import update_dotfiles_stashing  # noqa: E402
     from update_dotfiles_test_helpers import (  # noqa: E402
         UPDATE_FIXTURES,
+        _fake_commands,
         _fake_popen,
         _fake_run,
         _FakePopen,
@@ -29,11 +30,6 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     )
 
 globals().update(UPDATE_FIXTURES)
-
-
-@pytest.mark.parametrize(("text", "expected"), [("0", None), ("5", 5)])
-def test_parse_git_timeout_without_environment(text: str, expected: int | None) -> None:
-    assert update_dotfiles_process.parse_git_timeout(text) == expected
 
 
 @pytest.mark.parametrize("text", ["", "one", "-1"])
@@ -154,7 +150,6 @@ def test_transport_recovery_preserves_terminal_and_explicit_unlimited_wait(
 )
 def test_git_timeout_environment_is_applied(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
     raw_value: str | None,
     expected_timeout: int | None,
 ) -> None:
@@ -162,15 +157,8 @@ def test_git_timeout_environment_is_applied(
         monkeypatch.delenv("UPDATE_DOTFILES_GIT_TIMEOUT_SEC", raising=False)
     else:
         monkeypatch.setenv("UPDATE_DOTFILES_GIT_TIMEOUT_SEC", raw_value)
-    calls: list[list[str]] = []
     communicate_timeouts: list[int | None] = []
-    monkeypatch.setattr(
-        subprocess,
-        "Popen",
-        _fake_popen({}, calls, communicate_timeouts=communicate_timeouts),
-    )
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+    _fake_commands(monkeypatch, communicate_timeouts=communicate_timeouts)
 
     assert update_dotfiles.main() == 0
     assert communicate_timeouts == [expected_timeout]
@@ -241,7 +229,6 @@ def test_unreclaimed_git_child_stops_update_before_chezmoi(
     calls: list[list[str]] = []
     process = _TimeoutPopen(["chezmoi", "git"], calls, output_text="", error_text="", communicate_timeouts=[])
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
     if target == "plugin":
         (tmp_path / "plugins" / "extra" / ".git").mkdir(parents=True)
         monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", lambda *_args, **_kwargs: 0)

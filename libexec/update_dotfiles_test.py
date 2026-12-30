@@ -17,6 +17,7 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     from update_dotfiles_test_helpers import (  # noqa: E402
         _REAL_PREPARE_AGENT_TOOLKIT_ENVIRONMENT,
         UPDATE_FIXTURES,
+        _fake_commands,
         _fake_popen,
         _fake_run,
         _FakePopen,
@@ -49,10 +50,7 @@ def test_update_warns_only_for_missing_skills_among_mcp_references(
         encoding="utf-8",
     )
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
-    calls: list[list[str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
+    _fake_commands(monkeypatch)
 
     assert update_dotfiles.main([]) == 0
     diagnostics = capsys.readouterr().err.splitlines()
@@ -68,13 +66,10 @@ def test_plugin_pulls_precede_chezmoi(monkeypatch: pytest.MonkeyPatch, tmp_path:
         plugin.mkdir(parents=True)
         if name != "plain":
             (plugin / ".git").write_text("gitdir: fixture", encoding="utf-8")
-    calls: list[list[str]] = []
     timeouts: list[int | None] = []
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     monkeypatch.setenv("UPDATE_DOTFILES_GIT_TIMEOUT_SEC", "17")
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, communicate_timeouts=timeouts))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
+    calls = _fake_commands(monkeypatch, communicate_timeouts=timeouts)
     monkeypatch.setattr(update_dotfiles_process, "_rebase_plugin", lambda *_args: 0)
 
     assert update_dotfiles.main() == 0
@@ -99,7 +94,6 @@ def test_plugin_pull_failure_continues_update(
     for name in ("10-fail", "20-next"):
         (tmp_path / "plugins" / name / ".git").mkdir(parents=True)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     calls: list[list[str]] = []
 
     def popen(argv: list[str], **kwargs: Any) -> _FakePopen:
@@ -142,11 +136,8 @@ def test_public_mode_argument_persists_and_reaches_every_update_stage(
     monkeypatch.setattr(update_dotfiles.dotfiles_mode, "configuration_path", lambda: configuration)
     monkeypatch.setenv(update_dotfiles.dotfiles_mode.MODE_ENV, "full")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
-    calls: list[list[str]] = []
     environments: list[dict[str, str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, environments=environments))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, environments=environments))
+    calls = _fake_commands(monkeypatch, environments=environments)
     assert update_dotfiles.main(["--mode", mode]) == 0
     expected = {"other": 42} if mode == update_dotfiles.dotfiles_mode.DEFAULT_MODE else {"dotfiles_mode": mode, "other": 42}
     assert json.loads(configuration.read_text(encoding="utf-8")) == expected
@@ -168,12 +159,9 @@ def test_agent_toolkit_environment_is_prepared_right_after_git_update(
     monkeypatch.setattr(update_dotfiles, "_prepare_agent_toolkit_environment", _REAL_PREPARE_AGENT_TOOLKIT_ENVIRONMENT)
     monkeypatch.setenv(update_dotfiles.dotfiles_mode.MODE_ENV, "full")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     plugin = tmp_path / "plugins" / "extra"
     (plugin / ".git").mkdir(parents=True)
-    calls: list[list[str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-    monkeypatch.setattr(subprocess, "run", _fake_run({"uv": prepare_code}, calls, stderr_by_command={"uv": "準備失敗の診断"}))
+    calls = _fake_commands(monkeypatch, {"uv": prepare_code}, stderr_by_command={"uv": "準備失敗の診断"})
     monkeypatch.setattr(update_dotfiles_process, "_rebase_plugin", lambda *_args: 0)
     assert update_dotfiles.main([]) == prepare_code
     launcher = str(tmp_path / "agent-toolkit" / "scripts" / "launch.py")
@@ -193,10 +181,7 @@ def test_minimal_does_not_prepare_agent_toolkit_environment(monkeypatch: pytest.
     monkeypatch.setattr(update_dotfiles, "_prepare_agent_toolkit_environment", _REAL_PREPARE_AGENT_TOOLKIT_ENVIRONMENT)
     monkeypatch.setenv(update_dotfiles.dotfiles_mode.MODE_ENV, "minimal")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
-    calls: list[list[str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
+    calls = _fake_commands(monkeypatch)
     assert update_dotfiles.main([]) == 0
     launcher = str(tmp_path / "agent-toolkit" / "scripts" / "launch.py")
     assert not [call for call in calls if launcher in call]
@@ -219,12 +204,9 @@ def test_claude_distribution(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(target))
     else:
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    calls: list[list[str]] = []
     with monkeypatch.context() as faked:
-        faked.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        faked.setattr(subprocess, "run", _fake_run({}, calls))
+        calls = _fake_commands(faked)
         faked.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-        faked.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
         assert update_dotfiles.main([]) == 0
     for call in calls:
         if call[:2] == ["chezmoi", "apply"]:
@@ -238,24 +220,14 @@ def test_claude_distribution(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.
 
 
 class TestFiveStepsInOrder:
-    def test_all_steps_succeed(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run(
-                {},
-                calls,
-                stdout_by_command={
-                    "status": " M private-status-value\n",
-                    "diff": "private-diff-value\n",
-                },
-            ),
+    def test_all_steps_succeed(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+        calls = _fake_commands(
+            monkeypatch,
+            stdout_by_command={
+                "status": " M private-status-value\n",
+                "diff": "private-diff-value\n",
+            },
         )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
 
         assert update_dotfiles.main() == 0
         assert calls[0][:2] == ["chezmoi", "git"]
@@ -287,12 +259,9 @@ class TestFiveStepsInOrder:
 
     @pytest.mark.real_host
     @pytest.mark.skipif(shutil.which("chezmoi") is None, reason="本物のchezmoiで引数を確かめる")
-    def test_installed_chezmoi_accepts_every_argument(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        calls: list[list[str]] = []
+    def test_installed_chezmoi_accepts_every_argument(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with monkeypatch.context() as faked:
-            faked.setattr(subprocess, "Popen", _fake_popen({}, calls))
-            faked.setattr(subprocess, "run", _fake_run({}, calls))
-            faked.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+            calls = _fake_commands(faked)
             assert update_dotfiles.main() == 0
         # `chezmoi git`の引数はgitへ渡り、chezmoiは解釈しない。 pyfltr: allow-comment(外部制約)
         checked = [call for call in calls if call[0] == "chezmoi" and call[1] != "git"]
@@ -305,17 +274,9 @@ class TestFiveStepsInOrder:
     def test_diff_precedes_forced_apply(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({}, calls, stdout_by_command={"diff": "diff output\n"}),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        calls = _fake_commands(monkeypatch, stdout_by_command={"diff": "diff output\n"})
 
         assert update_dotfiles.main() == 0
         assert [call[1] for call in calls] == ["git", "init", "status", "diff", "apply"]
@@ -337,9 +298,8 @@ def test_child_python_output_uses_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("unknown_error", [False, True])
 def test_missing_persistent_log_continues_updates(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, sync_report_path: pathlib.Path, unknown_error: bool
+    monkeypatch: pytest.MonkeyPatch, sync_report_path: pathlib.Path, unknown_error: bool
 ) -> None:
-    calls: list[list[str]] = []
 
     def configure(_run_id: str) -> contextlib.AbstractContextManager[None]:
         if unknown_error:
@@ -347,9 +307,7 @@ def test_missing_persistent_log_continues_updates(
         return contextlib.nullcontext(None)
 
     monkeypatch.setattr(update_dotfiles_runtime, "configure_persistent_log", configure)
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+    calls = _fake_commands(monkeypatch)
 
     assert update_dotfiles.main() == 1
     assert [call[1] for call in calls] == ["git", "init", "status", "diff", "apply"]
@@ -368,7 +326,6 @@ def test_missing_persistent_log_continues_updates(
 @pytest.mark.parametrize("failed", [False, True])
 def test_deferred_python_does_not_mask_update_result(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
     sync_report_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     content: str,
@@ -377,10 +334,7 @@ def test_deferred_python_does_not_mask_update_result(
     warn: bool,
     failed: bool,
 ) -> None:
-    calls: list[list[str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
+    calls = _fake_commands(monkeypatch)
     monkeypatch.setattr(update_dotfiles_runtime, "_WINDOWS", True)
     monkeypatch.setattr(update_dotfiles_runtime, "chezmoi_executable", lambda: "chezmoi")
     state = update_dotfiles_runtime.LOG_PATH.with_name("python-upgrade-deferred.txt")
@@ -412,12 +366,9 @@ def test_deferred_python_does_not_mask_update_result(
 
 
 def test_bootstrap_failure_is_reported_after_successful_apply(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, sync_report_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch, sync_report_path: pathlib.Path
 ) -> None:
-    calls: list[list[str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
+    calls = _fake_commands(monkeypatch)
     monkeypatch.setenv("UPDATE_DOTFILES_BOOTSTRAP_FAILURES", "管理Pythonの更新: exit=17\n")
     assert update_dotfiles.main() == 1
     assert [call[1] for call in calls] == ["git", "init", "status", "diff", "apply"]
@@ -452,18 +403,10 @@ class TestFilterApplyPending:
     def test_second_column_non_space_lines_are_kept(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         status_output = "\n".join(["  .chezmoiroot", "A  .gitignore", "RM bin/foo"])
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({}, calls, stdout_by_command={"status": status_output}),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch, stdout_by_command={"status": status_output})
 
         assert update_dotfiles.main() == 0
         captured = capsys.readouterr()
@@ -474,17 +417,9 @@ class TestFilterApplyPending:
     def test_short_lines_are_excluded(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({}, calls, stdout_by_command={"status": "A"}),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch, stdout_by_command={"status": "A"})
 
         assert update_dotfiles.main() == 0
         assert "\nA\n" not in f"\n{capsys.readouterr().out}\n"
@@ -532,7 +467,6 @@ def test_main_injected_production_boundary(
     calls: list[list[str]] = []
     attempts: list[str] = []
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
     normal = _fake_run({}, calls, stdout_by_command={"diff": "changed"})
 
@@ -614,7 +548,6 @@ def test_update_git_network_retries(
     plugin = tmp_path / "plugins" / "sample"
     (plugin / ".git").mkdir(parents=True)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     if failure == "budget":
         monkeypatch.setenv("UPDATE_DOTFILES_GIT_TIMEOUT_SEC", "5")
     calls: list[list[str]] = []

@@ -1,3 +1,6 @@
+import os
+import pathlib
+
 import update_dotfiles
 import update_dotfiles_runtime
 
@@ -12,7 +15,7 @@ def test_child_env_removes_parent_virtual_environment(monkeypatch) -> None:
     assert "VIRTUAL_ENV" not in child_env
     assert "VIRTUAL_ENV_PROMPT" not in child_env
     assert child_env["PRESERVED_VALUE"] == "kept"
-    assert child_env["MISE_AUTO_INSTALL"] == "0"
+    assert str(pathlib.Path.home() / ".local" / "bin") in child_env["PATH"].split(os.pathsep)
 
 
 def test_child_env_passes_only_current_published_head(monkeypatch) -> None:
