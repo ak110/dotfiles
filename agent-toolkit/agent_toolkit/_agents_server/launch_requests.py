@@ -319,7 +319,7 @@ _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrst
 def normalize_start_label(label: str | None) -> str | None:
     if label is None:
         return None
-    return "-".join(filter(None, re.split(r"[\s_-]+", label))).translate(_ASCII_LOWER)
+    return "-".join(label.replace("_", " ").split()).translate(_ASCII_LOWER)
 
 
 def validate_start_label(label: str | None) -> None:
