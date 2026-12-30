@@ -229,11 +229,13 @@ def writer_backlog(root_session_id: str, writer: str, state_root: pathlib.Path |
         shared_layout.results_directory(root_session_id, state_root), owner_status_file=writer
     )
     registered, _error = wait_targets.read_wait_targets(root_session_id, writer, state_root)
+    transferred = _transfer_targets(root_session_id, state_root, Memo()) if writer == "root.json" else {}
     return tuple(
         sorted(
             {f"status:{session['session_id']}" for session in listed}
             | {f"result:{session_id}" for session_id in results}
             | {f"registered:{session_id}" for session_id in registered}
+            | {f"transferred:{session_id}" for session_id in transferred}
         )
     )
 

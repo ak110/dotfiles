@@ -17,10 +17,11 @@ _ABSENT_MARK = "待機対象の登録が0件"
 
 
 class Waiter:
-    def __init__(self, log: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
+    def __init__(self, log: pathlib.Path, *, status_host: str | None = None) -> None:
         self.log = log
         self.status_host = status_host
-        self.retry_absent = retry_absent
+        self.started_backlog: tuple[str, ...] = ()
+        self.absent_backlog: tuple[str, ...] = ()
         self.process: subprocess.Popen[bytes] | None = None
         self.not_before = 0.0
         self._reported_absent: str | None = None
@@ -36,7 +37,7 @@ class Waiter:
             return False
         finished = self.process is not None
         if finished and self.process is not None:
-            if self.process.returncode not in (0, 3) and (self.retry_absent or self.process.returncode != ABSENT):
+            if self.process.returncode not in (0, 3, ABSENT):
                 self.not_before = time.time() + _RETRY_SECONDS
             if self.process.returncode == ABSENT:
                 self._report_absent()

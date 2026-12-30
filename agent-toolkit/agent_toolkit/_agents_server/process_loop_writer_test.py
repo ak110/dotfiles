@@ -4,7 +4,7 @@ import json
 import pathlib
 import time
 import types
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -12,7 +12,7 @@ from agent_toolkit._agents_server import admission, agents_wait, shared_layout, 
 from agent_toolkit._atk.loop import children, runner, sessions, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
-from agent_toolkit._common import session_layout, state_paths
+from agent_toolkit._common import agents_db, session_layout, state_paths
 
 
 def _strand_worker_end(supervisor_id: str) -> None:
@@ -31,9 +31,7 @@ def _loop(supervisor: Any, directory: pathlib.Path) -> runner._Loop:
     loop = runner._Loop.__new__(runner._Loop)
     loop.supervisor = supervisor
     loop.waiter = sessions.Waiter(directory / "wait.log")
-    loop.host_waiter = sessions.Waiter(directory / "wait-host.log", status_host=supervisor.supervisor_id, retry_absent=False)
-    loop._host_absent_backlog = None
-    loop._host_started_backlog = None
+    loop.host_waiter = sessions.Waiter(directory / "wait-host.log", status_host=supervisor.supervisor_id)
     return loop
 
 
@@ -90,100 +88,112 @@ def test_a_worker_end_left_for_the_supervisor_writer_wakes_the_orchestrator_by_t
     loop.waiter.close()
 
 
-class _FakeWaiter:
-    def __init__(self, code: int, before_exit: Any = None) -> None:
-        self.code = code
-        self.spawned = 0
-        self.finished = False
-        self.before_exit = before_exit
-
-    def busy(self) -> bool:
-        return False
-
-    def exit_code(self) -> int | None:
-        return self.code if self.finished else None
-
-    def poll(self, session_id: str, wanted: bool) -> bool:
-        del session_id
-        finished, self.finished = self.finished, False
-        if wanted:
-            self.spawned += 1
-            self.finished = True
-            if self.before_exit is not None:
-                self.before_exit(self.spawned)
-        return finished
-
-
-def _backlog_loop(monkeypatch: pytest.MonkeyPatch, backlog: list[tuple[str, ...]]) -> runner._Loop:
-    monkeypatch.setattr(
-        children,
-        "_server",
-        children.AgentsServer(
-            journal=lambda _root: [],
-            deliver=lambda *_: "gone",
-            backlog=lambda _root, _writer: backlog[0],
-        ),
-    )
-    loop = runner._Loop.__new__(runner._Loop)
-    loop._host_absent_backlog = None
-    loop._host_started_backlog = None
-    return loop
-
-
-def test_unchanged_stale_backlog_does_not_restart_the_writer_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    backlog: list[tuple[str, ...]] = [("registered:stale-session",)]
-    loop = _backlog_loop(monkeypatch, backlog)
-    waiter = _FakeWaiter(sessions.ABSENT)
-    loop.host_waiter = cast(Any, waiter)
-
-    for _ in range(5):
-        loop._poll_host_waiter("supervisor-1")
-    assert waiter.spawned == 1, "同じ古い登録だけでは繰り返し起動しない"
-
-    backlog[0] = ("registered:stale-session", "result:worker-session")
-    loop._poll_host_waiter("supervisor-1")
-    loop._poll_host_waiter("supervisor-1")
-    assert waiter.spawned == 2, "材料が変われば起動し直す"
-
-    backlog[0] = ()
-    loop._poll_host_waiter("supervisor-1")
-    assert waiter.spawned == 2, "材料が無ければ起動しない"
-
-
-def test_a_result_that_appears_after_the_absent_decision_restarts_the_writer_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    backlog: list[tuple[str, ...]] = [("registered:stale-session",)]
-
-    def appear_after_first_decision(spawned: int) -> None:
-        if spawned == 1:
-            backlog[0] = ("registered:stale-session", "result:worker-session")
-
-    loop = _backlog_loop(monkeypatch, backlog)
-    waiter = _FakeWaiter(sessions.ABSENT, before_exit=appear_after_first_decision)
-    loop.host_waiter = cast(Any, waiter)
-
-    loop._poll_host_waiter("supervisor-1")
-    loop._poll_host_waiter("supervisor-1")
-    assert waiter.spawned == 2, "0件の判定の後に現れた結果のために起動し直す"
-    for _ in range(3):
-        loop._poll_host_waiter("supervisor-1")
-    assert waiter.spawned == 2, "その起動も0件なら、同じ材料のままでは繰り返さない"
-
-
-def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("writer", ["root.json", "supervisor-1.json"])
+@pytest.mark.parametrize("arrival", ["later", "before_exit"])
+def test_wait_only_restarts_for_new_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, writer: str, arrival: str
 ) -> None:
-    class _Exited:
-        returncode = sessions.ABSENT
+    root = "supervisor-1"
+    supervisor = types.SimpleNamespace(supervisor_id=root, state=types.SimpleNamespace(orchestrator="orchestrator"))
+    loop = _loop(supervisor, tmp_path)
+    backlog: tuple[str, ...] = ()
+    starts: list[str | None] = []
+    clock = NOW
 
-        def poll(self) -> int:
-            return sessions.ABSENT
+    def run(_argv: Any, *, env: dict[str, str], **_options: Any) -> Any:
+        nonlocal backlog
+        starts.append(env.get(children.STATUS_HOST_ENV))
+        if arrival == "before_exit":
+            backlog = ("result:worker",)
+        return types.SimpleNamespace(poll=lambda: sessions.ABSENT, returncode=sessions.ABSENT)
 
-    monkeypatch.setattr(sessions, "time", types.SimpleNamespace(time=lambda: NOW))
-    for retry_absent, delayed in ((False, False), (True, True)):
-        waiter = sessions.Waiter(tmp_path / f"wait-{retry_absent}.log", retry_absent=retry_absent)
-        waiter.process = cast(Any, _Exited())
-        waiter.poll("supervisor-1", False)
-        assert (waiter.not_before > NOW) is delayed
+    monkeypatch.setattr(sessions, "subprocess", types.SimpleNamespace(Popen=run, DEVNULL=None, STDOUT=None))
+    monkeypatch.setattr(sessions, "time", types.SimpleNamespace(time=lambda: clock))
+    server = children.AgentsServer(
+        journal=lambda _root: [], deliver=lambda *_: "gone", backlog=lambda _root, name: backlog if writer == name else ()
+    )
+    with children.bind_agents_server(server):
+        for _ in range(3):
+            loop._poll_waiters()
+            clock += 60
+        assert not starts
+        backlog = ("registered:stale",)
+        loop._poll_waiters()
+        if arrival == "later":
+            for _ in range(3):
+                clock += 60
+                loop._poll_waiters()
+            assert len(starts) == 1
+            backlog = ("result:worker",)
+        assert loop._poll_waiters() is (arrival == "before_exit")
+        assert len(starts) == 2
+        backlog = ()
+        assert loop._poll_waiters()
+        clock += 60
+        loop._poll_waiters()
+        assert starts == [None if writer == "root.json" else root] * 2
+
+
+@pytest.mark.parametrize("finish_before_poll", [True, False])
+def test_runner_notice_and_result_wake_an_idle_supervisor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, finish_before_poll: bool
+) -> None:
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    root = supervisor.supervisor_id
+    loop = _loop(supervisor, tmp_path)
+    codes: list[int] = []
+
+    def finish() -> None:
+        agents_db.post(connection, agent, "notice", {"body": "途中", "sent_at": agents_db.now()})
+        agents_db.finish_turn(
+            connection,
+            agent,
+            turn_seq=1,
+            row={"turn_seq": 1},
+            result={
+                "status": "completed",
+                "turn_seq": 1,
+                "finalized_at": agents_db.now(),
+                "agent_message": "完了",
+            },
+        )
+
+    def run(_argv: Any, *, env: dict[str, str], **_options: Any) -> Any:
+        if not finish_before_poll:
+            finish()
+        codes.append(agents_wait.wait_for_result(environment=env, deadline=time.monotonic() + 1))
+        return types.SimpleNamespace(poll=lambda: codes[-1], returncode=codes[-1])
+
+    monkeypatch.setattr(sessions, "subprocess", types.SimpleNamespace(Popen=run, DEVNULL=None, STDOUT=None))
+    server = children.AgentsServer(journal=lambda _: [], deliver=lambda *_: "gone", backlog=wait_origins.writer_backlog)
+    with children.bind_agents_server(server), agents_db.connect() as connection:
+        loop._poll_waiters()
+        assert not codes
+        agent = "a2-worker"
+        start = agents_db.create(
+            connection,
+            agent_id=agent,
+            owner_root=root,
+            owner_writer="root.json",
+            launcher=root,
+            parent_id=None,
+            cwd=str(tmp_path),
+            caller={"environment": {}},
+            plugin_root=str(children.PLUGIN_ROOT),
+            launch={"mode": "explore"},
+            row={"turn_seq": 1},
+        )
+        agents_db.answer(connection, start, {})
+        if finish_before_poll:
+            finish()
+        loop._poll_waiters()
+        assert loop._poll_waiters()
+        assert codes == [0]
+        assert not agents_db.pending_reports(connection, [agent])
+        (entry,) = wait_journal.entries(wait_journal.journal_path(root))
+        assert entry["row"]["session_id"] == agent
+        assert entry["row"]["status"] == "completed"
+        assert pathlib.Path(entry["row"]["notice_path"]).read_text(encoding="utf-8") == "途中"
 
 
 @pytest.mark.parametrize(
