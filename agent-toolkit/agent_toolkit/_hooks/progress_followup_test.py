@@ -14,7 +14,7 @@ from agent_toolkit._testing import git_repository
 def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
     names = tuple(f"20261129-000000-{index:03}.md" for index in range(1, 8))
     target = "github.com/example/foo"
-    starts = dict(zip(names[:4], (3000.0, 1500.0, 2500.0, 3500.0), strict=True))
+    starts = dict(zip(names[:4], (3000.0, 1500.0, 2500.0, 2800.0), strict=True))
 
     def adopted(name):
         stamp = datetime.datetime.fromtimestamp(starts[name] + 600, datetime.UTC).isoformat()
@@ -32,8 +32,8 @@ def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
         ReadinessResult(ready=names[3:]),
         tmp_path,
     )
-    result = progress_findings.time_overruns(snapshot, {**starts, names[4]: 3200.0}, 4000.0)
-    assert result == (((names[4], 800.0, 600.0, 3),), (names[6],))
+    result = progress_findings.time_overruns(snapshot, {**starts, names[4]: 2799.0}, 4000.0)
+    assert result == (((names[4], 1201.0, 600.0, 3),), (names[6],))
     assert progress_findings.time_overruns(snapshot, None, 4000.0) is None
 
 

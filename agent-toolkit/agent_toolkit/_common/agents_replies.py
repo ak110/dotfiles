@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from agent_toolkit._common import delivery_class
 
+POLICIES_HEADING = "## AWIの先行適用（前の一覧を置き換える）"
+
 type DeliveryMark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
 
 

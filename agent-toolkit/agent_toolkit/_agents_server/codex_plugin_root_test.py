@@ -64,6 +64,17 @@ def test_versioned_plugin_root_is_copied_to_a_stable_location(tmp_path: pathlib.
     assert not (resolved / ".venv").exists()
 
 
+def test_codex_version_directory_is_copied_when_claude_names_the_version_differently(tmp_path: pathlib.Path) -> None:
+    name = "v00002.00125.00000"
+    source = _make_plugin_root(tmp_path / "cache", name, versioned=True, root_is_version=True)
+    for directory, version in ((".codex-plugin", name), (".claude-plugin", "2.125.0")):
+        (source / directory).mkdir(exist_ok=True)
+        manifest = json.dumps({"name": "agent-toolkit", "version": version})
+        (source / directory / "plugin.json").write_text(manifest, encoding="utf-8")
+
+    assert plugin_roots.resolve_stable_plugin_root(source) != source
+
+
 def test_plain_plugin_root_is_used_as_is(tmp_path: pathlib.Path) -> None:
     source = _make_plugin_root(tmp_path / "cache", "2.125.0", versioned=False)
 
