@@ -6,7 +6,9 @@ import dataclasses
 import datetime
 import hashlib
 import json
+import os
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -20,7 +22,7 @@ import psutil
 
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import display_time as _display_time
-from agent_toolkit._common import process_identity
+from agent_toolkit._common import process_identity, unused_locks
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import wi_save
@@ -94,6 +96,24 @@ def repo_lock_path(repo_path: pathlib.Path) -> pathlib.Path:
     lock_dir = _state_paths.lock_dir()
     lock_dir.mkdir(parents=True, exist_ok=True)
     return lock_dir / f"{digest}.lock"
+
+
+def sweep(cutoff: float) -> None:
+    """消したロックで同時に入ることはない。
+    Unixのfilelockは取得後にリンク数を確かめて取り直し（下限の3.30.0で確認）、Windowsは開かれたロックを消せない。
+    pyfltr: allow-comment(外部制約)
+    """
+    root = _state_paths.lock_dir()
+    for path in sorted(root.glob("*.lock*")):
+        if not re.fullmatch(r"[0-9a-f]{40}\.lock(\.holder)?", path.name):
+            continue
+        with contextlib.suppress(OSError):
+            if path.stat().st_mtime >= cutoff:
+                continue
+            if path.suffix == ".lock":
+                unused_locks.remove_if_unused(path, unused=lambda path=path: path.stat().st_mtime < cutoff)
+            elif not path.with_suffix("").exists():
+                path.unlink()
 
 
 class LockObserver(Protocol):
@@ -211,6 +231,8 @@ class _RepoLock(filelock.FileLock):
                 raise RepoLockTimeoutError(self.lock_file, waited=waited, holder=holder) from None
         _LOCK_HELD_PATHS.paths[self._target] = self
         if self.lock_counter == 1:
+            with contextlib.suppress(OSError):
+                os.utime(self.lock_file)
             _write_holder(self.lock_file)
 
             self._hold_scope = contextlib.ExitStack()

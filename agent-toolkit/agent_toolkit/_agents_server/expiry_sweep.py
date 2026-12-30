@@ -22,7 +22,7 @@ from typing import NamedTuple
 from agent_toolkit._common import file_lock, host_homes, json_file, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._agents_server import logging_config, shared_roots, shared_sweep, steward
-lazy from agent_toolkit._atk import agents_exit_session, ci_expiry, plans_checkout
+lazy from agent_toolkit._atk import agents_exit_session, ci_expiry, git_sync_lock, lane_worker_locks, plans_checkout
 lazy from agent_toolkit._atk.managed_temp import finished_sessions
 lazy from agent_toolkit._common import session_activity, session_state, unused_locks
 
@@ -108,6 +108,8 @@ def sweep(session_id: str | None) -> bool:
         lambda: agents_exit_session.sweep_function_hook_files(keep_session_id=session_id),
         lambda: _sweep_nested_launch_caches(time.time()),
         lambda: _sweep_review_locks(time.time() - shared_sweep.STALE_SHARED_STATE_SECONDS),
+        lambda: lane_worker_locks.sweep(time.time() - shared_sweep.STALE_SHARED_STATE_SECONDS),
+        lambda: git_sync_lock.sweep(time.time() - shared_sweep.STALE_SHARED_STATE_SECONDS),
         lambda: plans_checkout.sweep_checkouts(time.time() - shared_sweep.STALE_SHARED_STATE_SECONDS),
         lambda: ci_expiry.sweep(time.time()),
     )
