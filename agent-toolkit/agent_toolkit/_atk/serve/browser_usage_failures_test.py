@@ -8,7 +8,7 @@ from agent_toolkit._atk.serve import usage_routes
 from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._common.claude_connection import Connection
-from agent_toolkit._testing import fixed_responses, isolation
+from agent_toolkit._testing import fixed_responses, isolation, usage_routes_support
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -214,3 +214,30 @@ async def test_response_of_an_older_server_is_still_displayed(screen_harness: _S
         "value", "60"
     )
     await _expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
+
+
+async def test_unreadable_usage_is_not_an_empty_observation(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def locked(**_kwargs: object) -> None:
+        raise OSError("database unavailable")
+
+    store = screen_harness.observations
+    await store.stop()
+    page = screen_harness.page
+    status = page.locator("#update-status")
+    advice = status.locator("[data-update-advice]")
+    empty = page.locator("#usage-content .empty-state")
+    with monkeypatch.context() as patch:
+        patch.setattr(usage_observation, "snapshot", locked)
+        await page.goto(screen_harness.base_url + "/usage")
+        await _expect(status.get_by_role("status")).to_have_text("利用枠を取得できません。")
+        await _expect(advice).to_be_empty()
+        await _expect(status.get_by_role("button", name="再取得")).to_be_visible()
+        await _expect(empty).to_have_count(0)
+        await usage_routes_support.tick(store.app.test_client(), "local-usage")
+
+    await page.reload()
+    await _expect(empty).to_be_visible()
+    await _expect(status.get_by_role("status")).to_have_text("利用枠を取得できません。")
+    await _expect(advice).to_be_empty()

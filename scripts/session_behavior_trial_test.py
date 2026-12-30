@@ -112,11 +112,13 @@ def test_subject_is_launched_with_the_evaluation_subject_mark(
     monkeypatch.setattr(trial, "_export_plugins", lambda _rev, _dest: None)
     monkeypatch.setattr(trial, "_export_skills", lambda _rev, _dest: None)
     monkeypatch.setattr(trial, "_exec", launched)
+    monkeypatch.setenv("AGENT_TOOLKIT_RUNNER_AGENT", "a2-parent")
 
     trial.run(tmp_path / "out", "case", "HEAD", "x", None, "medium", host, trial.CLAUDE_MAX_TURNS)
 
     assert envs
     assert all(env[delegated_session.EVALUATION_SUBJECT_ENV] == "1" for env in envs)
+    assert all("AGENT_TOOLKIT_RUNNER_AGENT" not in env for env in envs)
 
 
 _POLICY = """---

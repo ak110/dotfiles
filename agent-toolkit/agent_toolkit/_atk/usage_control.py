@@ -549,7 +549,7 @@ class DecisionChanges(pydantic.BaseModel):
 
 def commit(source: Path, *, changes: str | None = None) -> Committed:
     try:
-        submission = Submission.model_validate_json(source.read_bytes())
+        submission = Submission.model_validate_json(source.read_text(encoding="utf-8-sig"))
         if changes is not None:
             submission.decision.update(DecisionChanges.model_validate_json(changes).model_dump(exclude_unset=True))
     except pydantic.ValidationError as error:

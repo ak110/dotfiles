@@ -56,7 +56,7 @@ def _run(tmp_path: pathlib.Path, draft: str, *args: str) -> int:
         (f"{_VALID}\n## 追記: 指示\n\n{_POLICY}", 1),
         (f"{_PLAIN}\n```markdown\n{_POLICY}```\n", 0),
         (_PLAIN + "\n" + "".join(f"> {line}\n" for line in _POLICY.splitlines()), 0),
-        (f"{_PLAIN}\n## ユーザー発言の逐語引用\n\n{_POLICY}", 0),
+        (f"{_PLAIN}\n## ユーザー発言の逐語引用\n\n> ### 先行適用\n", 0),
     ],
     ids=["valid", "appendix", "followed", "incomplete", "label", "second", "code", "quote", "quotation-section"],
 )
@@ -69,6 +69,33 @@ def test_add_rejects_undelivered_policy(
     assert ("- 解除: <1行>" in output.out + output.err) == bool(code)
 
 
+@pytest.mark.parametrize("parent", ["ユーザー発言の逐語引用", "ユーザーコメント"])
+@pytest.mark.parametrize("dry_run", [(), ("--dry-run",)], ids=["save", "dry-run"])
+def test_misplaced_policy(
+    notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], parent: str, dry_run: tuple[str, ...]
+) -> None:
+    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_VALID, source="process-wi")
+    before = path.read_bytes()
+    misplaced = f"## {parent}\n\n{_POLICY}"
+    for draft, args in [
+        (f"{_PLAIN}\n{misplaced}", ("add", "--type=awi", f"--target-repo={_REPO}", "--source=process-wi")),
+        (f"{_PLAIN}\n{misplaced}", ("edit", "entry.md")),
+        (misplaced, ("edit", "entry.md", "--append")),
+    ]:
+        assert _run(tmp_path, draft, *args, *dry_run) == 1
+        output = capsys.readouterr()
+        for heading in ("## ユーザー発言の逐語引用", "## ユーザーコメント", "### 先行適用"):
+            assert heading in output.out + output.err
+    assert path.read_bytes() == before
+
+
+def test_edit_preserves_a_comment_with_a_policy_heading(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    comment = f"## ユーザーコメント\n\n{_POLICY}"
+    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=f"{_INCOMPLETE}\n{comment}", source="process-wi")
+    assert _run(tmp_path, _VALID, "edit", "entry.md") == 0
+    assert path.read_text(encoding="utf-8").rstrip().endswith(comment.rstrip())
+
+
 def test_edit_and_append_reject_undelivered_policy(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
     path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_PLAIN, source="process-wi")
     before = path.read_bytes()
@@ -79,6 +106,18 @@ def test_edit_and_append_reject_undelivered_policy(notes: pathlib.Path, tmp_path
     assert _run(tmp_path, _VALID, "edit", "entry.md") == 0
     assert _run(tmp_path, f"## 追記: 指示\n\n{_POLICY}", "edit", "entry.md", "--append") == 1
     assert _run(tmp_path, "## 処理結果\n\n確かめた。\n", "edit", "entry.md", "--append") == 0
+
+
+def test_edit_of_misplaced_policy_checks_new_fields_and_continuations(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    draft = _INCOMPLETE.replace("追記: 指示", "ユーザー発言の逐語引用")
+    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=draft, source="process-wi")
+    before = path.read_bytes()
+    for extra in ("- 解除: 3.0.0", "  ほかの集計にも適用する"):
+        for flags in ((), ("--dry-run",)):
+            assert _run(tmp_path, draft + extra, "edit", "entry.md", *flags) == 1
+    assert path.read_bytes() == before
+    assert _run(tmp_path, "別の記録。", "edit", "entry.md", "--append") == 0
+    assert _run(tmp_path, _VALID, "edit", "entry.md") == 0
 
 
 def test_saved_incomplete_policy_does_not_block_other_changes(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
@@ -97,7 +136,8 @@ def test_only_a_new_text_written_by_the_user_is_saved_with_an_incomplete_policy(
     assert not provisional.undeliverable(human, _INCOMPLETE)
     assert provisional.undeliverable(human, _INCOMPLETE, (human, _PLAIN)), "担当が書き足した節は、配れる形を求める"
     assert not provisional.undeliverable(human, _INCOMPLETE, (human, _INCOMPLETE))
-    assert not provisional.undeliverable(agent, commented, (agent, _PLAIN)), "コメントの中の文は節として数えない"
+    assert provisional.undeliverable(agent, commented, (agent, _PLAIN))
+    assert not provisional.undeliverable(agent, commented.replace("変更する", "直す"), (agent, commented))
 
 
 @pytest.mark.parametrize(

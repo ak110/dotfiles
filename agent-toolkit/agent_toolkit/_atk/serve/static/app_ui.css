@@ -2,7 +2,7 @@
    pyfltr: allow-comment(判断の理由) */
 @layer reset {
   /* 部品のdisplay指定がhidden属性を打ち消さないようにする。 pyfltr: allow-comment(判断の理由) */
-  :where([class^="ui-"], [class*=" ui-"])[hidden] { display: none !important; }
+  :where([class^="ui-"], [class*=" ui-"], button, .button-icon)[hidden] { display: none !important; }
 }
 
 /* 要素の既定。部品と画面の指定より優先度が低く、要素の見た目の初期値だけを持つ。 pyfltr: allow-comment(判断の理由) */

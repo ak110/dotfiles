@@ -65,14 +65,7 @@ EXPLORE_CAPABILITIES = (
     "出力が切り詰められたら、対象や範囲を分けて末尾まで取り直す。"
     "未読や省略を不在・件数・網羅性の根拠にせず、未確認を残して完了としない。"
     "外部の前提が不足する単位は、試した許可済みの代替手段と各結果を返す。環境作成・権限拡大・再委譲は禁止。"
-    + (
-        "シェルを指定しないコマンドがPowerShellで動くなら、全文は"
-        "Get-Content -LiteralPath '<絶対パス>' -Encoding utf8 -ErrorAction Stopで読み、"
-        "行範囲には | Select-Object -Skip <開始行-1> -First <行数>を続ける。"
-        if sys.platform == "win32"
-        else ""
-    )
-    + "Codexの出力の上限と取り直しはagent-toolkit:host-codex/SKILL.md「出力の上限と省略時の取り直し」に従う。"
+    "Codexの出力の上限と取り直しはagent-toolkit:host-codex/SKILL.md「出力の上限と省略時の取り直し」に従う。"
     "実行環境が管理するキャッシュ・状態・保存出力は、変更の禁止の対象に含まない。"
 )
 

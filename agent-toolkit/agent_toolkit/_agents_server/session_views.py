@@ -22,6 +22,7 @@ lazy from agent_toolkit._agents_server import result_contract, runner_client
 class Viewer(NamedTuple):
     resolution: shared_roots.ConversationRootResolution | None
     logical_owner: str | None
+    evaluation_subject: bool
 
     @property
     def root(self) -> str | None:
@@ -35,12 +36,13 @@ def viewer(environment: Mapping[str, str]) -> Viewer:
         delegated_session.current_conversation_session_id(environment)
         or environment.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
         or (resolution.current_session_id if resolution is not None else None),
+        delegated_session.is_evaluation_subject(environment),
     )
 
 
 def groups(selected: Viewer, *, human: bool, include_terminated: bool) -> session_listing.Groups:
     found = session_listing.list_groups(
-        human=human,
+        human=human and not selected.evaluation_subject,
         root_session_id=selected.root,
         include_terminated=include_terminated,
         logical_owner=selected.logical_owner,
@@ -58,10 +60,15 @@ def listing(found: session_listing.Groups, omitted: int = 0, *, compact: bool = 
 
 
 def details(selected: Viewer, session_id: str, *, delivery_id: str | None = None, human: bool = False) -> dict[str, Any]:
-    transfer = delegation_ownership.lookup(session_id) if selected.logical_owner is not None else None
-    if transfer is not None and transfer.owner != selected.logical_owner:
-        raise delegation_ownership.transferred_error(session_id, transfer.owner)
-    session = session_listing.transferred_session(transfer) if transfer is not None else _select(session_id, selected.root)
+    if selected.evaluation_subject:
+        visible = groups(selected, human=False, include_terminated=True)
+        session = next((row for _, rows in visible for row in rows if row["session_id"] == session_id), None)
+        transfer = None
+    else:
+        transfer = delegation_ownership.lookup(session_id) if selected.logical_owner is not None else None
+        if transfer is not None and transfer.owner != selected.logical_owner:
+            raise delegation_ownership.transferred_error(session_id, transfer.owner)
+        session = session_listing.transferred_session(transfer) if transfer is not None else _select(session_id, selected.root)
     if session is None:
         raise ActionableError(
             Check.MISTAKE.explain(f"unknown session: {session_id}"),
