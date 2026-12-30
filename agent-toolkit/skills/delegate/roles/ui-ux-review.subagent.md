@@ -72,7 +72,7 @@ Webの画面では`modern-web-guidance`のガイドも取得して照らし、�
 使う人が困る点: <1件ずつの箇条書き。なければ「なし」>
 ```
 
-変更画面の実描画: 1 | /work/shots/list.png | 保存後の一覧
+例：`変更画面の実描画: 1 | /work/shots/list.png | 保存後の一覧`
 
 `再レビュー`要否は`agent-basics:review-standards`「再レビューの要否」で判定する。
 
