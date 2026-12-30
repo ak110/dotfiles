@@ -1,6 +1,6 @@
 """`update-dotfiles`の出力を前の回と比べ、担当が読む点検用の本文を作る。
 
-変更時は `process-loop/references/upkeep.md`「自ホストのdotfilesの更新」の依頼で実際の担当の返却を確かめる。
+変更時は、`request`の依頼で実際の担当の返却を確かめる。
 毎回出る正常な行の照合を担当に任せると、担当は前の結論を知らず、同じ行を何度も報告するため、照合はここで行う。
 正常な行の一覧は、出力が変わるたびに手直しが要るため持たない。 pyfltr: allow-comment(判断の理由)
 """
@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import dataclasses
+import pathlib
 import re
 from collections.abc import Iterator, Sequence
 
@@ -35,6 +36,21 @@ _VOLATILE = re.compile(
     r"|(?<=-shared-)\w+"
     r"|\d+"
 )
+
+
+_INLINE_CHARACTERS = 5000
+"""2026年12月29日から30日の10回は、9回が3,205〜3,477字、異常の多い1回が6,293字だった。 pyfltr: allow-comment(判断の理由)"""
+_REQUEST = """\
+点検用の内容だけで次を判定する。
+失敗・バージョンの不一致・エラー、前の回にない警告、ツールの更新・導入・移行の延期（新しいものも、続いているものも）、所要時間の顕著な増加（更新した工程の件数の増加で説明できるものは除く）。
+延期には、見送り・保留・スキップと書かれた行を含め、既に最新バージョンの時の省略、使用中のキャッシュの保持、整理の保留、「対応不要」の行は除く。
+「全文:」のファイルは該当行の前後が必要な時だけ開く。延期の有無を探すためには開かない。
+「前の回から続いている警告・エラーと、更新の延期」にある延期は、前回と同じでも必ず報告する。
+該当があれば、該当行と前の回との差、操作の案内を返す。操作は実行しない。
+該当がなければ、共通の返却書式に代えて次の2行だけをそのまま返す。根拠や確認した値の追記は禁止。
+状態: completed
+異常なし
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -98,6 +114,12 @@ def _shown(seen: _Seen) -> str:
 
 def _section(title: str, rows: Sequence[str]) -> str:
     return "\n".join([f"## {title}", "", *(rows or ["なし"])])
+
+
+def request(content: str, path: pathlib.Path) -> str:
+    if len(content) > _INLINE_CHARACTERS:
+        return f"{_REQUEST}\n点検用の内容のファイル: {path}\n"
+    return f"{_REQUEST}\n以下が点検用の内容の全部である。\n\n{content}"
 
 
 def digest(current: str, newest_first: Sequence[str]) -> str:

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import pathlib
+
 import pytest
 
-from agent_toolkit._atk.loop.update_digest import digest
+from agent_toolkit._atk.loop.update_digest import digest, request
 
 _KEPT = "稼働中の参照があるため回収候補を保持: PID 101が稼働中、PID 102が稼働中。対応不要です。"
 _WARNING = "WARNING claude-statusline: 対応するCI成果物が見つからない（9be7114c27cfb7cd）"
@@ -100,3 +102,11 @@ def test_the_first_run_shows_the_output_without_the_applied_changes() -> None:
 def test_a_run_without_the_saved_log_says_the_result_is_missing() -> None:
     text = digest("2026-12-25 14:00 所要3秒、終了1、バージョンの照合error、候補\n\n## 標準エラー\n起動できない\n", [_output(3)])
     assert "「完了:」の行がない" in text and "- 起動できない\n" in text and "- mise 管理ツールの更新: - | 2.0\n" in text
+
+
+def test_a_long_digest_is_handed_over_as_a_file() -> None:
+    path = pathlib.Path("/state/commands/dotfiles-digest-1.txt")
+    text = digest(_output(1), [])
+    assert request(text, path).endswith(text) and str(path) not in request(text, path)
+    long_text = text + "- 警告の行\n" * 5000
+    assert str(path) in request(long_text, path) and "警告の行" not in request(long_text, path)

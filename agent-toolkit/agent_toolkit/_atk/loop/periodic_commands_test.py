@@ -195,9 +195,12 @@ def test_dotfiles_update_output_is_kept_for_comparison_with_earlier_runs(
     assert "警告: 11回目\n" in files[-1].read_text(encoding="utf-8")
     digests = sorted((context.directory / "commands").glob("dotfiles-digest-*.txt"))
     assert len(digests) == 10
-    assert str(digests[-1]) in texts[-1] and str(files[-1]) in texts[-1] and "所要111秒" in texts[-1]
+    requests = sorted((context.directory / "commands").glob("dotfiles-request-*.txt"))
+    assert len(requests) == 10
+    assert str(requests[-1]) in texts[-1] and str(files[-1]) in texts[-1] and "所要111秒" in texts[-1]
     assert not any(str(path) in texts[-1] for path in files[:-1]), "前の回の全文は担当に渡さない"
     shown = digests[-1].read_text(encoding="utf-8")
+    assert requests[-1].read_text(encoding="utf-8").endswith(shown), "短い回は、担当がファイルを開かずに読める"
     assert str(files[-1]) in shown and "前の回（9回）になかった行\n\nなし" in shown
     assert "- 全体: 111 | 110 109 108 107 106 105 104 103 102" in shown
 
