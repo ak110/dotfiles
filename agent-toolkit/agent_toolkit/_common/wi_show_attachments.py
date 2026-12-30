@@ -17,7 +17,9 @@ _HISTORY_NOTICE = "経緯: {}件（--historyで表示。--fullとは別に実行
 _HISTORY_NOTICE_RE = re.compile(r"経緯: [1-9][0-9]*件（--historyで表示(?:。--fullとは別に実行)?）")
 
 
-def history_notice(count: int) -> str:
+def history_notice(count: int, *, full: bool) -> str:
+    if full:
+        return f"経緯: {count}件（--historyで表示）"
     return _HISTORY_NOTICE.format(count)
 
 

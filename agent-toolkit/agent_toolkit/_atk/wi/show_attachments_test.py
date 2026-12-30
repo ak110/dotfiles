@@ -116,10 +116,14 @@ def test_show_history_is_separate_from_the_original(
     (notes / "attachments" / _STEM / "history.md").write_text(history, encoding="utf-8")
 
     out = _show(tmp_path, capsys, *selection)
-    assert out.rstrip().endswith(f"経緯: {count}件（--historyで表示。--fullとは別に実行）")
-    assert parse_show_batch(out.replace("。--fullとは別に実行", ""))[0].raw_text == stored
+    old_notice = f"経緯: {count}件（--historyで表示）"
     if selection == (_NAME,):
-        assert parse_show_batch(_show(tmp_path, capsys, _NAME, "--full"))[0].raw_text == stored
+        assert out.rstrip().endswith(f"経緯: {count}件（--historyで表示。--fullとは別に実行）")
+        full = _show(tmp_path, capsys, _NAME, "--full")
+        assert full.rstrip().endswith(old_notice)
+        assert parse_show_batch(full)[0].raw_text == stored
+    else:
+        assert out.rstrip().endswith(old_notice)
     assert "過去の記録" not in out
     assert parse_show_batch(out)[0].raw_text == stored
     if selection == (_NAME,):
@@ -131,7 +135,7 @@ def test_show_history_is_separate_from_the_original(
         < expanded.index("## 追記: 過去の記録0")
     )
     assert expanded.count("過去の記録") == count
-    assert "（--historyで表示。--fullとは別に実行）" not in expanded
+    assert "（--historyで表示" not in expanded
 
 
 def test_show_leaves_unrelated_history_attachment_alone(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
