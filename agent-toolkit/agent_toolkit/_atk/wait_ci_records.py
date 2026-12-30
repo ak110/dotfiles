@@ -227,6 +227,7 @@ def write_baseline(path: pathlib.Path, baseline: CiBaseline) -> None:
         payload["inferred_from"] = baseline.inferred_from
     if baseline.pipeline_id is not None:
         payload["pipeline_id"] = baseline.pipeline_id
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"{json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)}\n", encoding="utf-8")
 
 

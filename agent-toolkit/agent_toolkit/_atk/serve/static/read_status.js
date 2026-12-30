@@ -169,10 +169,13 @@ function renderUpdateStatus() {
   };
 }
 
-if (updateStatus) {
-  const observer = new MutationObserver(renderUpdateStatus);
-  for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, {attributes: true, attributeFilter: ["open"]});
+const dialogObserver = updateStatus && new MutationObserver(renderUpdateStatus);
+
+export function observeUpdateStatusDialog(dialog) {
+  dialogObserver?.observe(dialog, {attributes: true, attributeFilter: ["open"]});
 }
+
+for (const dialog of document.querySelectorAll("dialog")) observeUpdateStatusDialog(dialog);
 
 export function recoveryDelay(failures) {
   return Math.min(30_000, 1500 * 2 ** Math.min(5, failures - 1));

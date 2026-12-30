@@ -1,10 +1,20 @@
+import dataclasses
+import datetime
+import json
 import os
 import pathlib
 import runpy
 import sys
+import time
+from collections.abc import Mapping
+from typing import Any
 
 import pytest
 
+from agent_toolkit import atk
+from agent_toolkit._agents_server import peer_sessions, service_state
+from agent_toolkit._atk import lane_records
+from agent_toolkit._common import agents_db
 from agent_toolkit._testing import work_entries, work_probe
 
 _TREE = pathlib.Path(__file__).resolve().parents[1]
@@ -42,6 +52,75 @@ def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathl
         assert largest["spawn"] <= spawn and largest["processes"] <= processes, (
             f"{entry.name}: 子孫の生成が予算（spawn {spawn}、Python {processes}）を超えた: {largest}"
         )
+
+
+def _add_reviewed_lanes(*lanes: str) -> None:
+    head = "a" * 40
+    returned = f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: 0\n再レビュー: 不要"
+    row = {"status": "completed", "turn_seq": 1}
+    codec = service_state._StateCodec()
+
+    def saved(name: str, role: str, field: str) -> Mapping[str, Any]:
+        resume = peer_sessions.SessionResumeState(
+            name, "/work", None, None, "claude", task_role=role, prompt=f"実行せよ。\n入力:\n{field}\n"
+        )
+        return codec.encode(dataclasses.replace(resume, turn_seq=1, status="completed", final_responses=((1, returned),)))
+
+    with agents_db.connect() as connection:
+
+        def adopt(name: str, launcher: str, resume: Mapping[str, Any]) -> str:
+            columns = {"owner_root": "root", "owner_writer": "writer", "cwd": "/work", "plugin_root": ""}
+            return agents_db.adopt(connection, name, caller={}, resume=resume, row=row, launcher=launcher, **columns)
+
+        for lane in lanes:
+            first, following = (
+                saved(f"{lane}-{part}", "exec.subagent.md", f"レーン識別子: {lane}") for part in ("first", "next")
+            )
+            agent = adopt(f"{lane}-first", "root", first)
+            agents_db.insert_message(connection, agent, "replace", {"previous": {"resume": first, "row": row}})
+            agents_db.update(connection, agent, conv_id=f"{lane}-next", resume=following)
+            for part in ("first", "next"):
+                name = f"{lane}-{part}-review"
+                adopt(name, f"{lane}-{part}", saved(name, "exec-review.subagent.md", f"対象HEAD: {head}"))
+
+
+def _register_integrated_lanes(project: pathlib.Path, *lanes: str) -> None:
+    directory = lane_records.record_directory(str(project / ".git"), "develop")
+    directory.mkdir(parents=True)
+    now = time.time()
+    for lane in lanes:
+        record = {
+            "lane": lane,
+            "repo": str(project),
+            "branch": lane,
+            "base_branch": "develop",
+            "selection": {"lane_wis": ["20261001-000000-001.md"], "processed_wis": ["20261001-000000-001.md"]},
+            "lane_started_at": datetime.datetime.fromtimestamp(now - 3600, tz=datetime.UTC).isoformat(),
+            "ready": True,
+            "integration": {"phase": "finalized", "finalization_values": {"completed_at": now - 60}},
+            "record_path": str(directory / f"{lane}.json"),
+        }
+        (directory / f"{lane}.json").write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_recent_lane_summary_does_not_read_past_agents(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    recent = ("lane-recent-0", "lane-recent-1", "lane-recent-2")
+    _register_integrated_lanes(tmp_path, *recent)
+    _add_reviewed_lanes(*recent)
+    series = {}
+    past = 0
+    for size in (5, 30):
+        _add_reviewed_lanes(*(f"lane-past-{index}" for index in range(past, size)))
+        past = size
+        with work_probe.counting_queries() as counts, pytest.raises(SystemExit) as ended:
+            atk.main(["wi", "process-loop", "snapshot", "--json"])
+        assert ended.value.code == 0
+        rows = json.loads(capsys.readouterr().out)["recent_integrated_lanes"]
+        assert {row["lane"]: row["timeline"]["review_count"] for row in rows} == dict.fromkeys(recent, 2)
+        assert counts["sql_rows"] >= len(recent) * 3, counts
+        series[size] = counts
+    verdict = work_probe.judge_constant(series)
+    assert verdict.ok, verdict.detail
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="ランチャーの共有依存環境のリンクはPOSIXの配置を前提にする")
