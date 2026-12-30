@@ -16,5 +16,5 @@
 - 非終了エラー捕捉には`-ErrorAction Stop`を付け、外部コマンドは`Stop`でも非0終了が例外にならないため直後に`$LASTEXITCODE`を判定して失敗時は`throw`する。
 - Windows PowerShell 5.1では外部コマンドの標準エラーをPowerShell側へリダイレクト（`2>&1`・`2>$null`等）すると`Stop`下で1行目で`NativeCommandError`例外になる（7.2以降は非発生）。
   該当呼び出し区間だけ`$ErrorActionPreference = 'Continue'`にして`$LASTEXITCODE`で成否判定するか、OSファイル・パイプ直結にする。
-- 共有Office文書のCOM操作では変更前に`AutoSaveOn`等の自動保存状態を確かめる（`agent-basics:writing-standards/references/artifact-writing.md`参照）。
+- 共有Office文書のCOM操作では変更前に`AutoSaveOn`等の自動保存状態を確かめる（`agent-basics:writing-standards/references/artifact-writing.md`「共有Office文書の編集」参照）。
   PowerShell 5.1の遅延バインディングや`dynamic`で起きる`DISP_E_TYPEMISMATCH`（`0x80020005`）を避けるため、PIAが使える環境では`Add-Type -ReferencedAssemblies`で早期バインディング呼び出しにする。

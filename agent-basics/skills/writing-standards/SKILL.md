@@ -31,8 +31,12 @@ description: >
   要求・公開契約・使い方は参照用文書、進捗・担当は計画等の作業用文書、再検証事実は検証記録、経緯は由来記録へ分け、参照用文書へチケット状態を写さない。
 - 概念・識別子・工程・役割・表示名を新設・選択・変更する時（見出しの中の呼び名を1か所だけ変える時を含み、呼び名が変わらない見出しの手直しは除く）は、`agent-basics:writing-standards/references/naming.md`を読む。
 - 文章チェック（textlint・口語・ダッシュ・typos）を実行・修正する時、表記を一括置換する時、書き直しを委譲する時は、`agent-basics:writing-standards/references/text-checks.md`を読む。
-- プログラムの出力メッセージ（エラー・警告・ログ・CLI出力・フック通知）、ADRと設計の記録、スライドを作成する時は、`agent-basics:writing-standards/references/artifact-writing.md`を読む。
-  開発文書へ動作の説明を足す・移す・まとめる・実装に合わせて直す前と、共有Office文書を編集する前も同資料を読む。
+- 次の成果物を扱う前に、`agent-basics:writing-standards/references/artifact-writing.md`の当たる節を全て選び、見出しで位置を調べて、下位の見出しも含む節の全文を読む。
+  - プログラムの出力メッセージ（エラー・警告・ログ・CLI出力・フック通知）は、「プログラムの出力メッセージ」を読む。
+  - ADRは、「ADRの書き方」と「設計の記録」を読む。
+  - 設計の記録と、開発文書の動作の説明（足す・移す・まとめる・実装に合わせて直す）は、「設計の記録」を読む。
+  - スライドは、「スライド」を読む。
+  - 共有Office文書の編集は、「共有Office文書の編集」を読む（共有のスライドなら「スライド」も読む）。
 - 事実の裏付け・測定・エージェントCLI隔離は`agent-basics:evidence-standards`、外部資料取得は`agent-basics:fetch-sources`を使う。
   時刻の観測と表記は`agent-basics:quality-principles/SKILL.md`「現在時刻と過去の時刻」に従う。
 
