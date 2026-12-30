@@ -75,8 +75,11 @@ atk review-table add --new-wi <開始時のHEADの完全OID> <先頭WIのファ�
 
 - 評価: 初回も再試行も`評価用レビュー指摘管理表`の指定だけを使う。
 - 追記と再レビュー: 成功時に出たパスを使う（`atk review-table list <先頭WIのファイル名>`で探せる）。
-- CI対応と旧い計画: 新規なら先に`atk review-table init <絶対パス>`で作る。
-  CI対応は作業先（既定は`~/.claude/plans`）の`ci-<修正系列の開始時のHEAD>.exec-review.tsv`、計画は計画と同じ場所の`<計画の拡張子を除いた名前>.exec-review.tsv`を使う。
+  WIの表がまだなければ、再レビューでも上の`--new-wi`で作る。
+- CI対応と旧い計画: 新規の表も`add`だけで作れる。
+  CI対応は作業先（既定は`~/.claude/plans`）の`ci-<短縮OID>.exec-review.tsv`を使う。
+  短縮OIDは、対象worktreeでの`git rev-parse --short=7 <修正系列の開始時のHEAD>`の出力とする（違う長さだと、再レビュー前の未応答の確認で見つからない）。
+  計画は計画と同じ場所の`<計画の拡張子を除いた名前>.exec-review.tsv`を使う。
 
 全項目の確認後に指摘が0件で表がなければ、`atk review-table init --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名>`か`atk review-table init <指定の絶対パス>`で空表を作る（評価用の指定がない単一AWIでは省ける）。
 
