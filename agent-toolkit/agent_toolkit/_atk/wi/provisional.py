@@ -29,7 +29,7 @@ _FIELD = re.compile(r"\s*(?:[-*+]\s+)?(?:\*\*)?(対象|根拠|指示|解除)(?:\
 _COMMON = "agent-toolkit"
 _ORCHESTRATOR = "process-loop"
 _USER_BASIS = "ユーザーの発話"
-USER_SOURCES = (None, "", "human", "user")
+DIRECT_SOURCES = (None, "")
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
 _MATCH_ATTEMPTS = 3
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -62,7 +62,7 @@ def _policy(text: str) -> Policy | None:
         from_user=policy.target in (_COMMON, _ORCHESTRATOR)
         and policy.basis.startswith(_USER_BASIS)
         and (
-            meta.get("source") in (*USER_SOURCES, "intervene")
+            meta.get("source") in (*DIRECT_SOURCES, "intervene")
             or user_comment.has_user_comment(text)
             or any(name == QUOTATION_HEADING for name, _lines in markdown_headings.h2_section_bodies(body))
         )
@@ -70,7 +70,7 @@ def _policy(text: str) -> Policy | None:
 
 
 def awaits_detail(meta: Mapping[str, object]) -> bool:
-    return meta.get("source") in USER_SOURCES and not constants.is_detailed(meta)
+    return meta.get("source") in DIRECT_SOURCES and not constants.is_detailed(meta)
 
 
 type _Sections = list[tuple[str, list[str]]]

@@ -55,7 +55,7 @@
 2. 話ごとに分け、行き先を`atk config repos list`から決める。
    決めきれなければ、一番近いリポジトリにする。
 3. 行き先に同じ話の未着手のAWIがあれば`atk wi edit <既存のWI> --append --from-wi <元のAWI> --body-file <追記>`で`## 追記: <主題>`として足す。
-   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=user --from-wi <元のAWI> --body-file <原稿>`で足す。
+   なければ、最初の1つは元のAWIを使い、残りは`atk wi add --target-repo=<リポジトリ> --source=process-wi --from-wi <元のAWI> --body-file <原稿>`で足す。
 4. 足した先には、担当する話、元のAWIのファイル名、「## 行き先の判断」（理由）、元の本文の全文（「## ユーザー発言の逐語引用」）を書く。
    `confirm_plan`と添付は全部の先へ、`priority`は関わる先だけへ引き継ぐ（足すAWIでは`--confirm-plan`と原稿と同じディレクトリの添付、まとめた先では`atk wi attach`と`atk wi edit <WI> --body-file <原稿>`で付ける）。
 5. 元のAWIは、本文を変えずに、先頭へ題名、末尾へ「## 行き先の判断」（リポジトリと理由、担当する話、ほかの話の置き場所）を足し、frontmatterに`target_repo`を書いて`atk wi edit <WI> --body-file <原稿>`で保存する。

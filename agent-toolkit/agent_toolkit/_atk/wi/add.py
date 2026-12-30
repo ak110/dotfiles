@@ -155,7 +155,8 @@ def _runs_for_one_report() -> bool:
 
 def resolve_run_skill_source(entry_type: str, source: str | None) -> str | None:
     if entry_type == WI_TYPE_UWI and (
-        _runs_for_one_report() or (source is None and os.environ.get(run_skill_state.RUN_ID_ENV))
+        _runs_for_one_report()
+        or (source in (None, "", "human", "user", "agent", "all") and os.environ.get(run_skill_state.RUN_ID_ENV))
     ):
         return "run-skill"
     return source

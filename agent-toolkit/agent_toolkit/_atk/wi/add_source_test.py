@@ -1,3 +1,4 @@
+import json
 import pathlib
 import subprocess
 from typing import Any
@@ -5,9 +6,11 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._agents_server import caller_credentials
 from agent_toolkit._atk.wi import filters, frontmatter, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
-from agent_toolkit._common import session_state, uwi_watch
+from agent_toolkit._common import delegated_session, runtime_environment, session_state, uwi_watch
+from agent_toolkit._hooks import user_prompt_submit
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
@@ -180,7 +183,10 @@ def test_cmd_add_records_submitter_session_only_for_uwi(
     for key, value in environment.items():
         monkeypatch.setenv(key, value)
 
-    _run_public_add(_cmd_add_args(tmp_path, message, entry_type=entry_type), notes, _FIXED_DT, tmp_path)
+    if delegated_session.is_delegated(environment):
+        _run_public_question(tmp_path, question_json(message))
+    else:
+        _run_public_add(_cmd_add_args(tmp_path, message, entry_type=entry_type), notes, _FIXED_DT, tmp_path)
 
     saved = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     parsed = frontmatter.parse_frontmatter(saved.read_text(encoding="utf-8"))
@@ -211,6 +217,8 @@ def test_cmd_add_fills_missing_source_in_agent_environment(
     ("cli_source", "body_source", "accepted"),
     [
         ("human", None, False),
+        ("user", None, False),
+        (None, "user", False),
         (None, "human", False),
         ("agent", "human", False),
         ("human", "agent", True),
@@ -253,6 +261,7 @@ def test_public_add_normalizes_human_source_in_multiple_inputs(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps({"skill": "agent-toolkit:review-session"}))
     if entry_type == "awi":
         args = _cmd_add_args(tmp_path, _AGENT_AWI_BODY, source="agent", entry_type=entry_type)
         second = tmp_path / "human.md"
@@ -268,11 +277,11 @@ def test_public_add_normalizes_human_source_in_multiple_inputs(
         )
     saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     assert len(saved) == 2
-    assert all("source: agent" in path.read_text(encoding="utf-8") for path in saved)
+    assert all("source: session-review" in path.read_text(encoding="utf-8") for path in saved)
 
 
 @pytest.mark.parametrize("source", [None, "human"])
-def test_public_add_preserves_human_environment_source(
+def test_public_add_omits_human_environment_source(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str | None
 ) -> None:
     notes = _setup_notes(tmp_path)
@@ -283,11 +292,11 @@ def test_public_add_preserves_human_environment_source(
     saved = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     parsed = frontmatter.parse_frontmatter(saved.read_text(encoding="utf-8"))
     assert parsed is not None
-    assert parsed[0].get("source") == source
+    assert "source" not in parsed[0]
 
 
 @pytest.mark.windows
-@pytest.mark.parametrize("source", [None, "human", "agent", "session-review", "unknown-skill"])
+@pytest.mark.parametrize("source", [None, "human", "user", "agent", "session-review", "unknown-skill"])
 def test_public_batch_preserves_source(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str | None) -> None:
     notes = _setup_notes(tmp_path)
     monkeypatch.setenv("AI_AGENT", "1")
@@ -437,6 +446,26 @@ def test_public_add_names_draft_for_source_warning_with_multiple_drafts(
     args = _cmd_add_args(tmp_path, "", dry_run=dry_run)
     args.body_file = drafts
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
-    warnings = [line for line in capsys.readouterr().err.splitlines() if "sourceが未指定かhuman" in line]
+    warnings = [line for line in capsys.readouterr().err.splitlines() if "sourceを補正" in line]
     assert len(warnings) == 2
     assert all(draft in warning for draft, warning in zip(drafts, warnings, strict=True))
+
+
+@pytest.mark.parametrize("source", [None, "agent", "human", "user"])
+def test_delegated_add_preserves_invoking_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str | None
+) -> None:
+    notes = _setup_notes(tmp_path)
+    monkeypatch.delenv(delegated_session.DELEGATED_SESSION_ENV, raising=False)
+    monkeypatch.delenv(delegated_session.OWNER_SESSION_ENV, raising=False)
+    prompt = {"session_id": "wi-origin", "turn_id": "turn", "prompt": "$atk-mode add-awi-by-user 要望"}
+    assert user_prompt_submit.main(json.dumps(prompt)) == 0
+    caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": "wi-origin"}, tmp_path)
+    payload, _ = caller_credentials.split(caller)
+    with runtime_environment.bind(runtime_environment.CallerContext(payload["environment"], tmp_path)):
+        env = delegated_session.launch_environment("役割: add-wi")
+    monkeypatch.setenv(delegated_session.WI_SOURCE_ENV, env[delegated_session.WI_SOURCE_ENV])
+    _patch_cmd_add_operations(monkeypatch)
+    _run_public_add(_cmd_add_args(tmp_path, _AGENT_AWI_BODY, source=source), notes, _FIXED_DT, tmp_path)
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    assert "source: add-awi-by-user" in saved.read_text(encoding="utf-8")

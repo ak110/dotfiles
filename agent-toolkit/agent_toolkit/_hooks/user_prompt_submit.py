@@ -192,6 +192,8 @@ def main(payload_text: str) -> int:
         notices.append(self_check_notice)
 
     if match is not None:
+        if is_normal_prompt and not delegated and (named_work or typed_name == "agent-toolkit:atk-mode"):
+            update_state(session_id, lambda state: {**state, "wi_source": named_work})
         if named_by_entry:
             session_title.observe_add_awi(session_id, full_name)
             if is_normal_prompt:

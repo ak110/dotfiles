@@ -49,6 +49,14 @@ Codexでは`/agent-toolkit:`を`$`に替える。
 | `atk wi add --body-file <本文>` | 書き終えた本文がある |
 | 件名が`AWI: <題名>`の[自分宛てのメール](settings.md#メールでの回答) | `atk serve`を開けない |
 
+自分で登録するときは`--source`を省く。
+一覧の`human`は自分で登録したもの（`source`が未設定か空）、`agent`は依頼してエージェントが書いたものを含むエージェント起票分（旧値`human`・`user`を含む非空）、`all`は全件を選ぶ。
+`implement`や`add-awi-by-user`はその作業で作ったWIを選ぶ。
+
+CLIでは、指定した分類か作業名のどれかに当たるもの（指定がなければ全件）から、`!`を付けた作業名をすべて除く。
+例えば`atk wi list '--source=!implement' '--source=!session-review'`なら両方の作業を除く。
+一括削除の前に同じ条件で一覧を確かめる。
+
 ### 開始条件と優先度
 
 `--`で始まる指定は`atk wi add`に付ける。

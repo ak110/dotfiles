@@ -40,8 +40,8 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _USER_COMMENT_BROKEN_NEXT_ACTION,
     _message_starts_result_heading,
     _move_user_comment,
-    _normalize_agent_edit_source,
     _preserve_agent_user_comment,
+    _preserve_source,
     _read_expected_user_comment,
     _reject_agent_user_comment_message,
     _require_interactive_awi_metadata,
@@ -386,7 +386,7 @@ def _cmd_edit(
             if not is_uwi:
                 _require_interactive_awi_metadata(original, edited)
             verify_target_repo_content(path, edited, normalized_target_repo, edited=True)
-        edited = _normalize_agent_edit_source(original, edited)
+        edited = _preserve_source(original, edited)
         if args.dry_run:
             edited = prepare_content(original, edited)
         else:

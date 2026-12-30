@@ -39,7 +39,7 @@ from agent_toolkit._common import markdown_headings
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING, current_heading
 from agent_toolkit._common.rejection import Check
 
-_INHERITED_KEYS = ("target_branch", "source", "kind")
+_INHERITED_KEYS = ("target_branch", "kind")
 
 
 def _rejected(reason: str, next_action: str) -> WebInputError:
@@ -146,6 +146,7 @@ def split(
             **{key: data[key] for key in _INHERITED_KEYS if key in data},
             # 確認を急ぐかは元のAWIと別に決まる。 pyfltr: allow-comment(判断の理由)
             **({WI_PRIORITY_KEY: "low"} if priority_of(data) == "low" else {}),
+            "source": "check-after-release",
             "type": WI_TYPE_AWI,
             "state": WI_STATE_INBOX,
             DETAILED_KEY: True,

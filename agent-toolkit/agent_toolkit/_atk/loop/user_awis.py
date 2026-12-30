@@ -145,7 +145,7 @@ def _entry(text: str | None) -> _Entry | None:
     return _Entry(
         meta.get("state"),
         repo if isinstance(repo := meta.get("target_repo"), str) and repo else None,
-        meta.get("source") in (*provisional.USER_SOURCES, INTERVENE),
+        meta.get("source") in (*provisional.DIRECT_SOURCES, "human", "user", INTERVENE),
         constants.is_detailed(meta),
         comment,
     )

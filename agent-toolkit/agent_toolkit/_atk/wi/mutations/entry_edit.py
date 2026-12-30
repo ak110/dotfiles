@@ -247,26 +247,20 @@ def _move_user_comment(original: str, edited: str, name: str, expected: str) -> 
         sys.exit(1)
 
 
-def _normalize_agent_edit_source(original: str, content: str) -> str:
-    if not is_agent_environment():
-        return content
+def _preserve_source(original: str, content: str) -> str:
     stored, _ = _frontmatter.parse_frontmatter(original) or ({}, original)
-    parsed = _frontmatter.parse_frontmatter(content)
-    if parsed is None:
+    metadata, body = _frontmatter.parse_frontmatter(content) or ({}, content)
+    if ("source" in metadata) == ("source" in stored) and stored.get("source") == metadata.get("source"):
         return content
-    metadata, body = parsed
-    if "source" not in metadata and "source" not in stored:
-        return content
-    previous = stored.get("source")
-    source = metadata.get("source")
-    if isinstance(source, str) and source and (source != "human" or previous == "human"):
-        return content
-    fallback = previous if isinstance(previous, str) and previous and previous != "human" else "agent"
+    if "source" in stored:
+        metadata["source"] = stored["source"]
+    else:
+        metadata.pop("source")
     _outcome.report_warning(
-        f"エージェントによる編集でsourceが未指定かhumanのため、{fallback}として保存する。",
-        next_action="必要なら編集した作業名やスキル名をsourceに指定する",
+        "編集前のsourceを保って保存する。",
+        next_action="編集時は元の投入元を保つ",
     )
-    return _frontmatter.serialize_frontmatter({**metadata, "source": fallback}, body)
+    return _frontmatter.serialize_frontmatter(metadata, body)
 
 
 def _require_interactive_awi_metadata(original: str, edited: str) -> None:
@@ -337,7 +331,7 @@ def edit_entry_content(
     directory = private_notes / state
 
     def transform(previous: str, updated: str) -> str:
-        return content_transformer(previous, _normalize_thread_file_edit(previous, updated))
+        return content_transformer(previous, _normalize_thread_file_edit(previous, _preserve_source(previous, updated)))
 
     def validate(previous: str, updated: str) -> None:
         _require_unchanged_draft_retry_fingerprint(previous, updated)

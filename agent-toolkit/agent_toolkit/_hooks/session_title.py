@@ -19,6 +19,9 @@ def observe_add_awi(session_id: str, skill: str) -> None:
 
 
 def observe_skill(session_id: str, skill: str, arguments: str | None = None) -> None:
+    resolved, _ = skill_modes.resolve_work(skill, arguments)
+    if work := skill_modes.entry_work(resolved):
+        update_state(session_id, lambda state: {**state, "wi_source": state.get("wi_source") or work})
     if skill.removeprefix("agent-toolkit:") != "process-wi":
         return
     mode, _ = skill_modes.split_mode(skill, arguments)

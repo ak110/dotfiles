@@ -92,6 +92,7 @@ def test_user_typed_entry_starts_submission(prompt, codex, capsys):
     user_prompt_submit.main(json.dumps(payload))
     output = capsys.readouterr().out
     state = session_state.read_state(session)
+    assert state["wi_source"] == "add-awi-by-user"
     assert state["add_awi_skill_invoked"] is True
     assert "session_title_kind" not in state
     assert not output or "sessionTitle" not in json.loads(output).get("hookSpecificOutput", {})
@@ -102,6 +103,7 @@ def test_user_typed_entry_starts_autonomous_work(capsys):
     user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "/atk-mode process-wi single-lane 追記"}))
     capsys.readouterr()
     state = session_state.read_state(session)
+    assert state["wi_source"] == "process-wi"
     assert state["process_wi_skill_invoked"] is True
     assert state["session_title_kind"] == "single-lane"
     assert "add_awi_skill_invoked" not in state
