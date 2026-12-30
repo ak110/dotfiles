@@ -115,6 +115,9 @@ def test_keep_is_shared_until_the_remote_head_changes(site: _Site) -> None:
     other = site.flow.tmp / "other-notes"
     git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.tmp / "notes-remote.git"), str(other))
 
+    with site.monkeypatch.context() as patch:
+        patch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+        assert site.run()[1]["retained"].keys() == {"topic/a", "topic/b"}
     code, _, err = site.run("--keep", f"topic/a={site.base}", f"topic/b={site.published}")
     assert code == 1 and "topic/b" in err
     assert site.run()[1]["retained"].keys() == {"topic/a", "topic/b"}
@@ -284,4 +287,27 @@ def test_keep_preserves_a_newer_decision_after_listing(site: _Site) -> None:
         patch.setattr(lane_records, "git", advance)
         code, _, err = site.run("--keep", f"topic={site.base}")
         assert code == 1 and "先端" in err
+    assert site.run()[:2] == (0, {"retained": {}, "candidates": {}})
+
+
+def test_keep_reports_a_decision_displaced_during_push(site: _Site) -> None:
+    site.push(site.published, "topic")
+    other = site.flow.tmp / "other-notes"
+    git_repository.run_git(site.flow.tmp, "clone", "--quiet", str(site.flow.tmp / "notes-remote.git"), str(other))
+    relative, content = lane_published_branches._decision(_REPOSITORY, "main", "topic", site.base)
+    path = other / relative
+    path.parent.mkdir()
+    path.write_text(json.dumps(content), encoding="utf-8")
+    git_repository.commit_all(other, "先に確認した旧先端を保存")
+    save = lane_published_branches.interrupted_save.save
+
+    def overtake(*args: Any) -> None:
+        save(*args)
+        git_repository.run_git(other, "push", "--quiet", "origin", "HEAD:main")
+
+    with site.monkeypatch.context() as patch:
+        patch.setattr(lane_published_branches.interrupted_save, "save", overtake)
+        code, _, err = site.run("--keep", f"topic={site.published}")
+        assert code == 1 and "共有先で成立していない" in err
+    assert site.run("--keep", f"topic={site.published}")[0] == 0
     assert site.run()[:2] == (0, {"retained": {}, "candidates": {}})

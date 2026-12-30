@@ -57,7 +57,8 @@ def _save(work: pathlib.Path, notes: pathlib.Path, pending: dict[str, dict[str, 
                 )
         for relative, decision in pending.items():
             interrupted_save.save(notes, notes / relative, json.dumps(decision, ensure_ascii=False) + "\n", message)
-        mutation.commit(message, [])
+        with git_sync.undisplaced(pending):
+            mutation.commit(message, [])
         if git_sync.push_was_deferred(notes):
             raise ActionableError(
                 "残すブランチの記録を共有先へ同期できていない",
