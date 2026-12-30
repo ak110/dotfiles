@@ -358,7 +358,8 @@ class ClaudePluginReloader:
         self._generation = 0
         self._applied_generation = 0
         self._closed = False
-        self.skill_invoked = False
+        self._skill_generations: list[Path] = []
+        self._fallback_roots: set[Path] = set()
 
         self._watch_keys: set[_WatchKey] | None = None
         self._roots: set[Path] = set()
@@ -709,8 +710,7 @@ class ClaudePluginReloader:
             raise
         return generation
 
-    @staticmethod
-    def _share(source: Path) -> Path | None:
+    def _share(self, source: Path) -> Path | None:
         """案内に載せるルートを、内容が同じなら会話を再開しても変わらない共有の写しにする。
 
         世代の写しはターンごとに別名で作って消すため、案内に使うと、毎ターン送り直しになり、前の案内のパスも消える。
@@ -720,7 +720,13 @@ class ClaudePluginReloader:
             return plugin_root.resolve_stable_plugin_root(source, independent=True)
         except (OSError, ValueError, managed_temp.ManagedTempError) as error:
             _LOG.warning("配布物の共有の写しを用意できないため、会話用の写しを案内する: source=%s error=%s", source, error)
+            assert self.resource_root is not None
+            self._fallback_roots.add(self.resource_root)
             return None
+
+    def record_skill(self) -> None:
+        if self.resource_root is not None and self.resource_root not in self._skill_generations:
+            self._skill_generations.append(self.resource_root)
 
     def _switch(self, generation: Path) -> None:
         assert self._area is not None and self._mirror is not None
@@ -915,12 +921,29 @@ class ClaudePluginReloader:
     def _discard_input(self, area: Path) -> None:
         # ClaudeのSkillが会話に残した基点は再開後も使う。参照資料と役割判定用のマニフェストは掃引に任せる。
         # pyfltr: allow-comment(判断の理由)
-        if not self.skill_invoked or self._mirror is None:
+        retained = self._fallback_roots.copy()
+        if self._skill_generations:
+            assert self._mirror is not None
+            retained.add(self._mirror)
+            latest = self._skill_generations[-1]
+            if latest != self.resource_root:
+                for name in ("skills", ".claude-plugin"):
+                    shutil.rmtree(self._mirror / name)
+                    shutil.copytree(latest / name, self._mirror / name, symlinks=True, copy_function=_link_or_copy)
+            # SDKの基点は固定なので、同名の資料は最後に使った世代を優先し、移動前の資料も残す。
+            # pyfltr: allow-comment(判断の理由)
+            for older in reversed(self._skill_generations[:-1]):
+                for source in (older / "skills").rglob("*"):
+                    target = self._mirror / source.relative_to(older)
+                    if source.is_file() and not target.exists():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        _link_or_copy(str(source), str(target))
+        if not retained:
             shutil.rmtree(area)
             return
-        for directory in (area, self._mirror):
+        for directory in (area, *retained):
             for item in directory.iterdir():
-                if item == self._mirror or item.name in {managed_temp.OWNER_FILE, "skills", ".claude-plugin"}:
+                if item in retained or item.name in {managed_temp.OWNER_FILE, "skills", ".claude-plugin"}:
                     continue
                 if item.is_dir() and not item.is_symlink():
                     shutil.rmtree(item)

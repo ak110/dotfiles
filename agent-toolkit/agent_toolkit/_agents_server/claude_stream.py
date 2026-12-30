@@ -370,7 +370,7 @@ class ClaudeStream(ClaudeTurns):
                         if name == "AssistantMessage" and any(
                             getattr(block, "name", None) == "Skill" for block in message.content
                         ):
-                            reloader.skill_invoked = True
+                            reloader.record_skill()
 
                         if (
                             session is not None
