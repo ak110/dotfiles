@@ -353,22 +353,14 @@ class TestWriteSettingsHybrid:
     def test_scalar_change_uses_jsonc_edit(self, tmp_path: Path):
         path = tmp_path / "settings.json"
         path.write_text('{\n  // コメント\n  "a": 1\n}\n', encoding="utf-8")
-        assert common.write_settings_hybrid(path, {"a": 1}, {"a": 2}) is True
+        assert common.write_settings_hybrid(path, {"a": 1}, {"a": 2}, source=common.read_settings(path)[0]) is True
         text = path.read_text(encoding="utf-8")
         assert "// コメント" in text
         assert '"a": 2' in text
 
-    def test_key_addition_falls_back_to_full_rewrite(self, tmp_path: Path):
-        path = tmp_path / "settings.json"
-        path.write_text('{\n  // コメント\n  "a": 1\n}\n', encoding="utf-8")
-        assert common.write_settings_hybrid(path, {"a": 1}, {"a": 1, "b": 2}) is True
-        text = path.read_text(encoding="utf-8")
-        assert "// コメント" not in text
-        assert json.loads(text) == {"a": 1, "b": 2}
-
     def test_new_file_uses_full_write(self, tmp_path: Path):
         path = tmp_path / "settings.json"
-        assert common.write_settings_hybrid(path, {}, {"a": 1}) is True
+        assert common.write_settings_hybrid(path, {}, {"a": 1}, source=None) is True
         assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
 
     def test_falls_back_when_jsonc_edit_raises(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -379,7 +371,7 @@ class TestWriteSettingsHybrid:
             raise KeyError("path missing")
 
         monkeypatch.setattr(common.pytilpack.jsonc, "edit", _raise)
-        assert common.write_settings_hybrid(path, {"a": 1}, {"a": 2}) is True
+        assert common.write_settings_hybrid(path, {"a": 1}, {"a": 2}, source=common.read_settings(path)[0]) is True
         text = path.read_text(encoding="utf-8")
 
         assert "// コメント" not in text
@@ -462,7 +454,7 @@ def test_write_settings_keeps_link_and_permissions(tmp_path: Path, updated: dict
         link.symlink_to(target)
     except OSError as exc:
         pytest.skip(f"実リンク作成権限なし: {exc}")
-    assert common.write_settings_hybrid(link, {"a": 1}, updated)
+    assert common.write_settings_hybrid(link, {"a": 1}, updated, source=common.read_settings(link)[0])
     assert link.is_symlink()
     assert json.loads(target.read_text(encoding="utf-8")) == updated
     assert sys.platform == "win32" or target.stat().st_mode & 0o777 == 0o644

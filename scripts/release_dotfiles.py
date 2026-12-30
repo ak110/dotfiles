@@ -13,6 +13,7 @@ masterを追跡するホストは取り込んだソースのReleaseを名指し�
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -247,27 +248,31 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(evidence, ensure_ascii=False, indent=2))
                 return 0
         _git(repo, "fetch", "--quiet", "origin", "develop", "master")
-        if args.command == "candidate":
-            _require_free_release(repo)
-            publication_mark.begin(repo)
-            result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
-            if not result["candidate"]:
-                publication_mark.end()
-            if args.receipt:
-                with args.receipt.open("x", encoding="utf-8") as stream:
-                    json.dump({**result, "exit": 0 if result["candidate"] else 1}, stream, ensure_ascii=False)
-        elif args.command == "release-assets":
-            if _git(repo, "cat-file", "-e", f"{args.head}^{{commit}}", check=False).returncode != 0:
-                _git(repo, "fetch", "--quiet", "origin", args.head)
-            result = release_assets(repo, args.head)
-        else:
-            publication_mark.begin(repo)
-            result = prepare(repo, args.candidate, args.branch, args.bump)
+        with contextlib.ExitStack() as publication:
+            if args.command == "candidate":
+                _require_free_release(repo)
+            if args.command in ("candidate", "prepare"):
+                publication_mark.begin(repo)
+                publication.callback(publication_mark.end)
+            if args.command == "candidate":
+                result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
+                if args.receipt:
+                    with args.receipt.open("x", encoding="utf-8") as stream:
+                        json.dump({**result, "exit": 0 if result["candidate"] else 1}, stream, ensure_ascii=False)
+            elif args.command == "release-assets":
+                if _git(repo, "cat-file", "-e", f"{args.head}^{{commit}}", check=False).returncode != 0:
+                    _git(repo, "fetch", "--quiet", "origin", args.head)
+                result = release_assets(repo, args.head)
+            else:
+                result = prepare(repo, args.candidate, args.branch, args.bump)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            if result.get("candidate", True) and result.get("published", True):
+                publication.pop_all()
+                return 0
+            return 1
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError, check_plugin_version.CheckError) as error:
         print(release_verification.error_detail(error), file=sys.stderr)
         return 2
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result.get("candidate", True) and result.get("published", True) else 1
 
 
 if __name__ == "__main__":

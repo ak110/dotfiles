@@ -278,3 +278,15 @@ def test_sync_keeps_comments_in_user_settings(tmp_path: Path, instructions: str)
     assert after == {**before, "instructions": [*before.get("instructions", []), rules]}
     assert source is not None and "消さないこと" in source
     assert ("自分の規範" in source) == bool(instructions)
+
+
+@pytest.mark.parametrize("old_first", [True, False])
+def test_sync_instructions_registers_only_one_managed_path(tmp_path: Path, old_first: bool) -> None:
+    config = tmp_path / "opencode.jsonc"
+    path = tmp_path / "personal.md"
+    old, new = "old/*.md", path.as_posix()
+    first, last = (old, new) if old_first else (new, old)
+    config.write_text(f'{{"instructions":["user","{first}","user","{last}"]}}', encoding="utf-8")
+    assert install_opencode_toolkit.sync_instructions(tmp_path, path, "rules", replaced=old)
+    assert common.read_settings(config)[1]["instructions"] == ["user", new, "user"]
+    assert not install_opencode_toolkit.sync_instructions(tmp_path, path, "rules", replaced=old)

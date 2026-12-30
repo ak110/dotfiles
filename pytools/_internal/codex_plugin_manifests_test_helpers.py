@@ -120,6 +120,9 @@ def manifest_root_fixture(tmp_path: Path) -> Path:
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(value), encoding="utf-8")
+    for name in ("agent-toolkit", "agent-basics"):
+        for relative in ("README.md", "LICENSE"):
+            (tmp_path / name / relative).write_text(relative, encoding="utf-8")
     (tmp_path / ".gitignore").write_text("agent-toolkit/.ruff_cache/\n", encoding="utf-8")
     cache = tmp_path / "agent-toolkit/.ruff_cache/cache-entry"
     cache.parent.mkdir(parents=True)

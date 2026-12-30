@@ -129,10 +129,11 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     connections: dict[str, Callable[[], bool]] = {
         "Claude Codeのスキル": lambda: _connect_claude_skills(home, notices, failures),
         "Claude Codeの規範": lambda: _connect_claude_rules(home, notices, failures),
-        "Codexの規範": lambda: _connect_codex_rules(home, rules),
-        "Antigravity CLIの規範": lambda: _connect_agy_rules(home, rules),
-        "OpenCodeの規範": lambda: _connect_opencode_rules(rules),
     }
+    if not failures:
+        connections["Codexの規範"] = lambda: _connect_codex_rules(home, rules)
+        connections["Antigravity CLIの規範"] = lambda: _connect_agy_rules(home, rules)
+        connections["OpenCodeの規範"] = lambda: _connect_opencode_rules(rules)
     for name, connect in connections.items():
         try:
             connected = connect()

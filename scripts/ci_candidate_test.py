@@ -371,7 +371,7 @@ def test_failed_run_of_the_same_commit_reruns_only_its_failed_jobs(
     assert ci_candidate.main([sha]) == code
     assert run.reruns == 1 and calls == [] and _branches(origin) == ""
     out = capsys.readouterr().out
-    log = ci_candidate.state_dir() / "ci-candidate" / f"{sha}.json.logs" / "job-102.log"
+    log = ci_candidate._baseline("ci-candidate/", sha).with_suffix(".json.logs") / "job-102.log"
     shown = ("browser-e2e (2/3)", "tests/browser_test.py::test_job_102", str(log))
     assert [text in out for text in shown] == [bool(code)] * 3
     assert "test_job_101" not in out and log.is_file() is bool(code)

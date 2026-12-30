@@ -1,3 +1,6 @@
+import asyncio
+import pathlib
+
 import playwright.async_api
 import pytest
 
@@ -7,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _at_viewport,
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
@@ -298,7 +302,7 @@ async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: 
         await expect(first_post.get_by_text(f"発話の元: WI {source.name}")).to_be_visible()
     origins = page.locator(".wi-origins")
     await expect(origins).to_contain_text("余り枠の改善が細かなバグ修正ばかりになっていないか？")
-    await expect(origins).to_contain_text("log.txt をダウンロード")
+    await expect(origins.get_by_role("link", name="log.txt", exact=True)).to_be_visible()
     await expect(origins).not_to_contain_text("UWIの回答本文です。")
     await expect(first_post.locator("blockquote")).to_be_hidden()
     await expect(first_post.get_by_text("2020-01-01 00:00の発話:")).to_be_hidden()
@@ -310,3 +314,93 @@ async def test_duplicate_origin_quote_hidden_when_origin_shown(browser_harness: 
     await expect(third_post.locator("blockquote")).to_be_visible()
     await expect(third_post.get_by_text("2020-01-01 00:08の発話:")).to_be_visible()
     await expect(page.locator('#detail-content .uwi-post[data-post-id="u1"] .uwi-post-body')).to_be_visible()
+
+
+@routed_responses
+@pytest.mark.asyncio(loop_scope="session")
+async def test_text_attachments_in_question_and_origin(browser_harness: _BrowserHarness) -> None:
+    root, page = browser_harness.root, browser_harness.page
+    expect = playwright.async_api.expect
+    source = wi_entry_files.entry_path(root, "20200101-000000-001.md")
+    question = _question(root, "20200101-000000-002.md")
+    refs = "attachment:notes.MD attachment:log.txt attachment:diff.patch"
+    source.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/a\n---\n\n{refs}\n", encoding="utf-8")
+    question.write_text(
+        question.read_text(encoding="utf-8")
+        .replace("type: uwi", f"type: uwi\norigin_awi: [{source.name}]")
+        .replace("## 質問", f"## 質問\n\n{refs}"),
+        encoding="utf-8",
+    )
+    samples = {}
+    for path, selector in ((source, ".wi-origins"), (question, "#detail-content")):
+        folder = root / "attachments" / path.stem
+        folder.mkdir(parents=True)
+        (folder / "diff.patch").write_bytes(b"patch")
+        for name in ("notes.MD", "log.txt"):
+            text = path.stem
+            if name == "notes.MD":
+                text = f"# {path.name}\n  <button>{name}</button>\n" + ("a" * 300 + "\n") * 16
+            (folder / name).write_bytes(text.encode())
+            samples[path, name] = (page.locator(selector).get_by_role("link", name=name, exact=True), text)
+    git_repository.init_repository(root, commit_message="同名の添付")
+    await page.goto(f"{browser_harness.base_url}/?filename={question.name}")
+    await _wait_connected(page)
+    await page.locator("#answer-input").fill("書きかけ")
+    downloads: asyncio.Queue[playwright.async_api.Download] = asyncio.Queue()
+    page.context.on("page", lambda opened: opened.on("download", downloads.put_nowait))
+    page.on("download", downloads.put_nowait)
+    for (_, name), (link, text) in samples.items():
+        await link.press("Enter")
+        dialog = page.get_by_role("dialog", name=name)
+        body = dialog.locator(".dialog-body")
+        await expect(body).to_have_js_property("textContent", text)
+        assert await measure(body, "e => e.scrollWidth <= e.clientWidth")
+        await dialog.get_by_role("link", name="ダウンロード").press("Enter")
+        download = await downloads.get()
+        assert download.suggested_filename == name
+        assert pathlib.Path(await download.path()).read_bytes() == text.encode()
+        await page.keyboard.press("Escape")
+        await expect(link).to_be_focused()
+    await expect(page.locator("#answer-input")).to_have_value("書きかけ")
+    await page.locator("#detail-content").get_by_role("link", name="diff.patch をダウンロード").click()
+    patch = await downloads.get()
+    assert pathlib.Path(await patch.path()).read_bytes() == b"patch"
+
+    original, short_text = samples[source, "log.txt"]
+    other, expected = samples[question, "notes.MD"]
+    url = f"**/api/wi-attachments/{source.name}/log.txt"
+    async with _hold_route(page, url, first_only=True) as (started, _):
+        await original.click()
+        await started.wait()
+        pending = page.get_by_role("dialog", name="log.txt")
+        await expect(pending.get_by_role("status")).to_be_visible()
+        await pending.get_by_role("button", name="閉じる").click()
+        await other.click()
+        current = page.get_by_role("dialog", name="notes.MD")
+        await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
+    await expect(pending).to_be_hidden()
+    await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
+    await page.keyboard.press("Escape")
+    await page.route(url, lambda route: route.fulfill(status=404, body="not found"), times=1)
+    await original.click()
+    await expect(pending.get_by_role("alert")).to_contain_text("見つかりません")
+    await expect(pending).not_to_contain_text("not found")
+    await page.keyboard.press("Escape")
+    for width, height in ((844, 390), (320, 256)):
+        async with _at_viewport(page, width, height):
+            await original.press("Enter")
+            await expect(pending.locator(".dialog-body")).to_have_js_property("textContent", short_text)
+            bottom_gap = await measure(
+                pending, "d => d.getBoundingClientRect().bottom - d.querySelector('footer').getBoundingClientRect().bottom"
+            )
+            assert bottom_gap == pytest.approx(0, abs=1)
+            await page.keyboard.press("Escape")
+            await other.press("Enter")
+            await expect(current.locator(".dialog-body")).to_have_js_property("textContent", expected)
+            await current.evaluate("d => d.scrollTop = 900")
+            assert await measure(current, "d => d.scrollTop") == 900
+            close = current.get_by_role("button", name="閉じる")
+            await expect(close).to_be_in_viewport(ratio=1)
+            await expect(current.get_by_role("link", name="ダウンロード")).to_be_in_viewport(ratio=1)
+            await close.click()
+            await expect(other).to_be_focused()

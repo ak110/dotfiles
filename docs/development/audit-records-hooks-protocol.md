@@ -71,7 +71,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 - 観測したバージョン: Claude Code 2.1.304。
   2.1.302と2.1.303では該当通知が0件だった。
 - 再検証手段: 対象バージョンの`PASSED_OVER_EVENTS`・`PASSED_OVER_DOORS`・`passedOverPatterns`を公開仕様と比べ、全Function hooks登録へ同じ判定を適用する不変条件テストを実行する。
-  組織設定下でセッション名の自動設定、手動名の保持と`rate_limit`後の再開予約を確認する。
+  組織設定下で`rate_limit`後の再開予約を確認する。
 
 ## agent-basics/skills/agent-hook-design/references/hook-implementation.md：入力：2026年9月4日
 

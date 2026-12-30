@@ -3,7 +3,10 @@
 import dataclasses
 import json
 import logging
+import os
 import sys
+import time
+import typing
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,6 +22,7 @@ from pytools._internal import (
     common,
     install_codex_plugins,
     install_opencode_toolkit,
+    post_apply_outcome,
     update_claude_settings,
     update_gemini_settings,
     update_npmrc,
@@ -259,3 +263,94 @@ def test_authorized_keys_loses_only_its_bom(home: Path) -> None:
     assert update_ssh_config.run().changed
     assert keys.read_text(encoding="utf-8") == f"{_KEY} old\n"
     assert not update_ssh_config.run().changed
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        case
+        for case in _CASES
+        if case.name in {"vscode", "gemini", "antigravity", "opencode", "npmrc", "ssh-config", "ssh-authorized_keys"}
+    ],
+    ids=lambda case: case.name,
+)
+@pytest.mark.parametrize("winerror", [None, 5, 32])
+def test_concurrent_save_is_not_overwritten(
+    case: _Case, home: Path, monkeypatch: pytest.MonkeyPatch, winerror: int | None
+) -> None:
+    target = home / case.path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(case.content.encode())
+    if case.name == "ssh-authorized_keys":
+        (home / ".ssh/local_authorized_keys").write_text("another-key\n", encoding="utf-8")
+    write = common.atomic_file.atomic_write
+
+    def save(path: Path, *args: typing.Any, **kwargs: typing.Any) -> None:
+        if path == target:
+            target.write_bytes(b"concurrent")
+        write(path, *args, **kwargs)
+
+    if winerror is None:
+        monkeypatch.setattr(common.atomic_file, "atomic_write", save)
+    else:
+        _hold_until_retry(target, winerror, lambda: target.write_bytes(b"concurrent"), monkeypatch)
+    if case.name in {"antigravity", "opencode", "ssh-config", "ssh-authorized_keys"}:
+        with pytest.raises(OSError, match="書き込み"):
+            case.run(home)
+    else:
+        result = case.run(home)
+        if case.name == "vscode":
+            assert result is None
+        else:
+            assert isinstance(result, post_apply_outcome.PostApplyOutcome) and result.failure
+    assert target.read_bytes() == b"concurrent"
+
+
+def _hold_until_retry(target: Path, winerror: int, during_wait: Callable[[], object], monkeypatch: pytest.MonkeyPatch) -> None:
+    replace, sleep = os.replace, time.sleep
+
+    class SharingError(PermissionError):
+        def __init__(self) -> None:
+            super().__init__("使用中")
+            self.winerror = winerror
+
+    def wait(_delay: float) -> None:
+        monkeypatch.setattr(time, "sleep", sleep)
+        during_wait()
+
+    def hold(source: str, destination: Path) -> None:
+        if destination == target:
+            monkeypatch.setattr(os, "replace", replace)
+            monkeypatch.setattr(time, "sleep", wait)
+            raise SharingError
+        replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", hold)
+
+
+@pytest.mark.parametrize("winerror", [5, 32])
+@pytest.mark.parametrize("operation", ["create", "delete", "unchanged"])
+def test_gemini_retry_checks_file_presence(home: Path, winerror: int, operation: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = home / ".gemini/settings.json"
+    target.parent.mkdir()
+    if operation != "create":
+        target.write_bytes(b'{"general":{"topicUpdateNarration":0}}')
+
+    def during_wait() -> None:
+        if operation == "create":
+            target.write_bytes(b"")
+        elif operation == "delete":
+            target.unlink()
+
+    _hold_until_retry(target, winerror, during_wait, monkeypatch)
+    result = update_gemini_settings.run(home=home, dotfiles_root=Path(__file__).parents[2])
+    if operation == "unchanged":
+        assert result.changed and not result.failure
+        assert json.loads(target.read_bytes())["general"]["topicUpdateNarration"] is False
+    else:
+        assert result.failure and not result.changed
+        if operation == "delete":
+            assert not target.exists()
+        else:
+            assert target.read_bytes() == b""
+    assert not list(target.parent.glob("*.tmp"))
