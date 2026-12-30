@@ -20,7 +20,7 @@ def _restarts(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> list[f
         os.utime(manifest, (installed_at, installed_at))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.delenv("UPDATE_DOTFILES_STAGE_DEADLINE", raising=False)
-    monkeypatch.setattr(restart_codex_daemon.common, "resolve_executable", lambda name: name)
+    monkeypatch.setattr(restart_codex_daemon.codex_runtime, "find_runtime_launcher", lambda: pathlib.Path("codex"))
     calls: list[float] = []
 
     def run(args: list[str], *, timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[str]:

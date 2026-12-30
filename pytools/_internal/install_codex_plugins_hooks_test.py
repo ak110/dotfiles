@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 import os
 import runpy
 import shutil
@@ -16,14 +17,101 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._testing import helpers
 
 from pytools._internal import (
+    codex_hook_trust,
     install_codex_plugins,
 )
-from pytools._internal.install_codex_plugins_test_helpers import _REAL_HOOKS_LIST, _write_claude_plugin_root
+from pytools._internal.install_codex_plugins_test_helpers import (
+    _REAL_HOOKS_LIST,
+    _hook_entry,
+    _installed_state,
+    _local_marketplace,
+    _set_json_responses,
+    _write_claude_plugin_root,
+)
 from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixture as plugin_env_fixture
 
 if sys.platform == "win32":
     from agent_toolkit._testing import windows_tokens
+
+
+@pytest.mark.parametrize(
+    ("scenario", "reason"),
+    [
+        ("launch", "missing-codex"),
+        ("timeout", "タイムアウト"),
+        ("eof", "EOF"),
+        ("rpc", "-32601"),
+        ("recheck-error", "-32601"),
+        ("untrusted", None),
+        ("trusted", None),
+    ],
+)
+def test_hook_trust_after_app_server_exchange(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, scenario: str, reason: str | None
+) -> None:
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
+    source = plugin_env / "agent-toolkit-codex"
+    cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
+    hook_path = "hooks/hooks.codex.json"
+    (source / "hooks").mkdir()
+    (source / hook_path).write_text("{}", encoding="utf-8")
+    shutil.copytree(cache, source, dirs_exist_ok=True)
+    shutil.copytree(source, cache, dirs_exist_ok=True)
+    hook = _hook_entry(
+        key=f"agent-toolkit@ak110-dotfiles:{hook_path}:SessionStart:0:0",
+        sourcePath=str(cache / hook_path),
+        currentHash=f"sha256:{'1' * 64}/{codex_hook_trust.bundle_hash(cache)}",
+    )
+    child_code = """
+import json, sys
+scenario, hook = sys.argv[1], json.loads(sys.argv[2])
+written = False
+for line in sys.stdin:
+    request = json.loads(line)
+    if scenario == 'timeout':
+        sys.stdin.read()
+        break
+    if scenario == 'eof':
+        break
+    if 'id' not in request:
+        continue
+    method = request['method']
+    reply = {'id': request['id'], 'result': {}}
+    if method == 'hooks/list':
+        if scenario == 'rpc' or (written and scenario == 'recheck-error'):
+            reply = {'id': request['id'], 'error': {'code': -32601, 'message': 'Method not found'}}
+        else:
+            if written:
+                hook['trustStatus'] = scenario
+            reply['result'] = {'data': [{'hooks': [hook]}]}
+    elif method == 'config/batchWrite':
+        written = True
+        reply['result'] = {'status': 'ok'}
+    print(json.dumps(reply), flush=True)
+"""
+    real_popen = subprocess.Popen
+
+    def popen(_argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        if scenario == "launch":
+            raise FileNotFoundError("missing-codex")
+        return real_popen([sys.executable, "-c", child_code, scenario, json.dumps(hook)], **kwargs)
+
+    monkeypatch.setattr(install_codex_plugins, "_hooks_list", _REAL_HOOKS_LIST)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    if scenario == "timeout":
+        monkeypatch.setattr(install_codex_plugins, "_TIMEOUT", 0.1)
+    outcome = install_codex_plugins.run()
+    assert outcome.failure is None
+    if reason is not None:
+        assert any(record.levelno == logging.WARNING and reason in record.getMessage() for record in caplog.records)
+        (notice,) = outcome.notices
+        assert notice.command == "/hooks" and "信頼状態を確認できません" in notice.message
+    elif scenario == "trusted":
+        assert not outcome.notices
+    else:
+        (notice,) = outcome.notices
+        assert notice.command == "/hooks" and "未信頼" in notice.message
 
 
 @pytest.mark.parametrize("respond", [True, False])

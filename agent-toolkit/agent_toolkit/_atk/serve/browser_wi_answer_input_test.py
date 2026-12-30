@@ -1,4 +1,3 @@
-import asyncio
 import os
 import pathlib
 
@@ -11,7 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _hold_route  # noqa: F401
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
     lose_answers,
@@ -300,20 +299,12 @@ async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: 
     await _expect(detail.locator("#answer-input-error")).to_be_hidden()
     await _expect(answer).not_to_have_attribute("aria-invalid", "true")
 
-    release = asyncio.Event()
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
-
-    await page.route("**/api/entries/answer", hold)
-    await answer.fill("直した")
-    await answer.press("Control+Enter")
-    await _expect(answer).to_be_disabled()
-    await _expect(detail.locator("#save-answer-button")).to_be_focused()
-    release.set()
+    async with _hold_route(page, "**/api/entries/answer"):
+        await answer.fill("直した")
+        await answer.press("Control+Enter")
+        await _expect(answer).to_be_disabled()
+        await _expect(detail.locator("#save-answer-button")).to_be_focused()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
-    await page.unroute("**/api/entries/answer", hold)
 
 
 @routed_responses

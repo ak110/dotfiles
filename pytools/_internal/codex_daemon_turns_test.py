@@ -38,7 +38,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, daemon: _Daemon) -> None:
     async def proxy(*_args: object, **_kwargs: object) -> collections.abc.AsyncGenerator[_Daemon]:
         yield daemon
 
-    monkeypatch.setattr(codex_daemon_turns.codex_runtime, "find_runtime_launcher", lambda *, windows: "codex")
+    monkeypatch.setattr(codex_daemon_turns.codex_runtime, "find_runtime_launcher", lambda: "codex")
     monkeypatch.setattr(codex_daemon_turns.codex_transport, "native_proxy", proxy)
 
 
@@ -65,7 +65,7 @@ def test_unreachable_daemon_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None
         raise ConnectionError("接続できない")
         yield
 
-    monkeypatch.setattr(codex_daemon_turns.codex_runtime, "find_runtime_launcher", lambda *, windows: "codex")
+    monkeypatch.setattr(codex_daemon_turns.codex_runtime, "find_runtime_launcher", lambda: "codex")
     monkeypatch.setattr(codex_daemon_turns.codex_transport, "native_proxy", proxy)
     with pytest.raises(codex_daemon_turns.QueryError, match="接続できない"):
         codex_daemon_turns.unsettled_threads()

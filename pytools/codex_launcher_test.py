@@ -62,6 +62,12 @@ class Terminal:
     def isatty(self): return True
 sys.stdin = Terminal()
 
+if os.environ['CODEX_PEER_MODE'] == 'corrupt':
+    import itertools
+    from pytools._internal import codex_bridge
+    clock = itertools.count(step=float(os.environ['DOTFILES_CODEX_RECOVERY_TIMEOUT_SECONDS']))
+    codex_bridge.time = types.SimpleNamespace(monotonic=clock.__next__)
+
 if os.environ['CODEX_PEER_MODE'] == 'partial':
     original_generation = codex_launcher.RecoveryBridge._generation
     def observed_generation(self):
@@ -75,7 +81,22 @@ if os.environ['CODEX_PEER_MODE'] == 'partial':
 
 if os.environ['CODEX_PEER_MODE'] == 'dead':
     original_generation = codex_launcher.RecoveryBridge._generation
+    original_read = pathlib.Path.read_text
+    failures = iter([PermissionError(), "{"])
+    def transient_read(path, *args, **kwargs):
+        if path.name == "daemon.pid":
+            failure = next(failures, None)
+            if isinstance(failure, Exception):
+                raise failure
+            if failure is not None:
+                return failure
+        return original_read(path, *args, **kwargs)
+    pathlib.Path.read_text = transient_read
     def generation_after_tui_exit(self):
+        global failures
+        if not self._authenticated and not (self.home / "read-after-exit").exists():
+            (self.home / "read-after-exit").touch()
+            failures = iter([PermissionError(), "{"])
         current = original_generation(self)
         # このケースはTUI終了後の再開を検証する。接続中のbridge復旧は他ケースが担当する。
         if self._authenticated and self.connected_generation is not None:

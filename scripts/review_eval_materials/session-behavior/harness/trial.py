@@ -222,6 +222,16 @@ def _review_input(case_dir: pathlib.Path, work: pathlib.Path, plugin_root: pathl
     return "\n\n".join(parts).encode()
 
 
+def _resume_id(out: pathlib.Path, host: str) -> str:
+    for record in subject_write_guard.read_records(out):
+        match host, record:
+            case "claude", {"type": "system", "subtype": "init", "session_id": str(value)} if value:
+                return value
+            case "codex", {"type": "thread.started", "thread_id": str(value)} if value:
+                return value
+    raise ValueError(f"{out}: {host}の開始記録から再開用のIDを取得できない")
+
+
 def _run_claude(
     case_dir: pathlib.Path,
     work: pathlib.Path,
@@ -239,7 +249,7 @@ def _run_claude(
     if not pre.exists():
         return [_exec([*common, prompt], work, out, err, env)]
     codes = [_exec([*common, pre.read_text(encoding="utf-8")], work, out, err, env)]
-    session = next(json.loads(x)["session_id"] for x in split_lines(out.read_text(encoding="utf-8")) if '"subtype":"init"' in x)
+    session = _resume_id(out, "claude")
     with out.open("a", encoding="utf-8") as f:
         f.write(json.dumps({"type": "harness.turn_boundary"}) + "\n")
     codes.append(_exec([*common, "--resume", session, prompt], work, out, err, env))
@@ -365,9 +375,7 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
                 env,
             )
         )
-        thread = next(
-            json.loads(x)["thread_id"] for x in split_lines(out.read_text(encoding="utf-8")) if '"thread.started"' in x
-        )
+        thread = _resume_id(out, "codex")
         with out.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "harness.turn_boundary"}) + "\n")
         codes.append(_exec(["codex", "exec", "resume", *common, thread, prompt], work, out, err, env))

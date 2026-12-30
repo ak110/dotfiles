@@ -81,7 +81,7 @@ def expired_sessions(now: float | None = None) -> list[tuple[str, Path]]:
 
 
 def delete_expired(*, budget_seconds: float = _BUDGET_SECONDS) -> tuple[Result, int, str]:
-    codex = common.resolve_executable("codex")
+    codex = codex_runtime.find_runtime_launcher()
     if codex is None:
         logger.info("%s: codexは未導入のため対象なし", _TAG)
         return Result.COMPLETED, 0, ""
@@ -179,7 +179,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 log=update_log.LOG_PATH,
             )
         )
-    if common.resolve_executable("codex") is None:
+    if codex_runtime.find_runtime_launcher() is None:
         return post_apply_outcome.PostApplyOutcome(notices=tuple(notices))
     try:
         prune_installation.start_detached_post_apply(INTERNAL_OPTION)

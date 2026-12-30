@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync, place
-from agent_toolkit._atk.wi import lease, user_comment
+from agent_toolkit._atk.wi import entry_index, lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._common import session_activity, work_holder
 from agent_toolkit._common.process_identity import ProcessIdentity
@@ -665,3 +665,25 @@ def test_the_acquired_place_survives_the_frontmatter() -> None:
     here = place.current()
     assert owner.place == here and here.user and here.system
     assert lease.Owner.parse(owner.to_frontmatter()) == owner
+
+
+def test_processing_detects_equal_size_edit_and_skips_invalid_text(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = _ended()
+    path = _write(tmp_path, held)
+    processing = path.read_bytes()
+    path.write_bytes(processing.replace(b"state: processing", b"state: inbox     "))
+    original = time.time_ns() - 10_000_000_000
+    os.utime(path, ns=(original, original))
+    with monkeypatch.context() as patch:
+        patch.setattr(entry_index, "_change_ns", lambda *_args: original)
+        assert entry_index.EntryIndex.scan_cli(tmp_path).rows[0].state == "inbox"
+    before = path.read_bytes()
+    path.write_bytes(processing)
+    assert len(before) == path.stat().st_size
+    os.utime(path, ns=(original, original))
+    assert lease.statuses(tmp_path, now=_NOW, observer=_local_observer())[_NAME][1] == _ENDED
+    path.write_bytes(b"\xff")
+    assert lease.statuses(tmp_path, now=_NOW, observer=_local_observer()) == {}
+    assert entry_index.EntryIndex.scan_cli(tmp_path).warnings[0]["filename"] == _NAME

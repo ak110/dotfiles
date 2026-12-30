@@ -64,6 +64,17 @@ def test_installs_release_matching_crate_and_repairs_stale_destination(launcher_
     assert requests == [f"https://github.com/ak110/dotfiles/releases/download/atk-launcher-{git_tree}/{_ASSET}"] * 2
 
 
+def test_marker_write_failure_stops_launcher_installation(launcher_tree: pathlib.Path) -> None:
+    marker = mod.BINARY.marker_path
+    marker.mkdir(parents=True)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=_CONTENT))) as client:
+        outcome = mod.setup_atk_launcher(launcher_tree, client=client)
+    assert mod.BINARY.install_path.read_bytes() == _CONTENT
+    assert outcome.failure is not None and str(marker) in outcome.failure
+    assert outcome.next_action and "退避" in outcome.next_action
+    assert not mod.atk_executable(launcher_tree).exists()
+
+
 @pytest.mark.parametrize("failure", ["missing", "dirty", "connect"])
 @pytest.mark.parametrize("existing", [False, True])
 def test_unavailable_release_never_runs_cargo(

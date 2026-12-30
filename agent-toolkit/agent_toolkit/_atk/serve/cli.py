@@ -15,7 +15,7 @@ from collections.abc import Callable
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
 
-from agent_toolkit._atk import child_atk
+from agent_toolkit._atk import child_atk, logs_since
 from agent_toolkit._atk import serve_service_state as service_state
 from agent_toolkit._atk import service_versions as versions
 from agent_toolkit._atk.serve import log_file, stop_report
@@ -62,7 +62,7 @@ def show_logs(*, follow: bool = False, since: str | None = None, priority: str |
         "+",
         "SYSLOG_IDENTIFIER=atk-serve-setup",
     ]
-    command.extend(["--since", since] if since else ["-n", "100"])
+    command.extend(logs_since.journal_filter(since, default_lines=100))
     if priority:
         command.extend(["--priority", priority])
     if follow:

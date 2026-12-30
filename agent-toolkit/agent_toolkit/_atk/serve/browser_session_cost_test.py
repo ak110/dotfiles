@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
+    _hold_route,
     _isolate_screen_server,
     _observe_screen_requests,
     _serve,
@@ -287,12 +288,6 @@ async def test_direct_session_shows_text_before_list_and_waits_for_cost_scope(
     path = next((harness.root.parent / "claude" / "projects").glob("*/*.jsonl")) if parent else delegate
     query = urllib.parse.urlencode({"host": "browser-test", "engine": "claude" if parent else "codex", "path": path.as_posix()})
     page = harness.page
-    release = asyncio.Event()
-
-    async def hold_list(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
-
     await page.add_init_script("""
         const Source = window.EventSource;
         window.EventSource = class extends Source {
@@ -306,10 +301,9 @@ async def test_direct_session_shows_text_before_list_and_waits_for_cost_scope(
           }
         };
     """)
-    await page.route("**/api/sessions/list", hold_list)
-    expect = playwright.async_api.expect
-    usage = page.locator("#detail-usage")
-    try:
+    async with _hold_route(page, "**/api/sessions/list"):
+        expect = playwright.async_api.expect
+        usage = page.locator("#detail-usage")
         async with page.expect_response("**/api/sessions/cost?*") as cost:
             await page.goto(harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
             await expect(page.locator("#detail")).to_contain_text("費用の親" if parent else "費用の委譲先")
@@ -321,8 +315,6 @@ async def test_direct_session_shows_text_before_list_and_waits_for_cost_scope(
             _append_usage(delegate)
             await serve_sessions.deliver_record(harness.sessions_context.state, "browser-test", "codex", str(delegate))
             await page.wait_for_function("window.recordArrived", timeout=5000)
-    finally:
-        release.set()
     await expect(usage).to_contain_text("子孫を含む" if parent else "この記録")
     await expect(usage).to_contain_text("USD 3.0014" if parent else "USD 0.0007")
     if parent:

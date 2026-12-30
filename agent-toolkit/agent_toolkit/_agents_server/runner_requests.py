@@ -369,7 +369,7 @@ class RequestHandler:
         self.finish(session, unread=left)
         self.reruns = left or not self.closing and not self.yields
 
-    async def _send(self, requests: list[sqlite3.Row]) -> None:
+    async def _send(self, requests: list[sqlite3.Row], *, continues: bool) -> None:
         if self._ends_with_unread():
             return
         self._restore()
@@ -378,7 +378,12 @@ class RequestHandler:
             self.yields = True
             self._answer_sends(requests, {"error": self._refusal(refused)})
             return
-        self._settle()
+        if continues:
+            # take後に止まると、次のランナーは保存した会話から追送と直前の結果を復元する。
+            # pyfltr: allow-comment(判断の理由)
+            self.save(force=True)
+        else:
+            self._settle()
         session = self.session
         turn = None if session is None else session.turn_seq
         requests = [request for request in requests if agents_db.take(self.connection, request["id"], self.run_id)]
@@ -387,7 +392,7 @@ class RequestHandler:
         first, *later = requests
         body = json.loads(first["body"])
         self.reopening = session is None or session.result_available
-        if self.reopening:
+        if self.reopening and not continues:
             agents_db.update(self.connection, self.agent_id, state="active")
         token = opening_guard.STOPPED.set(self.stopped)
         self.manager.request_id = first["id"]
@@ -412,8 +417,7 @@ class RequestHandler:
                 else {"error": runner_answers.error_payload(error)}
             )
             if self.session is None:
-                answers = {request["id"]: refusal for request in requests}
-                agents_db.update(self.connection, self.agent_id, state="done", answers=answers)
+                self.answers.update({request["id"]: refusal for request in requests})
             else:
                 self._answer_sends(requests, refusal)
             return
@@ -438,11 +442,11 @@ class RequestHandler:
             # pyfltr: allow-comment(判断の理由)
             self.returned_turn = self.session.turn_seq
         if self.session is None:
-            answers = {request["id"]: response for request in requests}
-            agents_db.update(self.connection, self.agent_id, state="done", answers=answers)
+            self.answers.update({request["id"]: response for request in requests})
             return
         if (
             previous
+            and not continues
             and turn is not None
             and turn != self.returned_turn
             and not result_projection.is_finalized_wait_statement(previous)

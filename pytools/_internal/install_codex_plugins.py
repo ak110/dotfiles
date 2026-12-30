@@ -32,6 +32,7 @@ from pytools._internal import (
 )
 
 logger = logging.getLogger(__name__)
+# ウォームアップの承認先は環境変数にかかわらず既定のホームに限る。 pyfltr: allow-comment(判断の理由)
 CODEX_HOME = Path.home() / ".codex"
 _TIMEOUT = 60.0
 _FAILURE_OUTPUT_LIMIT = 2000
@@ -111,7 +112,12 @@ def _hooks_list(*, registration: tuple[str, Path, str] | None = None) -> dict[st
             ) as process,
         ):
             listing = codex_hook_trust.query_hooks(process, timeout=_TIMEOUT, known=known, pins=pins, registration=registration)
-    except OSError:
+    except (OSError, codex_hook_trust.HookQueryError) as error:
+        logger.warning(
+            "codex app-server --stdio: フックの信頼状態の確認に失敗: %s",
+            error,
+            extra={**log_format.LOG_ONLY, "post_apply_manual_action": True},
+        )
         return None
     except process_tree.ReclaimError as error:
         if listing is None or not error.only_waits_in_kernel():
@@ -386,7 +392,9 @@ def _verify_updates(root: Path, marketplace_name: str, progress: _SyncProgress) 
             if expected_bundle is not None
             else _hooks_list()
         )
-        if codex_hook_trust.notice_required(listing, plugin_id):
+        if listing is None:
+            progress.notices.insert(0, codex_hook_trust.UNKNOWN_TRUST_NOTICE)
+        elif codex_hook_trust.notice_required(listing, plugin_id):
             progress.notices.insert(0, codex_hook_trust.TRUST_NOTICE)
         progress.changed |= _remove_legacy_links(root)
 
@@ -488,7 +496,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome()
     with log_format.timed(logger, "Web品質ガイドの同期"):
         changed = external_web_guidance.run("codex")
-    codex = common.resolve_executable("codex")
+    codex = codex_runtime.find_runtime_launcher()
     if codex is None:
         logger.info(
             log_format.format_status(

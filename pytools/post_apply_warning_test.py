@@ -11,8 +11,10 @@ from pytools import post_apply
 from pytools._internal import (
     claude_common,
     claude_marketplace,
+    codex_hook_trust,
     common,
     install_claude_plugins,
+    install_codex_plugins,
     release_binary,
     setup_atk_serve,
     setup_claude_cli,
@@ -56,10 +58,11 @@ def test_warning_steps_in_order_once(fail: bool, sync_report_path: Path, capsys:
     assert exit_info.value.code == int(fail)
     report = json.loads(sync_report_path.read_text(encoding="utf-8"))["post_apply"]
     assert (report["updated"], report["skipped"], report["failed"]) == (1, 2 - int(fail), int(fail))
-    expected = _summary("更新工程、保留工程")
+    expected = f"{_PREFIX}更新工程、保留工程。各工程の警告にある原因を解消する" if fail else _summary("更新工程、保留工程")
     assert report["notices"] == [expected]
     lines = capsys.readouterr().err.splitlines()
     assert lines[-1].endswith(expected)
+    assert sum("再実行" in line for line in lines) == 1
     assert sum(_PREFIX in line for line in lines) == 1
 
 
@@ -178,3 +181,23 @@ def test_in_process_cleanup_warning(monkeypatch: pytest.MonkeyPatch, capsys: pyt
         post_apply.main(runner=post_apply.run)
     assert exit_info.value.code == 0
     assert capsys.readouterr().err.count(_summary("不要ツールとキャッシュの削除")) == 1
+
+
+@pytest.mark.parametrize("other_warning", [False, True])
+def test_manual_hook_check_needs_no_update_retry(monkeypatch, capsys, other_warning):
+    def unavailable(*_args, **_kwargs):
+        raise FileNotFoundError("missing-codex")
+
+    def check():
+        assert install_codex_plugins._hooks_list() is None
+        if other_warning:
+            logging.getLogger(__name__).warning("別の警告")
+        return PostApplyOutcome(notices=(codex_hook_trust.UNKNOWN_TRUST_NOTICE,))
+
+    monkeypatch.setattr(subprocess, "Popen", unavailable)
+    with pytest.raises(SystemExit) as result:
+        post_apply.main(runner=lambda: post_apply.run(steps=[("Codex", check)]))
+    assert result.value.code == 0
+    screen = capsys.readouterr().err
+    assert screen.count("/hooks") == 1
+    assert screen.count(_summary("Codex")) == int(other_warning)

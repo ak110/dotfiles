@@ -33,6 +33,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _at_viewport,
     _browser_fixture,
     _fetch_json,
+    _hold_route,
     _observe_screen_requests,
     expect_saved,
 )
@@ -872,33 +873,24 @@ async def test_queued_temporary_save_checks_absence_or_previous_normalized_value
 ) -> None:
     _temporary_host(tmp_path, monkeypatch, host)
     page = screen_harness.page
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def hold_first(route: playwright.async_api.Route) -> None:
-        if route.request.method == "POST" and not started.is_set():
-            started.set()
-            await release.wait()
-        await route.continue_()
-
     statuses = []
     page.on(
         "response", lambda r: statuses.append(r.status) if "/api/settings" in r.url and r.request.method == "POST" else None
     )
-    await page.route("**/api/settings**", hold_first)
-    await page.goto(screen_harness.base_url + "/settings?group=temporary")
-    item = page.locator(f'[data-temporary-host="{host}"]')
-    await _open_setting(item)
-    key = "codex_payg_weekly_budget_usd"
-    first = "claude_payg_weekly_budget_usd" if external else key
-    await add_temporary(item, first)
-    await item.get_by_label(first, exact=True).fill("5.0")
-    if external:
-        await add_temporary(item, key)
-        await item.get_by_label(key, exact=True).fill("6")
-    if external and not host:
-        await page.set_viewport_size({"width": 320, "height": 180})
-    submit = item.get_by_role("button", name="一時指定を保存")
-    try:
+    async with _hold_route(page, "**/api/settings**", method="POST", first_only=True) as (started, _):
+        await page.goto(screen_harness.base_url + "/settings?group=temporary")
+        item = page.locator(f'[data-temporary-host="{host}"]')
+        await _open_setting(item)
+        key = "codex_payg_weekly_budget_usd"
+        first = "claude_payg_weekly_budget_usd" if external else key
+        await add_temporary(item, first)
+        await item.get_by_label(first, exact=True).fill("5.0")
+        if external:
+            await add_temporary(item, key)
+            await item.get_by_label(key, exact=True).fill("6")
+        if external and not host:
+            await page.set_viewport_size({"width": 320, "height": 180})
+        submit = item.get_by_role("button", name="一時指定を保存")
         await submit.press("Enter")
         await started.wait()
         if external:
@@ -906,8 +898,6 @@ async def test_queued_temporary_save_checks_absence_or_previous_normalized_value
         else:
             await item.get_by_label(key, exact=True).fill("6")
             await submit.press("Enter")
-    finally:
-        release.set()
     if external:
         await playwright.async_api.expect(item.get_by_role("alert")).to_contain_text("最新の値: 7")
         await playwright.async_api.expect(item.get_by_label(key, exact=True)).to_be_focused()

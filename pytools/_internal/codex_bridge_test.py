@@ -1,4 +1,5 @@
 import asyncio
+import json
 import pathlib
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -7,6 +8,22 @@ import pytest
 
 from pytools import codex_launcher
 from pytools._internal import codex_bridge, codex_recovery, codex_transport
+
+
+@pytest.mark.asyncio
+async def test_daemon_generation_retries_until_deadline_and_resets_after_success(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path, timeout=5)
+    record = '{"pid":42,"processStartTime":"start"}'
+    reads = Mock(side_effect=[PermissionError(), "{", record, "", PermissionError(), "{"])
+    monkeypatch.setattr(pathlib.Path, "read_text", reads)
+    monkeypatch.setattr(codex_bridge, "time", Mock(monotonic=Mock(side_effect=[0, 3, 6, 9, 11])))
+
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    assert await bridge.daemon_generation() == (42, '"start"')
+    with pytest.raises(json.JSONDecodeError):
+        await bridge.daemon_generation()
 
 
 @pytest.mark.parametrize(

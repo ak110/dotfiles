@@ -15,6 +15,7 @@ from pytools._internal import external_web_guidance as guidance
 def _isolate_homes(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setattr(guidance.codex_runtime, "find_runtime_launcher", lambda: Path("codex"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
 
 
@@ -269,6 +270,7 @@ def test_installed_guidance_is_refreshed_once_a_day(monkeypatch, tmp_path, host,
         resolved.append(name)
 
     monkeypatch.setattr(guidance.common, "resolve_executable", unresolved)
+    monkeypatch.setattr(guidance.codex_runtime, "find_runtime_launcher", lambda: unresolved("codex"))
     monkeypatch.setattr(guidance.shutil, "which", unresolved)
     guidance.run(host, claude_common.PluginListing([], []))
     assert len(resolved) == 1
