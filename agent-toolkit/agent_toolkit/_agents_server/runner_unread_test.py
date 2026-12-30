@@ -32,6 +32,7 @@ from agent_toolkit._testing.agents_server_support import (
 )
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
+from agent_toolkit._testing.delegation_flow_support import _wait
 from agent_toolkit._testing.runner_support import Engine, Hold, Place, conversation, ended, start_explore, until
 from agent_toolkit._testing.runner_support import _hold as _hold
 from agent_toolkit._testing.runner_support import _place as _place
@@ -473,6 +474,8 @@ async def test_queued_sends_do_not_reenter_a_conversation_stopped_by_the_usage_l
     monkeypatch: pytest.MonkeyPatch,
     error: dict[str, Any] | None,
     kept: bool,
+    hold: Hold,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     run = Engine._run
 
@@ -494,18 +497,30 @@ async def test_queued_sends_do_not_reenter_a_conversation_stopped_by_the_usage_l
         agent_id = (await start_explore(asker, caller, "agy:gemini-4-neon/medium"))["session_id"]
         for text in ("追加1", "追加2"):
             assert (await agent_operations.send_message(agent_id, text))["delivery"] == "queued"
+        hold.close()
         place.release.set()
+        if kept:
+            await until(hold.entered.is_set)
+            with agents_db.connect() as connection:
+                pending = agents_db.pending_reports(connection, [agent_id])
+            hold.opened.set()
+            assert not pending
         await ended(agent_id)
         notices = [report["body"] for report in _reports(agent_id, "notice")]
         if kept:
             assert len(place.prompts) == 2 and all(text in place.prompts[1] for text in ("追加1", "追加2"))
             assert notices == []
+            assert [report["status"] for report in _reports(agent_id, "result")] == ["completed"]
+            code, out = await asyncio.to_thread(_wait, capsys)
+            assert code == 0 and out.count("依頼2件") == 1, out
+            assert await runner_client.stop(agent_id) == {}
             return
         assert len(place.prompts) == 1
         assert [agents_replies.sent_mark(sent) for sent in _sends(agent_id)] == ["not_delivered"] * 2
         assert ["追加1" in notices[0], "追加2" in notices[1]] == [True, True] and len(notices) == 2
         assert all(f"--handoff-from {agent_id}" in notice for notice in notices)
         assert [report["status"] for report in _reports(agent_id, "result")] == ["failed"]
+        hold.opened.set()
         await agent_operations.send_message(agent_id, "枠が戻った後の依頼")
         await ended(agent_id)
     assert len(place.prompts) == 2 and "枠が戻った後の依頼" in place.prompts[1]

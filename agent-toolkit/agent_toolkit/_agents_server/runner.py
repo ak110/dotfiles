@@ -169,7 +169,12 @@ class Runner(RequestHandler):
 
     def _continues_turn(self) -> bool:
         session = self.session
-        return session is not None and session.status == "completed" and not self._accepts_while_running()
+        return (
+            session is not None
+            and session.result_available
+            and not self._accepts_while_running()
+            and self._unavailable() is None
+        )
 
     def _unavailable(self) -> str | None:
         """利用枠の上限などで終わった会話へ溜まった追送を続けて渡すと、同じ失敗を繰り返し、交代が遅れる。
