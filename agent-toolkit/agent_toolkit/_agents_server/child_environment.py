@@ -10,7 +10,7 @@ _INHERITED: dict[str, str] = {}
 
 THREAD_LIMITS = ("RAYON_NUM_THREADS", "RIPGREP_THREADS")
 """ty・ruffの静的検査とrgの検索は、指定がなければ論理CPUと同じ数のスレッドを一度に動かす。
-担当が並ぶホストでは、CPUを待つスレッドが増えるだけで、混んでいる時の所要はほとんど縮まない。
+担当が並ぶホストでは、検索に時間がかかる代わりに、動くか待つスレッドを減らす。
 測定はdocs/development/design-agents-server.md「同時に動かす委譲先の上限」にある。
 pyfltr: allow-comment(外部制約)
 """
