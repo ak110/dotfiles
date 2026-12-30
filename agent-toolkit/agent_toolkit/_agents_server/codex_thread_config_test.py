@@ -239,6 +239,7 @@ async def test_start_and_resume_pass_the_same_stable_plugin_root_to_all_launch_k
             )
             entry = plugin_root / "scripts" / ("atk.ps1" if windows else "atk")
             assert entry.is_file()
+            assert instructions.count("-Encoding utf8") == int(windows)
             if windows:
                 assert command == "& '" + str(entry).replace("'", "''") + "'"
             else:

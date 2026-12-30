@@ -118,7 +118,7 @@ def test_cli_returns_error_status_for_rejected_tool_result(
     rejected = CallToolResult(content=[TextContent(type="text", text="拒否\n次の操作: 確かめる")], is_error=True)
     sent = _serve(monkeypatch, lambda _arguments: rejected.model_dump(by_alias=True, exclude_none=True))
     arguments = tmp_path / "kill.json"
-    arguments.write_text(json.dumps({"session_id": _SESSION, "timeout": 1200}), encoding="utf-8")
+    arguments.write_text(json.dumps({"session_id": _SESSION, "timeout": 1200}), encoding="utf-8-sig")
 
     with pytest.raises(SystemExit, match="1"):
         atk.main(["agents", "kill", "--arguments-file", str(arguments)])
