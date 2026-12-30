@@ -62,6 +62,12 @@ class Terminal:
     def isatty(self): return True
 sys.stdin = Terminal()
 
+if os.environ['CODEX_PEER_MODE'] == 'corrupt':
+    import itertools
+    from pytools._internal import codex_bridge
+    clock = itertools.count(step=float(os.environ['DOTFILES_CODEX_RECOVERY_TIMEOUT_SECONDS']))
+    codex_bridge.time = types.SimpleNamespace(monotonic=clock.__next__)
+
 if os.environ['CODEX_PEER_MODE'] == 'partial':
     original_generation = codex_launcher.RecoveryBridge._generation
     def observed_generation(self):

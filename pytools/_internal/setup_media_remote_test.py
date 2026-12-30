@@ -139,7 +139,9 @@ def test_create_shortcut_failure_returns_false(
     assert any("$s.Save()" in s for s in cmd_strings)
 
 
-def test_idempotent_when_vbs_and_lnk_match(
+@pytest.mark.parametrize("difference", ["none", "directory", "style"])
+def test_existing_startup_link(
+    difference: str,
     startup_dir: pathlib.Path,
     exe_path: pathlib.Path,
     vbs_path: pathlib.Path,
@@ -150,6 +152,8 @@ def test_idempotent_when_vbs_and_lnk_match(
     vbs_path.parent.mkdir(parents=True, exist_ok=True)
     vbs_path.write_text(_expected_vbs(exe_path), encoding="utf-8")
     expected_args = f'"{vbs_path}"'
+    directory = startup_dir if difference == "directory" else pathlib.Path.home()
+    style = 1 if difference == "style" else 7
     calls: list[list[str]] = []
     monkeypatch.setattr(
         setup_media_remote.common,
@@ -157,13 +161,14 @@ def test_idempotent_when_vbs_and_lnk_match(
         _make_branching_fake(
             calls,
             _ok(),
-            _ok(stdout=f"{setup_media_remote.WSCRIPT_PATH}\t{expected_args}"),
+            _ok(stdout=f"{setup_media_remote.WSCRIPT_PATH}\t{expected_args}\t{directory}\t{style}"),
         ),
     )
-    assert setup_media_remote.run().changed is False
+    changed = difference != "none"
+    assert setup_media_remote.run().changed == changed
     cmd_strings = [base64.b64decode(c[-1]).decode("utf-16le") for c in calls]
-    assert len(cmd_strings) == 1 and "OutputEncoding" in cmd_strings[0]
-    assert not any("$s.Save()" in s for s in cmd_strings)
+    assert len(cmd_strings) == 1 + int(changed) and "OutputEncoding" in cmd_strings[0]
+    assert sum("$s.Save()" in s for s in cmd_strings) == int(changed)
 
 
 def test_existing_pythonw_lnk_is_overwritten(
@@ -683,9 +688,19 @@ def test_vbs_replacement_failure_stops_before_shortcut(monkeypatch: pytest.Monke
 
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="IShellLinkWで非ASCIIの引数を往復させる")
-@pytest.mark.usefixtures("startup_dir")
-def test_windows_startup_link_round_trip() -> None:
+def test_windows_startup_link_round_trip(startup_dir: pathlib.Path, vbs_path: pathlib.Path) -> None:
     first = setup_media_remote.run()
     assert first.changed and first.failure is None
     second = setup_media_remote.run()
     assert not second.changed and second.failure is None
+    for directory, style in [(startup_dir, 7), (pathlib.Path.home(), 1)]:
+        assert setup_media_remote.windows_shortcut.ensure(
+            startup_dir / setup_media_remote.LNK_NAME,
+            setup_media_remote.WSCRIPT_PATH,
+            tag="media-remote",
+            arguments=f'"{vbs_path}"',
+            working_directory=directory,
+            window_style=style,
+        )
+        repaired = setup_media_remote.run()
+        assert repaired.changed and repaired.failure is None

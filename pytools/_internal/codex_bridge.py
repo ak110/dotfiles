@@ -156,20 +156,22 @@ class RecoveryBridge:
     def _generation(self) -> tuple[int, str] | None:
         try:
             content = (self.home / "app-server-daemon" / "daemon.pid").read_text(encoding="utf-8")
+            value = json.loads(content)
         except FileNotFoundError:
             self._generation_error_since = None
             return None
-        if not content:
+        except (PermissionError, json.JSONDecodeError) as error:
             # ネイティブ0.166はO_CREAT|O_EXCLで空の予約ファイルを作成してから、
             # 完全なJSONを別inodeからrenameする。予約状態は世代として使用しない。 pyfltr: allow-comment(外部制約)
             now = time.monotonic()
             if self._generation_error_since is None:
                 self._generation_error_since = now
             if now - self._generation_error_since >= self.timeout:
-                raise RuntimeError("Codexのデーモン世代を読み取れない。codex doctorで管理デーモンを確認する")
+                if isinstance(error, json.JSONDecodeError) and not error.doc:
+                    raise RuntimeError("Codexのデーモン世代を読み取れない。codex doctorで管理デーモンを確認する") from error
+                raise
             return None
         self._generation_error_since = None
-        value = json.loads(content)
         # ネイティブのPidRecordはprocessIdentityを省略可能とし、Linux・macOS以外（Windows）では書かない。
         # 全OSで書くprocessStartTimeを、その場合の同じ世代の識別に使う。 pyfltr: allow-comment(外部制約)
         identity = value.get("processIdentity") if isinstance(value, dict) else None

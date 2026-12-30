@@ -1,11 +1,11 @@
 import subprocess
 import types
 
-import psutil
 import pytest
 
 from pytools import post_apply
 from pytools._internal import common, setup_git_windows, winutils
+from pytools._internal._test_helpers import windows_process
 
 _INSTALL = r"C:\Program Files\Git"
 _UPGRADE = ["winget", "upgrade", "--id", "Git.Git", "--exact"]
@@ -18,7 +18,7 @@ class _Host:
         self.listed = subprocess.CompletedProcess([], 0, _OUTDATED, "")
         self.upgraded = subprocess.CompletedProcess([], 0, "", "")
         self.commands: list[list[str]] = []
-        self.processes: list[str | None] = [r"C:\Windows\explorer.exe", r"C:\Program Files\GitHub CLI\gh.exe"]
+        self.processes = [windows_process(r"C:\Windows\explorer.exe"), windows_process(r"C:\Program Files\GitHub CLI\gh.exe")]
 
     def run(self, command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         self.commands.append(command)
@@ -27,14 +27,6 @@ class _Host:
     def upgrades(self) -> list[list[str]]:
         return [command[:5] for command in self.commands if command[1] == "upgrade"]
 
-    def process_iter(self) -> list[types.SimpleNamespace]:
-        def exe(path: str | None) -> str:
-            if path is None:
-                raise psutil.AccessDenied()
-            return path
-
-        return [types.SimpleNamespace(exe=lambda path=path: exe(path), name=lambda: "git.exe") for path in self.processes]
-
 
 @pytest.fixture(name="host")
 def _host(monkeypatch: pytest.MonkeyPatch) -> _Host:
@@ -42,7 +34,7 @@ def _host(monkeypatch: pytest.MonkeyPatch) -> _Host:
     monkeypatch.setattr(setup_git_windows.shutil, "which", lambda name: name)
     monkeypatch.setattr(common, "run_subprocess", host.run)
     monkeypatch.setattr(winutils, "read_git_install_path", lambda: _INSTALL)
-    monkeypatch.setattr(setup_git_windows.psutil, "process_iter", host.process_iter)
+    monkeypatch.setattr(setup_git_windows.psutil, "process_iter", lambda: host.processes)
     monkeypatch.setattr(setup_git_windows.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     return host
@@ -111,8 +103,20 @@ def test_unattended_run_only_reports_command(host: _Host, monkeypatch: pytest.Mo
     assert not host.upgrades()
 
 
-@pytest.mark.parametrize("process", [r"C:\Program Files\Git\usr\bin\bash.exe", None])
-def test_running_git_defers_upgrade(host: _Host, process: str | None) -> None:
+@pytest.mark.parametrize(
+    ("install", "process"),
+    [
+        (_INSTALL, windows_process(r"C:\Program Files\Git\usr\bin\bash.exe")),
+        (_INSTALL, windows_process("git.exe", denied=["exe"])),
+        (_INSTALL, windows_process(r"\\?\C:\Program Files\Git\usr\bin\ssh.exe")),
+        (r"\\server\share\Git", windows_process(r"\\?\UNC\Server\Share\Git\cmd\git.exe")),
+        (None, windows_process(r"D:\Tools\Git\cmd\GIT.EXE")),
+    ],
+)
+def test_running_git_defers_upgrade(
+    host: _Host, monkeypatch: pytest.MonkeyPatch, install: str | None, process: types.SimpleNamespace
+) -> None:
+    monkeypatch.setattr(winutils, "read_git_install_path", lambda: install)
     host.processes.append(process)
 
     (notice,) = setup_git_windows.run().notices
