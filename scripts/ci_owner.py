@@ -27,7 +27,7 @@ _VERSION_CHANGE = re.compile(r'diff --git .*|(?:---|\+\+\+) [ab]/.*|[-+]\s*"vers
 def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
     # マージキュー担当のホストでは、CIが渡す値がないため、`gh`の認証を使う。 pyfltr: allow-comment(外部制約)
     api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
-    token = os.environ.get("GH_TOKEN") or subprocess.check_output(["gh", "auth", "token"], text=True, timeout=20).strip()
+    token = os.environ.get("GH_TOKEN") or subprocess.check_output(["gh", "auth", "token"], text=True).strip()
     url = f"{api}/{path}"
     count = total = 0
     while url:
