@@ -55,12 +55,13 @@ _LISTED_UNDERSTANDING = re.compile(rf"発話の理解\n分類: {_CATEGORIES}\n- 
 
 
 def interpretation_categories(line: str) -> tuple[str, ...]:
-    stripped = line.strip()
-    if (match := _CLASSIFICATION_LINE.fullmatch(stripped)) is not None:
-        return tuple(match[1].split("・"))
-    if (match := _ITEM_CLASSIFICATION_LINE.fullmatch(stripped)) is not None:
-        return tuple(match[1].split("・"))
-    return ()
+    match = _CLASSIFICATION_LINE.fullmatch(line.strip())
+    return tuple(match[1].split("・")) if match is not None else ()
+
+
+def item_interpretation_categories(line: str) -> tuple[str, ...]:
+    match = _ITEM_CLASSIFICATION_LINE.fullmatch(line.strip())
+    return tuple(match[1].split("・")) if match is not None else ()
 
 
 def _report_identity(text: str) -> str | tuple[str, ...]:

@@ -6,14 +6,18 @@ from collections.abc import Iterator
 from agent_toolkit._common.claude_turn import human_prompt_text
 from agent_toolkit._common.completion_exit import delivered_messages
 from agent_toolkit._common.record_rows import decode_row, is_sidechain, original_id, recorded_before
-from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
+from agent_toolkit._common.session_conversation_rows import (
+    CORRECTION_CATEGORY,
+    interpretation_categories,
+    item_interpretation_categories,
+)
 lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
 
 _TAIL_BYTES = 1024 * 1024
 _SOURCE_LOOKUP_BYTES = 16 * _TAIL_BYTES
 CLAUDE_ORIGIN = re.compile(r"(?<![\w-])claude:([0-9a-zA-Z_.-]+):([1-9][0-9]{0,8})(?![0-9])", re.ASCII)
-_UNDERSTANDING_HEADING = re.compile(r"^\s*#{1,6}\s+発話の理解\s*$")
-_ANY_HEADING = re.compile(r"^\s*#{1,6}\s+\S")
+_UNDERSTANDING_HEADING = re.compile(r"^\s*(?:#{1,6}\s+)?(?:\*\*)?発話の理解(?:\*\*)?[：:]?\s*$")
+_SECTION_BOUNDARY = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*[：:]?\s*$|-{3,}\s*$)")
 
 
 def _reverse_lines(path: str) -> Iterator[bytes]:
@@ -88,20 +92,17 @@ def _categories_in_response(response: str, *, explicit: bool) -> tuple[str, ...]
         start = heading_indices[-1] + 1
         found: list[str] = []
         for line in lines[start:]:
-            if _ANY_HEADING.match(line):
+            if _SECTION_BOUNDARY.match(line):
                 break
-            found.extend(interpretation_categories(line))
-        return tuple(found)
-    found = []
-    collecting = False
-    for line in reversed(lines):
-        categories = interpretation_categories(line)
-        if categories:
-            collecting = True
-            found.extend(categories)
-        elif collecting and line.strip():
-            break
-    return tuple(found)
+            if categories := interpretation_categories(line) or item_interpretation_categories(line):
+                found.extend(categories)
+        if found:
+            return tuple(found)
+    scan = reversed(lines) if explicit else lines
+    for line in scan:
+        if categories := interpretation_categories(line):
+            return categories
+    return ()
 
 
 def classified(entries: list[dict], *, explicit: bool = False) -> bool:

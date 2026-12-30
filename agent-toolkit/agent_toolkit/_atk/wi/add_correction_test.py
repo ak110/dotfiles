@@ -107,6 +107,10 @@ def test_add_after_correction(
         ("## 発話の理解\n\n- 是正: 前の発話\n\n## 発話の理解\n\n- 提案: 今回の発話", False),
         ("分類: 是正・提案", True),
         ("分類: 提案", False),
+        ("**発話の理解**\n- 是正: 開けない\n  目標の状態: 開ける\n- 要望: 本文に書く", True),
+        ("発話の理解:\n- 是正: 開けない\n  続きの行\n- 提案: 本文に書く", True),
+        ("## 発話の理解:\n- 提案: 本文に書く\n  補足行\n- 是正: 開けない", True),
+        ("**発話の理解**\n分類: 是正・要望\n- 要望: 項目A\n- 補足: 項目B", True),
     ],
     ids=[
         "item-correction-first",
@@ -117,12 +121,41 @@ def test_add_after_correction(
         "item-latest-understanding-section-wins",
         "legacy-summary-correction",
         "legacy-summary-proposal-only",
+        "bold-heading-with-continuation-line",
+        "plain-colon-heading-with-continuation",
+        "markdown-colon-heading-correction-last",
+        "legacy-summary-with-item-bullets",
     ],
 )
 def test_classified_item_and_legacy_formats(body: str, expected: bool) -> None:
     from agent_toolkit._common.correction_evidence import classified
 
     entries = [_human("確認して"), _block("assistant", type="text", text=body)]
+    assert classified(entries, explicit=True) is expected
+    assert classified(entries, explicit=False) is expected
+
+
+@pytest.mark.parametrize(
+    ("first_reply", "second_reply", "expected"),
+    [
+        ("## 発話の理解\n- 是正: 開けない", "確認結果です。\n- 補足: 既定値は3です", True),
+        ("分類: 是正・提案\n- 要望: 直す", "確認結果です。\n- 補足: 既定値は3です", True),
+        ("## 発話の理解\n- 質問: なぜか", "調査報告です。\n- 是正: 前の誤記を直した", False),
+    ],
+    ids=[
+        "new-correction-not-overwritten-by-later-supplement-bullet",
+        "legacy-correction-not-overwritten-by-later-supplement-bullet",
+        "question-not-turned-into-correction-by-later-report-bullet",
+    ],
+)
+def test_classified_ignores_bullets_outside_understanding_section(first_reply: str, second_reply: str, expected: bool) -> None:
+    from agent_toolkit._common.correction_evidence import classified
+
+    entries = [
+        _human("確認して"),
+        _block("assistant", type="text", text=first_reply),
+        _block("assistant", type="text", text=second_reply),
+    ]
     assert classified(entries, explicit=True) is expected
     assert classified(entries, explicit=False) is expected
 
