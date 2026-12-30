@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import pathlib
 import socket
 import threading
@@ -33,6 +34,7 @@ from agent_toolkit._atk.serve.sessions_local import (
 )
 from agent_toolkit._atk.serve.sessions_models import (
     DETAIL_RECORD_BYTES,
+    LOCAL_LIST_REUSE_SEC,
     MAX_LIST_ENTRIES,
     OPERATION_TIMEOUT_SEC,
     REMOTE_BOOTSTRAP,
@@ -144,10 +146,18 @@ async def _recent_remote_sessions(context: SessionsContext, host: str) -> HostSe
     kept = context.state.remote_lists.get(host)
     if kept is None:
         kept = context.state.remote_lists[host] = await _saved_remote_list(context, host)
-    if kept.late is not None and not (kept.changed or kept.appended) and time.monotonic() < kept.late_until:
-        return kept.late
     if kept.read is None:
-        kept.changed, kept.appended, kept.overdue, kept.late = False, False, False, None
+        client = context.state.clients.get(host)
+        connected = client is not None and client.is_connected() and client.watching
+        if kept.shown is not None and not (kept.changed or kept.appended):
+            age = time.monotonic() - kept.received_at
+            if (connected and kept.connected_read and age < LOCAL_LIST_REUSE_SEC) or (
+                kept.overdue and age < REMOTE_LIST_LATE_REUSE_SEC
+            ):
+                return kept.shown
+        kept.changed, kept.appended, kept.overdue = False, False, False
+        kept.connected_read = connected
+        kept.received_at = -math.inf
         kept.read = asyncio.create_task(_remote_sessions(context, host, previous=kept.shown))
         _track_read(context.state, kept.read)
         kept.read.add_done_callback(lambda done: _finish_remote_list(context.state, kept, done))
@@ -181,8 +191,8 @@ def _finish_remote_list(state: SessionsState, kept: RemoteList, done: asyncio.Ta
     outdated = kept.changed or (kept.overdue and result != kept.shown)
     kept.shown = result
     entries, warning = result
-    if kept.overdue and warning is None:
-        kept.late, kept.late_until = result, time.monotonic() + REMOTE_LIST_LATE_REUSE_SEC
+    if warning is None:
+        kept.received_at = time.monotonic()
     if warning is None and time.monotonic() - kept.saved_at >= REMOTE_LIST_SAVE_SEC:
         kept.saved_at = time.monotonic()
         threading.Thread(target=_save_local_list, args=(kept.path, entries), name="atk-serve-remote-list", daemon=True).start()

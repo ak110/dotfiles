@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config
-from agent_toolkit._atk.wi import listing
+from agent_toolkit._atk.wi import listing, readiness
 from agent_toolkit._testing import git_repository as git
 
 
@@ -169,3 +169,28 @@ def test_candidate_json_uses_the_normal_list_merge_fields(tmp_path: pathlib.Path
         "merge.md": (True, "feature/ready"),
         "empty.md": (False, None),
     }
+
+
+def test_repository_lists_share_dependencies_and_keep_target_specific_waits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repositories = _repositories(tmp_path, monkeypatch)
+    notes = tmp_path / "notes"
+    one, two, third = (repository.repo_id for repository in repositories)
+    _write(notes, "one.md", one, extra="depends_on: [two.md]\n")
+    _write(notes, "two.md", two, extra="depends_on: [one.md]\n")
+    _write(notes, "third.md", third, extra="queue_schedule:\n  dependency:\n    kind: inbox-empty\n")
+    expected = [readiness.calculate_readiness(notes, repo.repo_id, branch_settings={}) for repo in repositories]
+    calls = []
+    prepare = readiness.prepare_queue
+
+    def count(*args: Any, **kwargs: Any) -> readiness.PreparedQueue:
+        calls.append(len(args[1]))
+        return prepare(*args, **kwargs)
+
+    monkeypatch.setattr(readiness, "prepare_queue", count)
+    scopes = listing.configured_repo_snapshot(notes, repositories)
+    assert [scope.readiness for scope in scopes] == expected
+    assert calls == [3]
+    assert scopes[0].readiness.cyclic_dependencies == ("one.md",)
+    assert scopes[2].readiness.ready == ("third.md",)

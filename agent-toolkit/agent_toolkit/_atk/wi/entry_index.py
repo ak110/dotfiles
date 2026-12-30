@@ -15,7 +15,7 @@ import zlib
 from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi.layout import entry_state_from_metadata, iter_entry_paths
-from agent_toolkit._common import file_times, wi_archive
+from agent_toolkit._common import file_times, wi_archive, wi_layout
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
@@ -155,6 +155,13 @@ class _CacheEntry:
     ctime_ns: int
 
 
+def _entry_order(path: pathlib.Path) -> tuple[int, str]:
+    parent = path.parent.name
+    if parent in wi_constants.WI_STATES:
+        return wi_constants.WI_STATES.index(parent) + 1, path.name
+    return 0, os.path.normcase(os.fspath(path))
+
+
 def _warning(path: pathlib.Path, state: str, reason: str, next_action: str) -> dict[str, str]:
     return {
         "state": state,
@@ -268,8 +275,15 @@ class EntryIndex:
     def enable_change_tracking(self) -> None:
         self._tracking = True
 
-    def mark_changed(self) -> None:
-        self._changed = True
+    def mark_changed(self, paths: tuple[pathlib.Path, ...] = ()) -> None:
+        with self._lock:
+            if paths:
+                # Windowsの大小文字だけの改名では両方が等しい。後から届いた移動先の表記を残す。 pyfltr: allow-comment(外部制約)
+                for path in paths:
+                    self._pending.discard(path)
+                    self._pending.add(path)
+            else:
+                self._changed = True
 
     def scan(
         self, states: typing.Iterable[str], *, stop: threading.Event | None = None
@@ -284,9 +298,14 @@ class EntryIndex:
                 and time.monotonic() - reusable[0] < _RESCAN_SECONDS
             ):
                 if self._pending:
-                    reusable = self._refresh_pending_locked(reusable)
+                    try:
+                        reusable = self._refresh_pending_locked(reusable)
+                    except ActionableError:
+                        # 移動先の通知だけが先に届くと、既に消えた移動元と重複する。 pyfltr: allow-comment(判断の理由)
+                        reusable = None
                     self._last_full = reusable
-                return [entry for entry in reusable[1] if entry.state in selected], list(reusable[2])
+                if reusable is not None:
+                    return [entry for entry in reusable[1] if entry.state in selected], list(reusable[2])
 
             self._changed = False
             started = time.monotonic()
@@ -339,9 +358,9 @@ class EntryIndex:
         self, reusable: tuple[float, list[IndexedEntry], list[dict[str, str]]]
     ) -> tuple[float, list[IndexedEntry], list[dict[str, str]]]:
         pending = self._pending
-        names = {path.name for path in pending}
+        changed = {os.path.normcase(path) for path in pending}
         refreshed: dict[pathlib.Path, IndexedEntry] = {}
-        warnings = [warning for warning in reusable[2] if warning["filename"] not in names]
+        warnings = [warning for warning in reusable[2] if os.path.normcase(warning["path"]) not in changed]
         scan_started_ns = time.time_ns()
         real_directories: dict[str, str] = {}
         still_pending: set[pathlib.Path] = set()
@@ -358,7 +377,24 @@ class EntryIndex:
             refreshed.get(entry.path, entry) for entry in reusable[1] if entry.path not in pending or entry.path in refreshed
         ]
         listed = {entry.path for entry in entries}
-        entries.extend(entry for path, entry in sorted(refreshed.items()) if path not in listed)
+        added = set(refreshed).difference(listed)
+        if added or any(
+            entry.path in refreshed and entry.path.name != refreshed[entry.path].path.name for entry in reusable[1]
+        ):
+            entries.extend(refreshed[path] for path in added)
+            entries.sort(key=lambda entry: _entry_order(entry.path))
+        fixed = {path for path in pending if path.parent.name not in wi_constants.WI_STATES}
+        if fixed:
+            names = {path.name for path in fixed}
+            seen: set[str] = set()
+            for entry in entries:
+                if entry.path.name in names and entry.path.parent.name not in wi_constants.WI_STATES:
+                    wi_layout.check_fixed_path(entry.path, seen)
+            for warning in warnings:
+                path = pathlib.Path(warning["path"])
+                if path.name in names and path.parent.name not in wi_constants.WI_STATES:
+                    wi_layout.check_fixed_path(path, seen)
+        warnings.sort(key=lambda warning: _entry_order(pathlib.Path(warning["path"])))
         self._pending = still_pending
         return reusable[0], entries, warnings
 

@@ -330,7 +330,7 @@ def _serve() -> int:
         except BrokenPipeError:
             closed.set()
 
-    _emit({"type": "ready", "host": socket.gethostname()})
+    _emit({"type": "ready", "host": socket.gethostname(), "watching": watch is not None})
     try:
         for raw in sys.stdin:
             if closed.is_set():

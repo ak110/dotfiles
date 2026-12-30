@@ -219,7 +219,7 @@ def test_screen_lists_wi_archived_after_the_last_scan(tmp_path: Path) -> None:
         rows, warnings = operations.entries_with_warnings({"status": "adopted"})
         assert [row["filename"] for row in rows] == [_ID] and not warnings
         assert operations.target_repos("adopted") == [_REPO]
-        changed()
+        changed(())
 
 
 @pytest.mark.parametrize("state", ["adopted", "rejected"])

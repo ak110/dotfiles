@@ -318,7 +318,7 @@ class Operations:
             return dated
         return next((candidate for candidate in iter_entry_paths(self.private_notes) if candidate.name == filename), None)
 
-    def track_index_changes(self) -> collections.abc.Callable[[], None]:
+    def track_index_changes(self) -> collections.abc.Callable[[tuple[pathlib.Path, ...]], None]:
         self._entry_index.enable_change_tracking()
         return self._entry_index.mark_changed
 
