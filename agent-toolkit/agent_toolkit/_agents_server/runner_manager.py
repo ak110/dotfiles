@@ -187,6 +187,8 @@ class RunnerManager(AgentsServerManager):
     def _children_to_deliver(self, session: SessionState) -> set[str]:
         if any(task.waits_for_children for task in session.live_tasks.values()) or resume_waits.cli_turn_may_continue(session):
             return set()
+        if final := super()._children_to_deliver(session):
+            return final
         overdue = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=resume_waits.CHILD_RESULT_GRACE_SECONDS)
         children = session.children
         return {child for child in children.ended if datetime.datetime.fromisoformat(children.since[child]) <= overdue}.union(
