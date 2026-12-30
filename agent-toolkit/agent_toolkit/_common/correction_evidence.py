@@ -107,6 +107,12 @@ def _categories_in_response(response: str, *, explicit: bool) -> tuple[str, ...]
     return ()
 
 
+def understanding_categories(text: str) -> tuple[str, ...] | None:
+    if not any(_UNDERSTANDING_HEADING.fullmatch(line) for line in unquoted_lines(text)):
+        return None
+    return _categories_in_response(text, explicit=False)
+
+
 def classified(entries: list[dict], *, explicit: bool = False) -> bool:
     responses = [(index, text) for _, index, text in delivered_messages(entries)]
     responses.extend(

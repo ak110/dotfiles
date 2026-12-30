@@ -55,7 +55,7 @@
 
 - WIが挙げた箇所は例であり、同じ誤りの残りを、ファイルの種類や件数を絞らずにリポジトリ全体から探して直す。
 - 不具合はWIの`原因分析`が現物と合うことを確かめて直す。
-  着手時に再発防止の警告が出たら、`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」の書式で原因分析に行を入れ、`atk wi edit <WI> --append --body-file <追記>`でWI本文へ残す。
+  着手時に再発防止の警告が出たら、`agent-basics:bugfix/SKILL.md`「`再発防止:`の行」の書式で原因分析に行を入れ、`atk wi edit <WI> --append --body-file <追記>`でWI本文へ残す。
 - 今起きている既存の不具合は別コミットで直し、直せないものは`atk agents notify --body-file <本文>`で委譲元へ伝える。
 - 依頼にない設計・画面の判断をしたら、選んだ案・対案・理由・変えやすさ・推測の有無をWIの`## 処理結果`へ`atk wi edit <WI> --append --body-file <追記>`で残す。
   バグ修正や自明な内部整理など、好みや設計の分かれ目がなければ省く。

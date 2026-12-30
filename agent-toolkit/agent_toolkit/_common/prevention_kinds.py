@@ -1,4 +1,4 @@
-"""語の定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」である。
+"""語の定義元は`agent-basics:bugfix/SKILL.md`「`再発防止:`の行」である。
 pyfltr: allow-comment(連動先)
 """
 

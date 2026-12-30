@@ -91,7 +91,7 @@ GitHub Actionsのハッシュピンだけなら `make update-actions` を使い�
 タイムアウトと該当なしを区別し、文字列テーブルとJavaScriptソースの双方の一致を取りこぼさないため、`-m`で制限せず全件を保存する。
 未記載設定を見逃さないよう、公式資料の欄一覧に載っていない事実だけではホストがその設定を読まない根拠にせず、機能がないと判断する前に本体の文字列を同じ方法で調べる（Antigravityは一覧外の`disable-model-invocation`を本体で読んでいた）。
 Antigravityの観測と再検証は`docs/development/audit-records-antigravity.md`「.claude/skills/develop-dotfiles/SKILL.md：ホスト本体のバイナリの検索：2026年12月8日」にある。
-結果は`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
+結果は`agent-basics:bugfix/references/diagnosis.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
 
 | 対象 | パス・コマンド |
 | --- | --- |

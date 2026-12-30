@@ -26,7 +26,7 @@ Markdownには`textlint,colloquial-check`とダッシュチェックを含め、
 
 ## textlint・typos指摘への修正方針とチェッカー規則
 
-- 指摘への対応はbugfix「チェックとレビューの初回と2回目以降」に従う。
+- 指摘への対応は`agent-basics:bugfix/references/diagnosis.md`「チェックとレビューの初回と2回目以降」に従う。
   `.textlintrc.yaml`の`allows`とtyposの除外語（`extend-words`）へ足すのは、coding-standards「lintと機械チェック」の緩和の基準を満たす語だけにする。
   破棄する前提のダミー値は、注釈を付けて`XXX`へ置き換える。
 - 他者の原文・固有名詞の警告語は残し、箇所と理由を完了報告に書く。
