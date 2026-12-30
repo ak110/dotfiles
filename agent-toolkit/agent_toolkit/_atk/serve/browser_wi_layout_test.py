@@ -811,6 +811,9 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
             body.locator(".table-scroll"), "all => all.filter(e => e.scrollWidth > e.clientWidth).length"
         )
         assert scrolls == 0
+    async with _at_viewport(page, 853, 800):
+        assert {word for word, lines in await short_cell_lines(body) if lines > 1} <= {"dd9e975b"}
+        assert await measure(body, "element => element.scrollWidth <= element.clientWidth")
 
 
 @pytest.mark.asyncio(loop_scope="session")

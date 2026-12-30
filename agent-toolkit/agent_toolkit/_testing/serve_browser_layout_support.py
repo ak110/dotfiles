@@ -152,8 +152,22 @@ SHORT_COLUMN_TABLES = f"""\
 | --- | --- | --- |
 | test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves | 再試行 | \
 `agent_toolkit/_atk/serve/browser_wi_layout_test.py`{_EVIDENCE} |
+
+段落
+
+| 状態 | 確かめたこと | 判定 | 根拠 | 扱い |
+| --- | --- | --- | --- | --- |
+| 対応状況 | {_EVIDENCE} | 合格 | {_EVIDENCE} | 修正済み |
 """
 SHORT_CELLS = ["合格", "対応状況", "A211", "合格", "対応状況", "レーン", "公開後", "dd9e975b", "再試行"]
+SHORT_CELLS += ["対応状況", "合格", "修正済み"]
+LONG_COLUMN_TABLE = "\n".join(
+    [
+        "| # | 止める操作 | 所在 | 識別 | 案内 | 経緯 | 試験 | 例外 | 担当 |",
+        "|" + " --- |" * 9,
+        "| 1 | " + " | ".join([f"`agent_toolkit/_hooks/pretooluse/shared_command_checks.py`{_EVIDENCE[:60]}"] * 8) + " |",
+    ]
+)
 
 
 async def short_cell_lines(body: playwright.async_api.Locator) -> list[tuple[str, int]]:

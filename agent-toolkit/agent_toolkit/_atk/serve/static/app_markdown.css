@@ -164,11 +164,19 @@
 /* 希望の幅は、最小の幅や折り返しの禁止と違い、収まらない時に表を広げず横スクロールを増やさない。 pyfltr: allow-comment(判断の理由) */
 @media (width > 48rem) {
   .table-scroll { container-type: inline-size; }
-  .table-scroll:has([data-fit-30], [data-fit-38], [data-fit-47]) { overflow-wrap: anywhere; }
   /* 中身に合わせて幅が決まる枠では、コンテナーにすると表の幅が枠の幅に数えられない。 pyfltr: allow-comment(外部制約) */
   .uwi-post-user .table-scroll { container-type: normal; }
+  @container (inline-size < 30em) {
+    .table-scroll [data-text] { box-sizing: border-box; min-inline-size: calc(var(--cell-text, 2.5em) + var(--space-4)); }
+    .table-scroll [data-text="short"] { min-inline-size: 0; white-space: nowrap; }
+    .table-scroll[data-crowded] [data-text="medium"] { --cell-text: 5em; }
+    .table-scroll[data-crowded] [data-text="long"] { --cell-text: 7em; }
+    .table-scroll[data-crowded] tr:has(> :nth-child(3)) > [data-text="long"] { --cell-text: 10em; }
+  }
   @container (inline-size >= 30em) and (inline-size < 38em) {
-    .table-scroll [data-fit-30] { box-sizing: border-box; inline-size: calc(var(--fit) + 0.5em + var(--space-4)); }
+    .table-scroll[data-wrap~="30"] > table { overflow-wrap: anywhere; }
+    .event-markdown .table-scroll:not([data-wrap~="30"]) [data-fit-30] { --fit-size: auto; }
+    .table-scroll [data-fit-30] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
     .table-scroll [data-fit-30="2"] { --fit: 2em; }
     .table-scroll [data-fit-30="3"] { --fit: 3em; }
     .table-scroll [data-fit-30="4"] { --fit: 4em; }
@@ -176,7 +184,9 @@
     .table-scroll [data-fit-30="6"] { --fit: 6em; }
   }
   @container (inline-size >= 38em) and (inline-size < 47em) {
-    .table-scroll [data-fit-38] { box-sizing: border-box; inline-size: calc(var(--fit) + 0.5em + var(--space-4)); }
+    .table-scroll[data-wrap~="38"] > table { overflow-wrap: anywhere; }
+    .event-markdown .table-scroll:not([data-wrap~="38"]) [data-fit-38] { --fit-size: auto; }
+    .table-scroll [data-fit-38] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
     .table-scroll [data-fit-38="2"] { --fit: 2em; }
     .table-scroll [data-fit-38="3"] { --fit: 3em; }
     .table-scroll [data-fit-38="4"] { --fit: 4em; }
@@ -184,7 +194,9 @@
     .table-scroll [data-fit-38="6"] { --fit: 6em; }
   }
   @container (inline-size >= 47em) {
-    .table-scroll [data-fit-47] { box-sizing: border-box; inline-size: calc(var(--fit) + 0.5em + var(--space-4)); }
+    .table-scroll[data-wrap~="47"] > table { overflow-wrap: anywhere; }
+    .event-markdown .table-scroll:not([data-wrap~="47"]) [data-fit-47] { --fit-size: auto; }
+    .table-scroll [data-fit-47] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
     .table-scroll [data-fit-47="2"] { --fit: 2em; }
     .table-scroll [data-fit-47="3"] { --fit: 3em; }
     .table-scroll [data-fit-47="4"] { --fit: 4em; }
