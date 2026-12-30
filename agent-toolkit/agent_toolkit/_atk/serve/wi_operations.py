@@ -210,9 +210,7 @@ class Operations:
             item_target_repo = metadata.get("target_repo")
             return (
                 target_repo_matcher.matches(item_target_repo)
-                and wi_filters.source_matches_any(
-                    wi_filters.normalized_source(metadata.get("source")), filters.get("source") or None
-                )
+                and wi_filters.source_matches_any(metadata.get("source"), filters.get("source") or None)
                 and (
                     target_branch_filter is None
                     or wi_branches.target_branch(metadata, item_target_repo, branch_registry) == target_branch_filter
@@ -318,7 +316,7 @@ class Operations:
             return dated
         return next((candidate for candidate in iter_entry_paths(self.private_notes) if candidate.name == filename), None)
 
-    def track_index_changes(self) -> collections.abc.Callable[[], None]:
+    def track_index_changes(self) -> collections.abc.Callable[[tuple[pathlib.Path, ...]], None]:
         self._entry_index.enable_change_tracking()
         return self._entry_index.mark_changed
 
@@ -422,7 +420,7 @@ class Operations:
             raise WebApiInputError("UWIにはユーザーコメントを保存できません。質問に答えるには回答欄を使ってください")
         if kind != wi_constants.WI_TYPE_AWI:
             raise WebApiInputError("ユーザーコメントはAWIにだけ保存できます。一覧から対象のAWIを開いてください")
-        if metadata.get("source") is None:
+        if wi_filters.normalized_source(metadata.get("source")) is None:
             raise WebApiInputError(
                 "sourceが未設定のAWIにはユーザーコメントを保存できません。追記するには詳細画面で本文を編集してください"
             )

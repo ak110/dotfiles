@@ -151,9 +151,10 @@ def _exhausted(monkeypatch: pytest.MonkeyPatch) -> list[_Exhausted]:
 async def test_serve_state_falls_back_to_polling_and_notifies(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, exhausted: list[_Exhausted]
 ) -> None:
+    (tmp_path / "inbox").mkdir()
     async with state.ServeState(tmp_path, debounce_seconds=0) as watched:
         queue = await watched.subscribe()
-        await asyncio.to_thread((tmp_path / "entry.md").write_text, "本文")
+        await asyncio.to_thread((tmp_path / "inbox" / "entry.md").write_text, "本文")
         assert await queue.get() == "changed"
     assert len(exhausted) == 1 and exhausted[0].stopped == 1
     assert "ポーリング監視へ切り替えた" in caplog.text

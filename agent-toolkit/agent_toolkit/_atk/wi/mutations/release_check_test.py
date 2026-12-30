@@ -72,13 +72,14 @@ def test_adoption_leaves_the_unchecked_condition_in_a_dated_entry(notes: pathlib
     original, body = _read(_find(notes, "entry.md"))
     result = body[body.index("## 処理結果") :]
     assert original["state"] == "adopted" and "未確認で残る" in result and _NEW in result and "実装と試験を確かめた" in result
+    assert original["source"] == "add-awi-by-user"
     assert original["merge_branch"] == "handoff/lane-01"
 
     created, text = _read(_find(notes, _NEW))
     assert {key: created.get(key) for key in ("state", "observes", "source", "kind", "cooldown_until", "merge_branch")} == {
         "state": "inbox",
         "observes": "entry.md",
-        "source": "add-awi-by-user",
+        "source": "check-after-release",
         "kind": "bug",
         "cooldown_until": _DUE,
         "merge_branch": None,

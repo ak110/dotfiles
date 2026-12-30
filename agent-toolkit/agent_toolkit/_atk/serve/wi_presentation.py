@@ -429,7 +429,7 @@ def read_detail(
             comment_editable = (
                 state in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}
                 and kind == wi_constants.WI_TYPE_AWI
-                and metadata.get("source") is not None
+                and wi_filters.normalized_source(metadata.get("source")) is not None
             )
         other_names_possible = ".md" in DATED_NAME.sub("", display_text)
         names = (

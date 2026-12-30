@@ -72,6 +72,19 @@ def _glob_paths(
                 yield child
 
 
+def check_fixed_path(path: pathlib.Path, names: set[str]) -> None:
+    month_dir, name = os.path.split(os.fspath(path))
+    year_dir, month = os.path.split(month_dir)
+    if name in names or (
+        DATED_NAME.fullmatch(name) is not None and (month != name[4:6] or os.path.basename(year_dir) != name[:4])
+    ):
+        raise ActionableError(
+            Check.DATA.explain(f"WIの固定配置が重複しているか、ファイル名の年月と一致しない: {path}"),
+            next_action="同名の項目を比較し、各ファイルを一意な名前とその年月の保存先へ修正する",
+        )
+    names.add(name)
+
+
 def iter_entry_paths(
     private_notes: pathlib.Path,
     *,
@@ -84,16 +97,7 @@ def iter_entry_paths(
         _glob_paths(private_notes, "[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md", on_error),
         key=lambda path: os.path.normcase(os.fspath(path)),
     ):
-        month_dir, name = os.path.split(os.fspath(path))
-        year_dir, month = os.path.split(month_dir)
-        if name in names or (
-            DATED_NAME.fullmatch(name) is not None and (month != name[4:6] or os.path.basename(year_dir) != name[:4])
-        ):
-            raise ActionableError(
-                Check.DATA.explain(f"WIの固定配置が重複しているか、ファイル名の年月と一致しない: {path}"),
-                next_action="同名の項目を比較し、各ファイルを一意な名前とその年月の保存先へ修正する",
-            )
-        names.add(name)
+        check_fixed_path(path, names)
         yield path
     for state in legacy_states:
         yield from sorted(_glob_paths(private_notes / state, "*.md", on_error, missing_ok=True))

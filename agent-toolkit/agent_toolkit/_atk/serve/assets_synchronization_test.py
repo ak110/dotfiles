@@ -34,7 +34,7 @@ async def test_state_publishes_once_after_last_change(
     )
     current._loop = asyncio.get_running_loop()
     queue = await current.subscribe()
-    event = watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md"))
+    event = watchdog.events.FileModifiedEvent(str(tmp_path / "inbox/entry.md"))
 
     current.on_modified(event)
     clock[0] += 0.01
@@ -69,7 +69,7 @@ async def test_state_discards_pending_notification_when_stopped(
     current._loop = asyncio.get_running_loop()
     queue = await current.subscribe()
 
-    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
+    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "inbox/entry.md")))
     published: list[str] = []
     current.publish_listener = published.append
     current.stop()
@@ -94,7 +94,7 @@ async def test_state_does_not_publish_when_stopped_after_timer_fired(tmp_path: p
     current._loop = asyncio.get_running_loop()
     published: list[str] = []
     current.publish_listener = published.append
-    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
+    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "inbox/entry.md")))
     timers[0].function(*timers[0].args)
     current.stop()
     await asyncio.sleep(0)
@@ -111,7 +111,7 @@ def test_stop_cancels_pending_notification_timer(tmp_path: pathlib.Path) -> None
         return timer
 
     current = state.ServeState(tmp_path, debounce_seconds=30.0, timer_factory=make_timer)
-    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
+    current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "inbox/entry.md")))
     assert pending
     assert all(timer.is_alive() for timer in pending)
 

@@ -187,13 +187,15 @@ async def test_edit_and_answer_apis_reject_invalid_specified_expected_content(
     assert entry.read_text(encoding="utf-8") == initial_content
 
 
+@pytest.mark.parametrize("source", ["human", "user", "add-awi"])
 def test_add_omits_frontmatter_when_source_is_the_only_metadata(
+    source: str,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _disable_wi_git(monkeypatch)
     filenames = wi_operations.Operations(tmp_path).add(
-        ["---\nsource: add-awi\n---\n\n本文"],
+        [f"---\nsource: {source}\n---\n\n本文"],
         entry_type="awi",
         target_repo="github.com/example/repo",
     )
@@ -244,7 +246,7 @@ def test_user_comment_pure_update_ignores_fenced_heading_and_appends_once() -> N
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("source", "editable"),
-    [(None, False), ("human", True), ("alert-monitor", True), ("plan", True)],
+    [(None, False), ("''", False), ("user", True), ("human", True), ("alert-monitor", True), ("plan", True)],
 )
 async def test_user_comment_api_matches_agent_source_classification(
     tmp_path: pathlib.Path,

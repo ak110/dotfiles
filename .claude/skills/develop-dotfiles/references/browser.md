@@ -10,6 +10,7 @@
 
 画面の配置は次に従い、実装前と`UI/UXレビュー`で通常幅・狭幅を同種画面と比べる。
 画面と通知（`atk serve`の画面とWeb Push、フックが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを、画面の方針を書いた資料として渡す。
+`ui-ux-review`の起動時は、前者を`ユーザー像`に、本節を起動コマンドかURLとともに`検証環境`に書く。
 
 - 端末間の設定差を見逃さないよう、端末ごとの比較・編集は切替ドロップダウンで隠さず1端末1行で並べる（一覧フィルター・狭幅移動・単一作成先選択は除く）。
   同じアカウントの複数の端末の値は1つにまとめ、合算できないときは理由を添える。
@@ -50,9 +51,26 @@
 変えた操作に当たる試験がなければ、代表操作として上の観点の試験を加える。
 
 UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザー試験を変えたら、`make test-browser`と同条件で影響操作を確かめ、代表操作をテストの入力とassertionへ対応付け、表示と最終の保存結果を区別して検収する。
+
+#### managed-tempの表示確認と画面試験の通信
+
+`ui-ux-review`などで表示だけを確かめる時は、対象worktreeのルートから元の順序だけで動かす。
+レーンの受入では本書「レーンのブラウザー受入」のとおり3通りで確かめる。
+共通プラグインが隔離と`shared_serve_browser`を用意する。
+`screen_harness`を使う一時ファイルでは、`browser_shell_layout_test.py`と同じく`_browser_fixture`と`_screen_harness_fixture`をインポートする。
+試験に`@pytest.mark.browser`と`@pytest.mark.asyncio(loop_scope="session")`を付ける。
+
+```text
+uv run --frozen pytest -c pyproject.toml --rootdir . -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin -m browser --screen-orders=as-is <一時ファイルの絶対パス>
+```
+
 画面の試験は、ユーザーの環境でだけ失敗する操作を見逃さないよう、何も指定しなければ通信の暗号化を有効にして動く。
 応答は、サーバーの側（隔離したデータや、関数の差し替え）で用意する。
-ブラウザーの`route`でしか作れない応答の遅れや失敗を試す時だけ`@routed_responses`を、ほかの理由で暗号化できない時は`@pytest.mark.plain_transport("<理由>")`を付け、暗号化なしで動かす。
+ブラウザーの`route`でしか作れない応答の遅れや失敗を試す時だけ、`agent_toolkit._testing.serve_browser_transport`の`@routed_responses`を付けて暗号化なしで動かす。
+ほかの理由で暗号化できない時は`@pytest.mark.plain_transport("<理由>")`を付ける。
+
+#### 画面試験の実行環境
+
 `再取得`を押して失敗から回復する試験では、画面の自動の読み直しでボタンが先に消えないよう、`serve_browser_support.py`の`retry_pressed`で、押した後の要求から応答を回復させる。
 画面の大きさだけが違う確認は、起動を繰り返さないよう、`parametrize`で分けずに`serve_browser_support.py`の`_at_viewport`で1つの試験の中で順に行う（保存した内容、止めた時計、呼び出しの回数が次の大きさの確認に影響する試験は分ける）。
 レーンは本書「レーンのブラウザー受入」に従い、全量と取り込みの判定はCIの`browser-e2e`に任せる。

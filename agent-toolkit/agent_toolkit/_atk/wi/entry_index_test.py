@@ -6,6 +6,7 @@ import types
 import typing
 
 import pytest
+import watchdog.events
 
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
@@ -576,3 +577,105 @@ def test_cli_index_reads_only_changed_wis(
     reads.clear()
     assert search() == [changed]
     assert not reads
+
+
+@pytest.mark.asyncio
+async def test_watch_updates_all_three_views_without_walking_other_files(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = serve_state.ServeState(tmp_path, debounce_seconds=0)
+    monkeypatch.setattr(state, "is_watching", lambda: True)
+    app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state)
+    client = app.test_client()
+
+    async def check(name: str = "", repo: str = "") -> None:
+        for url in ("/api/entries?status=inbox", "/api/uwi-notices"):
+            result = await (await client.get(url)).get_json()
+            assert [item["filename"] for item in result["entries"]] == ([name] if name else [])
+        result = await (await client.get("/api/repos?status=inbox")).get_json()
+        assert result["repos"] == ([repo] if repo else [])
+
+    await check()
+    with monkeypatch.context() as patch:
+        patch.setattr(entry_index, "iter_entry_paths", lambda *_a, **_kw: pytest.fail("全件走査"))
+        path = _write_entry(tmp_path, "inbox", "one.md", "初回")
+        _age(path)
+        state.on_created(watchdog.events.FileCreatedEvent(str(path)))
+        await check("one.md", "example/one.md")
+        path.write_text(path.read_text(encoding="utf-8").replace("example/one.md", "example/two"), encoding="utf-8")
+        _age(path)
+        state.on_modified(watchdog.events.FileModifiedEvent(str(path)))
+        await check("one.md", "example/two")
+        for target in (tmp_path / "plans/plan.md", tmp_path / "inbox/moved.md"):
+            target.parent.mkdir(exist_ok=True)
+            path.rename(target)
+            state.on_moved(watchdog.events.FileMovedEvent(str(path), str(target)))
+            path = target
+            if target.name == "plan.md":
+                await check()
+            else:
+                await check("moved.md", "example/two")
+        path.unlink()
+        state.on_deleted(watchdog.events.FileDeletedEvent(str(path)))
+        await check()
+    _write_entry(tmp_path, "inbox", "lost.md", "通知漏れ")
+    state.on_events_lost(watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True))
+    await check("lost.md", "example/lost.md")
+
+
+def test_pending_entries_keep_other_warnings_and_validate_fixed_paths(tmp_path: pathlib.Path) -> None:
+    for state in ("inbox", "hold"):
+        (tmp_path / state).mkdir()
+        (tmp_path / state / "same.md").write_bytes(b"\xff")
+    index = entry_index.EntryIndex(tmp_path)
+    index.enable_change_tracking()
+    _, warnings = index.scan(("inbox",))
+    assert len(warnings) == 2
+    removed = tmp_path / "hold/same.md"
+    removed.unlink()
+    index.mark_changed((removed,))
+    _, warnings = index.scan(("inbox",))
+    assert [item["path"] for item in warnings] == [str(tmp_path / "inbox/same.md")]
+    first = _write_entry(tmp_path, "inbox", "first.md", "本文")
+    duplicate = tmp_path / "2026/11/first.md"
+    duplicate.parent.mkdir()
+    duplicate.write_bytes(first.read_bytes())
+    index.mark_changed((first, duplicate))
+    with pytest.raises(entry_index.ActionableError, match="固定配置"):
+        index.scan(("inbox",))
+    duplicate.unlink()
+    index.mark_changed((duplicate,))
+    assert [item.path for item in index.scan(("inbox",))[0]] == [first]
+
+
+def test_destination_notification_before_removed_source(tmp_path: pathlib.Path) -> None:
+    source = _write_entry(tmp_path, "inbox", "one.md", "本文")
+    _age(source)
+    index = entry_index.EntryIndex(tmp_path)
+    index.enable_change_tracking()
+    index.scan(("inbox",))
+    target = tmp_path / "2026/11/one.md"
+    target.parent.mkdir()
+    source.rename(target)
+    index.mark_changed((target,))
+    assert [item.path for item in index.scan(("inbox",))[0]] == [target]
+
+
+def test_watch_case_only_rename(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _write_entry(tmp_path, "inbox", "one.md", "本文")
+    _age(source)
+    index = entry_index.EntryIndex(tmp_path)
+    index.enable_change_tracking()
+    index.scan(("inbox",))
+    monkeypatch.setattr(entry_index, "iter_entry_paths", lambda *_a, **_kw: pytest.fail("全件走査"))
+    state = serve_state.ServeState(tmp_path, debounce_seconds=0)
+    state.change_listener = index.mark_changed
+    target = source.rename(source.with_name("One.md"))
+    state.on_moved(watchdog.events.FileMovedEvent(str(source), str(target)))
+    assert [item.path.name for item in index.scan(("inbox",))[0]] == ["One.md"]
+    target.write_bytes(b"\xff")
+    state.on_modified(watchdog.events.FileModifiedEvent(str(target)))
+    assert [item["path"] for item in index.scan(("inbox",))[1]] == [str(target)]
+    target.rename(source)
+    state.on_moved(watchdog.events.FileMovedEvent(str(target), str(source)))
+    assert [item["path"] for item in index.scan(("inbox",))[1]] == [str(source)]

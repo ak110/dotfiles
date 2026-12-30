@@ -170,22 +170,21 @@ SOURCE_AGENT = "agent"
 SOURCE_CATEGORIES = (SOURCE_ALL, SOURCE_HUMAN, SOURCE_AGENT)
 
 
-def source_matches(entry_source: str | None, filter_value: str) -> bool:
-    if filter_value == SOURCE_ALL:
-        return True
-    if filter_value == SOURCE_HUMAN:
-        return entry_source is None
-    if filter_value == SOURCE_AGENT:
-        return entry_source is not None
-    if filter_value.startswith("!"):
-        return entry_source != filter_value[1:]
-    return entry_source == filter_value
-
-
-def source_matches_any(entry_source: str | None, filter_values: str | Iterable[str] | None) -> bool:
+def source_matches_any(entry_source: object, filter_values: str | Iterable[str] | None) -> bool:
     if filter_values is None:
         return True
-    return any(source_matches(entry_source, value) for value in _values(filter_values))
+    source = normalized_source(entry_source)
+    category = SOURCE_AGENT if source else SOURCE_HUMAN
+    values = _values(filter_values)
+    if any(value.startswith("!") and value[1:] == source for value in values):
+        return False
+    positive = {value for value in values if not value.startswith("!")}
+    return (
+        not positive
+        or SOURCE_ALL in positive
+        or category in positive
+        or (source not in SOURCE_CATEGORIES and source in positive)
+    )
 
 
 def merge_branch(kind: str | None, metadata: Mapping[str, object]) -> str | None:

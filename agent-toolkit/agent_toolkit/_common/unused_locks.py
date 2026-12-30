@@ -1,20 +1,36 @@
-"""使用中のロックは取得できないため残す。
-POSIXは取得したまま消し、同じパスを待つ主体が消えたinodeを掴む区間を作らない。
-Windowsは開いているファイルを消せないため、解放して閉じた後に消す。 pyfltr: allow-comment(判断の理由)
-"""
-
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
-import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 
 from agent_toolkit._common import file_lock
 
 
-def remove_if_unused(lock: pathlib.Path, *, unused: Callable[[], bool], target: pathlib.Path | None = None) -> bool:
-    removed = target if target is not None else lock
+@contextlib.contextmanager
+def locked(path: pathlib.Path, *, deadline: float | None = None) -> Generator[None]:
+    """開いてから取得するまでに掃引が消した実体を使うと、同名の新しいロックと同時に入れる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    for _attempt in range(20):
+        with path.open("a+b") as stream:
+            if deadline is None:
+                file_lock.acquire_lock(stream)
+            else:
+                file_lock.acquire_until(stream, deadline, target=str(path))
+            try:
+                if file_lock.still_at(stream, path):
+                    yield
+                    return
+            finally:
+                file_lock.release_lock(stream)
+    raise OSError(f"ロック取得中にファイルの置換が続いた: {path}")
+
+
+def remove_if_unused(lock: pathlib.Path, *, unused: Callable[[], bool]) -> bool:
+    if lock.is_symlink() or not lock.is_file():
+        return False
     try:
         stream = lock.open("r+b")
     except FileNotFoundError:
@@ -25,19 +41,13 @@ def remove_if_unused(lock: pathlib.Path, *, unused: Callable[[], bool], target: 
         except OSError:
             return False
         try:
-            if not unused():
+            if not file_lock.still_at(stream, lock) or not unused():
                 return False
             if os.name != "nt":
-                _remove(removed)
+                lock.unlink()
                 return True
         finally:
             file_lock.release_lock(stream)
-    _remove(removed)
+    # Windowsは他者が開いた場合、削除が共有違反で失敗する。 pyfltr: allow-comment(外部制約)
+    lock.unlink()
     return True
-
-
-def _remove(path: pathlib.Path) -> None:
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    else:
-        path.unlink(missing_ok=True)
