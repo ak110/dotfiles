@@ -6,7 +6,14 @@ import pytest
 
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import _LONG_UNKNOWN_FRONTMATTER_KEY, _ScreenHarness
-from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
+from agent_toolkit._testing.serve_browser_layout_support import (
+    SHORT_CELLS,
+    SHORT_COLUMN_TABLES,
+    measure,
+    measure_all,
+    measured_box,
+    short_cell_lines,
+)
 from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
     _BrowserHarness,
@@ -763,7 +770,7 @@ _FITTING_TABLE = """\
 async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
     screen_harness: _ScreenHarness, place: str
 ) -> None:
-    text = f"{_FITTING_TABLE}\n段落\n\n{_WIDE_TABLE}"
+    text = f"{_FITTING_TABLE}\n段落\n\n{SHORT_COLUMN_TABLES}\n段落\n\n{_WIDE_TABLE}"
     page = screen_harness.page
     if place == "review":
         screen_harness.plan_path.write_text(f"# 記録\n\n{text}", encoding="utf-8")
@@ -799,6 +806,14 @@ async def test_tables_on_a_phone_keep_words_together_and_scroll_only_themselves(
                 assert await measure(fitting, "element => element.scrollWidth <= element.clientWidth")
     async with _at_viewport(page, 1280, 800):
         assert await measure(wide, "element => element.scrollWidth <= element.clientWidth")
+        assert await short_cell_lines(body) == [(word, 1) for word in SHORT_CELLS]
+        scrolls = await measure_all(
+            body.locator(".table-scroll"), "all => all.filter(e => e.scrollWidth > e.clientWidth).length"
+        )
+        assert scrolls == 0
+    async with _at_viewport(page, 853, 800):
+        assert {word for word, lines in await short_cell_lines(body) if lines > 1} <= {"dd9e975b"}
+        assert await measure(body, "element => element.scrollWidth <= element.clientWidth")
 
 
 @pytest.mark.asyncio(loop_scope="session")

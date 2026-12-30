@@ -450,8 +450,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   function renderEventsNearEnd() {
-    if (!currentDetail) return;
     const scroller = detailScroller();
+    if (!currentDetail || !scroller.clientHeight) return;
     while (
       renderLimit < visibleEvents.length
       && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= RENDER_AHEAD_PX
@@ -473,7 +473,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function isReadingTail() {
     if (!currentDetail || renderLimit < visibleEvents.length) return false;
     const scroller = detailScroller();
-    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
+    return scroller.clientHeight > 0 && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
   }
 
   function refuseDetail(error, {first, failure}) {
@@ -636,6 +636,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       });
     }
     detailScroller().addEventListener("scroll", renderEventsNearEnd, {passive: true});
+    new ResizeObserver(renderEventsNearEnd).observe(detailScroller());
   }
   function clear() {
     detailRead.leave();
