@@ -25,6 +25,7 @@ _REVIEW_NEXT_ACTION = (
     "判定と理由は`atk`がその担当の記録から取り込む。"
     '担当を起動できない時だけ`{"status": "unavailable", "reason": "<起動できない理由>"}`か'
     "`--review-unavailable-reason <理由>`を指定する。"
+    "使い方や見た目の変更の通知なら、`--notice=change`を付ければレビューは要らない。"
     "手順は`agent-toolkit:draft-wi/references/draft-uwi.md`「保存前の送信前レビュー」にある"
 )
 _VERDICT = re.compile(r"^(?:結果: )?判定: (ask_user|agent_decides|rewrite)[ \t]*\n+理由:\s*(\S.*)", re.MULTILINE | re.DOTALL)
@@ -407,7 +408,7 @@ def review_question(
 ) -> None:
     if entry_type != WI_TYPE_UWI or not is_agent_environment():
         return
-    if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and notice in (None, NOTICE_CHANGE):
+    if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and notice == NOTICE_CHANGE:
         return
     if not is_reply and not asking_again and question_type == QUESTION_TYPE_REPORT and is_understanding_post(body):
         return

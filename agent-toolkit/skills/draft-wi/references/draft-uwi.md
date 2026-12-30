@@ -133,7 +133,7 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 例外は次の4つだけとする。
 
 - ユーザーの発話ごとに1回、`agent-toolkit:delegate/roles/user-reply.subagent.md`「発話の理解の書式」で送る最初の返事
-- 通常変更通知（`--question-type=report --notice=change`、省略時を含む）
+- 通常変更通知（`--question-type=report`に`--notice=change`を付けたもの。`--notice`を省いた完了報告と週次報告はレビューを受ける）
 - 選択のみ回答への短い進行連絡（この方針で進める旨のみ）
 - 担当を起動できない時の理由付き保存（`question_review: {"status": "unavailable", "reason": "<理由>"}`または`--review-unavailable-reason <理由>`）
 
