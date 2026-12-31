@@ -201,7 +201,7 @@ def _completed(pending: dict[str, typing.Any], notes: pathlib.Path) -> bool:
 
 def _same_request(saved: dict[str, typing.Any], request: Request, head: str) -> bool:
     rows = {row["name"]: row for row in saved.get("chosen", ())}
-    return saved["head"] == head and all(
+    return head in {saved["head"], saved.get("settled_head")} and all(
         lane_treatments.same_choice(row, rows.get(name)) for name, row in request.chosen.items()
     )
 
@@ -263,6 +263,7 @@ class _Judged(typing.NamedTuple):
     handed: dict[str, typing.Any] | None = None
     returned: dict[str, typing.Any] | None = None
     waiting: ActionableError | None = None
+    kept: dict[str, typing.Any] | None = None
 
 
 def _judge(
@@ -304,6 +305,7 @@ def _judge(
             },
         )
     previous = record.get("handoff")
+    unlanded = None
     if previous and not _was_returned(previous, notes):
         if _same_request(previous, request, head) and allocation["lane_wis"] == previous.get(
             "wis", sorted({*previous["finished"], *previous["unfinished"]})
@@ -311,8 +313,8 @@ def _judge(
             lane_judgment.require_owned(record, callers)
             lane_judgment.require_continuable(record, previous.get("chosen", []), callers)
             return _Judged(handed=previous)
-        if not lane_records.is_ancestor(tree, previous["head"], request.base):
-            return _judge_next(subject, previous)
+        if previous["merge_branch"] and not lane_records.is_ancestor(tree, previous["head"], request.base):
+            unlanded = previous
     resumed = pending if pending and _same_request(pending, request, head) else None
     if resumed is not None and _completed(resumed, notes):
         return _Judged(returned=resumed)
@@ -320,10 +322,13 @@ def _judge(
         # 採否の一部を終えた後の再実行では、変わった状態から扱いを決め直さない。 pyfltr: allow-comment(判断の理由)
         decided = lane_judgment.Judgment(resumed["rows"], resumed["treatments"], resumed["finished"], resumed["unfinished"])
         subject = dataclasses.replace(subject, decided=decided)
+    completed = tuple(resumed.get("completed", [])) if resumed is not None else ()
+    if unlanded is not None:
+        return _judge_next(subject, unlanded, completed)
     judgment = lane_judgment.judge(subject)
     lane_judgment.require(judgment.problems)
     # 更新の前のバージョンが残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
-    return _Judged(judgment, tuple(resumed.get("completed", [])) if resumed is not None else ())
+    return _Judged(judgment, completed)
 
 
 def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
@@ -351,7 +356,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
     assert judged.judgment is not None
     # 判定の後に足されたコミットは、WIの扱いに反映していない。 pyfltr: allow-comment(判断の理由)
     lane_records.require_head(tree, head)
-    return _hand_off(judged.judgment, judged.completed, request, record, tree, callers, head, notes)
+    return _hand_off(judged.judgment, judged.completed, request, record, tree, callers, head, notes, judged.kept)
 
 
 def _checked(judged: _Judged, head: str) -> dict[str, typing.Any]:
@@ -375,6 +380,7 @@ def _hand_off(
     callers: frozenset[str],
     head: str,
     notes: pathlib.Path,
+    kept: dict[str, typing.Any] | None,
 ) -> dict[str, typing.Any]:
     path, draft = request.record, plan.draft
     assert draft is not None
@@ -421,10 +427,10 @@ def _hand_off(
             plan, tree, ref, head, branch, f"{draft.report}\n\n{together}{_head_line(head)}\nCI: {ci}\n", draft.texts, notes
         )
         rollback.pop_all()
-    return _finish(path, record)
+    return _finish(path, record, kept)
 
 
-def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any]) -> _Judged:
+def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any], completed: tuple[str, ...]) -> _Judged:
     """渡せない理由で終わると続きの変更の誤りに気付くのがレビューの後になるため、全部の判定を集めてから返す。
     pyfltr: allow-comment(判断の理由)
     """
@@ -433,16 +439,20 @@ def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any])
         next_action="取り込まれた後に、同じ`atk lane submit`を再実行する",
     )
     continues = lane_records.is_ancestor(subject.tree, previous["head"], subject.head)
+    range_base = previous["head"] if continues else subject.range_base
     judgment = lane_judgment.judge(
-        dataclasses.replace(
-            subject,
-            previous_waits=True,
-            range_base=previous["head"] if continues else subject.range_base,
-            published=(subject.target_head,),
-        )
+        dataclasses.replace(subject, previous_waits=True, range_base=range_base, published=(subject.target_head,))
     )
+    # 渡すコミットがなければ、前のブランチと重ならない。 pyfltr: allow-comment(判断の理由)
+    carries = lane_records.git(
+        subject.tree, "rev-list", "-n1", "--no-merges", subject.head, f"^{range_base}", f"^{subject.target_head}"
+    )
+    settles = not carries and any(row["treatment"] != "continue" for row in judgment.rows)
     if judgment.problems:
-        lane_judgment.require([*judgment.problems, ActionableError(waiting.reason, next_action="取り込まれるまで待つ")])
+        waits = [] if settles else [ActionableError(waiting.reason, next_action="取り込まれるまで待つ")]
+        lane_judgment.require([*judgment.problems, *waits])
+    if settles:
+        return _Judged(judgment, completed, kept=previous)
     return _Judged(judgment, waiting=waiting)
 
 
@@ -514,13 +524,31 @@ def _return(
         )
 
 
-def _finish(path: pathlib.Path, record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+def _finish(
+    path: pathlib.Path, record: dict[str, typing.Any], kept: dict[str, typing.Any] | None = None
+) -> dict[str, typing.Any]:
     pending = record.pop("handoff_pending")
     keys = ("head", "merge_branch", "finished", "unfinished", "wis", "chosen", "treatments")
     record["handoff"] = {key: pending[key] for key in keys if key in pending}
+    if kept is not None:
+        record["handoff"] |= _merged(kept, pending)
     lane_records.save(path, record)
     _archive_review(pending["finished"])
     return record["handoff"]
+
+
+def _merged(kept: dict[str, typing.Any], pending: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """取り込み待ちのブランチの記録を失うと、回収と着手し直しの判定が、渡した変更を見つけられない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    chosen = {row["name"]: row for row in (*kept.get("chosen", ()), *pending["chosen"])}
+    continued = set(lane_treatments.of(pending["rows"], {"continue"}))
+    return {
+        **{key: kept[key] for key in ("head", "merge_branch", "finished")},
+        "unfinished": sorted({*kept["unfinished"], *pending["unfinished"]} - continued),
+        "chosen": list(chosen.values()),
+        "settled_head": pending["head"],
+    }
 
 
 def _archive_review(names: list[str]) -> None:

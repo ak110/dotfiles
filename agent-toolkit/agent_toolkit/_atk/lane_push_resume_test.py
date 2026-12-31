@@ -10,6 +10,7 @@ import pytest
 from agent_toolkit._atk import (
     lane_claims,
     lane_merge_queue,
+    lane_push,
     lane_records,
     lane_stage,
     plans_wi_review,
@@ -104,6 +105,55 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
     assert json.loads(flow.ok(*args))["branch"] == f"handoff/lane-01-{successor}"
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("merged", [False, True])
+def test_work_without_commits_ends_while_the_previous_branch_waits(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, *, merged: bool, interrupted: bool
+) -> None:
+    first, second, third = (_add_awi(flow, title) for title in ("first", "second", "third"))
+    record = _create_lane(flow, "lane-01", first, second, third)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, first)
+    handed = json.loads(flow.ok(*_submit(flow, head, "--continue", second, "--continue", third)))
+    tree, path = pathlib.Path(record["worktree"]), pathlib.Path(record["record_path"])
+    following = _implement(flow, record, second)
+    code, _, err = flow.atk(*_submit(flow, following, "--reject", f"{third}=不要になった"))
+    assert code == 2 and "まだ取り込まれていない" in err, err
+    assert _states(flow, [first, second, third]) == ["inbox", "processing", "processing"]
+    git_repository.run_git(tree, "reset", "--quiet", "--hard", head)
+    if merged:
+        _advance_base(flow, bare, "elsewhere", message="feat: 別のレーン\n\nWI: 20261001-000000-009.md")
+        git_repository.git_output(tree, "fetch", "--quiet", str(bare), "main")
+        git_repository.git_output(tree, "merge", "--quiet", "--no-edit", "FETCH_HEAD")
+    tip = git_repository.git_output(tree, "rev-parse", "HEAD")
+    code, _, err = flow.atk(*_submit(flow, tip, "--continue", second, "--continue", third))
+    assert merged is (code == 2 and "まだ取り込まれていない" in err), err
+
+    args = _submit(flow, tip, "--reject", f"{second}=不要になった", "--continue", third)
+    if interrupted:
+        with monkeypatch.context() as patch:
+            patch.setattr(lane_push, "_return", lambda *_args: (_ for _ in ()).throw(OSError("返却の前に停止")))
+            assert flow.atk(*args)[0] == 2
+    result = json.loads(flow.ok(*args))
+    assert result["branch"] == handed["branch"] and result["head"] == head
+    assert third in result["next_action"]
+    assert json.loads(flow.ok(*args)) == result
+    assert _states(flow, [first, second, third]) == ["inbox", "rejected", "processing"]
+    assert _delete(flow, record)[0] != 0, "続けるWIがあるレーンは回収しない"
+
+    flow.ok(*_submit(flow, tip, "--leave", third))
+    assert _states(flow, [first, second, third]) == ["inbox", "rejected", "inbox"]
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert _finished(record) == [first] and lane_claims.waiting(saved) == {first: handed["branch"]}
+    assert lane_stage.stage(saved) is lane_stage.Stage.SUBMITTED
+    assert (
+        git_repository.git_output(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads/handoff") == handed["branch"]
+    )
+    code, deleted = _delete(flow, record)
+    assert code == 0 and deleted["removed"] == ["lane-01"], deleted
 
 
 def test_a_change_of_another_lane_is_kept_until_it_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
