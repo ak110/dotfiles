@@ -94,7 +94,7 @@
    バージョンの文字列は別の内容のチェックアウトでも同じになりうるため、次をすべて観測の結果に残す。
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
    `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装コミットを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装コミット> HEAD`が終了0）。
-   `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
+   `git -C ~/dotfiles status --porcelain --untracked-files=no -- agent-toolkit`が空である。
    `atk serve`の画面とAPIは配布物のコードで動く。
    画面とAPIを観測する時は、先に次のコマンドが終了0になることも確かめ、終了0でなければ反映されるまで延ばす。
    使うコマンドは`~/dotfiles/bin/atk serve versions --published <実装コミットの完全OID> --published-branch <追跡ブランチ> --skip-agents-server`である。

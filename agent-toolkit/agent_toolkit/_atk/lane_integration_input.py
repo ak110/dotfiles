@@ -175,6 +175,6 @@ def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
         raise ValueError(
             Check.DATA.explain(
                 f"統合先の作業ツリーに、取り込みの差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
-                "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じ`atk lane submit`を再実行する"
+                "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じコマンドを再実行する"
             )
         )

@@ -59,16 +59,49 @@ def test_merge_release_refuses_dirty_target_and_leaves_it_unchanged(tmp_path, ca
     assert lane_records.git(repo, "rev-parse", "HEAD") == develop
 
 
-def test_merge_release_refuses_any_untracked_file_in_target(tmp_path, capsys):
+@pytest.mark.parametrize("mode", ["release", "upstream", "accepted"])
+def test_merge_release_keeps_untracked_files_outside_its_changes(tmp_path, capsys, mode):
     repo, release = _release_repository(tmp_path)
     develop = lane_records.git(repo, "rev-parse", "HEAD")
-    (repo / "unrelated.txt").write_text("担当外\n", encoding="utf-8")
+    options: list[str] = []
+    if mode != "release":
+        (repo / "added").write_text("次の取り込み\n", encoding="utf-8")
+        ahead = git_repository.commit_all(repo, "次の取り込み")
+        if mode == "upstream":
+            lane_records.git(repo, "reset", "--hard", develop)
+            options = ["--upstream-head", ahead]
+        else:
+            options = ["--upstream-head", develop, "--accepted-head", ahead]
+    left = [repo / "o.py", repo / "tools" / "o.py"]
+    for path in left:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("担当外\n", encoding="utf-8")
 
-    rc, _, stderr = _merge_release(capsys, "--target-worktree", str(repo), "--release-head", release)
+    rc, result, stderr = _merge_release(capsys, "--target-worktree", str(repo), "--release-head", release, *options)
 
-    assert rc == 2 and "未コミットまたは未追跡の変更" in stderr
+    assert rc == 0, stderr
+    assert lane_records.git(repo, "rev-parse", "HEAD") == result["merged_head"]
+    assert (repo / "version").read_text(encoding="utf-8") == "1.1.0\n"
+    assert [path.read_text(encoding="utf-8") for path in left] == ["担当外\n"] * 2
+
+
+@pytest.mark.parametrize("source", ["release", "upstream"])
+def test_merge_release_names_untracked_files_it_would_overwrite(tmp_path, capsys, source):
+    repo, release = _release_repository(tmp_path)
+    develop = lane_records.git(repo, "rev-parse", "HEAD")
+    lane_records.git(repo, "switch", "--quiet", "release/test" if source == "release" else "develop")
+    (repo / "added.txt").write_text("追加\n", encoding="utf-8")
+    added = git_repository.commit_all(repo, "ファイルを追加")
+    lane_records.git(repo, "switch", "--quiet", "develop")
+    lane_records.git(repo, "reset", "--hard", develop)
+    options = ["--release-head", added] if source == "release" else ["--release-head", release, "--upstream-head", added]
+    (repo / "added.txt").write_text("書きかけ\n", encoding="utf-8")
+
+    rc, _, stderr = _merge_release(capsys, "--target-worktree", str(repo), *options)
+
+    assert rc == 2 and "added.txt" in stderr
     assert lane_records.git(repo, "rev-parse", "HEAD") == develop
-    assert (repo / "unrelated.txt").read_text(encoding="utf-8") == "担当外\n"
+    assert (repo / "added.txt").read_text(encoding="utf-8") == "書きかけ\n"
 
 
 def test_merge_release_aborts_conflict_without_moving_target(tmp_path, capsys):
