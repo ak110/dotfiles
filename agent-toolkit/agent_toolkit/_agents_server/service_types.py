@@ -36,8 +36,6 @@ class GenerationEntry(TurnTarget):
     server_instance: NotRequired[str]
     retired: NotRequired[bool]
     stopping: NotRequired[str]
-    handover_source: NotRequired[list[str]]
-    handover_confirmed: NotRequired[bool]
 
 
 class PublishedGeneration(GenerationTarget):
@@ -48,8 +46,6 @@ class PublishedGeneration(GenerationTarget):
     server_instance: NotRequired[str]
     retired: NotRequired[bool]
     stopping: NotRequired[str]
-    handover_source: NotRequired[list[str]]
-    handover_confirmed: NotRequired[bool]
 
 
 class GenerationIndex(TypedDict):

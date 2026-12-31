@@ -307,6 +307,18 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
         return _skip_git_update(f"対象インデックスの管理に失敗: {error}", action=_LOG_GUIDANCE)
 
 
+_CHEZMOI_SOURCE = ".chezmoi-source/"
+"""`chezmoi apply`は未追跡のファイルも配る。プラグインはコミットから組み立てるため、ほかの未追跡のファイルは配布物に入らない。
+pyfltr: allow-comment(外部制約)
+"""
+_NAMED_FILES = 10
+
+
+def _name_files(paths: list[str]) -> str:
+    names = "、".join(paths[:_NAMED_FILES])
+    return names if len(paths) <= _NAMED_FILES else f"{names}、ほか{len(paths) - _NAMED_FILES}件"
+
+
 def _update_to_published_head(published_head: str) -> int:
     git_value = update_dotfiles_process.git_value
     upstream_head = git_value("rev-parse", "--verify", "--quiet", "@{upstream}", local_only=True)
@@ -339,9 +351,20 @@ def _update_to_published_head(published_head: str) -> int:
         return _skip_git_update("mise.lockの差分を破棄できない", action=_LOG_GUIDANCE)
     if not _discard_generated_manifest_changes():
         return _skip_git_update("派生JSONの差分を破棄できない", action=_LOG_GUIDANCE)
-    status = git_value("status", "--porcelain=v1", "--untracked-files=all")
-    if status != "":
+    status = git_value("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", strip=False)
+    if status is None:
         return _skip_git_update("作業ツリーのclean状態を確認できない", action=_LOG_GUIDANCE)
+    entries = [(entry[:2], entry[3:]) for entry in status.split("\0") if entry]
+    blocking = [path for code, path in entries if code != "??" or path.startswith(_CHEZMOI_SOURCE)]
+    if blocking:
+        return _skip_git_update(
+            f"未検収の変更が配布物に入りうる（{_name_files(blocking)}）",
+            action="要る変更はコミットするか作業ツリーの外へ移し、要らないものは消してから、update-dotfilesを再実行してください。",
+        )
+    if entries:
+        update_dotfiles_runtime.logger.info(
+            "配布に使わない未追跡のファイルを残したまま更新します: %s", _name_files([path for _code, path in entries])
+        )
     head = git_value("rev-parse", "--verify", "HEAD")
     if head is None:
         return _skip_git_update("HEADを解決できない", action=_LOG_GUIDANCE)

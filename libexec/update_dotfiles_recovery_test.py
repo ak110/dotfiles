@@ -706,6 +706,50 @@ def test_published_head_stops_before_unverified_successor(
 
 
 @pytest.mark.usefixtures("real_stash_runtime")
+@pytest.mark.parametrize("left", ["o.py", "agent-toolkit/メモ 1.txt"])
+def test_published_head_updates_beside_leftover_files(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, left: str
+) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    (seed / "tracked.txt").write_text("公開A\n", encoding="utf-8")
+    published = git_repository.commit_all(seed, "公開A")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+    (local / left).parent.mkdir(exist_ok=True)
+    (local / left).write_text("調査中\n", encoding="utf-8")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+
+    with update_dotfiles_runtime.configure_persistent_log("published-head"):
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
+    assert _git(local, "rev-parse", "HEAD") == published
+    assert (local / left).read_text(encoding="utf-8") == "調査中\n"
+    assert left in update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
+@pytest.mark.parametrize("changed", ["tracked.txt", ".chezmoi-source/dot_メモ", "new.txt"])
+def test_published_head_names_the_files_that_stop_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], changed: str
+) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    before = _git(local, "rev-parse", "HEAD")
+    (seed / "new.txt").write_text("公開A\n", encoding="utf-8")
+    published = git_repository.commit_all(seed, "公開A")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+    (local / changed).parent.mkdir(exist_ok=True)
+    (local / changed).write_text("書きかけ\n", encoding="utf-8")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+
+    with update_dotfiles_runtime.configure_persistent_log("published-head"):
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 1
+    assert changed in capsys.readouterr().err
+    assert changed in update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
+    assert _git(local, "rev-parse", "HEAD") == before
+    assert (local / changed).read_text(encoding="utf-8") == "書きかけ\n"
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
 def test_published_head_guides_fetch_of_missing_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

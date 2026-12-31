@@ -367,6 +367,8 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
                     }"""
                 )
                 error += "（再試行）"
+                # 読み込み中で押せない間に押すと、Playwrightが画面を送りながら押し直し、位置がずれる。 pyfltr: allow-comment(外部制約)
+                await playwright.async_api.expect(page.locator("#refresh-button")).to_be_enabled()
                 await page.locator("#refresh-button").click()
                 await playwright.async_api.expect(message).to_contain_text(error)
                 assert await measure(message, "e => e.scrollTop === 0")
@@ -821,9 +823,10 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
     prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
     ref = f"{prefix}-113139-025.md"
     titles = (f"{ref}の続き", f"対象は{ref}です", f"一覧の表示を直した{ref}の続きを行い、残りの部品も同じ形にそろえる")
-    for i, title in enumerate(titles):
+    repositories = ("ak110/dotfiles", "example/warehouse-inventory-synchronizer", "ak110/dotfiles")
+    for i, (title, repository) in enumerate(zip(titles, repositories, strict=True)):
         _entry_path(browser_harness.root, f"{prefix}-21545{i}-201.md").write_text(
-            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# {title}\n", encoding="utf-8"
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/{repository}\n---\n\n# {title}\n", encoding="utf-8"
         )
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
@@ -834,13 +837,12 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
     await playwright.async_api.expect(table.locator(".summary-cell a")).to_have_count(len(titles))
     count = await controls.count()
     assert count >= 3 * len(titles)
-    for width in (700, 768, 800, 900, 1280, 320):
+    for width in (609, 768, 769, 960, 1280, 320):
         async with _at_viewport(page, width, 800):
             linked = table.locator(".summary-cell:has(a)")
             heights = await measure_all(linked, "cells => cells.map(cell => cell.getBoundingClientRect().height)")
             assert await measure_all(linked, "cells => cells.every(cell => getComputedStyle(cell).overflowX === 'hidden')")
-            if width in (768, 800):
-                assert await measure(table, "table => table.scrollWidth > table.clientWidth")
+            assert await measure(table, "table => table.scrollWidth <= table.clientWidth"), width
             await table.focus()
             for key, indices in (("Tab", range(count)), ("Shift+Tab", range(count - 2, -1, -1))):
                 for index in indices:
@@ -879,6 +881,55 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
                     assert measured is not None and measured["cut"] <= 0.6, (width, key, index, measured)
                     if measured["linkedHeights"] is not None:
                         assert measured["linkedHeights"] == heights
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_many_labels_do_not_push_columns_out_of_view(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    path = _entry_path(browser_harness.root, f"{datetime.datetime.now(datetime.UTC):%Y%m%d}-215450-201.md")
+    (first := _entry_path(browser_harness.root, "20260101-000000-001.md")).write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/warehouse-inventory-synchronizer\n---\n\n# 先行の項目\n",
+        encoding="utf-8",
+    )
+    for extra, labels in (
+        ("state: processing\n", ["processing", "取り込み待ち"]),
+        ("state: processing\npriority: high\n", ["processing", "取り込み待ち", "high"]),
+        (f"state: inbox\npriority: low\ndepends_on:\n- {first.name}\n", ["inbox", "取り込み待ち", "一括着手可", "low"]),
+        (
+            "state: processing\npriority: low\ntarget_branch: release-candidate-branch\n",
+            ["processing", "取り込み待ち", "release-candidate-branch", "low"],
+        ),
+    ):
+        path.write_text(
+            f"---\ntype: awi\nmerge_branch: handoff/lane\n{extra}"
+            "target_repo: github.com/example/warehouse-inventory-synchronizer\n---\n\n# 取り込み待ちの長い題名の項目\n",
+            encoding="utf-8",
+        )
+        await page.goto(browser_harness.base_url + "/")
+        row = page.locator(".entry-row").filter(has=page.get_by_text(path.name, exact=True))
+        await playwright.async_api.expect(row.locator(".status-chip")).to_have_text(labels)
+        for width in (769, 800, 850, 961, 1280):
+            async with _at_viewport(page, width, 800):
+                hidden = await measure(page.locator(".wi-table-scroll"), "table => table.scrollWidth - table.clientWidth")
+                assert hidden <= 0, (extra, width, hidden)
+                if width == 1280 and "target_branch" not in extra:
+                    tops = await measure_all(
+                        row.locator(".status-chip"), "chips => chips.map(chip => chip.getBoundingClientRect().top)"
+                    )
+                    assert len(set(tops)) == 1, (labels, tops)
+
+    path.unlink()
+    _entry_path(browser_harness.root, "question.md").unlink()
+    await page.goto(browser_harness.base_url + "/")
+    await playwright.async_api.expect(page.locator(".entry-row").first).to_be_visible()
+    await playwright.async_api.expect(page.locator(".merge-pending-badge, .unanswered-badge")).to_have_count(0)
+    # labelsの列を狭く保つのはユーザーの指定。 pyfltr: allow-comment(判断の理由)
+    widths = await measure_all(
+        page.locator(".entry-row .status-cell"),
+        """cells => cells.map(cell => [cell.offsetWidth,
+          cell.lastElementChild.getBoundingClientRect().right - cell.getBoundingClientRect().left])""",
+    )
+    assert max(cell for cell, _ in widths) <= max(content for _, content in widths) + 1, widths
 
 
 @pytest.mark.asyncio(loop_scope="session")

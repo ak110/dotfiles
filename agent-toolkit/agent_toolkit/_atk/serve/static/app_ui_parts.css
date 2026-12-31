@@ -89,7 +89,7 @@
   .ui-sidebar {
     overflow: auto;
     /* キーボードで選んだ行を、留めた検索の帯の下に隠さない。 pyfltr: allow-comment(判断の理由) */
-    scroll-padding-block-start: calc(var(--field-height) + 2 * var(--space-2));
+    scroll-padding-block: calc(var(--field-height) + 2 * var(--space-2)) var(--space-2);
     background: var(--color-background);
   }
   .ui-sidebar > :is(.loading-state, .empty-state) { padding: var(--space-row) var(--space-3); }
@@ -312,6 +312,9 @@
      領域が切り取る端から文字を区画の余白だけ離す。罫線は文字の幅だけに引く。 pyfltr: allow-comment(判断の理由) */
   .ui-table-grid { column-gap: var(--space-4); padding-inline: var(--space-3); }
   .ui-table-grid :is(.ui-table-row, .ui-list) { column-gap: inherit; }
+  @media (48rem < width <= 60rem) {
+    .ui-table-grid { column-gap: var(--space-3); }
+  }
   .ui-list > .ui-table-row:last-child { border-block-end-color: transparent; }
   /* 行末のアイコンの操作は、行の高さを増やさず、アイコンの右端を行の右端にそろえる。 pyfltr: allow-comment(判断の理由) */
   .ui-table-row > :last-child > .button-icon, .ui-split > .button-icon:last-child {
@@ -320,7 +323,7 @@
   }
   /* 狭い幅で1行を段に組む時は、段の間を詰める。自分だけの段に置く値（data-line）は前の段から離す。
      pyfltr: allow-comment(判断の理由) */
-  @media (width <= 38rem) {
+  @media (width <= 48rem) {
     .ui-table-grid .ui-table-row { gap: 0 var(--space-2); }
     .ui-table-grid .ui-table-row > [data-line] { margin-block-start: var(--space-1); }
   }
@@ -622,4 +625,23 @@
   /* ログイン画面。画面の中央に1つの区画だけを置き、高さに収まらなければこの枠を送って読む。 pyfltr: allow-comment(判断の理由) */
   .login-page { display: grid; place-items: center; block-size: 100svh; overflow-y: auto; padding: var(--page-gutter); box-sizing: border-box; }
   .login-panel { inline-size: min(100%, 32rem); box-sizing: border-box; }
+}
+
+/* 強制カラーは、文字色と地の色の差をなくし、透明な線にも色を付ける。現在地と選択中の項目だけに下端の線を出す。
+   項目の位置が動かないよう、線は重ねて描く。 pyfltr: allow-comment(外部制約) */
+@layer components {
+  @media (forced-colors: active) {
+    .ui-tabs > :is(a, [role="tab"][aria-selected="false"]),
+    .ui-segmented label:not(:has(:checked)) { border-block-end-color: var(--color-forced-ground); }
+    :is(.app-nav a[aria-current="page"], .pane-item[aria-current="true"], .entry-row:has([aria-current="true"])) {
+      position: relative;
+    }
+    :is(.app-nav a[aria-current="page"], .pane-item[aria-current="true"], .entry-row:has([aria-current="true"]))::after {
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: var(--tab-indicator-width) solid var(--color-forced-current);
+      pointer-events: none;
+      content: "";
+    }
+  }
 }

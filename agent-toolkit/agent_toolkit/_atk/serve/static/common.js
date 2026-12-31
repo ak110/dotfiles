@@ -64,6 +64,20 @@ document.addEventListener("close", ({target}) => {
   for (const control of originals.keys()) if (target.contains(control)) originals.delete(control);
   syncUnloadWarning();
 }, true);
+// ブラウザーは、一部が見えている部品へTabキーで移っても画面を送らない。上端に留まる操作の帯の下にも隠さない。
+// pyfltr: allow-comment(外部制約)
+let tabbing = false;
+document.addEventListener("keydown", ({key}) => { tabbing = key === "Tab"; }, true);
+document.addEventListener("keyup", () => { tabbing = false; }, true);
+document.addEventListener("focusin", ({target}) => {
+  if (!tabbing || !target.matches("a[href], button, input, select, textarea, summary")) return;
+  target.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
+  const pane = target.closest(".browse-detail");
+  const toolbar = pane?.querySelector(".reading-toolbar");
+  if (!toolbar || toolbar.contains(target) || !(toolbar.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+  const covered = toolbar.getBoundingClientRect().bottom + parseFloat(getComputedStyle(pane).scrollPaddingTop) - target.getBoundingClientRect().top;
+  if (covered > 0) pane.scrollTop -= covered;
+}, true);
 export function markEdited(control) {
   originals.set(control, null);
   syncUnloadWarning();

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import playwright.async_api
 import pytest
@@ -107,6 +108,25 @@ async def test_session_tree_expands_one_branch_and_retains_keyboard_focus(screen
     await page.keyboard.press("Enter")
     await playwright.async_api.expect(toggle).to_have_attribute("aria-expanded", "false")
     await playwright.async_api.expect(rows).to_have_count(2)
+
+    # 折り畳んで開いている会話の行が隠れても、どの会話の子を読んでいるか一覧で分かるようにする。
+    # pyfltr: allow-comment(判断の理由)
+    selected = page.locator('#sessions .session-item[aria-current="true"]')
+    parent_path = await parent.locator(".session-item").get_attribute("data-path")
+    child_path = await _opened_path(page)
+    assert child_path != parent_path
+    await playwright.async_api.expect(selected).to_have_count(1)
+    await playwright.async_api.expect(selected).to_have_attribute("data-path", parent_path or "")
+    await page.reload()
+    await playwright.async_api.expect(rows).to_have_count(2)
+    await playwright.async_api.expect(selected).to_have_attribute("data-path", parent_path or "")
+    await toggle.click()
+    await playwright.async_api.expect(selected).to_have_count(1)
+    await playwright.async_api.expect(selected).to_have_attribute("data-path", child_path)
+
+
+async def _opened_path(page: playwright.async_api.Page) -> str:
+    return parse_qs(urlsplit(page.url).query)["path"][0]
 
 
 @routed_responses

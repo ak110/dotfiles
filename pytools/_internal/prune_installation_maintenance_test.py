@@ -29,7 +29,6 @@ from pytools._internal.prune_installation_test_helpers import UV_CACHE_MAINTENAN
 _REAL_RESOLVE_EXECUTABLE = common.resolve_executable
 _REAL_RUN_SUBPROCESS = common.run_subprocess
 _REAL_START_UV_CACHE_MAINTENANCE = prune_installation.start_cache_maintenance
-_UV_CACHE_MAINTENANCE = ["uv-cache-maintenance"]
 _HOLDER_SCRIPT = "import sys; print('ready', flush=True); sys.stdin.read()"
 
 

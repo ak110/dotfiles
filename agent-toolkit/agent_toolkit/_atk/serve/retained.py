@@ -167,7 +167,6 @@ class Observations:
         for host in removed:
             for kept in (
                 records.state.clients,
-                records.state.host_status,
                 records.state.remote_lists,
                 documents.state.remote_watchers,
                 documents.state.host_status,

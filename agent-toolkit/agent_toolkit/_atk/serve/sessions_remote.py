@@ -72,7 +72,6 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
             if event.get("type") == "ready":
                 self.watching = event.get("watching") is True
                 self._mark_connected()
-                await self._set_status("connected")
                 if self.state.host_connected is not None:
                     self.state.host_connected(self.host)
                 mark_remote_changed(self.state, self.host)
@@ -82,10 +81,6 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
                 self._resolve_response(event)
                 continue
             await _relay_remote_notification(self.state, self.host, event)
-
-    async def _set_status(self, status: str) -> None:
-        async with self.state.lock:
-            self.state.host_status[self.host] = status
 
 
 def is_safe_remote_record_path(raw: str) -> bool:

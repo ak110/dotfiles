@@ -96,11 +96,11 @@ async def test_colored_rows_stay_under_the_table_focus_ring_and_can_be_pressed(s
     expect = playwright.async_api.expect
     table = page.locator(".wi-table-scroll")
     row = page.locator('.entry-row:has([data-unanswered-uwi="true"])')
-    for width in (700, 1280):
+    for width in (769, 1280):
         async with _at_viewport(page, width, 800):
             await page.goto(screen_harness.base_url + "/")
             await expect(row).to_be_visible()
-            if width == 700:
+            if width == 769:
                 # 横にはみ出すかは番号の長さとフォントで変わるため、必ず横に送れる幅にする。 pyfltr: allow-comment(判断の理由)
                 await page.add_style_tag(content=".wi-entry-table { min-inline-size: 900px; }")
             for position in (0, 0.5, 1):
@@ -117,7 +117,7 @@ async def test_colored_rows_stay_under_the_table_focus_ring_and_can_be_pressed(s
                     }""",
                     position,
                 )
-                assert size["wide"] == (width == 700)
+                assert size["wide"] == (width == 769)
                 image = PIL.Image.open(io.BytesIO(await table.screenshot(animations="disabled"))).convert("RGB")
                 for x in (1, image.width - 2):
                     covered = [y for y in range(3, size["height"] - 3) if image.getpixel((x, y)) != tuple(size["color"])]

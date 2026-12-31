@@ -25,7 +25,6 @@
   --color-primary-hover: #1558bc;
   --color-primary-quiet: #e9f2fe;
   --color-on-primary: #ffffff;
-  --color-normal: var(--color-surface);
   --color-normal-hover: #f0f1f2;
   --color-button: color-mix(in srgb, var(--color-text) 7%, transparent);
   --color-button-hover: color-mix(in srgb, var(--color-text) 12%, transparent);
@@ -40,6 +39,8 @@
   --color-warning-quiet: #fff5db;
   --color-focus: #1868db;
   --color-backdrop: rgb(0 0 0 / 0.55);
+  --color-forced-current: Highlight;
+  --color-forced-ground: Canvas;
   --space-chip: 0.125rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -370,6 +371,11 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
   background: var(--color-primary-quiet);
 }
 
+/* アイコンも並べると「設定」だけが2段目に落ちる幅では、名前だけを1段に並べる。 pyfltr: allow-comment(判断の理由) */
+@media (48rem < width <= 68rem) {
+  .app-nav .app-icon { display: none; }
+}
+
 @media (width <= 60rem) {
   .app-header {
     grid-template-columns: minmax(0, 1fr);
@@ -377,6 +383,9 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
     padding-block: var(--space-2);
   }
   .app-nav a { padding-inline: var(--space-2); }
+}
+@media (48rem < width <= 52rem) {
+  .app-nav a { padding-inline: var(--space-1); }
 }
 
 [data-editor] [role="alert"] {

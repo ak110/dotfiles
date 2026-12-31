@@ -4,6 +4,7 @@ import shutil
 import subprocess
 
 import pytest
+from agent_toolkit._testing import git_bash
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parent
 
@@ -45,4 +46,4 @@ def test_tail_shows_the_end_of_every_file(tmp_path: pathlib.Path, command: str, 
         timeout=30,
     )
 
-    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+    assert (result.returncode, result.stdout, git_bash.own_stderr(result.stderr)) == (0, expected, "")

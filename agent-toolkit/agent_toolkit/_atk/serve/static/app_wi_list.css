@@ -54,7 +54,7 @@
 .wi-screen .wi-table-scroll:focus-visible > .wi-entry-table { position: relative; z-index: var(--layer-below); }
 .wi-screen .wi-entry-table {
   display: grid;
-  grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
+  grid-template-columns: max-content minmax(min-content, max-content) max-content minmax(5rem, max-content) minmax(5rem, 1fr) auto;
 }
 .wi-screen :is(.wi-entry-head, .entry-list, .entry-row) {
   display: grid;
@@ -110,18 +110,28 @@
   overflow-wrap: anywhere;
   z-index: var(--layer-raised);
 }
-.wi-screen .status-cell { flex-wrap: nowrap; }
 .wi-screen :is(.filename-cell, .status-cell) {
   font-size: var(--font-size-small);
   white-space: nowrap;
 }
-.wi-screen .target-repo-cell { white-space: nowrap; }
+.wi-screen .target-repo-cell { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wi-screen .entry-row:hover .status-chip {
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }
 
-@media (width <= 38rem) {
+/* labelsの多い1件に合わせて列が広がると、全部の行のコピーが横に隠れるため、収まらない時はその件のlabelsだけを折り返す。
+   pyfltr: allow-comment(判断の理由) */
+@media (width > 48rem) {
+  .wi-screen .status-cell { flex-wrap: wrap; }
+}
+/* 全部の列が縮む幅でも、`inbox`と`unanswered`の行は1段に保つ。 pyfltr: allow-comment(判断の理由) */
+@media (48rem < width <= 52rem) {
+  .wi-screen .status-cell { min-inline-size: 9.5rem; }
+}
+
+/* 列が画面に収まらない幅では、題名とコピーを横に隠さず、1件を段に組む。 pyfltr: allow-comment(判断の理由) */
+@media (width <= 48rem) {
   .wi-screen .wi-table-scroll { overflow-x: visible; }
   .wi-screen :is(.wi-entry-table, .entry-list) { display: block; }
   .wi-screen .wi-entry-head {

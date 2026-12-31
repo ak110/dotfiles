@@ -395,7 +395,6 @@ class SessionsState:
     subscribers: set[NoticeQueue] = dataclasses.field(default_factory=set)
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 
-    host_status: dict[str, str] = dataclasses.field(default_factory=dict)
     clients: dict[str, RemoteSessionClient] = dataclasses.field(default_factory=dict)
     rpc_timeouts: dict[tuple[str, str], tuple[float, int]] = dataclasses.field(default_factory=dict)
     read_diagnostics: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)

@@ -262,7 +262,6 @@ class AgentsServerMCP(MCPServer[None]):
         request_scope: Callable[[CallToolRequestParams], AbstractAsyncContextManager[None]] | None = None,
     ) -> None:
         super().__init__(name, instructions=instructions)
-        self._agents_instructions = instructions
         self._request_scope = request_scope
 
     @typing.override

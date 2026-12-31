@@ -27,6 +27,15 @@ def test_returns_exit_code_of_finished_output(tmp_path: pathlib.Path, capsys: py
     assert json.loads(capsys.readouterr().out) == {"output_file": str(finished), "exit_code": 3}
 
 
+def test_reports_output_stopped_by_the_host(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    stopped = tmp_path / "stopped.output"
+    stopped.write_text("tick\n\n[killed]\n", encoding="utf-8")
+
+    assert _run(["--timeout", "0", str(stopped)], tmp_path) == 0
+
+    assert json.loads(capsys.readouterr().out) == {"output_file": str(stopped), "exit_code": None, "killed": True}
+
+
 def test_times_out_with_code_3_while_output_runs(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     running = tmp_path / "running.output"
     running.write_text("[exited with code 0] is quoted in the middle\nstill running\n", encoding="utf-8")

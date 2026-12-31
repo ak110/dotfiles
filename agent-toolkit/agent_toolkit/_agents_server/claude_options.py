@@ -22,6 +22,7 @@ from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import plugin_environment, runtime_environment, startup_features, task_documents
 
 _ENV_EMIT_SESSION_STATE_EVENTS = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
+_ENV_PROMPT_CACHE_TTL = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 _ENV_THREAD_POOL_SIZE = "UV_THREADPOOL_SIZE"
 _THREAD_POOL_SIZE = "4"
 """Claude Codeの実行環境（Bun）は、作業のたびにプールの全スレッドを起こし、既定の数は論理CPU数で決まる。
@@ -141,7 +142,7 @@ def _build_options(
     lightweight = profile == "lightweight"
     if lightweight:
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
-        env["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m"
+        env[_ENV_PROMPT_CACHE_TTL] = "5m"
     else:
         env["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"] = "1h"
         document = task_documents.launched_task_document(handoff_prompt)
@@ -150,7 +151,7 @@ def _build_options(
             if document is None
             else document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) in _SHORT_CACHE_ROLES
         ):
-            env["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m"
+            env[_ENV_PROMPT_CACHE_TTL] = "5m"
     options: dict[str, Any] = {
         "cwd": cwd,
         "model": model,
@@ -163,7 +164,7 @@ def _build_options(
         "max_buffer_size": _MAX_BUFFER_SIZE,
         "setting_sources": ["user"] if lightweight else ["user", "project"],
         "system_prompt": (
-            f"{launch_prompt(launch_kind)}\n{auto_resume_notice()}\n"
+            f"{launch_prompt(launch_kind)}\n{auto_resume_notice(short_cache=env.get(_ENV_PROMPT_CACHE_TTL) == '5m')}\n"
             + (f"{python_runtime_instructions()}\n" if lightweight else "")
             + cli_instructions
         ),
@@ -214,7 +215,7 @@ def _build_options(
             cwd=cwd,
             project_settings=not lightweight,
             drop_parent_env=frozenset(
-                {_delegated_session.HANDOFF_PATH_ENV, _delegated_session.SLOT_PRIORITY_ENV, "CLAUDE_CODE_PROMPT_CACHE_TTL"}
+                {_delegated_session.HANDOFF_PATH_ENV, _delegated_session.SLOT_PRIORITY_ENV, _ENV_PROMPT_CACHE_TTL}
             ),
             startup_overrides=startup_features.CLAUDE_SETTINGS if profile != "full" else None,
         )

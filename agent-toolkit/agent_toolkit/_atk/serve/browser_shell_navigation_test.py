@@ -458,6 +458,10 @@ async def test_attached_plan_navigation_is_symmetric(screen_harness: _ScreenHarn
 
     await harness.page.locator('a[data-plan-path="plan.detail.md"]').click()
     await harness.page.get_by_role("heading", name="詳細ページ").wait_for(state="visible")
+    # 付属ファイルは一覧に出ないため、元の記録の行に印がないと、どの記録を読んでいるか一覧で分からない。
+    # pyfltr: allow-comment(判断の理由)
+    selected = harness.page.locator('#files .file[aria-current="true"] .name')
+    await playwright.async_api.expect(selected).to_have_text("plan.md")
     assert await harness.page.title() == "レビューの記録 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.bugs.md"]').click()
@@ -468,6 +472,10 @@ async def test_attached_plan_navigation_is_symmetric(screen_harness: _ScreenHarn
     await playwright.async_api.expect(harness.page.locator("#plan-title")).to_have_text("plan.plan-review.tsv")
     await harness.page.get_by_role("columnheader", name="箇所").wait_for(state="visible")
     await harness.page.get_by_role("cell", name="implementation-review").wait_for(state="visible")
+    await playwright.async_api.expect(selected).to_have_text("plan.md")
+    await harness.page.reload()
+    await playwright.async_api.expect(harness.page.locator("#plan-title")).to_have_text("plan.plan-review.tsv")
+    await playwright.async_api.expect(selected).to_have_text("plan.md")
     assert await harness.page.title() == "レビューの記録 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.exec-review.tsv"]').click()
