@@ -351,7 +351,10 @@ def _reviews(context: Context) -> CommandResult:
         if host != "github.com" or not publication_scope.responsible(repo):
             continue
         args = ["review-audit", "pending", f"--repo={name}"]
-        result = _atk(context, args)
+        try:
+            result = _atk(context, args)
+        except subprocess.TimeoutExpired as error:
+            result = subprocess.CompletedProcess(args, 124, "", f"{error.timeout:g}秒で終わらず打ち切った")
         items = {f"{name} 照会の失敗"} if result.returncode else _reported(name, result)
         if not (fresh := items - told.keys()):
             continue

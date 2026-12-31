@@ -334,6 +334,26 @@ def test_reviews_are_told_once_until_something_new_appears(context: periodic_com
     assert run(57, "", 1, stderr="API rate limit exceeded").handoff
 
 
+@pytest.mark.parametrize("slow", ["first", "middle", "last"])
+def test_a_slow_repository_does_not_hide_the_reports_of_the_others(
+    context: periodic_commands.Context, monkeypatch: pytest.MonkeyPatch, slow: str
+) -> None:
+    names = ["first", "middle", "last"]
+    settings = {f"github.com/example/{name}": {"process_loop": True, "path": "/repo"} for name in names}
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: settings)
+
+    def answer(args: Sequence[str], *, timeout: float, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if args[-1].endswith(slow):
+            raise subprocess.TimeoutExpired(list(args), timeout)
+        return subprocess.CompletedProcess(list(args), 0, json.dumps(_pending(217)), "")
+
+    monkeypatch.setattr(children, "atk", answer)
+    text = periodic_commands.execute("reviews", context).text
+    assert all(f"example/{name}の" in text for name in names if name != slow)
+    assert f"--repo=example/{slow}が失敗した" in text
+    assert not periodic_commands.execute("reviews", dataclasses.replace(context, now=NOW + 3600)).handoff
+
+
 @pytest.mark.usefixtures("worktree")
 def test_reviews_are_read_from_the_file_an_agent_environment_saves(
     context: periodic_commands.Context, atk: _Atk, tmp_path: pathlib.Path
