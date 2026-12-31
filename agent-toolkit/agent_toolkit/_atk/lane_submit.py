@@ -326,7 +326,7 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
             (args.together or "").strip() or None,
         )
         pushed = lane_push.push(handoff, callers, head)
-        output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
+        output = _output(record, "submitted", pushed["head"], pushed.get("treatments", []), branch=pushed["merge_branch"])
         if args.check_only:
             output["route"] = lane_judgment.Route.BRANCH.value
             if "waiting" in pushed:
@@ -337,7 +337,8 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
         output["next_action"] = _next_action("取り込み待ち", report, continued)
         if continued:
             output["next_action"] += (
-                "。渡したブランチが統合先に入るまでは断られる。"
+                "。コミットを渡す提出は、渡したブランチが統合先に入るまで断られる。"
+                "コミットのないWIを終えるだけの提出（`--adopt`など）は、待たずに実行できる。"
                 "ブランチがマージキューから戻されたら、先に`atk wi start-processing`で着手し直して直す"
             )
         return _warned(output, warnings, request)

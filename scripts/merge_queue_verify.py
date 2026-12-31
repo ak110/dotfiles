@@ -215,21 +215,37 @@ def _passed_as_lane(candidate: str, base: str) -> bool:
     return True
 
 
-def carry(root: pathlib.Path, base: str, candidate: str) -> int:
-    """`master`だけに入ったリリースより先に候補を入れると、`develop`への戻しのプッシュが断られるため、戻しを待つ。
-    pyfltr: allow-comment(判断の理由)
-    """
+def _release_returned(root: pathlib.Path, candidate: str) -> bool:
     deadline = time.monotonic() + _RELEASE_SECONDS
     while True:
         released = ci_candidate._missing_released(candidate)
         git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
-        tip = git.output(["rev-parse", "origin/develop"], root)
-        if released is None or lane_records.is_ancestor(root, released, tip):
-            break
+        if released is None or lane_records.is_ancestor(root, released, "origin/develop"):
+            return True
         if (rest := deadline - time.monotonic()) <= 0:
             print("merge-queue: リリースの戻しのマージが、まだ`develop`に入っていない。同じ引数で再実行し、続きを待つ。")
-            return PENDING
+            return False
         time.sleep(min(_RELEASE_POLL_SECONDS, rest))
+
+
+def _missing_release_result(root: pathlib.Path, candidate: str, *, lane: bool) -> int | None:
+    """マージキューの候補は、戻しが`develop`に入るまで作り直せない。待たずに返すと、担当が長い固定の時間を待つ。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if ci_candidate._missing_released(candidate) is None:
+        return None
+    if not lane and not _release_returned(root, candidate):
+        return PENDING
+    return REBUILD if _lacks_release(candidate) else None
+
+
+def carry(root: pathlib.Path, base: str, candidate: str) -> int:
+    """`master`だけに入ったリリースより先に候補を入れると、`develop`への戻しのプッシュが断られるため、戻しを待つ。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not _release_returned(root, candidate):
+        return PENDING
+    tip = git.output(["rev-parse", "origin/develop"], root)
     # 差分がバージョンの値だけなら、候補の検証の結果は変わらない。 pyfltr: allow-comment(判断の理由)
     if tip != base and ci_owner._version_changes(base, tip) is None:
         print(f"merge-queue: `develop`の{base}から{tip}までに、リリースの採番以外の変更がある。")
@@ -261,8 +277,9 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     )
     prefix = ci_candidate.LANE_PREFIX if reduced else _PREFIX
     lane_passed = needs_ci and not lane and _passed_as_lane(candidate, base)
-    if needs_ci and not lane_passed and not _ci_usable(candidate, prefix) and _lacks_release(candidate):
-        return REBUILD
+    needs_new_ci = needs_ci and not lane_passed and not _ci_usable(candidate, prefix)
+    if needs_new_ci and (missing := _missing_release_result(root, candidate, lane=lane)) is not None:
+        return missing
     if _failed_local_check(root, base, _CROSS_FILE_TESTS if needs_ci else _tests_before_integration(root, changed)):
         return FAILED
     if result := _function_hooks_result(root, changed):
@@ -277,7 +294,8 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
             # リリースを含まない候補は、更新の試験が変更と関係なく落ちる。 pyfltr: allow-comment(判断の理由)
             stale = result == FAILED or (result == PENDING and not _ci_usable(candidate, prefix))
-            return REBUILD if stale and _lacks_release(candidate) else result
+            missing = _missing_release_result(root, candidate, lane=lane) if stale else None
+            return result if missing is None else missing
     return PASSED if pyfltr_precommit.main(["--integration", base]) == 0 else FAILED
 
 
