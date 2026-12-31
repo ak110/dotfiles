@@ -94,6 +94,28 @@ _RECORD_RELAYED_STREAMS = f"""(() => {{
 }})();"""
 
 
+# 古いService Workerを止める途中に要求が届くと、Chromiumは新しい方を待たせたままにする。
+# pyfltr: allow-comment(外部制約)
+_REQUEST_WHILE_SWITCHING = f"""(() => {{
+  const register = ServiceWorkerContainer.prototype.register;
+  ServiceWorkerContainer.prototype.register = async function(...args) {{
+    const registration = await register.apply(this, args);
+    const worker = registration.installing;
+    if (worker && new URL(worker.scriptURL).pathname === {json.dumps(_TRANSPORT_WORKER)}) {{
+      worker.addEventListener('statechange', async () => {{
+        if (worker.state !== 'installed') return;
+        sessionStorage.setItem('requestedWhileSwitching', 'true');
+        for (let i = 0; i < 4; i++) {{
+          void fetch('/favicon.ico').catch(() => {{}});
+          await new Promise(resolve => setTimeout(resolve, 3));
+        }}
+      }});
+    }}
+    return registration;
+  }};
+}})();"""
+
+
 class _OuterRecorder:
     def __init__(self, inner: Any) -> None:
         self.inner = inner
@@ -243,7 +265,7 @@ async def test_encrypted_screens_and_updates_hide_contents(
 
 async def _subscribe_and_receive(
     context: playwright.async_api.BrowserContext, page: playwright.async_api.Page, base: str, worker: str, title: str
-) -> None:
+) -> str:
     subscribe = page.get_by_role("button", name="閉じていても通知する")
     await playwright.async_api.expect(subscribe).to_be_visible()
     async with page.expect_response(
@@ -282,6 +304,7 @@ async def _subscribe_and_receive(
         title,
     )
     await cdp.detach()
+    return registration_id
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -309,12 +332,15 @@ async def test_switching_keeps_screen_and_web_push(
         try:
             await context.grant_permissions(["notifications"], origin=base)
             await context.add_init_script(_FAKE_PUSH)
+            registration_ids = []
             for step, encrypted in enumerate((start_encrypted, not start_encrypted)):
                 app, recorder = _app(tmp_path, encrypted=encrypted)
                 async with _running(app, held, port):
                     page = await context.new_page()
                     await _observe_screen_requests(page)
                     await page.add_init_script(_RECORD_RELAYED_STREAMS)
+                    if step and encrypted:
+                        await page.add_init_script(_REQUEST_WHILE_SWITCHING)
                     await page.goto(base + "/")
                     worker = _TRANSPORT_WORKER if encrypted else _PUSH_WORKER
                     if encrypted:
@@ -335,12 +361,16 @@ async def test_switching_keeps_screen_and_web_push(
                     )
                     if not encrypted:
                         assert await page.evaluate("sessionStorage.getItem('relayedStream')") is None
-                    await _subscribe_and_receive(context, page, base, worker, f"通知{step}")
+                    if step and encrypted:
+                        assert await page.evaluate("sessionStorage.getItem('requestedWhileSwitching')") == "true"
+                    registration_ids.append(await _subscribe_and_receive(context, page, base, worker, f"通知{step}"))
                     await page.close()
                 if encrypted:
                     _assert_marker_hidden(recorder)
                 elif step:
                     assert ("POST", "/__transport?") in recorder.requests
+            if not start_encrypted:
+                assert registration_ids[0] == registration_ids[1], "購読を持つ登録が、暗号化を有効にした時に作り直された"
         finally:
             await context.close()
 
