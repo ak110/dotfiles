@@ -36,6 +36,8 @@ def test_scan_users_filters_the_same_index_by_time(capsys):
         assert [e["text"] for e in events if e["kind"] == "user"] == expected
         assert [e["line"] for e in events if e["kind"] == "user-event-undated"] == [4]
         assert events[-1]["count"] == len(expected)
+        assert evidence.main(["--scan-all", "--user-events", *options]) == 0
+        assert read_jsonl(capsys, raw=True) == events
     assert evidence.main(_ARGS) == 0
     assert read_jsonl(capsys, raw=True)[-1]["count"] == 4
 
@@ -149,7 +151,7 @@ def test_only_changes_to_extraction_rebuild_the_index(capsys, monkeypatch, modul
     assert loaded == ([str(path)] if rebuilt else [])
 
 
-@pytest.mark.parametrize("args", [_ARGS[:2], [*_ARGS, "--grep", "語句"], [*_ARGS[:-1], ""]])
+@pytest.mark.parametrize("args", [_ARGS[:2], ["--scan-all", "--since", _TIME], [*_ARGS, "--grep", "語句"], [*_ARGS[:-1], ""]])
 def test_invalid_scan_args(args, capsys):
     assert evidence.main(args) == 2
     assert read_jsonl(capsys)[0]["kind"] == "error"

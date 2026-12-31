@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import pathlib
@@ -654,6 +655,19 @@ def test_catalog_keeps_cross_period_parent_child_relations(
     else:
         assert any(event["call_id"] == new_parent for event in results)
         assert all(event["call_id"] not in {old_parent, new_child, old_child} for event in results)
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+def test_catalog_without_boundary_covers_records_until_now(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], runtime: str
+) -> None:
+    now = datetime.datetime.now(datetime.UTC)
+    for identity, hours in (("before", -2), ("recent", -1), ("future", 1)):
+        _period_record(tmp_path, runtime, identity, (now + datetime.timedelta(hours=hours)).isoformat())
+    option = "--catalog-claude-project" if runtime == "claude" else "--catalog-codex-history"
+    since = (now - datetime.timedelta(minutes=90)).isoformat()
+    assert evidence.main([option, str(tmp_path), "--since", since, "--user-events"]) == 0
+    assert [event["text"] for event in read_jsonl(capsys, raw=True) if event["kind"] == "user"] == ["recent"]
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex"])

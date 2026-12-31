@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 import session_evidence_extract as evidence_extract
@@ -501,10 +502,8 @@ def _option_help(option: str) -> str:
 @pytest.mark.parametrize("option", ["--scan-claude-projects", "--scan-codex-history"])
 def test_scan_help_names_the_options_a_scan_requires(tmp_path, capsys, option):
     assert evidence.main([option, str(tmp_path), "--tool-calls"]) == 2
-    required = [
-        part for part in json.loads(capsys.readouterr().out)["next_action"].replace("を", "・").split("・") if part[:2] == "--"
-    ]
-    assert len(required) == 4
+    required = re.findall(r"--[a-z-]+", json.loads(capsys.readouterr().out)["next_action"].partition("。")[0])
+    assert required == ["--tool-calls", "--since"]
     assert not [name for name in required if name not in _option_help(option)]
 
 

@@ -121,10 +121,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "  範囲の通読: atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<開始行>-<終了行>\n"
         "  1件の全文: atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<行番号>\n"
         "  複数の会話を横断: atk run-script session-review-evidence -- --catalog-claude-project <記録のディレクトリ> "
-        "--since <時刻> --observation-boundary <時刻> --user-events\n"
+        "--since <時刻> --user-events\n"
         "  件数と時間の集計: atk run-script session-review-evidence -- --claude-session-id <ID> --stats --summary-only",
     )
-    parser.add_argument("--failure-fixed-string", help="失敗したツール結果の固定文字列。--tool-callsと併用する。")
+    parser.add_argument("--failure-fixed-string", help="失敗したツール結果に含まれる固定の文字列で絞る。--tool-callsと併用する")
     parser.add_argument(
         "--saved-plan", action="append", metavar="GLOB", help="--statsで集計する保存済みのレーン計画（複数指定可）。"
     )
@@ -135,13 +135,10 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--scan-all",
         action="store_true",
-        help="このホストのClaude CodeとCodexの全会話。--user-eventsと--user-match-fixedか--user-match-regexを指定する。"
-        "--since・--observation-boundaryの片方または両方で期間を絞れる。初回は発話の索引を作る",
+        help="このホストのClaude CodeとCodexの全会話。--user-eventsと併用し、"
+        "語句（--user-match-fixed・--user-match-regex）と期間（--since・--observation-boundary）の少なくとも一方で絞る。初回は発話の索引を作る",
     )
-    scan_requirements = (
-        "--tool-calls・--failure-fixed-string・--since・--observation-boundaryが全部必須で、"
-        "ほかの対象の指定や照会とは併用できない"
-    )
+    scan_requirements = "失敗したツール呼び出しを返す。--tool-callsと--sinceが必須で、ほかの対象の指定や照会とは併用できない"
     scan.add_argument(
         "--scan-claude-projects",
         metavar="DIR",
@@ -196,18 +193,18 @@ def _build_parser() -> argparse.ArgumentParser:
     catalog_group.add_argument(
         "--catalog-claude-project",
         metavar="DIR",
-        help="このディレクトリのClaude Codeの会話を横断する。--sinceと--observation-boundaryが必須",
+        help="このディレクトリのClaude Codeの会話を横断する。--sinceが必須",
     )
     catalog_group.add_argument(
         "--catalog-codex-history",
         metavar="DIR",
-        help="このディレクトリのCodexの会話を横断する。--sinceと--observation-boundaryが必須",
+        help="このディレクトリのCodexの会話を横断する。--sinceが必須",
     )
     parser.add_argument("--after", metavar="PATH", help="前回のscope.json。バンドルの分析範囲を処理済み位置より後へ限定する。")
     parser.add_argument(
         "--observation-boundary",
         metavar="TIMESTAMP",
-        help="この時刻より後の記録を対象から外す（ISO 8601。時差を省くとローカル時刻）",
+        help="この時刻より後の記録を対象から外す。省略時は現在まで（ISO 8601。時差を省くとローカル時刻）",
     )
     parser.add_argument(
         "--grep",
