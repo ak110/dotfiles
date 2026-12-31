@@ -15,11 +15,21 @@ CODEX_BATCH_READING = (
     '1行目の`// @exec: {"max_output_tokens":20000}`と各`exec_command`の`max_output_tokens`の両方に20000を指定'
 )
 
+CODEX_RUN_TO_END = (
+    "async cmd=>{let r=await tools.exec_command({cmd,yield_time_ms:30000,max_output_tokens:20000});text(r);"
+    'while(r.session_id){r=await tools.write_stdin({session_id:r.session_id,chars:"",yield_time_ms:300000,'
+    "max_output_tokens:20000});text(r)}}"
+)
+
+CODEX_LONG_CELL = '// @exec: {"yield_time_ms":4510000,"max_output_tokens":20000}'
+
 CODEX_WAITING = (
-    "`// @exec`と`functions.wait`の`yield_time_ms`の単位はミリ秒である。"
-    "終了を待つほかにすることがない時は、どちらにも完了の見込みより長い値を渡す。"
-    "`1`〜`1000`のような短い値と、`functions.wait`での省略は、結果のない応答を増やす。"
-    "30秒を超える待ちの書き方は`agent-toolkit:host-codex/SKILL.md`「Codex固有の入出力」にある。"
+    "並行して進める仕事がなく、いずれ終わるコマンドは、別の応答で`write_stdin`を呼ばず、起動したセルの中で終了まで待つ。"
+    "`exec_command`は約10秒（指定しても最長30秒）で`session_id`だけを返すので、"
+    f"`store`に置く補助関数も次の形にする: `{CODEX_RUN_TO_END}`。"
+    f"30秒を超えうるコマンドのセルは、1行目に`{CODEX_LONG_CELL}`を置く（ないと約30秒で戻る）。"
+    "`// @exec`と`functions.wait`の`yield_time_ms`（ミリ秒）は、完了の見込みより長くする"
+    "（`1`〜`1000`のような短い値と、`functions.wait`での省略は、結果のない応答を増やす）。"
 )
 
 
