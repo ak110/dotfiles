@@ -30,6 +30,6 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    登録も修正もしなかった回も、気付かなかった問題や判断の誤りをユーザーが指摘できるように保存する。
    直さないと決めたレビューの指摘があった回は、不要な指摘が出た原因（レビュー担当の誤り、渡した情報の不足、基準の不備）と対策も書く。
    採否ごとの件数などの集計は、ユーザーの判断に使わないため、分析記録だけに残す。
-   朝のまとめに載せるため`--notice=findings`を付け、ユーザーが待つ結果だけ`--notice=now`にする。
+   ユーザーが待つ結果と、新しい作業を登録した回は`--notice=now`、それ以外は朝のまとめに載せるため`--notice=findings`を付ける。
    ユーザーへの確認と操作の依頼は、報告に入れず、`agent-toolkit:draft-wi/references/draft-uwi.md`に従って別のUWIにする。
 3. `atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。

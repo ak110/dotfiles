@@ -82,9 +82,9 @@ def test_origins_list_follows_questions_and_keeps_unreadable_names(tmp_path: pat
     (folder / broken).write_bytes(b"\xff")
     assert origin_list.read(tmp_path, [titled, question, reply, broken, absent, titled]) == [
         {"filename": titled, "title": "題名"},
+        {"filename": plain, "title": "直接書いた依頼"},
         {"filename": broken, "title": ""},
         {"filename": absent, "title": ""},
-        {"filename": plain, "title": "直接書いた依頼"},
     ]
 
 
