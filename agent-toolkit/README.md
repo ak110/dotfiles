@@ -42,10 +42,8 @@ Claude Code・Codex・Antigravity CLI・OpenCodeを使うには、既定の`full
 
 ローカルでは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
 `update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
-`~/.local/bin`がPATHに含まれないという警告が出た場合は、そのディレクトリをPATHへ追加して新しいターミナルを開く。
-
-プラグイン管理から個別に導入する場合、Claude Codeではagent-basicsも依存として導入されるが、Codexでは両プラグインを明示的に導入・更新する。
 Codexの既存`~/.codex/AGENTS.md`は保持する。
+`~/.local/bin`がPATHに含まれないという警告が出た場合は、そのディレクトリをPATHへ追加して新しいターミナルを開く。
 
 環境ごとの手順は次を参照。
 

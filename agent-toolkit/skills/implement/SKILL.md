@@ -26,7 +26,7 @@ description: >
    - 実装の前に、本書「実装前確認が要る時」に当たるかを見る。
      画面・コマンド・自動処理の今の動作を変えるのに、その動作を初めて入れた変更と理由（または「理由は不明」の記載）がAWIになければ、`agent-toolkit:draft-wi/SKILL.md`「今の動作になった理由の確認」も行う。
 3. **実行レビューの収束**:
-   - `agent-toolkit:exec-review`に従い、実装担当と別コンテキストのレビュー担当で収束させる（画面・通知の変更がある場合は`ui-ux-review`合格も通す）。
+   - `agent-toolkit:exec-review`に従い、実装担当と別コンテキストのレビュー担当で収束させる（画面・通知の変更がある場合は、`agent-toolkit:delegate/roles/ui-ux-review.parent.md`に従って`ui-ux-review`合格も通す）。
 4. **一時ブランチのプッシュとマージ用AWIの登録**:
    - ユーザーやプロジェクトがプッシュを禁じた時は公開せず、隔離worktreeを保ち、所在・完全OID・検証結果と未取り込みであることをAWIに残す。
    - 公開できる単発の実装は作業ブランチを`git push origin HEAD:refs/heads/<ブランチ名>`で送る。
