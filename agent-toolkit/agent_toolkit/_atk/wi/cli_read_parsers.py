@@ -274,6 +274,14 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         "-n", action="store_true", help="一致行に行番号を付ける（既定）。件数・ファイル名・要約の出力には影響しない。"
     )
     grep.add_argument("-i", "--ignore-case", action="store_true", help="大文字小文字を無視して検索する。")
+    grep.add_argument(
+        "--user-text",
+        action="store_true",
+        help="ユーザーが書いた部分だけを検索し、一致した発話を1回ずつ、出所を付けて全文で出力する。"
+        "対象は、UWIへの投稿、ユーザーコメント、ユーザー発言の逐語引用、投入元のないAWIの起票時の本文である。"
+        "起票時の本文は、エージェントが書いたものも混じるため`書き手は未確認`と示す。"
+        "`-c`と`--summary-only`の件数は、行でなく発話で数える。",
+    )
     mode = grep.add_mutually_exclusive_group()
     mode.add_argument("-E", action="store_true", dest="regex", help="省略時と同じPythonの正規表現で検索する。")
     mode.add_argument(

@@ -24,6 +24,8 @@ from agent_toolkit._common.json_lines import split_lines
 MAX_ANNOTATIONS = 10
 MESSAGE_MAX_LINES = 5
 MESSAGE_MAX_CHARS = 500
+UNREADABLE_RESULT = "結果ファイルを読めなかった"
+NO_FAILURE_RECORD = "結果ファイルに失敗の記録が無い"
 _FAILED_STATUSES = frozenset({"failed", "resolution_failed"})
 
 
@@ -160,9 +162,9 @@ def main(argv: list[str] | None = None) -> int:
         if not lines and args.kind == "junit":
             lines = from_skipped_golden_paths(args.path)
     except (OSError, ValueError, ET.ParseError) as error:
-        lines = [annotation(args.kind, f"結果ファイルを読めなかった（{error}）。ジョブのログを確認する。")]
+        lines = [annotation(args.kind, f"{UNREADABLE_RESULT}（{error}）。ジョブのログを確認する。")]
     if not lines:
-        lines = [annotation(args.kind, "結果ファイルに失敗の記録が無い（検査の起動前の失敗など）。ジョブのログを確認する。")]
+        lines = [annotation(args.kind, f"{NO_FAILURE_RECORD}（検査の起動前の失敗など）。ジョブのログを確認する。")]
     for line in lines:
         print(line)
     return 0
