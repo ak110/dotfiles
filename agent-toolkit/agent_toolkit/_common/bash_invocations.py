@@ -112,6 +112,8 @@ class BashInvocation:
 
     literals: tuple[str, ...] = ()
 
+    from_xargs: bool = False
+
     references: tuple[str, ...] = ()
 
     @property
@@ -658,6 +660,7 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
     known = not any(UNKNOWN_BASH_WORD in token for token in segment.tokens)
     if segment.resolved and segment.tokens and UNKNOWN_BASH_WORD not in segment.tokens[0]:
         assignments = tuple(value for value in values[: len(values) - len(segment.tokens)] if ENV_ASSIGN_PATTERN.match(value))
+        from_xargs = "xargs" in values[: -len(segment.tokens)]
         shell = shell_c_argument(segment.tokens)
 
         body = _function_invocations(segment.tokens[0])
@@ -668,7 +671,11 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
             else:
                 nested = extract_bash_effects(shell)
                 result.extend(
-                    dataclasses.replace(item, environment_assignments=(*assignments, *item.environment_assignments))
+                    dataclasses.replace(
+                        item,
+                        environment_assignments=(*assignments, *item.environment_assignments),
+                        from_xargs=item.from_xargs or from_xargs,
+                    )
                     for item in _subshell(nested)
                 )
         if shell is None or UNKNOWN_BASH_WORD in shell or not nested:
@@ -681,6 +688,7 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
                     token_substitutions=tuple(scopes[-len(segment.tokens) :]),
                     sources=tuple(word.source for word in words[-len(segment.tokens) :]),
                     literals=tuple(word.literal for word in words[-len(segment.tokens) :]),
+                    from_xargs=from_xargs,
                     environment_assignments=assignments,
                     function_call=body is not None,
                     assignments=assigned,
