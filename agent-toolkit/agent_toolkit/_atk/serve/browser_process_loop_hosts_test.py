@@ -479,7 +479,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await expect(orchestrator).to_have_text("停止")
         await expect(transcript).to_contain_text("host-bへ替わったため、発話を読み直しています。")
         await expect(events).to_have_count(0)
-        await page.unroute("**/api/process-loop/transcript?*", delayed)
+        await page.unroute_all(behavior="wait")
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text(hosts["host-b"][1][-1])
         await expect(orchestrator).to_have_text("停止")

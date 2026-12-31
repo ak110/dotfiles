@@ -367,6 +367,8 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
                     }"""
                 )
                 error += "（再試行）"
+                # 読み込み中で押せない間に押すと、Playwrightが画面を送りながら押し直し、位置がずれる。 pyfltr: allow-comment(外部制約)
+                await playwright.async_api.expect(page.locator("#refresh-button")).to_be_enabled()
                 await page.locator("#refresh-button").click()
                 await playwright.async_api.expect(message).to_contain_text(error)
                 assert await measure(message, "e => e.scrollTop === 0")

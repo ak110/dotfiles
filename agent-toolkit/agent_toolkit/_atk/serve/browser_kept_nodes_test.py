@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (
     _BrowserHarness,
     _hold_route,
     _observe_screen_requests,
+    _UnansweredReads,
     _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
@@ -447,13 +448,15 @@ async def test_usage_sections_that_stay_are_not_moved(screen_harness: _ScreenHar
 
     async def usage(route: playwright.async_api.Route) -> None:
         remote = {host: {"error": "模擬の中断"} for host in failing}
-        await route.fulfill(json={"windows": [window], "payg_remote_hosts": failing, "remote_usage": remote})
+        await route.fulfill(json={"windows": [window], "payg_remote_hosts": list(remote), "remote_usage": remote})
 
     await page.route("**/api/usage", usage)
     await page.clock.set_fixed_time(now)
+    reads = _UnansweredReads(page)
     await page.goto(screen_harness.base_url + "/usage")
     notice = page.get_by_text("peerの利用枠を取得できません。模擬の中断")
     await _expect(notice).to_be_visible()
+    await reads.wait_followed()
     await page.evaluate("""() => {
         window.moved = 0;
         const stays = document.getElementById("usage-claude").closest("section");
