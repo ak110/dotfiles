@@ -104,10 +104,11 @@ def test_an_answer_of_the_former_format_is_shown_with_its_question(
     assert marker not in shown and "担当の" not in shown
 
 
+@pytest.mark.parametrize("heading", ["追記: 調査", "追記（2026-11-02の実測）", "点検の観点（2026-11-02追記）", "保留"])
 def test_a_body_without_a_source_is_marked_and_limited_to_what_was_submitted(
-    notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], heading: str
 ) -> None:
-    added = f"\n## 追記: 調査\n\n担当の{_WORD}\n\n## 処理結果\n\n担当の{_WORD}\n"
+    added = f"\n## {heading}\n\n担当の{_WORD}\n\n## 処理結果\n\n担当の{_WORD}\n"
     quoted = f"\n## ユーザー発言の逐語引用\n\n> {_WORD}の引用\n"
     _save(notes, 1, f"# {_WORD}を足して\n{quoted}{added}")
     _save(notes, 2, f"# 詳細化した{_WORD}\n", detailed=True)
