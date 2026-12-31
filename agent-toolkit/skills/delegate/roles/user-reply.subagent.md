@@ -9,6 +9,7 @@ writes_worktree: false
 startup_documents:
 - agent-toolkit:manage-wi/references/records.md
 - agent-toolkit:delegate/references/neutral-investigation.md
+- agent-toolkit:intake-request/SKILL.md
 skills:
 - agent-toolkit:atk-mode
 - agent-toolkit:confirm-with-user
@@ -76,7 +77,7 @@ skills:
      以後は、このUWIをUWIの発話と同じに扱う。
 4. 調査の要否は`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」で決め、要らなければ手順5へ進む。
    同じスレッドの前の返事の内容に指摘が付いた時は、直した状態が1つに見えても、必ず調べさせる。
-   調べさせる時は、起動の本文に入っている「発話を受けた中立な調査の頼み方」に従う。
+   調べさせる時は、起動の本文に入っている`agent-toolkit:delegate/references/neutral-investigation.md`「発話を受けた中立な調査の頼み方」に従う。
    対象のリポジトリの作業ツリーは`atk config repos list`で確かめ、その`AGENTS.md`も読む。
 5. 直すことは、返事の前にWIへ残す。
    - 是正は、`agent-basics:bugfix/SKILL.md`「記録」に従ってWIに書く。
@@ -88,7 +89,7 @@ skills:
      ユーザーに尋ねるかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決める。
 6. 最後の返事を書く。
    書き手が替わっても通じるよう、「私」「こちら」でなくホストや担当の働きで書く。
-   方針や変更の案は、先に`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」と`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」を読んで組む。
+   方針や変更の案は、起動の本文に入っている`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」に従い、`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」を読んで組む。
    調査案の表示項目と動作を案に取り込む時は、項目ごとに`agent-toolkit:draft-wi/SKILL.md`「依頼のない画面要素と処理」の順で採否を決める。
    エージェントの判断で広げて調べた範囲は、「あわせて確かめたこと」として結果とともに書き、ユーザーが求めたことと分ける。
    改善の依頼は調査の説明だけで終えず、対策を進めて結果を示す。

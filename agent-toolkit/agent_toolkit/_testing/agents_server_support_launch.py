@@ -115,6 +115,8 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
         return [f"差分ファイル: {root / 'word-diff.txt'}（120行）"]
     if task_name == "defect-investigation.subagent.md":
         return ["対象の不良: 委譲プロンプトの必須入力検査が見出しを誤認する（agents_server_mcp.py）", handoff]
+    if task_name == "user-reply.subagent.md":
+        return ["発話: UWI 20261228-130931-554.md", handoff]
     raise ValueError(f"未対応の`<役割名>.subagent.md`: {task_name}")
 
 
@@ -182,12 +184,12 @@ _LAUNCH_VALUES: dict[str, Any] = {
 }
 
 
-def _recording_candidates(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def _recording_candidates(monkeypatch: pytest.MonkeyPatch, engine: str = "codex") -> list[str]:
     requested: list[str] = []
 
     def fake_parse(model_type: str, **_kwargs: str | None) -> list[tuple[str, str, str]]:
         requested.append(model_type)
-        return [("codex", "model", "high")]
+        return [(engine, "model", "high")]
 
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", fake_parse)
     return requested

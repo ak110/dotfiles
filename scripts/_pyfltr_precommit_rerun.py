@@ -17,6 +17,7 @@ PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 INPUTS_LINE = "統合の検証: 入力の同定値 "
 LINT_REUSED_LINE = "統合の検証: 前回のlintを使う: "
 MARKED_STAGE_LINE = "統合の検証: 印付きの試験の段へ進む"
+DIRECT_FAILURES_LINE = "レビュー前チェック: 直接実行したpytestで失敗した試験 "
 _TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".python-version"})
 _TEST_PREMISE_PATHS = frozenset(
     {
@@ -97,6 +98,16 @@ def failed_only_in_tests(root: pathlib.Path, log: pathlib.Path) -> bool:
     return _previous_failures(root, log.read_text(encoding="utf-8", errors="replace"))[0] is not None
 
 
+def note_direct_failures(root: pathlib.Path, log: pathlib.Path, code: int, failed_files: list[str | None]) -> None:
+    limit = _maxfail(root)
+    if code != 1 or not failed_files or None in failed_files or (limit is not None and len(failed_files) >= limit):
+        return
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(
+            f"{DIRECT_FAILURES_LINE}{json.dumps(sorted({name for name in failed_files if name}), ensure_ascii=False)}\n"
+        )
+
+
 def previous_head() -> str:
     return json.loads(pathlib.Path(os.environ[PREVIOUS_RECORD_ENV]).read_text(encoding="utf-8"))["git_head"]
 
@@ -125,6 +136,9 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     identity = next((line[len(INPUTS_LINE) :] for line in lines if line.startswith(INPUTS_LINE)), None)
     if identity != inputs_identity():
         return None, "HEADの外の入力（pyfltrの全体設定の内容、pyfltrかPythonのバージョン）が前回と同じと照合できない"
+    if direct := [line for line in lines if line.startswith(DIRECT_FAILURES_LINE)]:
+        names = json.loads(direct[-1].removeprefix(DIRECT_FAILURES_LINE))
+        return {str(root / name) for name in names if (root / name).is_file()}, "なし（pytestの直接実行）"
     runs: list[_PyfltrRun] = []
     for line in lines:
         try:
