@@ -3,7 +3,7 @@
 [設計記録の索引](design.md)
 
 WIのキュー、一覧、取り込み、本文と起草の分担について、理由、採らなかった案、外部の観測を残す。
-ユーザーが決めた状態の意味と操作の範囲は[concepts-wi-states.md](concepts-wi-states.md)、起草の方針は[concepts-wi-drafting.md](concepts-wi-drafting.md)にある。
+状態の意味と操作の範囲の方針は[concepts-wi-states.md](concepts-wi-states.md)、起草の方針は[concepts-wi-drafting.md](concepts-wi-drafting.md)にある。
 
 ## 保存と同期
 

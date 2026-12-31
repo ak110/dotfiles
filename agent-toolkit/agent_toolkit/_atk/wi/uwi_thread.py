@@ -584,7 +584,7 @@ def last_user_post(text: str) -> Post | None:
 
 
 def disposition_guide(name: str, post_id: str) -> str:
-    example = {name: {"artifact": "<ファイル名>の<反映箇所>に、<回答から決めたこと>と書いた", "post": post_id}}
+    example = {name: {"artifact": "<ファイル名>の<反映箇所>を、回答に従って<直した内容>に直した", "post": post_id}}
     return (
         f"閉じる時の指定の例: --answer-dispositions {shlex.quote(json.dumps(example, ensure_ascii=False))}"
         '（artifactはAWI名だけでは断る。保存しないなら、代わりに"reason": "<保存対象外の理由>"を書く）'

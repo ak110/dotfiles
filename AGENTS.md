@@ -18,7 +18,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 | 対象 | スキル |
 | --- | --- |
 | `agent-toolkit/`・`agent-basics/`と`.claude-plugin/marketplace.json`の編集、配布採番・フック・役割文書・権限設定、評価セット比較 | `agent-toolkit-edit` |
-| エージェント向け文書の改訂と追従、自セッションへの適用 | `edit-dotfiles-norms` |
+| エージェント向け文書と`docs/development/concepts*.md`の改訂と追従、規範か`concepts*.md`を変えるWIの起草・投入前レビュー・実行レビュー、自セッションへの適用 | `edit-dotfiles-norms` |
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装、LinuxとWindowsのペアファイルの同期 | `pytools-edit` |
 | 並行更新・レーン・スーパーバイザー・担当の総当たり試験 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / ランナーの担当: `runner-agent-interleavings` |

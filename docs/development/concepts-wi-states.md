@@ -2,7 +2,7 @@
 
 ## WIの状態と遷移
 
-遷移ごとの操作と主体は`agent-toolkit/skills/manage-wi/SKILL.md`、着手の所有と解放は`atk wi start-processing --help`が定め、本節はユーザーが決めた状態の意味と操作の範囲だけを持つ。
+遷移ごとの操作と主体は`agent-toolkit/skills/manage-wi/SKILL.md`、着手の所有と解放は`atk wi start-processing --help`が定め、本節は状態の使い方で守る方針だけを持つ。
 
 - キューの全状態は`inbox`、`processing`、`hold`、`adopted`、`rejected`とする。
   `hold`は明示操作までprocess-loop、readiness、UWIスキャンおよびalertsの対象にしない（2026年9月、ユーザーの発話）。

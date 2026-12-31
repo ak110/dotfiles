@@ -82,8 +82,8 @@ def test_link_requires_an_existing_path_or_name(tmp_path: pathlib.Path, target: 
         ("再起動では警告しない（120261227-113254-269.md）。", False),
     ],
 )
-def test_user_decision_requires_a_wi_name(tmp_path: pathlib.Path, body: str, accepted: bool) -> None:
-    source = f"# {body} {MARK}(ユーザーの決定)\nx = 1\n"
+def test_user_request_requires_a_wi_name(tmp_path: pathlib.Path, body: str, accepted: bool) -> None:
+    source = f"# {body} {MARK}(ユーザーの要望)\nx = 1\n"
     assert _messages(tmp_path, "a.py", source) == ([] if accepted else [check_comments.MISSING_WI])
 
 
