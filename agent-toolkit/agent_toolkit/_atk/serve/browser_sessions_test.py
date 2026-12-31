@@ -189,8 +189,8 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_harness: _ScreenHarness) -> None:
-    # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
+async def test_event_disclosure_mark_follows_the_text(screen_harness: _ScreenHarness) -> None:
+    # 了承された試作の位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     # 英数字の幅が広いフォントで確かめる。 pyfltr: allow-comment(判断の理由)

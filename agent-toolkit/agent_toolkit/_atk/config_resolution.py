@@ -179,7 +179,8 @@ def claude_cli_subscription_pressure(observed: Mapping[str, object], profile: Ma
 
 
 PREPAID_ORDER: tuple[ConnectionKind, ...] = ("credits", "subscription")
-"""ユーザーが決めた、全製品の委譲先で共通の順（docs/development/concepts-connections.md）。期間配分の判断でも変えない。
+"""クレジットを先に使うのはユーザーの支払いの選好で、全製品の委譲先に共通（docs/development/concepts-connections.md）。
+期間配分は使う量を決める判断なので、支払いの順は動かさない。
 pyfltr: allow-comment(判断の理由)
 """
 CREDITS_CONNECTION_KEYS = {"claude": "claude_credits_env", "codex": "codex_credits_provider"}
