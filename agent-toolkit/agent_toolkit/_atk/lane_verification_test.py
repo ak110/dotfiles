@@ -10,6 +10,7 @@ import time
 import pytest
 
 from agent_toolkit._atk import lane, lane_treatments, run_command
+from agent_toolkit._testing import process_state
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
@@ -76,7 +77,7 @@ def test_integrate_timeout_reclaims_verification_descendants(
         stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
         assert stored["integration"]["results"]["verification-0"]["timed_out"]
         if child is not None:
-            assert not child.is_running() or child.status() in (lane.psutil.STATUS_ZOMBIE, lane.psutil.STATUS_DEAD)
+            assert not child.is_running() or process_state.stopped(child.pid)
     finally:
         if child is not None:
             with contextlib.suppress(lane.psutil.NoSuchProcess):

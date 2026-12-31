@@ -6,12 +6,11 @@ import subprocess
 import sys
 from collections.abc import Iterator
 
-import psutil
 import pytest
 
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing import legacy_registry, process_state
 from agent_toolkit._testing.lane_support import _create, _invoke, settle
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -74,7 +73,7 @@ def _exited() -> ProcessIdentity:
 
 
 def _alive(pid: int) -> bool:
-    return psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    return not process_state.stopped(pid)
 
 
 def _publish(name: str, state: legacy_registry.PublicationState, cwd: pathlib.Path, *processes: ProcessIdentity) -> None:

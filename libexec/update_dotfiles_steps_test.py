@@ -4,9 +4,8 @@ import sys
 import time
 from typing import cast
 
-import psutil
 import pytest
-from agent_toolkit._testing import helpers, late_descendant
+from agent_toolkit._testing import helpers, late_descendant, process_state
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
@@ -63,7 +62,7 @@ def test_run_step_timeout_kills_descendants_and_fails(tmp_path: pathlib.Path, mo
         assert returncode == 1
         assert update_dotfiles_runtime.last_step_timed_out is True
         grandchild = int(marker.read_text(encoding="utf-8"))
-        assert not psutil.pid_exists(grandchild) or psutil.Process(grandchild).status() == psutil.STATUS_ZOMBIE
+        assert process_state.stopped(grandchild)
     finally:
         release.touch()
 

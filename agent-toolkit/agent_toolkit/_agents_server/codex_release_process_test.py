@@ -14,7 +14,14 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import codex_rpc
 from agent_toolkit._common import process_identity, process_scan, process_tree, session_registry
-from agent_toolkit._testing import codex_app_server_support, helpers, late_descendant, legacy_registry, manager_conversation
+from agent_toolkit._testing import (
+    codex_app_server_support,
+    helpers,
+    late_descendant,
+    legacy_registry,
+    manager_conversation,
+    process_state,
+)
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
 pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
@@ -217,7 +224,7 @@ async def test_force_kill_reclaims_grandchild_and_resumes_thread(
             assert result["status"] == "interrupted"
             assert session_registry.resolve(child_id).phase is session_registry.Phase.INFERRED_END
             assert not fake.alive(server_pid) and not any(fake.alive(pid) for pid in mcp_pids)
-            assert not grandchild.is_running() or grandchild.status() == psutil.STATUS_ZOMBIE
+            assert not grandchild.is_running() or process_state.stopped(grandchild.pid)
         finally:
             monkeypatch.setattr(
                 codex_rpc,
