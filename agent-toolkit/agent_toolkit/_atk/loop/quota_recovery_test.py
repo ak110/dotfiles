@@ -8,7 +8,7 @@ import pytest
 from agent_toolkit._atk.loop import quota_recovery
 from agent_toolkit._common import usage_observation, usage_settings
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 _WEEK = 7 * 86400
 
 
@@ -57,4 +57,23 @@ def test_a_recovered_window_is_told_once(
     assert bool(found) is told
     if told:
         assert f"使用率 {before}%→{after}%" in found[0]
+    assert not quota_recovery.observe(tmp_path, now + 2)
+
+
+def test_the_end_of_pacing_is_told_once_without_a_drop_in_usage(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    _use(60, now - 60, ends=now + _WEEK * 0.6)
+    assert not quota_recovery.observe(tmp_path, now - 30)
+    assert not quota_recovery.observe(tmp_path, now - 20), "停止が続く間は知らせない"
+    _use(60, now, ends=now + _WEEK * 0.3)
+    assert "停止が解け" in "".join(quota_recovery.observe(tmp_path, now + 1))
+    assert not quota_recovery.observe(tmp_path, now + 2)
+
+
+def test_a_reset_that_also_ends_pacing_is_told_once(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    _use(60, now - 60, ends=now + _WEEK * 0.6)
+    assert not quota_recovery.observe(tmp_path, now - 30)
+    _use(0, now, ends=now + _WEEK)
+    assert len(quota_recovery.observe(tmp_path, now + 1)) == 1
     assert not quota_recovery.observe(tmp_path, now + 2)
