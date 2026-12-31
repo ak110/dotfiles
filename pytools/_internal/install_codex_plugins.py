@@ -46,6 +46,7 @@ _PLUGIN_ADD_DIAGNOSTIC = "原因はupdate-dotfiles logsで、`plugin add`を含�
 _CODEX_EXECUTABLE: contextvars.ContextVar[Path] = contextvars.ContextVar("codex_executable", default=Path("codex"))
 
 _UNUSED_PLUGINS: tuple[str, ...] = ("compact-plus@compact-plus",)
+_ACCOUNT_PLUGIN_RECORD = ".codex-remote-plugin-install.json"
 _MANAGED_PLUGINS: tuple[str, ...] = ("agent-basics", "agent-toolkit")
 
 
@@ -376,6 +377,36 @@ def _sync_local_plugin(
         progress.toolkit = plugin_id, cache_root / version
 
 
+def _disable_account_copies(names: list[str]) -> bool:
+    """Codex 0.180.0は、アカウントに登録されたプラグインを起動のたびに同期し、同名の導入済みプラグインと並べて読み込む。
+    同期の対象なので実体を消しても止まらず、アカウントから外すとほかの端末やChatGPTにも及ぶため、この端末の設定で無効にする。
+    ユーザーが設定した有効・無効は変えない。 pyfltr: allow-comment(外部制約)
+    """
+    home = codex_runtime.codex_home()
+    copies = [
+        f"{name}@{record.parent.parent.name}"
+        for name in names
+        for record in sorted((home / "plugins/cache").glob(f"*/{name}/{_ACCOUNT_PLUGIN_RECORD}"))
+    ]
+    if not copies:
+        return False
+
+    def disable(document: Any) -> None:
+        plugins = document.setdefault("plugins", {})
+        for plugin_id in copies:
+            if plugin_id not in plugins:
+                plugins[plugin_id] = {"enabled": False}
+
+    if not commit_hook_environment.edit_codex_config(home / "config.toml", disable):
+        return False
+    logger.info(
+        log_format.format_status(
+            "codex plugins", f"導入済みのプラグインと重複する、アカウント側の写しをこの端末で無効にした: {'、'.join(copies)}"
+        )
+    )
+    return True
+
+
 def _verify_updates(root: Path, marketplace_name: str, progress: _SyncProgress) -> None:
     if progress.expected:
         after = _codex_json(plugin_list_args(marketplace_name))
@@ -576,6 +607,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 retired.extend(codex_plugin_cache.retired_versions(cache_root, keep))
         for _name, plugin_name, version in resolved_targets:
             _sync_local_plugin(root, marketplace_name, plugin_name, version, states[plugin_name], progress)
+        progress.changed |= _disable_account_copies(
+            [plugin for plugin, state in states.items() if state is None or state["enabled"]]
+        )
         with log_format.timed(logger, "Codexプラグインの旧バージョンの片付け"):
             parent = codex_runtime.codex_home() / "plugins/cache" / marketplace_name
             updated = {parent / key.partition("@")[0]: version for key, version in progress.expected.items()}

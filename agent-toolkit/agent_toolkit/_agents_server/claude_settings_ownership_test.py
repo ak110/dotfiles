@@ -51,6 +51,17 @@ def test_settings_files_have_independent_ownership(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("root", [None, "root"])
+def test_settings_directory_is_removed_only_when_made_for_one_file(root: str | None) -> None:
+    owned = claude_settings.merge_settings(None, {"KEY": "value"}, root, force_file=True)
+    directory = pathlib.Path(owned).parents[1]
+    assert directory.is_dir()
+    claude_settings.cleanup_settings(SimpleNamespace(settings=owned))
+    assert not pathlib.Path(owned).exists()
+    assert directory.exists() is (root is not None)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.parametrize("parent_mode", ["absent", "inline", "file"])
 def test_sdk_launch_uses_owned_settings_path(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, parent_mode: str) -> None:
     marker = secrets.token_hex()

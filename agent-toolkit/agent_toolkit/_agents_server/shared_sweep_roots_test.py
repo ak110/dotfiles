@@ -23,6 +23,10 @@ def test_sweep_stale_shared_state_removes_expired_and_keeps_current(tmp_path: pa
     _aged_file(stale / "root.json", old)
     _aged_file(uncollected / "results" / "child.json", old)
     _aged_file(fresh / "root.json", now)
+    abandoned, starting = (tmp_path / "agents-server" / f"settings-{name}" for name in ("abandoned", "starting"))
+    for directory, at in ((abandoned, old), (starting, now)):
+        (directory / "claude-settings").mkdir(parents=True)
+        os.utime(directory, (at, at))
     _aged_file(tmp_path / "agents-server" / "sessions" / "old.json", old)
     _aged_file(tmp_path / "agents-server" / "sessions" / "new.json", now)
     record = tmp_path / "agents-server" / "compaction" / "thread.jsonl"
@@ -41,6 +45,8 @@ def test_sweep_stale_shared_state_removes_expired_and_keeps_current(tmp_path: pa
     assert not stale.exists()
     assert (uncollected / "results" / "child.json").is_file()
     assert fresh.is_dir()
+    assert not abandoned.exists()
+    assert starting.is_dir()
     assert not (tmp_path / "agents-server" / "sessions" / "old.json").exists()
     assert (tmp_path / "agents-server" / "sessions" / "new.json").is_file()
     assert not record.exists()

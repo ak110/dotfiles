@@ -1,7 +1,10 @@
 # 委譲先の共通基準
 
 委譲先が任された範囲の成果を検証し、不都合な結果も含めて正確に委譲元へ返す基準を示す。
-Codex組み込み委譲時は作業前に`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」も適用する。
+
+## Codexの組み込みの委譲で始めた場合
+
+作業の前に`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」も適用する。
 
 ## 委譲を受けた担当であることの通知
 
