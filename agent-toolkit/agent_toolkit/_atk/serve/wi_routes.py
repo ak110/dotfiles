@@ -18,6 +18,7 @@ from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi import rating as wi_rating
 from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi.mutations import awi_settings
 from agent_toolkit._common.frontmatter import normalize_newlines
@@ -214,7 +215,7 @@ def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, fi
     return _with_attachments(ops, ops.detail(state_name, filename))
 
 
-def _answered_detail(
+def _saved_detail(
     ops: _wi_operations.Operations, state_name: str, filename: str, saved: uwi_mutations.SavedAnswer
 ) -> _DetailWithAttachments:
     # 保存の後にGitの受信などで一時的に読めなくても、保存を失敗と返さない。 pyfltr: allow-comment(判断の理由)
@@ -644,7 +645,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             saved=answered,
         )
         saved = await runtime.read_workers.run(
-            _answered_detail, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"], answered
+            _saved_detail, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"], answered
         )
         return quart.jsonify(changed=changed, state=saved["state"], entry=saved, **_shell_routes.saved_fields())
 
@@ -655,6 +656,19 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         filename, expected = _specified_string(data, "filename"), _specified_string(data, "expected_content")
         assert filename is not None and expected is not None
         return quart.jsonify(changed=await workers.run(ops.confirm_reply, filename, expected))
+
+    @app.post("/api/entries/rate")
+    async def rate() -> quart.Response:
+        keys = {"filename", "rating"}
+        data = _json_object(await _request_json(), allowed=keys, required=keys)
+        filename, rating = _specified_string(data, "filename"), data["rating"]
+        assert filename is not None
+        if rating not in (*wi_rating.RATINGS, None):
+            raise _wi_operations.WebApiInputError("ratingはgood、bad、nullのどれかで指定してください")
+        rated = uwi_mutations.SavedAnswer()
+        changed = await workers.run(ops.rate, filename, rating, rated)
+        saved = await runtime.read_workers.run(_saved_detail, ops, wi_constants.WI_STATE_INBOX, filename, rated)
+        return quart.jsonify(changed=changed, entry=saved)
 
     transition_specs = {
         "start-processing": {"filenames", "target_repo", "state"},

@@ -8,7 +8,7 @@ const DETAIL_ACTION_IDS = [
   'save-entry-button', 'save-answer-button', 'save-user-comment-button',
   'confirm-report-button',
   'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button',
-  'confirm-adopt-button', 'confirm-reject-button', 'settings-button'
+  'confirm-adopt-button', 'confirm-reject-button', 'settings-button', 'rate-good-button', 'rate-bad-button'
 ];
 // 添付を読む間に書いた続きは、次の下書きに残すため受け付ける。 pyfltr: allow-comment(判断の理由)
 const OPEN_WHILE_PREPARING = 'textarea, .attachment-list button, [id$="-attachment-button"], [id$="-attachment-input"]';

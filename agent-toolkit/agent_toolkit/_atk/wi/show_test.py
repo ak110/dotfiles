@@ -35,7 +35,7 @@ class TestShowSingleFile:
             path.read_text(encoding="utf-8").replace(
                 "state: inbox",
                 "state: processing\nowner:\n  id: private-id\n  kind: conversation\n  host: elsewhere\n"
-                "  acquired: '2026-12-01T00:00:00+00:00'\nsubmitter_session: original\nrun_skill_run_id: run\n"
+                "  acquired: '2026-12-01T00:00:00+00:00'\nsubmitter_session: original\nuser_rating: good 2026-12-31T20:00:00+09:00\nrun_skill_run_id: run\n"
                 "question_review:\n  reason: 旧記録\nadopted_components: [example]\nadopted_at: yesterday",
             )
             + "\n"
@@ -50,6 +50,7 @@ class TestShowSingleFile:
             key not in header
             for key in (
                 "submitter_session",
+                "user_rating",
                 "run_skill_run_id",
                 "question_review",
                 "adopted_components",

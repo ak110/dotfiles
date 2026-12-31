@@ -362,6 +362,7 @@ class TestEditBodyFile:
         ("repair_kind", "input"),
         ("plan_file", "/plans/example.md"),
         ("submitter_session", "session-1"),
+        ("user_rating", "bad 2026-12-31T20:00:00+09:00"),
     ],
 )
 def test_edit_reserved_metadata_roundtrip(

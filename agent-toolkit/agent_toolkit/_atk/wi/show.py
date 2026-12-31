@@ -40,6 +40,7 @@ _OMITTED_KEYS = frozenset(
         "run_skill_run_id",
         "observation",
         "question_review",
+        "user_rating",
         "adopted_components",
     }
 )

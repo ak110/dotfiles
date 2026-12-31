@@ -193,6 +193,8 @@ button.choice-button[aria-current="page"] {
   border-radius: var(--radius-small);
 }
 .button-icon { --icon-size: var(--icon-size-button); }
+.button-icon[aria-pressed="true"] { color: var(--color-primary); background: var(--color-primary-quiet); }
+.button-icon[aria-pressed="true"] > .app-icon { fill: currentColor; }
 
 .status-chip {
   display: inline-block;
