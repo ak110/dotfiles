@@ -484,6 +484,59 @@ def test_delegated_claude_searches_with_two_threads(
         assert observed.stdout.split() == expected.split()
 
 
+_CLAUDE_GREP_REJECTING = """grep () {
+    ( set -- -G --ignore-files --hidden "$@"
+      case "$*" in
+        *" -P "*) shift 5; command grep -E "$@" ;;
+        *) echo 'ugrep: error: exceeds complexity limits' >&2; exit 2 ;;
+      esac )
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("command", "expected", "status"),
+    [
+        ("grep -oE '.{0,200}(試験|foo).{0,200}' \"$3\"", "前の試験の後\n", 0),
+        ("cat \"$3\" | grep -oE '.{0,200}(試験|foo).{0,200}'", "前の試験の後\n", 0),
+        ("cat \"$3\" | grep -o '.\\{0,200\\}試験.\\{0,200\\}'", "前の試験の後\n", 0),
+        ("grep -o -e '(\\|{\\|zz' -e '.\\{0,200\\}\\(試験\\|foo\\).\\{0,200\\}' \"$3\"", "前の試験の後\n", 0),
+        ("grep -oE '.{0,200}none.{0,200}' \"$3\"", "", 1),
+    ],
+    ids=["file", "pipe", "basic-regexp", "basic-regexp-alternatives", "no-match"],
+)
+def test_delegated_claude_grep_answers_patterns_rejected_as_too_complex(
+    tmp_path: Path, command: str, expected: str, status: int
+) -> None:
+    bash = shutil.which("bash")
+    assert bash is not None
+    snapshot = tmp_path / "snapshot.sh"
+    snapshot.write_text(_CLAUDE_GREP_REJECTING, encoding="utf-8", newline="\n")
+    adjustment = tmp_path / "adjustment.sh"
+    adjustment.write_text(subject.ADJUST_SEARCH, encoding="utf-8", newline="\n")
+    text = tmp_path / "text.txt"
+    text.write_text("前の試験の後\n別の行\n", encoding="utf-8", newline="\n")
+    observed = subprocess.run(
+        [
+            bash,
+            "--noprofile",
+            "--norc",
+            "-c",
+            f'source "$1"; source "$2"; source "$2"; {command}',
+            "bash",
+            snapshot.as_posix(),
+            adjustment.as_posix(),
+            text.as_posix(),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "LC_ALL": "C.UTF-8"},
+        check=False,
+    )
+    assert (observed.stdout, observed.stderr, observed.returncode) == (expected, "", status)
+
+
 def test_bootstrap_executes_from_readonly_root_and_preserves_process_contract(
     tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, host_environ: Callable[[], dict[str, str]]
 ) -> None:
