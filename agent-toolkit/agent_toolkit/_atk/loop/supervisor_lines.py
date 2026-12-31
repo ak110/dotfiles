@@ -22,6 +22,13 @@ RECEIPT_LINE = (
 )
 INLINE_LIMIT_BYTES = 4096
 NOTICE_LABEL = "通知の全文（担当の出力）"
+IMPROVEMENT_GUIDANCE = (
+    "\n  改善点の処置の記録（届いた受付IDに共通。同じ処置は`--id`を繰り返して1回にまとめる）: "
+    "`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`"
+    "\n  区分: `registered`（AWIにした）と`covered`（既存のWIで扱う）は`--wi <WIのファイル名>`を、"
+    "`waiting`（保留）は`--review-at <時差付きISO 8601>`か`--review-event <契機の識別子>`を足す。"
+    "`discarded`（見送り）には足さない。採否の基準は`agent-toolkit:process-wi/references/selection.md`「選定」。"
+)
 _REPORT_PATH = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
 _WRAPPER = re.compile(rf"^</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>\n]*)?>[ \t]*$\n?", re.MULTILINE)
 
@@ -161,7 +168,7 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
             f"{head} 担当 {item.get('session')} がターンの途中で通知を送った。{_agent_name(item)}本文 {item.get('body') or '（保存できなかった）'}"
             "\n  本文の事項へ対処する。担当のターンは続いており、終了は別の項目で届く。"
             + _inlined(item.get("body"), shown)
-            + _improvement_note(item)
+            + _improvement_note(item, shown)
         )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のターンが終わった。状態 {item.get('status')}。{_agent_name(item)}本文 {body}"
@@ -177,7 +184,7 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         line += "\n  失敗の診断（同じ追送を再送してよいかの判断に使う）: " + json.dumps(diagnostic, ensure_ascii=False)
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
-    return line + _improvement_note(item)
+    return line + _improvement_note(item, shown)
 
 
 def _agent_name(item: PendingItem) -> str:
@@ -298,9 +305,11 @@ def _quoted(label: str, text: str) -> str:
     return f"\n  {label}:\n{quoted}"
 
 
-def _improvement_note(item: PendingItem) -> str:
+def _improvement_note(item: PendingItem, shown: set[str]) -> str:
     if ids := item.get("improvement_ids"):
-        return "\n  改善点の受付ID（本文、通知の順）: " + " ".join(ids)
+        guidance = "" if IMPROVEMENT_GUIDANCE in shown else IMPROVEMENT_GUIDANCE
+        shown.add(IMPROVEMENT_GUIDANCE)
+        return "\n  改善点の受付ID（本文、通知の順）: " + " ".join(ids) + guidance
     if not (count := item.get("unsaved_improvements")):
         return ""
     return f"\n  改善点{count}件を受付へ保存できなかった。受付（atk run-script improvement-intake）の状態を直してcaptureする。"

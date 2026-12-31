@@ -1,8 +1,10 @@
 import json
+import re
+import shlex
 
 import improvement_intake
 import pytest
-from agent_toolkit._atk.loop import intake_status
+from agent_toolkit._atk.loop import intake_status, supervisor_lines
 from agent_toolkit._common import state_paths
 
 
@@ -58,6 +60,38 @@ def test_capture_accepts_the_fields_that_automatic_intake_writes(tmp_path, monke
     assert improvement_intake.main(["list", "--undecided"]) == 0
     assert [row["id"] for row in _rows(capsys.readouterr().out)] == [identifier]
     assert improvement_intake.main(["decide", "--id", identifier, "--status", "discarded", "--reason", "済み"]) == 0
+
+
+@pytest.mark.parametrize("notice", [True, False], ids=["notice", "end"])
+def test_every_disposition_can_be_recorded_with_the_command_in_the_delivered_message(tmp_path, monkeypatch, capsys, notice):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    identifiers = intake_status.capture_unsorted("worker", [("気付いた改善点: 遅い", "events/1.md")])
+    kind = {"notice": True} if notice else {"status": "completed"}
+    line = supervisor_lines.item_line({"id": "a", "session": "worker", "improvement_ids": identifiers, **kind})
+    (listed,) = re.findall(r"改善点の受付ID.*?: (.+)", line)
+    (command,) = re.findall(r"`atk run-script improvement-intake -- (decide [^`]+)`", line)
+    values = {
+        "<受付ID>": listed,
+        "<根拠>": "確かめた",
+        "<WIのファイル名>": "20261122-000000-001.md",
+        "<時差付きISO 8601>": "2027-01-01T09:00:00+09:00",
+        "<契機の識別子>": "release-1",
+    }
+    forms = [
+        ("waiting", "--review-at <時差付きISO 8601>"),
+        ("waiting", "--review-event <契機の識別子>"),
+        ("discarded", ""),
+        ("covered", "--wi <WIのファイル名>"),
+        ("registered", "--wi <WIのファイル名>"),
+    ]
+    for status, option in forms:
+        assert f"`{status}`" in line and option in line
+        filled = f"{command} {option}".replace("<区分>", status)
+        for placeholder, value in values.items():
+            filled = filled.replace(placeholder, shlex.quote(value))
+        assert improvement_intake.main(shlex.split(filled)) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == status
 
 
 def test_capture_names_every_field_to_fix(tmp_path, monkeypatch, capsys):
