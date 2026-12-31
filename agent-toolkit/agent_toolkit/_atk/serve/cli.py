@@ -129,11 +129,12 @@ async def _serve_with_state(
     stop_by_marker: bool = False,
     bind: str | None = None,
 ) -> None:
-    repo = versions.package_checkout()
-    running = await asyncio.to_thread(versions.RunningCode, child_atk.PLUGIN_ROOT) if repo is not None else None
+    running = None
+    if versions.package_checkout() is not None:
+        running = await asyncio.to_thread(versions.RunningCode, child_atk.PLUGIN_ROOT)
     app = await _atk_serve_app.create_app_async(private_notes, config, state, agent_listing=agent_listing)
-    if repo is not None and running is not None:
-        _atk_serve_app.register_version_routes(app, repo, running)
+    if running is not None:
+        _atk_serve_app.register_version_routes(app, running)
     hypercorn_config = server_config(bind or f"{config.host}:{config.port}")
 
     shutdown_event = asyncio.Event()

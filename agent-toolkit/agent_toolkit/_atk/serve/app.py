@@ -19,7 +19,6 @@ from agent_toolkit._atk.serve import (
     process_loop_glatasks,
     process_loop_status,
     process_loop_transcript,
-    remote_reads,
     request_parts,
     settings_routes,
     usage_routes,
@@ -175,33 +174,8 @@ def create_app(
     return app
 
 
-def register_version_routes(
-    app: quart.Quart, repo: pathlib.Path, running: versions.RunningCode, *, agents_version: versions.AgentsVersion | None = None
-) -> None:
+def register_version_routes(app: quart.Quart, running: versions.RunningCode) -> None:
 
     @app.get(versions.IDENTITY_PATH)
     async def identity() -> quart.Response:
         return _shell_routes.json_no_store(dataclasses.asdict(await asyncio.to_thread(running.identity)))
-
-    def checks_for_runtime() -> list[versions.VersionCheck]:
-        published, branch = versions.latest_publication(repo)
-        identity = running.identity()
-        checks = versions.check_versions(
-            repo,
-            published,
-            published_branch=branch,
-            serve_revision=identity.revision,
-            serve_version=identity.version,
-            include_serve=True,
-            agents=agents_version() if agents_version else (False, None),
-        )
-        return [check for check in checks if check.status != "match"]
-
-    @app.get("/api/runtime-versions")
-    async def runtime_versions() -> quart.Response:
-        checks = await remote_reads.run(app, checks_for_runtime)
-        if quart.request.args.get("view") == "browser":
-            return _shell_routes.json_no_store(
-                [{"service": check.service, "status": check.status, "detail": check.message()} for check in checks]
-            )
-        return _shell_routes.json_no_store([check.message() for check in checks])

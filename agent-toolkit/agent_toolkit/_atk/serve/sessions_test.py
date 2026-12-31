@@ -27,6 +27,8 @@ from agent_toolkit._testing.serve_support import _failed_ssh
 async def test_session_stream_restores_long_rpc_response_and_notifications(tmp_path: pathlib.Path) -> None:
     context = _context(tmp_path, remote_hosts=["remote-host"])
     client = sessions.RemoteSessionClient("remote-host", context.state)
+    connected: list[str] = []
+    context.state.host_connected = connected.append
     queue = await sessions.subscribe(context.state)
     future = asyncio.get_running_loop().create_future()
     client._pending[1] = future
@@ -45,7 +47,7 @@ async def test_session_stream_restores_long_rpc_response_and_notifications(tmp_p
 
     await client._read_events(stream)
 
-    assert context.state.host_status["remote-host"] == "connected"
+    assert connected == ["remote-host"]
     assert json.loads(queue.get_nowait()) == {"type": "refresh"}
     assert future.result() == response
 
@@ -261,17 +263,6 @@ async def test_long_stderr_keeps_the_tail_in_the_log(
 
 
 @pytest.mark.asyncio
-async def test_host_status_reports_connection_state(tmp_path: pathlib.Path) -> None:
-    context = _context(tmp_path, remote_hosts=["remote-host"])
-
-    assert await sessions.host_status(context) == {"local-host": "connected", "remote-host": "connecting"}
-
-    async with context.state.lock:
-        context.state.host_status["remote-host"] = "disconnected"
-    assert (await sessions.host_status(context))["remote-host"] == "disconnected"
-
-
-@pytest.mark.asyncio
 async def test_remote_call_falls_back_to_single_ssh(tmp_path: pathlib.Path) -> None:
     runner, calls = _runner_returning({"ok": True, "entries": []})
     context = _context(tmp_path, remote_hosts=["remote-host"], ssh_runner=runner)
@@ -470,9 +461,6 @@ async def test_run_does_not_reconnect_when_cancelled_during_cleanup(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     context = _context(tmp_path, remote_hosts=["remote-host"])
     sessions.start_remote_clients(context)
-    while context.state.host_status.get("remote-host") != "disconnected":
-        await asyncio.sleep(0.01)
-
     while not (tmp_path / "cleanup.ready").exists():
         await asyncio.sleep(0.01)
 
