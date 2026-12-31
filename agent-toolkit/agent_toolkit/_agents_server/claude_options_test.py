@@ -138,7 +138,7 @@ async def test_claude_options_use_owned_base_instructions(tmp_path: pathlib.Path
 
     options = claude._build_options(str(tmp_path), "model", "high", root_session_id="owner-session")
     assert options.system_prompt == (
-        f"{launch_prompts.launch_prompt('delegate')}\n{launch_prompts.auto_resume_notice()}\n"
+        f"{launch_prompts.launch_prompt('delegate')}\n{launch_prompts.auto_resume_notice(short_cache=True)}\n"
         f"{launch_prompts.cli_runtime_instructions(claude.plugin_roots.SERVER_PLUGIN_ROOT)}"
     )
     assert options.setting_sources == ["user", "project"]
@@ -295,7 +295,7 @@ def test_lightweight_launch_options_select_kind_specific_tools_and_instructions(
     assert options.setting_sources == ["user"]
     assert options.skills == []
     assert options.system_prompt == (
-        f"{launch_prompts.launch_prompt(launch_kind)}\n{launch_prompts.auto_resume_notice()}\n"
+        f"{launch_prompts.launch_prompt(launch_kind)}\n{launch_prompts.auto_resume_notice(short_cache=True)}\n"
         f"{launch_prompts.python_runtime_instructions()}\n"
         f"{launch_prompts.cli_runtime_instructions(claude.plugin_roots.SERVER_PLUGIN_ROOT)}"
     )

@@ -10,7 +10,7 @@ from agent_toolkit._common import wait_schedule
 
 _POLL_SECONDS = 1.0
 _TAIL_BYTES = 4096
-_EXIT_LINE = re.compile(r"\[exited with code (-?\d+)\]")
+_EXIT_LINE = re.compile(r"\[(?:exited with code (?P<code>-?\d+)|killed)\]")
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
@@ -30,7 +30,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.set_defaults(subparser=parser)
 
 
-def _exit_code(path: pathlib.Path) -> int | None:
+def _ending(path: pathlib.Path) -> dict[str, object] | None:
     try:
         with path.open("rb") as stream:
             stream.seek(0, 2)
@@ -41,7 +41,8 @@ def _exit_code(path: pathlib.Path) -> int | None:
     lines = [line for line in tail.splitlines() if line.strip()]
     if not lines or (match := _EXIT_LINE.fullmatch(lines[-1].strip())) is None:
         return None
-    return int(match.group(1))
+    # 上限の時間か停止の操作で止められた処理には、終了コードがない。 pyfltr: allow-comment(外部制約)
+    return {"exit_code": None, "killed": True} if match["code"] is None else {"exit_code": int(match["code"])}
 
 
 def dispatch(args: argparse.Namespace) -> int:
@@ -54,9 +55,9 @@ def dispatch(args: argparse.Namespace) -> int:
     deadline = time.monotonic() + (limit if args.timeout is None else min(args.timeout, limit))
     while True:
         for path in args.output_files:
-            code = _exit_code(path)
-            if code is not None:
-                print(json.dumps({"output_file": str(path), "exit_code": code}, ensure_ascii=False))
+            ending = _ending(path)
+            if ending is not None:
+                print(json.dumps({"output_file": str(path), **ending}, ensure_ascii=False))
                 return 0
         remaining = deadline - time.monotonic()
         if remaining <= 0:
