@@ -119,7 +119,7 @@ async def _submit_unanswered(
     content = case.content if case else _REPORT if operation == "confirm" else _AGENT_AWI
     path = _write(harness, "target.md", content, case.state if case else "inbox")
     if install_clock:
-        await page.clock.install()
+        await _pause_clock(page)
     await page.goto(harness.base_url + "/?filename=target.md")
     await _expect(page.locator("#detail-dialog")).to_be_visible()
     await _wait_connected(page)
@@ -142,7 +142,7 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
     browser_harness: _BrowserHarness, operations: tuple[str, ...]
 ) -> None:
     harness, page = browser_harness, browser_harness.page
-    await page.clock.install()
+    await _pause_clock(page)
     for operation in operations:
         async with looped_case(page, f"操作: {operation}", clear_storage=True, leave_page=True):
             path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
