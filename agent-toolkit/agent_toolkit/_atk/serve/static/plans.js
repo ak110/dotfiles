@@ -94,8 +94,17 @@ function fileSelectionFromUrl() {
   return {host, path, source: query.get("source") || ""};
 }
 
+// 一覧は付属ファイルを出さないため、付属ファイルを開いている間は元の記録を選択中とする。元の記録がない付属ファイルは一覧に出る。
+// pyfltr: allow-comment(判断の理由)
+function listedSelection() {
+  const {host, source, path} = planPreview.selection;
+  if (!path || files.some(file => file.host === host && fileSource(file) === source && file.path === path)) return planPreview.selection;
+  const suffix = document.getElementById("files").dataset.attachmentSuffixes.split(" ").find(item => path.endsWith(item));
+  return suffix ? {host, source, path: path.slice(0, -suffix.length) + ".md"} : planPreview.selection;
+}
+
 function isSelectedFile(file) {
-  return isSelected(planPreview.selection, {host: file.host, source: fileSource(file), path: file.path});
+  return isSelected(listedSelection(), {host: file.host, source: fileSource(file), path: file.path});
 }
 
 function isMobileViewport() {

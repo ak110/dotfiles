@@ -83,8 +83,17 @@ function treeRows() {
   return rows;
 }
 
-function isSelectedSession(entry) {
-  return isSelected(selected, entry);
+// 折り畳んだ会話の子を開いている間は、一覧に出ている一番近い親を選択中とする。 pyfltr: allow-comment(判断の理由)
+function listedSelectionKey(rows) {
+  const shown = new Set(rows.map(({entry}) => sessionKey(entry)));
+  const seen = new Set();
+  let entry = sessions.find(item => isSelected(selected, item));
+  while (entry && !shown.has(sessionKey(entry)) && !seen.has(entry)) {
+    seen.add(entry);
+    const {host, parent_path: parentPath} = entry;
+    entry = sessions.find(item => item.host === host && item.path === parentPath);
+  }
+  return entry && sessionKey(entry);
 }
 
 function showSessionList({focus = false} = {}) {
@@ -95,6 +104,7 @@ function showSessionList({focus = false} = {}) {
 function renderSessions() {
   if (heldByPress(renderSessions)) return;
   const rows = treeRows();
+  const selectedKey = listedSelectionKey(rows);
   const focused = listEl.contains(document.activeElement) ? document.activeElement : null;
   const focusedKey = focused?.closest("[data-key]")?.dataset.key;
   const bounds = focused?.getBoundingClientRect();
@@ -123,7 +133,7 @@ function renderSessions() {
     item.dataset.engine = entry.engine;
     item.dataset.path = entry.path;
     item.href = `${BASE_PATH}/sessions?${new URLSearchParams({host: entry.host, engine: entry.engine, path: entry.path})}`;
-    if (isSelectedSession(entry)) item.setAttribute("aria-current", "true");
+    if (key === selectedKey) item.setAttribute("aria-current", "true");
     else item.removeAttribute("aria-current");
 
     const cwd = document.createElement("div");
@@ -319,7 +329,7 @@ function showList(payload, timing) {
   if (selected && previousKeys.has(sessionKey(selected)) && !currentKeys.has(sessionKey(selected))) {
     // 一覧から外れても記録が消えたとは限らない。
     // Codexのアーカイブと解除は記録のパスを変え、一覧は件数の上限で古い記録を外す。 pyfltr: allow-comment(外部制約)
-    const previous = previousSessions.find(entry => isSelectedSession(entry));
+    const previous = previousSessions.find(entry => isSelected(selected, entry));
     const moved = previous?.session_id ? sessions.filter(entry => entry.host === previous.host
       && entry.engine === previous.engine && entry.session_id === previous.session_id) : [];
     if (moved.length === 1) detail.followPath(moved[0].path);
