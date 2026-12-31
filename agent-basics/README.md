@@ -1,18 +1,32 @@
 # agent-basics
 
 コード・設計・テスト・レビュー・文章の品質基準を、作業に応じて読むスキルとして提供する。
-分野やプロジェクトの種類を問わず使える汎用の品質基準である。
-最初に`agent-basics:quality-principles`を読み、文章を書く時は`agent-basics:writing-standards`、見直す時は`agent-basics:review-standards`を使う。
-事実の主張の調査と検証は`agent-basics:evidence-standards`が扱い、命名・文章チェック・出力メッセージやADRなどの成果物別基準は`agent-basics:writing-standards`の参照資料に統合されている。
-コードと依存パッケージ管理・バージョン番号は`agent-basics:coding-standards`、設計と判断根拠は`agent-basics:design-standards`、テスト設計は`agent-basics:testing-standards`が扱う。
-画面の設計と操作の検証は`agent-basics:ui-ux-standards`、コードや文書の検索は`agent-basics:search`が扱う。
-エージェント向け文書の構成は`agent-basics:agent-document-standards`、フックの設計は`agent-basics:agent-hook-design`が扱う。
-原因分析と再発防止は`agent-basics:bugfix`、検証の実行と合否判定は`agent-basics:check-execution`、外部資料の取得手順は`agent-basics:fetch-sources`が扱う。
-変更を複数モデルに壊させる敵対的レビューは`agent-basics:review-standards`、指摘の採否は`agent-basics:reviewee-standards`、仕組みと経緯の説明は`agent-basics:explain`が扱う。
-アプリを操作して確かめる手順のスキル生成は`agent-basics:verify-skill`、形式検証のスキル生成は`agent-basics:formal-verification`が扱う。
-履歴から繰り返す誤りを型にまとめて構造や自動チェックで防ぐ作業は`agent-basics:harden-from-history`が扱う。
-重要な操作の流れを一覧化してCIで固定する作業は`agent-basics:lock-golden-paths`が扱う。
-プロジェクト全体でエージェントが誤りを入れにくい状態かを層ごとに点検・改善する作業は`agent-basics:improve-agent-readiness`が扱う。
+分野やプロジェクトの種類を問わずに使える。
+
+| 作業 | 使うスキル |
+| --- | --- |
+| どの作業でも最初に読む | `agent-basics:quality-principles` |
+| 文章を書く（命名、文章チェック、出力メッセージ、ADRなどを含む） | `agent-basics:writing-standards` |
+| 成果物を見直す（変更を複数のモデルに壊させる敵対的レビューを含む） | `agent-basics:review-standards` |
+| 受けた指摘の採否を決める | `agent-basics:reviewee-standards` |
+| 事実の主張を調べて裏付ける | `agent-basics:evidence-standards` |
+| 外部の資料を取得する | `agent-basics:fetch-sources` |
+| コードや文書を検索する | `agent-basics:search` |
+| コードを書く、依存パッケージとバージョン番号を管理する | `agent-basics:coding-standards` |
+| 設計を選び、判断の根拠を示す | `agent-basics:design-standards` |
+| テストを設計する | `agent-basics:testing-standards` |
+| 検証を実行して合否を判定する | `agent-basics:check-execution` |
+| 画面を設計し、操作を確かめる | `agent-basics:ui-ux-standards` |
+| 原因を分析し、再発を防ぐ | `agent-basics:bugfix` |
+| 仕組みと経緯を説明する | `agent-basics:explain` |
+| エージェント向け文書を構成する | `agent-basics:agent-document-standards` |
+| フックを設計する | `agent-basics:agent-hook-design` |
+| アプリを操作して確かめる手順のスキルを作る | `agent-basics:verify-skill` |
+| 形式検証のスキルを作る | `agent-basics:formal-verification` |
+| 履歴から繰り返す誤りを型にまとめ、構造や自動チェックで防ぐ | `agent-basics:harden-from-history` |
+| 重要な操作の流れを一覧にし、CIで固定する | `agent-basics:lock-golden-paths` |
+| エージェントが誤りを入れにくいプロジェクトかを、層ごとに点検・改善する | `agent-basics:improve-agent-readiness` |
+| 動画を作る | `agent-basics:video-production` |
 
 ## Claude Codeへの導入
 
