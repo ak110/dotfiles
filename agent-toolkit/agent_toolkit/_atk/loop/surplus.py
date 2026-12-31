@@ -84,7 +84,12 @@ class Surplus:
         )
 
     @property
+    def condition(self) -> str:
+        return "" if self.engine == "codex" else "通常のWI（`low`を除く）を全部割り当てた後"
+
+    @property
     def line(self) -> str:
+        after = f"{self.condition}、" if self.condition else ""
         action = (
             f"{self.needed}人になるまで、範囲の重ならない改善の仕事をこのターンで始める"
             if self.short
@@ -92,7 +97,11 @@ class Surplus:
             if self.engine == "codex"
             else "見込みが下がり続けるなら、範囲の重ならない改善の仕事を足す"
         )
-        return f"- {self.description}。{action}（`--subscription-only {self.engine}`）"
+        return f"- {self.description}。{after}{action}（`--subscription-only {self.engine}`）"
+
+    @property
+    def status_line(self) -> str:
+        return f"  {self.description}" + (f"。改善の仕事を始めるのは、{self.condition}" if self.condition else "")
 
 
 def unreadable(error: BaseException) -> str:
@@ -105,7 +114,7 @@ def status_lines(supervisor_id: str) -> list[str]:
     except UNREADABLE as error:
         return [unreadable(error)]
     return (
-        ["余る見込みの枠と、その枠だけで動く改善の仕事:", *(f"  {item.description}" for item in found)]
+        ["余る見込みの枠と、その枠だけで動く改善の仕事:", *(item.status_line for item in found)]
         if found
         else ["余る見込みの枠: なし"]
     )
