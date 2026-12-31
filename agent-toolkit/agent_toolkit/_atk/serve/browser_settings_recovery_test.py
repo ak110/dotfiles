@@ -16,7 +16,13 @@ from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._testing import fixed_responses
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _at_viewport, _pause_clock, expect_saved, press_when_ready
+from agent_toolkit._testing.serve_browser_support import (
+    _AnsweredClock,
+    _at_viewport,
+    _pause_clock,
+    expect_saved,
+    press_when_ready,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
@@ -346,6 +352,7 @@ async def test_failed_refresh_keeps_the_field_being_edited(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await _pause_clock(page)
+    clock = _AnsweredClock(page)
     await page.route("**/api/settings**", settings)
     await page.goto(f"{screen_harness.base_url}/settings?group={group}")
     item = page.locator(selector)
@@ -361,7 +368,7 @@ async def test_failed_refresh_keeps_the_field_being_edited(
         target = failed_host if broken == "remote" else failed_screen
         async with asyncio.timeout(15):
             while await target.count() != int(bool(broken)):
-                await page.clock.run_for(5_000)
+                await clock.run_for(5_000)
         await expect(failed_host).to_have_count(int(broken == "remote"))
         await expect(failed_screen).to_have_count(int(bool(broken)))
         await expect(item).to_have_attribute("open", "")
