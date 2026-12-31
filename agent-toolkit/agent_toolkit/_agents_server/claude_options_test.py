@@ -151,6 +151,7 @@ async def test_claude_options_use_owned_base_instructions(tmp_path: pathlib.Path
         plugin_environment.RUNTIME_DATA_ENV: str(plugin_environment.runtime_data(os.environ)),
         "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1",
         "AGENT_TOOLKIT_OWNER_SESSION": "owner-session",
+        "CLAUDE_CODE_PROMPT_CACHE_TTL": "5m",
         "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": "1h",
         "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
         "UV_THREADPOOL_SIZE": "4",
