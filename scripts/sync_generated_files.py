@@ -124,13 +124,14 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
 
 def sync_context_settings(root: Path = REPO_ROOT) -> None:
     tokens = context_policy.HOST_FALLBACK_TOKENS
-    if tokens % 1000:
+    antigravity = context_policy.ANTIGRAVITY_FALLBACK_TOKENS
+    if antigravity % 1000:
         raise ValueError(Check.MISTAKE.explain("Antigravityの設定で表せる千トークン単位を指定してください。"))
     codex = context_policy.CODEX_FALLBACK_TOKENS
     replacements = (
         ("share/claude_settings_json_managed.json", r'("autoCompactWindow": )\d+', str(tokens)),
         (".chezmoi-source/dot_codex/modify_private_config.toml", r'("model_auto_compact_token_limit" )\d+', str(codex)),
-        ("share/user.env", r"^(AGY_CLI_AUTO_COMPACT_OVERRIDE=)\d+K$", f"{tokens // 1000}K"),
+        ("share/user.env", r"^(AGY_CLI_AUTO_COMPACT_OVERRIDE=)\d+K$", f"{antigravity // 1000}K"),
     )
     updates: dict[Path, str] = {}
     for relative, pattern, value in replacements:

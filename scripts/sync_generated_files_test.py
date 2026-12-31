@@ -401,7 +401,7 @@ def test_context_settings_follow_policy_without_changing_other_values(monkeypatc
             '"model_auto_compact_token_limit" 265000',
             '"model_auto_compact_token_limit" 260000',
         ),
-        ("share/user.env", "AGY_CLI_AUTO_COMPACT_OVERRIDE=500K", "AGY_CLI_AUTO_COMPACT_OVERRIDE=525K"),
+        ("share/user.env", "AGY_CLI_AUTO_COMPACT_OVERRIDE=400K", "AGY_CLI_AUTO_COMPACT_OVERRIDE=410K"),
     )
     originals = {}
     for relative, original, _ in paths:
@@ -412,6 +412,7 @@ def test_context_settings_follow_policy_without_changing_other_values(monkeypatc
         target.write_text(originals[relative], encoding="utf-8")
     monkeypatch.setattr(context_policy, "HOST_FALLBACK_TOKENS", 525_000)
     monkeypatch.setattr(context_policy, "CODEX_FALLBACK_TOKENS", 260_000)
+    monkeypatch.setattr(context_policy, "ANTIGRAVITY_FALLBACK_TOKENS", 410_000)
     subject.sync_context_settings(tmp_path)
     subject.sync_context_settings(tmp_path)
     for relative, original, generated in paths:
