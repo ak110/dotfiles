@@ -90,6 +90,7 @@ atk review-table add --new-wi <開始時のHEADの完全OID> <先頭WIのファ�
 途中で足りないと気付いた観点は同じ回で残りの範囲にも当てる。
 
 前回の各指摘は`recheck`で判定する。
+`<N>`は、`atk review-table show <表> --format=summary --round <今回>`の`recheck_pending_row_ids`にある番号（表全体の通し番号）である。
 対応不十分・未対応では、残る問題と確かめる手順を書いたファイルを渡すと、`前回から残存`の指摘として今回の回へ登録される（区分は書かない）。
 
 ```sh
