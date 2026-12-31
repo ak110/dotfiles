@@ -1,7 +1,7 @@
 # エージェント管理サービスのエンジン別の設計記録
 
 [設計記録の索引](design.md)から参照する、Claude・Codexの利用枠の保護とリセット権、Codexの起動管理と更新ジョブ、Antigravity・OpenCodeのバックエンド、Codex・Antigravityへの配布の判断の記録である。
-ユーザーが決めた利用枠と接続の方針は[委譲と接続・利用上限](concepts-connections.md)にある。
+利用枠と接続の方針は[委譲と接続・利用上限](concepts-connections.md)にある。
 
 ## エンジンごとの配分
 

@@ -66,7 +66,7 @@ _DENIED_MESSAGES = {
         "条文に付けた帰属の注記は、技術的な規則を見直せない固定の制約にし、決めた責任をユーザーへ回す。"
         "技術的な規則なら守る害と理由で書き直す。"
         "ユーザーの領分（目的・要件・選好・認可）なら要件として書き、"
-        "docs/development/concepts.md の該当の決定を参照で示す"
+        "docs/development/concepts.md の該当の方針を参照で示す"
     ),
 }
 _INLINE_CODE_EXEMPT_TERMS = frozenset({_ATTRIBUTION_TERM, _VERSION_TERM})

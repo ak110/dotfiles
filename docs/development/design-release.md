@@ -2,7 +2,7 @@
 
 [設計記録の索引](design.md)
 
-ユーザーが決めたリリース運用（便の時刻、`master`へ入れてよい状態、`update-dotfiles`が通る条件）は[concepts-workflows.md](concepts-workflows.md)「developとmasterのリリース運用」にある。
+リリース運用の方針（便の時刻、`master`へ入れてよい状態、`update-dotfiles`が通る条件）は[concepts-workflows.md](concepts-workflows.md)「developとmasterのリリース運用」にある。
 リリースの手順は[release-dotfiles「手順」](../../.claude/skills/release-dotfiles/SKILL.md#手順)、マージ後の手順は[merge-pr](../../.claude/skills/merge-pr/SKILL.md)にある。
 
 ## developとmasterのブランチ
@@ -278,7 +278,7 @@ GitHubの仕様は、2026年8月26日時点の[Rulesets REST API](https://docs.g
 公開結果を待たずに調べた警告をそのまま投入する案は、公開結果で消えた問題まで次の実行へ渡すため採用せず、正式な採否は公開後に現行状態と比べて確定する。
 
 ローカルの開発環境（常時稼働サーバーを含む）への反映は、手元の統合先へ取り込むたびに始め、プッシュ・MR・CIと並行させる。
-手順は`agent-toolkit:publish-changes/SKILL.md`「ローカルの開発環境への反映」、ユーザーの決定は[concepts-environment.md](concepts-environment.md#実行環境と表示)にある。
+手順は`agent-toolkit:publish-changes/SKILL.md`「ローカルの開発環境への反映」、守る方針は[concepts-environment.md](concepts-environment.md#実行環境と表示)にある。
 開始を公開やCIの終了後まで延ばすと、ユーザーが変更を確かめられる時点がその待ち時間だけ遅れる。
 反映を完了報告だけへ置く案は開始が公開待機後となり、反映を完了報告から完全に外す案は追加コミットと先行失敗を反映できないため採らない。
 型ごとに手順書を分ける案は同じ手順が重なり、反映コマンドを設定に登録してコードが実行する案は全プロジェクトに設定が要るため採らない。

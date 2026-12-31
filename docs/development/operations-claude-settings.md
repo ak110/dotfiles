@@ -14,7 +14,7 @@ process-loopの会話のための上書きはない。
   未設定（`5m`）では、Remote Controlを使う環境で離席が5分を超えると自動でキャンセルされるため、`never`を配布する。
 - 環境変数`CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS`は設定ファイルより優先される。
 
-質問の自動継続についてのユーザーの決定は[確認と承認](concepts-confirmation-decisions.md#確認と承認)にある。
+質問の自動継続の方針は[確認と承認](concepts-confirmation-decisions.md#確認と承認)にある。
 Claude Code 2.1.263のバイナリで確定し（2026年9月7日）、フォーカスの判定は2.1.319で再確認した（2026年11月7日）。
 再検証では、`hasExternalRacer`を設定する箇所と自動継続の開始条件、`CLAUDE_AFK_TIMEOUT_MS`を参照する待機関数、`terminalFocus`を更新する入力処理、`dialogExpiry`の未設定時の値を解決する関数の呼び出し元を読む。
 

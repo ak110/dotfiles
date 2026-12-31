@@ -27,7 +27,7 @@ description: >
 | 役割文書とサブエージェント定義、それらが関わる手順 | `.claude/skills/agent-toolkit-edit/references/roles.md`。コンテキスト境界は`.claude/skills/agent-toolkit-edit/references/agent-documents.md` |
 | スキルと文書、機構の変更に伴う文書と生成物の追随、観測に基づく技術的条文と監査記録 | `.claude/skills/agent-toolkit-edit/references/documents.md`。資料への参照、実行例、フック登録の`command`、Codex向けのMCP定義は`.claude/skills/agent-toolkit-edit/references/implementation.md`「プラグイン内リソースの参照書式」。スキルの設定値は`agent-basics:agent-document-standards/references/agent-skills.md` |
 | WI処理の工程を担うスキルと役割文書、`atk wi`、`_atk/run_skill.py`、`_atk/orchestrator.py` | `docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」。ユーザーの判断・操作・観測結果が変わる時は`docs/guide/`の対応する節も読む |
-| process-loop（`atk wi process-loop`） | `docs/development/design-process-loop.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーの決定は`docs/development/concepts-process-loop.md` |
+| process-loop（`atk wi process-loop`） | `docs/development/design-process-loop.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。守る方針は`docs/development/concepts-process-loop.md` |
 | `.ps1`・`.ps1.tmpl`・`.psm1`・`.psd1` | `agent-basics:coding-standards/references/powershell.md` |
 | 採番、生成物の同期、導入後のバージョンの確認と報告、作業ツリーの配布物の挙動の確認、フックが新たに操作を止めた時 | `.claude/skills/agent-toolkit-edit/references/distribution.md` |
 | レビュー担当への指示・モデルの割り当て、不具合の記録の書式（`agent-basics:bugfix/SKILL.md`「記録」「`再発防止:`の行」）とその`再発防止:`の点検の問い、評価の事例と合成素材 | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` |

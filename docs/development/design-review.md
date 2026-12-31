@@ -3,7 +3,7 @@
 [設計記録の索引](design.md)
 
 実行レビュー、UI/UXレビュー、レビューイーの判断、自動コードレビューの監査について、理由、採らなかった案、観測を残す。
-ユーザーが決めた運用は[concepts-reviews.md](concepts-reviews.md)にある。
+レビューの運用の方針は[concepts-reviews.md](concepts-reviews.md)にある。
 
 ## 役割と資料の分担
 

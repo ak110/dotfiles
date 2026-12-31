@@ -3,7 +3,7 @@
 [設計記録の索引](design.md)
 
 `atk serve`の画面とサーバーについて、コードから読めない理由、採らなかった案、外部の観測を残す。
-画面のコンポーネント・層・作成と検収の判断は[design-serve-ui.md](design-serve-ui.md)、ユーザーが決めた画面の方針は[concepts-user-entrypoints.md](concepts-user-entrypoints.md#画面の表示)にある。
+画面のコンポーネント・層・作成と検収の判断は[design-serve-ui.md](design-serve-ui.md)、画面の方針は[concepts-user-entrypoints.md](concepts-user-entrypoints.md#画面の表示)にある。
 
 ## 認証と利用環境
 
