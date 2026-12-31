@@ -46,7 +46,14 @@ from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import entry_index, listing_candidates, notices, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import inherited_venv, json_lines, private_notes, service_distribution, storage_locations
+from agent_toolkit._common import (
+    display_time,
+    inherited_venv,
+    json_lines,
+    private_notes,
+    service_distribution,
+    storage_locations,
+)
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
@@ -523,9 +530,13 @@ def _report(context: Context) -> CommandResult:
         previous = []
     if not previous:
         return CommandResult(True, "前回の点検報告がない。")
-    since = max(previous[0]["at"], previous[0].get("checked_at") or 0)
+    latest = previous[0]
+    since = max(latest["at"], latest.get("checked_at") or 0)
     if happened := _happened(context, since):
-        return CommandResult(True, f"前回の報告の後の変化: {happened}")
+        reported = display_time.format_display_time(datetime.datetime.fromtimestamp(latest["at"], datetime.UTC))
+        return CommandResult(
+            True, f"前回の報告の後の変化: {happened}\n\n前回の点検報告（{reported}）の全文:\n\n{latest['text']}"
+        )
     report_history.touch(context.directory, int(context.now))
     return CommandResult(False)
 

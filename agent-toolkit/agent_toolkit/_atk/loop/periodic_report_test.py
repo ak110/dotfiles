@@ -26,13 +26,16 @@ from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
-from agent_toolkit._common import storage_locations
+from agent_toolkit._common import display_time, storage_locations
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 
 
 @pytest.fixture(name="reported")
 def _reported(context: periodic_commands.Context, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    rows = [{"session": "orch", "at": int(SINCE), "text": "報告", "next_release": None}]
+    rows = [
+        {"session": "orch", "at": int(SINCE), "text": "報告", "next_release": None},
+        {"session": "orch", "at": int(SINCE) - 100, "text": "さらに前の内容", "next_release": None},
+    ]
     (context.directory / report_history.NAME).write_text(json.dumps(rows), encoding="utf-8")
     monkeypatch.setattr(snapshot, "history", lambda *_args: ({}, {"old.md": SINCE - 10}))
     monkeypatch.setattr(lease, "statuses", lambda *_args, **_kwargs: {})
@@ -44,7 +47,7 @@ def test_report_only_records_the_check_when_nothing_happened(
 ) -> None:
     del reported
     assert not periodic_commands.execute("report", context).handoff
-    (row,) = report_history.read(context.directory)
+    row = report_history.read(context.directory)[0]
     assert (row["at"], row["checked_at"], row["text"]) == (int(SINCE), int(NOW), "報告")
 
 
@@ -83,8 +86,15 @@ def test_report_is_handed_over_after_a_change(
 ) -> None:
     change(context, reported, monkeypatch)
     result = periodic_commands.execute("report", context)
-    assert result.handoff and kind in result.text
+    assert result.handoff and kind in result.text.splitlines()[0]
+    at = display_time.format_display_time(datetime.datetime.fromtimestamp(int(SINCE), datetime.UTC))
+    assert at in result.text and result.text.endswith("\n報告") and "さらに前の内容" not in result.text
     assert "checked_at" not in report_history.read(context.directory)[0]
+
+
+def test_first_report_is_requested_without_a_previous_one(context: periodic_commands.Context) -> None:
+    result = periodic_commands.execute("report", context)
+    assert (result.handoff, result.text) == (True, "前回の点検報告がない。")
 
 
 def test_report_is_not_handed_over_for_starts_alone(
