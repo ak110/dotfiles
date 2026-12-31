@@ -270,20 +270,30 @@ def restore_and_compare(
     if registry is not None and saved_registry is not None:
         for name in restore_registry(registry, saved_registry):
             print(f"検証前の値へ戻したユーザー環境変数: {name}")
-    return profile_changes(profile_before, snapshot_profile(watch_dirs))
+    leaks: list[pathlib.Path] = []
+    for path in profile_changes(profile_before, snapshot_profile(watch_dirs)):
+        if path.name.casefold() == "crashdumps":
+            _report_crash_dumps(path)
+        else:
+            leaks.append(path)
+    return leaks
+
+
+def _report_crash_dumps(directory: pathlib.Path) -> None:
+    """Windowsはクラッシュしたプロセスのダンプを、そのプロセスの`LOCALAPPDATA`によらず通常プロファイルへ書くため、隔離の漏
+    れとして扱わない（`herdr update`の`curl.exe`で観測）。更新への影響は終了コードと警告の検査が判定する。
+    pyfltr: allow-comment(外部制約)
+    """
+    try:
+        names = sorted(item.name for item in directory.iterdir() if item.suffix.lower() == ".dmp")
+    except OSError as error:
+        print(f"検証中に増減したクラッシュのダンプの名前を取得できない: {error}")
+    else:
+        print(f"検証中にクラッシュしたプロセスのダンプ（合否には含めない）: {directory} {names}")
 
 
 def leak_message(leaks: Sequence[pathlib.Path]) -> str:
-    entries = [f"  {path}" for path in leaks]
-    for path in leaks:
-        if path.name.casefold() == "crashdumps" and path.is_dir() and not path.is_symlink() and not path.is_junction():
-            try:
-                names = sorted(item.name for item in path.iterdir() if item.suffix.lower() == ".dmp")
-            except OSError as error:
-                entries.append(f"  ダンプ名を取得できない: {error}")
-            else:
-                entries.append(f"  クラッシュしたプロセスを確認するダンプ名: {names}")
-    paths = "\n".join(entries)
+    paths = "\n".join(f"  {path}" for path in leaks)
     return (
         "通常プロファイル側の次の項目が検証の前後で追加または削除された:\n"
         f"{paths}\n"
