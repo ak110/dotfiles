@@ -4,7 +4,8 @@ import re
 import shlex
 import shutil
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 from agent_toolkit._common import atomic_file, delegated_session, host_homes, native_launch, storage_locations
 
@@ -353,7 +354,7 @@ def _install(directory: pathlib.Path, runner: str, *, claude: bool = False) -> b
     return changed
 
 
-def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bool:
+def edit_codex_config(path: pathlib.Path, edit: Callable[[Any], None]) -> bool:
     import tomlkit  # noqa: PLC0415
 
     # ユーザーが手で編集する設定のため、リンク・権限・BOMを保って書き換える。 pyfltr: allow-comment(判断の理由)
@@ -365,13 +366,22 @@ def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bo
         document = tomlkit.parse(original)
     except ValueError as error:
         raise ValueError(f"{path} を読めません: {error}。このファイルをUTF-8のTOMLに直して、同じ操作を再実行する") from error
+    edit(document)
+    if original == tomlkit.dumps(document):
+        return False
+    atomic_file.atomic_write(path, source.removesuffix(original) + tomlkit.dumps(document))
+    if mode is not None:
+        path.chmod(mode)
+    return True
 
-    def save() -> bool:
-        atomic_file.atomic_write(path, source.removesuffix(original) + tomlkit.dumps(document))
-        if mode is not None:
-            path.chmod(mode)
-        return True
 
+def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bool:
+    return edit_codex_config(path, lambda document: _merge_commit_hooks(document, directory))
+
+
+def _merge_commit_hooks(document: Any, directory: pathlib.Path | None) -> None:
+    if directory is None and not document.get("shell_environment_policy", {}).get("set", {}).get(HOOKS_ENV):
+        return
     policy = document.setdefault("shell_environment_policy", {})
     settings = policy.setdefault("set", {})
     previous = settings.get("GIT_CONFIG_PARAMETERS", "")
@@ -381,14 +391,12 @@ def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bo
         if previous.endswith(old_parameter):
             previous = previous.removesuffix(old_parameter).rstrip()
     if directory is None:
-        if not old:
-            return False
         del settings[HOOKS_ENV]
         if previous:
             settings["GIT_CONFIG_PARAMETERS"] = previous
         else:
             settings.pop("GIT_CONFIG_PARAMETERS", None)
-        return save()
+        return
     settings[HOOKS_ENV] = directory.as_posix()
     settings["GIT_CONFIG_PARAMETERS"] = (previous + " " + config_parameter(directory)).strip()
     if includes := policy.get("include_only"):
@@ -398,7 +406,6 @@ def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bo
     if (filters := policy.get("filters")) and "include" in filters.values():
         for name in (HOOKS_ENV, "GIT_CONFIG_PARAMETERS"):
             filters.setdefault(name, "include")
-    return original != tomlkit.dumps(document) and save()
 
 
 def is_executable_hook(path: pathlib.Path) -> bool:
