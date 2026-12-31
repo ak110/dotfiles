@@ -280,8 +280,8 @@ def restore_and_compare(
 
 
 def _report_crash_dumps(directory: pathlib.Path) -> None:
-    """Windowsはクラッシュしたプロセスのダンプを、そのプロセスの`LOCALAPPDATA`によらず通常プロファイルへ書くため、隔離の漏
-    れとして扱わない（`herdr update`の`curl.exe`で観測）。更新への影響は終了コードと警告の検査が判定する。
+    """検証中にクラッシュしたプロセスのダンプは、Windowsが通常プロファイルへ書く（`curl.exe`のダンプで観測）。
+    更新が配置した項目ではないため、隔離の漏れとして扱わない。更新への影響は終了コードと警告の検査が判定する。
     pyfltr: allow-comment(外部制約)
     """
     try:
