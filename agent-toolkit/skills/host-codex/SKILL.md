@@ -75,13 +75,17 @@ Codexの全担当は、第三者の個人・システム・サービス・リポ
 MCPツールが起動直後に見つからなければ別の`functions.exec`で`ALL_TOOLS`を再照会し、一覧への掲載と実際の呼出可否を区別する。
 二重起動を防ぐため、出力と共に`exit_code`と識別子を保ち、外側の`cell_id`は`functions.wait`、内側の`session_id`は`write_stdin`で同じ実行を回収する。
 
-コマンドの終了を待つほかにすることがない時は、終わるまでの待ちを1つのセルで済ませる。
-`yield_time_ms`の単位はミリ秒で、`1`〜`1000`のような短い値では、結果のない応答と確認のターンが繰り返される。
+並行して進める仕事がなく、いずれ終わるコマンドは、起動から終了までを1つのセルで済ませ、別の応答で`write_stdin`を呼ばない。
+`exec_command`は、指定がなければ約10秒、指定しても最長30秒で、終わっていないコマンドの`session_id`だけを返す。
+起動には、終了まで`write_stdin`（1回300,000が上限）を繰り返す次の関数を使い、`store`に置いて使い回す関数もこの形にする。
+
+```js
+async cmd=>{let r=await tools.exec_command({cmd,yield_time_ms:30000,max_output_tokens:20000});text(r);while(r.session_id){r=await tools.write_stdin({session_id:r.session_id,chars:"",yield_time_ms:300000,max_output_tokens:20000});text(r)}}
+```
 
 - 外側のセルは、指定しなければ約30秒で戻る。
-  1行目に`// @exec: {"yield_time_ms": 910000}`のように、内側の待ちの合計より長い値を書く。
-- 内側の`write_stdin`の`yield_time_ms`は、1回300,000が上限である。
-  それより長く待つ時は、セルの中で、`exit_code`が返るまで同じ`session_id`への`write_stdin`を繰り返す。
+  30秒を超えうるコマンドでは、1行目に`// @exec: {"yield_time_ms":4510000,"max_output_tokens":20000}`を置く。
+- `yield_time_ms`の単位はミリ秒で、`1`〜`1000`のような短い値では、結果のない応答と確認のターンが繰り返される。
 - 追送などで`cell_id`だけが返ったら、届いた内容を処理してから、`functions.wait`に、完了の見込みより長い`yield_time_ms`を省略せずに渡して同じセルの続きを待つ。
 
 ほかの入出力では次に従う。
