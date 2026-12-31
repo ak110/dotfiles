@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit import wait_ci
 from agent_toolkit._common import short_pytest
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
+from pyfltr.config.config import load_config
 
 _GIT_RUN = verify.git.run
 
@@ -338,11 +339,10 @@ def test_cross_file_tests_run_once_without_ci(calls: list[str], monkeypatch: pyt
 
     assert verify.main(["head"]) == verify.PASSED
 
-    integration = {path.name for path in root.rglob("*_invariant_test.py")}
-    repeated = [test for test in verify._CROSS_FILE_TESTS if pathlib.PurePosixPath(test).name in integration]
-    only_here = [test for test in verify._CROSS_FILE_TESTS if test not in repeated]
-    assert repeated and only_here
-    assert first == (only_here if case == "no-ci" else list(verify._CROSS_FILE_TESTS))
+    patterns = load_config(config_dir=root).values["pytest-always-targets"]
+    always = {pathlib.Path(path) for path in verify.pyfltr_precommit._always_tests(root, patterns)}
+    assert {root / test for test in verify._CROSS_FILE_TESTS} <= always
+    assert first == ([] if case == "no-ci" else list(verify._CROSS_FILE_TESTS))
     assert calls == [*(["ci"] if case == "ci" else []), "--integration base"]
 
 

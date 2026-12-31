@@ -302,6 +302,8 @@ pytest-always-targets = [
     "agent-toolkit/agent_toolkit/atk_help_test.py",
     "agent-toolkit/agent_toolkit/hook_budget_test.py",
     "agent-toolkit/agent_toolkit/_hooks/output_budget_test.py",
+    "agent-toolkit/agent_toolkit/_atk/serve/assets_style_tokens_test.py",
+    "agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py",
 ]
 
 [tool.pyfltr.custom-commands.sync-generated-files]

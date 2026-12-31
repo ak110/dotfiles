@@ -27,7 +27,6 @@ from agent_toolkit import wait_ci
 from agent_toolkit._atk import lane_merge_queue, lane_records, managed_temp
 from agent_toolkit._common import short_pytest
 from agent_toolkit._git import command as git
-from pyfltr.config import config as pyfltr_config
 
 PASSED, FAILED, UNKNOWN, REBUILD, PENDING = 0, 1, 3, 4, 75
 _PREFIX = "ci-candidate/"
@@ -69,14 +68,12 @@ pyfltr: allow-comment(判断の理由)
 
 
 def _tests_before_integration(root: pathlib.Path, changed: list[str]) -> tuple[str, ...]:
-    """統合時の検証（`scripts/pyfltr_precommit.py`）が直後に動かす試験を外す。
+    """`_CROSS_FILE_TESTS`は全部`pytest-always-targets`に入り、統合時の検証（`scripts/pyfltr_precommit.py`）が直後に動かす。
     ファイルを消しただけの候補では、統合時の検証は試験を動かさない。 pyfltr: allow-comment(連動先)
     """
     if not any((root / path).is_file() for path in changed):
         return _CROSS_FILE_TESTS
-    patterns = pyfltr_config.load_config(config_dir=root).values.get("pytest-always-targets", [])
-    always = {pathlib.Path(path).relative_to(root).as_posix() for path in pyfltr_precommit._always_tests(root, patterns)}
-    return tuple(test for test in _CROSS_FILE_TESTS if test not in always)
+    return ()
 
 
 def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> list[list[str]]:
