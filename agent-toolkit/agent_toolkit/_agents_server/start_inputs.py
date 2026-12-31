@@ -96,17 +96,22 @@ def role_inputs(role: str, params: Mapping[str, str], prompt: str | None, cwd: s
     return placed, notes
 
 
-_DESTINATION = re.compile(r"^(?:[ \t]*[-*][ \t]+)?(?:共通:[ \t]*)?投入先(?:の対象リポジトリ)?(?:[：:]|[ \t])", re.MULTILINE)
+_DESTINATION = re.compile(
+    r"^(?:(?:[ \t]*[-*][ \t]+)?(?:共通:[ \t]*)?投入先(?:の対象リポジトリ)?[：: \t]"
+    r"|#{1,6}[ \t].*?投入先(?:の対象リポジトリ)?[：:])",
+    re.MULTILINE,
+)
+_DEFAULT_DESTINATION = "投入先が書かれていない要求の既定の投入先"
 _COMMON_INPUT = re.compile(
     r"^(?:[ \t]*[-*][ \t]+)?共通(?:の入力|入力)?[：:][ \t]*(?P<path>[^`\r\n]+|`[^`\r\n]+`)[ \t]*$",
     re.MULTILINE,
 )
-_REQUIREMENT = re.compile(r"^##[ \t]+要求(?:[ \t：:]|$)", re.MULTILINE)
+_REQUIREMENT = re.compile(r"(?=^##[ \t]+要求(?:[ \t：:（(#A-Za-z0-9０-９-]|$))", re.MULTILINE)
 
 
 def _add_destination(params: dict[str, str], cwd: str) -> list[str]:
     text = params.get("投入する要求", "").strip()
-    if not text or "投入先" in params:
+    if not text or not params.keys().isdisjoint(("投入先", _DEFAULT_DESTINATION)):
         return []
     if "\n" not in text and pathlib.Path(text).is_absolute():
         text = _read_requirement(pathlib.Path(text))
@@ -125,7 +130,7 @@ def _add_destination(params: dict[str, str], cwd: str) -> list[str]:
     ):
         return []
     target = _repository(cwd)
-    params["投入先"] = target
+    params[_DEFAULT_DESTINATION] = target
     return [f"投入先の書かれていない要求の投入先を、作業ディレクトリのリポジトリにした: {target}"]
 
 
