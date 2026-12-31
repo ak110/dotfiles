@@ -24,6 +24,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(verify.git, "run", lambda *_a, **_kw: None)
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
     monkeypatch.setattr(ci_candidate, "queue_release_action", lambda _released: "次の操作: 待つ")
+    monkeypatch.setattr(verify.lane_records, "is_ancestor", lambda *_args: True)
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
     monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": False)
     monkeypatch.setattr(verify, "_passed_as_lane", lambda _candidate, _base: False)
@@ -217,6 +218,49 @@ def test_candidate_waits_for_the_release_and_carries_only_versions(
     assert bool(waits) is (case == "late")
 
 
+@pytest.mark.parametrize(
+    ("argv", "returned", "expected"),
+    [([], True, verify.REBUILD), ([], False, verify.PENDING), (["--lane"], False, verify.REBUILD)],
+    ids=["returned", "never", "lane"],
+)
+@pytest.mark.parametrize("timing", ["before", "during"])
+def test_only_queue_candidates_wait_for_the_release_to_return(
+    calls: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    timing: str,
+    argv: list[str],
+    *,
+    returned: bool,
+    expected: int,
+) -> None:
+    clock = [0.0]
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock[0] += seconds
+
+    def failed_ci(_base: object, **_kwargs: object) -> int:
+        calls.append("ci")
+        return wait_ci.EXIT_CI_FAILED
+
+    monkeypatch.setattr(verify, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+    monkeypatch.setattr(
+        ci_candidate, "_missing_released", lambda _candidate: "released" if timing == "before" or "ci" in calls else None
+    )
+    monkeypatch.setattr(verify.lane_records, "is_ancestor", lambda *_args: returned and len(waits) >= 2)
+    monkeypatch.setattr(verify, "_queue_can_reuse_lane_ci", lambda *_args: True)
+    monkeypatch.setattr(ci_candidate, "verify", failed_ci)
+
+    assert verify.main(["head", *argv]) == expected
+
+    assert calls == ([] if timing == "before" else ["local base", "ci"])
+    assert sum(waits) == (0 if argv else 40 if returned else 600)
+    out = capsys.readouterr().out
+    assert ("リリースの戻し" in out) is (expected == verify.PENDING)
+
+
 @pytest.mark.parametrize("developed", [True, False], ids=["develop-has-release", "develop-lacks-release"])
 def test_both_checks_show_the_same_action_for_a_missing_release(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], developed: bool
@@ -239,7 +283,7 @@ def test_both_checks_show_the_same_action_for_a_missing_release(
     monkeypatch.setattr(ci_candidate, "_waiting_priority", lambda _repository, _deadline: None)
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
 
-    assert verify.main([candidate]) == verify.REBUILD
+    assert verify.main(["--lane", candidate]) == verify.REBUILD
     queue = capsys.readouterr().out
     assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1.0, local_check=False) == wait_ci.EXIT_TIMEOUT
     ci = capsys.readouterr().out
