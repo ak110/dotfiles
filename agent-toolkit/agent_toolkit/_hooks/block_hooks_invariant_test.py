@@ -46,7 +46,7 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "会話で1回だけ止め、もう一度の実行で解消する"
     ),
     ("shell_checks_scan", "_check_bash_whole_scan"): (
-        "ホーム全体と会話の記録の全体の走査で、数分の待ちと時間切れのやり直しが起きるのを防ぐ。警告は実行の後に届く。"
+        "ホーム・ディスク・会話の記録の全体の走査で、数分の待ちと時間切れのやり直しが起きるのを防ぐ。警告は実行の後に届く。"
         "会話で1回だけ止め、もう一度の実行で解消する"
     ),
     ("shell_checks_process", "_check_bash_waits_on_newest_output"): (

@@ -44,20 +44,25 @@ _PYTHON_READS_RE = re.compile(r"(?<![A-Za-z0-9_])open\(|\.read_(?:text|bytes)\("
 _FIND_TIME_TEST_RE = re.compile(r"-(?:[amcB](?:time|min)|newer\w*|used)")
 _GLOB_OPTIONS = frozenset({"-g", "--glob", "--iglob", "--include"})
 _HOME = "~"
+_DISK = "/"
+_DISK_WALKED_RE = re.compile(r"(?<![^\s=\"'(])/[/.*]*(?![\w-])", re.ASCII)
 _PATH_WRAPPERS = frozenset(
     {"Path", "PurePath", "PosixPath", "str", "fspath", "expanduser", "expandvars", "abspath", "realpath", "resolve", "absolute"}
 )
 _MAX_VALUES = 64
-_SHORT_HOME_FIND_DEPTH = 5
+_SHORT_FIND_DEPTH = 5
 """ホームの`find`は、深さ5までは1秒以内に終わり（circe）、7では2分で終わらなかった（euryale、2026年12月）。
+ディスク全体でも、深さ5までは2.6秒で終わった（euryale、2027年1月）。
 pyfltr: allow-comment(判断の理由)
 """
 
 type _Parts = tuple[str, ...]
 
 
-def _below_home(path: str, base: _Parts | None) -> _Parts | None:
-    """`base`は、`cd`で移ったホームの下の場所。ホームの下でないか決められなければ`None`。 pyfltr: allow-comment(判断の理由)"""
+def _place(path: str, base: _Parts | None) -> _Parts | None:
+    """ホームからの場所を返し、ホームの外の絶対パスは`_DISK`から始める。`base`は`cd`で移った場所で、決められなければ`None`。
+    pyfltr: allow-comment(判断の理由)
+    """
     text = path.replace("\\", "/")
     home = storage_locations.process_home().as_posix()
     drive, separator, rest = home.partition(":/")
@@ -66,7 +71,9 @@ def _below_home(path: str, base: _Parts | None) -> _Parts | None:
         if text == prefix or text.startswith(f"{prefix}/"):
             parts = tuple(part for part in text[len(prefix) :].split("/") if part not in {"", "."})
             return None if ".." in parts else parts
-    if base is None or text[:1] in {"/", "~", "$"} or re.match(r"[A-Za-z]:", text):
+    if text.startswith("/"):
+        base = (_DISK,)
+    elif base is None or text[:1] in {"~", "$"} or re.match(r"[A-Za-z]:", text):
         return None
     parts = tuple(part for part in text.split("/") if part not in {"", "."})
     return None if ".." in parts else (*base, *parts)
@@ -135,27 +142,29 @@ def _find_feeds_reader(item: BashInvocation, invocations: Sequence[BashInvocatio
 
 
 def _scanned_by_shell(item: BashInvocation, base: _Parts | None, invocations: Sequence[BashInvocation]) -> Iterator[bool]:
-    """見つけた対象ごとに、ホーム全体なら真、会話の記録の全体なら偽を返す。 pyfltr: allow-comment(判断の理由)"""
+    """見つけた対象ごとに、ホームかディスクの全体なら真、会話の記録の全体なら偽を返す。 pyfltr: allow-comment(判断の理由)"""
     name, *arguments = item.displayed_tokens
     name = pathlib.PurePosixPath(name).name
     if name == "find":
         paths, limit, narrowed = _find_targets(arguments)
         narrowed = narrowed or not _find_feeds_reader(item, invocations)
         recursive = limit is None or limit > 2
-        whole_home = limit is None or limit > _SHORT_HOME_FIND_DEPTH
+        whole = limit is None or limit > _SHORT_FIND_DEPTH
+        tops: tuple[_Parts, ...] = ((), (_DISK,))
     elif name == "rg" or name in _GREPS:
         paths, limit, narrowed, recursive = _search_targets(arguments, command="rg" if name == "rg" else "grep")
-        recursive = whole_home = recursive and (limit is None or limit > 1)
+        recursive = whole = recursive and (limit is None or limit > 1)
+        tops = ((),)
         if paths is None:
             paths = [] if any(stage for _, stage in item.pipelines) else ["."]
     else:
         return
     for path in paths:
-        if (parts := _below_home(path, base)) is None:
+        if (parts := _place(path, base)) is None:
             continue
         root, wildcards = _split_whole(parts)
-        if not root:
-            if whole_home and set(wildcards) <= {"*", "**"}:
+        if root in tops:
+            if whole and set(wildcards) <= {"*", "**"}:
                 yield True
         elif root in _RECORD_ROOTS and not narrowed and (recursive or name in _GREPS and _reads_every_file(wildcards)):
             yield False
@@ -323,7 +332,7 @@ def _scanned_by_python(source: str, base: _Parts | None) -> Iterator[bool]:
     except SyntaxError, ValueError, RecursionError:
         return
     for pattern in patterns:
-        if (parts := _below_home(pattern, base)) is None:
+        if (parts := _place(pattern, base)) is None:
             continue
         root, wildcards = _split_whole(parts)
         if parts[:1] == ("**",):
@@ -334,14 +343,15 @@ def _scanned_by_python(source: str, base: _Parts | None) -> Iterator[bool]:
 
 def _changed_directory(tokens: Sequence[str], base: _Parts | None) -> _Parts | None:
     targets = [token for token in tokens[1:] if token not in {"--", "-L", "-P"}]
-    return _below_home(targets[0], base) if targets else ()
+    return _place(targets[0], base) if targets else ()
 
 
-def _scans_whole_home(command: str) -> bool | None:
+def _scans_whole(command: str) -> bool | None:
     if _WALKER_RE.search(command) is None:
         return None
     home = storage_locations.process_home()
-    if not any(word in command for word in (_HOME, "HOME", "home()", "USERPROFILE", home.as_posix(), str(home))):
+    named = any(word in command for word in (_HOME, "HOME", "home()", "USERPROFILE", home.as_posix(), str(home)))
+    if not named and ("find" not in command or _DISK_WALKED_RE.search(command) is None):
         return None
     if _HOME_ASSIGNED_RE.search(command) is None:
         command = _HOME_VARIABLE_RE.sub(_HOME, command)
@@ -365,10 +375,11 @@ def _scans_whole_home(command: str) -> bool | None:
 
 def _check_bash_whole_scan(command: str, session_id: str, actor: str) -> str | None:
     """ホーム全体と会話の記録の全体の走査は2〜5分かかり、時間切れとやり直しが続いた（2026年12月30日、3時間で7件・約24分）。
+    ディスク全体の`find`も、20秒以上かかった120回の中央値が86秒だった（euryale、2026年12月18日〜2027年1月1日）。
     文書の案内では防げず、警告は実行の後に届くため、会話で1回だけ実行の前に止める。 pyfltr: allow-comment(判断の理由)
     """
-    if (home := _scans_whole_home(command)) is None:
+    if (whole := _scans_whole(command)) is None:
         return None
     if not _first_for_actor(session_id, "whole_scan_guided_actors", actor):
         return None
-    return _block_notice(HOME_SCANNED if home else RECORDS_SCANNED, check=Check.MISTAKE)
+    return _block_notice(HOME_SCANNED if whole else RECORDS_SCANNED, check=Check.MISTAKE)
