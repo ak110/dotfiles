@@ -93,3 +93,24 @@ def test_warns_about_missing_origin_in_a_draft(
         assert f"不具合のAWIに記入がない: {missing}" in warning
     else:
         assert not warning
+
+
+@pytest.mark.parametrize("trailing", ["", "- 持ち込んだAWI: 不明\n"])
+def test_names_the_problem_that_lacks_the_lines(capsys: pytest.CaptureFixture[str], trailing: str) -> None:
+    pair = "- 持ち込んだAWI: 不明\n- 見つかり方: 点検\n"
+    first = "## 原因分析\n\n### 保存が止まる ###\n\n- 原因: 期限が短い\n"
+    second = "\n### 表示が遅れる\n\n- 原因: 読み直しが多い\n"
+    defect_origin.warn(_A, _BUG, first + trailing + second + pair)
+    warning = capsys.readouterr().err
+    lacking = "見つかり方" if trailing else "持ち込んだAWI・見つかり方"
+    assert f"不具合のAWIに記入がない: {lacking}（見出し「保存が止まる」）" in warning
+    assert "問題の見出しごとに1組ずつ" in warning and "表示が遅れる" not in warning
+    defect_origin.warn(_A, _BUG, first + pair + second + pair)
+    assert not capsys.readouterr().err
+
+
+def test_a_draft_without_headings_is_asked_without_naming_one(capsys: pytest.CaptureFixture[str]) -> None:
+    defect_origin.warn(_A, _BUG, "再発防止: 次回は保存前に検査する。\n")
+    warning = capsys.readouterr().err
+    assert "不具合のAWIに記入がない: 持ち込んだAWI・見つかり方" in warning
+    assert "見出し" not in warning
