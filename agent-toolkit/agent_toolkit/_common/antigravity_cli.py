@@ -57,7 +57,7 @@ def launch_environment(environment: Mapping[str, str], *, windows: bool = sys.pl
 
 def _replace_former_auto_compact(environment: dict[str, str]) -> None:
     """起動し続ける親（process-loopなど）は`user.env`の変更後も以前の配布値を渡すため、その値だけを今の値にする。
-    ほかの値は利用者の指定として残す。 pyfltr: allow-comment(判断の理由)
+    ほかの値はユーザーの指定として残す。 pyfltr: allow-comment(判断の理由)
     """
     if environment.get(AUTO_COMPACT_ENV) == _FORMER_AUTO_COMPACT:
         environment[AUTO_COMPACT_ENV] = f"{context_policy.ANTIGRAVITY_FALLBACK_TOKENS // 1000}K"
