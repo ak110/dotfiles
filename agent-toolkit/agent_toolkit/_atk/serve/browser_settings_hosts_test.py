@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
+    _pause_clock,
     _wait_read_retry,
     expect_saved,
     press_when_ready,
@@ -488,7 +489,7 @@ async def test_saving_a_host_while_the_server_is_down_shows_one_cause(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await _observe_settings_reads(page)
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(screen_harness.base_url + "/settings?group=serve")
     await _wait_settings_read(page)
     item = page.locator('[data-setting="serve_host"]')

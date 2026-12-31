@@ -121,8 +121,8 @@ async def test_entry_copy_button_copies_filename_without_selecting(
     # 時計を止めると、コピー済みの表示が全部の幅を調べるまで残る。 pyfltr: allow-comment(判断の理由)
     await _pause_clock(page)
     await copy.click()
-    assert await page.evaluate("() => navigator.clipboard.readText()") == await row.locator(".entry-select").inner_text()
     await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
+    assert await page.evaluate("() => navigator.clipboard.readText()") == await row.locator(".entry-select").inner_text()
     for size, original in zip(sizes, originals, strict=True):
         async with sized(*size):
             await playwright.async_api.expect(copy).to_have_attribute("data-copied", "true")
@@ -166,6 +166,7 @@ async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _Br
                     await expect(row.locator(".summary-cell")).to_have_attribute("title", displayed)
                     await expect(row.locator(".summary-cell").get_by_role("link", name="awi.md")).to_have_count(1)
                 await row.get_by_role("button", name=f"{filename}のファイル名をコピー").click()
+                await expect(page.locator("#result-status")).to_have_text(f"{filename}をコピーしました。")
                 assert await page.evaluate("() => navigator.clipboard.readText()") == filename
             await page.locator('.entry-select[data-key="unique-title-same.md"]').click()
             await expect(page.locator("#detail-filename")).to_have_text("unique-title-same.md")

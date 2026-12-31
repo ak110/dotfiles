@@ -69,9 +69,8 @@ class TestLockExclusion:
     ) -> None:
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
-        lock_path = tmp_path / "locks" / "update-dotfiles.lock"
+        lock_path = update_dotfiles_runtime.LOCK_PATH
         lock_path.parent.mkdir(parents=True)
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", lock_path)
         monkeypatch.setattr(update_dotfiles_runtime, "LOCK_TIMEOUT_SEC", 0.2)
 
         ready_path = tmp_path / "holder_ready"

@@ -246,10 +246,13 @@ async def test_wi_fields_start_clean_after_closing_without_a_reload(browser_harn
             await _expect(field).to_be_visible()
 
         await start()
+        await page.keyboard.press("Escape")
+        await _expect(dialog).to_be_hidden()
+        await start()
         saved = await field.input_value()
         await field.fill(saved + "書きかけ")
-        for _ in range(2):
-            await close.click()
+        for way in ("Escape", "button"):
+            await (page.keyboard.press("Escape") if way == "Escape" else close.click())
             await _expect(dialog).to_be_hidden()
             await start()
             await _expect(field).to_have_value(saved)

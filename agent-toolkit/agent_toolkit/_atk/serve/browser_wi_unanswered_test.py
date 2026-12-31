@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._testing.screen_order import stale_screen
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _wait_connected, looped_case
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _pause_clock, _wait_connected, looped_case
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_wi_support import (
     _hold_asking,
     _open,
     _open_detail_more_if_needed,
+    _record_self_write_warnings,
     _start_input,
     _state_text,
     _submit,
@@ -118,10 +119,11 @@ async def _submit_unanswered(
     content = case.content if case else _REPORT if operation == "confirm" else _AGENT_AWI
     path = _write(harness, "target.md", content, case.state if case else "inbox")
     if install_clock:
-        await page.clock.install()
+        await _pause_clock(page)
     await page.goto(harness.base_url + "/?filename=target.md")
     await _expect(page.locator("#detail-dialog")).to_be_visible()
     await _wait_connected(page)
+    await _record_self_write_warnings(page)
     route = {"priority": "**/api/entries/target.md/settings", "confirm": "**/api/entries/adopt"}
     sent = await lose_answers(page, case.route if case else route[operation], SEND_ATTEMPTS, handled=handled)
     await _submit(page, operation)
@@ -140,10 +142,10 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
     browser_harness: _BrowserHarness, operations: tuple[str, ...]
 ) -> None:
     harness, page = browser_harness, browser_harness.page
-    await page.clock.install()
+    await _pause_clock(page)
     for operation in operations:
         async with looped_case(page, f"操作: {operation}", clear_storage=True, leave_page=True):
-            _path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
+            path, sent = await _submit_unanswered(harness, operation, handled=True, install_clock=False)
             case = _DETAIL_MUTATION_CASES.get(operation)
             done = case.message if case else {"confirm": "確認済みにしました", "priority": "highにしました"}[operation]
             answered = operation == "answer"
@@ -152,6 +154,9 @@ async def test_unanswered_operation_shows_its_result_when_an_update_arrives(
             await _expect(page.locator("#detail-dialog")).to_be_visible(visible=answered)
             await _expect(page.locator("#detail-alert")).to_be_hidden()
             assert len(sent) == SEND_ATTEMPTS and len(set(sent)) == 1
+            assert await page.evaluate("window.__selfWriteWarnings") == []
+            if case and case.field:
+                assert path.read_text(encoding="utf-8").count(case.field[1].strip()) == 1
 
 
 @routed_responses
@@ -174,7 +179,7 @@ async def test_unanswered_delete_shows_its_result_when_its_own_change_arrives(
     await harness.current_state.start_async(asyncio.get_running_loop())
     request.addfinalizer(harness.current_state.stop)
     path = _write(harness, "target.md", _AGENT_AWI)
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(harness.base_url + "/?filename=target.md")
     await _expect(page.locator("#detail-dialog")).to_be_visible()
     await _wait_connected(page)

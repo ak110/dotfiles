@@ -401,6 +401,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
             validate_cwd(cwd)
         document = task_documents.launched_task_document(predecessor.prompt)
         role_type = await run_file_operation(launch_requests.current_role_model, predecessor, include_explicit=True)
+        role_document, _declaration = await run_file_operation(launch_requests.current_role_declaration, predecessor)
         previous_phase = predecessor.model_type if predecessor.model_type in _atk_config.MODEL_TYPES else None
         inherited_type = predecessor.model_type
         if inherited_type in _atk_config.MODEL_TYPES and role_type and not launch_requests.role_model_was_explicit(predecessor):
@@ -477,6 +478,8 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 label=label,
                 excluded_candidates=excluded,
                 last_candidate=last_candidate,
+                startup_document=role_document,
+                startup_inputs=None if role_document is None else task_documents.task_prompt_inputs(predecessor.prompt),
                 explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),
                 task_role=predecessor.task_role,
                 replaces=predecessor.session_id,

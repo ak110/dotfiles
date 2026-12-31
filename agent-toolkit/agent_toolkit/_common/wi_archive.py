@@ -1,11 +1,14 @@
 import dataclasses
 import datetime
 import json
+import os
 import re
+import time
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common import file_times
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.wi_layout import DATED_NAME, WI_TYPES
 
@@ -85,6 +88,32 @@ def decode(raw: bytes, month: str, wanted: set[str] | None = None) -> dict[str, 
     return result
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Ledger:
+    stamp: tuple[int, int, int]
+    records: dict[str, Record]
+
+
+_ledgers: dict[Path, _Ledger] = {}
+
+
+def _month_records(path: Path, wanted: set[str] | None) -> dict[str, Record]:
+    if wanted is not None:
+        return decode(path.read_bytes(), path.stem, wanted)
+    started = time.time_ns()
+    with path.open("rb") as stream:
+        info = os.fstat(stream.fileno())
+        stamp = info.st_mtime_ns, info.st_size, info.st_ctime_ns
+        saved = _ledgers.get(path)
+        if saved is not None and saved.stamp == stamp:
+            return saved.records
+        raw = stream.read()
+    result = decode(raw, path.stem)
+    if file_times.settled(info.st_mtime_ns, info.st_ctime_ns, read_started_ns=started):
+        _ledgers[path] = _Ledger(stamp, result)
+    return result
+
+
 def records(notes: Path, names: Iterable[str] | None = None) -> dict[str, Record]:
     wanted = None if names is None else set(names)
     root = notes / "wi-archive"
@@ -100,14 +129,14 @@ def records(notes: Path, names: Iterable[str] | None = None) -> dict[str, Record
             paths = [ledger_path(notes, month) for month in sorted({n[:6] for n in wanted if DATED_NAME.fullmatch(n)})]
         for path in paths:
             try:
-                raw = path.read_bytes()
+                found = _month_records(path, wanted)
             except FileNotFoundError:
                 if wanted is not None and not path.is_symlink():
                     continue
                 raise
             if path != ledger_path(notes, path.stem):
                 raise ValueError("Gitの履歴へ移したWIの台帳の形式が不正です")
-            result.update(decode(raw, path.stem, wanted))
+            result.update(found)
     except (OSError, ValueError, TypeError, RecursionError) as error:
         raise ActionableError(
             f"Gitの履歴へ移したWIの台帳を読み取れません: {path}: {error}",

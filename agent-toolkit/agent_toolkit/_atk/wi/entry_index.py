@@ -183,6 +183,7 @@ class CliScan:
     rows: list[IndexedEntry]
     warnings: list[dict[str, str]]
     paths: list[pathlib.Path]
+    closed_text: bool = True
 
 
 def _file_info(path: pathlib.Path, real_directories: dict[str, str]) -> tuple[os.stat_result, str]:
@@ -221,14 +222,20 @@ class EntryIndex:
         *,
         cache_path: pathlib.Path | None = None,
         use_saved_text: bool = False,
+        closed_text: bool = True,
         save: bool = True,
     ) -> None:
         self._cli_paths: list[pathlib.Path] | None = None
         self._save = save
         self._use_saved_text = use_saved_text
+        self._closed_text = closed_text
         self._private_notes = private_notes
         self._store = entry_store.EntryStore(cache_path) if cache_path is not None else None
-        self._saved, self._saved_texts = self._store.load(with_texts=use_saved_text) if self._store is not None else ({}, {})
+        self._saved, self._saved_texts = (
+            self._store.load(with_texts=use_saved_text, textless_states=() if closed_text else wi_constants.WI_CLOSED_STATES)
+            if self._store is not None
+            else ({}, {})
+        )
         self._unsaved: dict[str, tuple[entry_store.SavedEntry, bytes | None]] = {}
         self._removed: set[str] = set()
         self._saved_at: float | None = None
@@ -242,31 +249,14 @@ class EntryIndex:
         self._pending: set[pathlib.Path] = set()
 
     @classmethod
-    def scan_cli(cls, notes: pathlib.Path) -> CliScan:
-        return cls(notes, cache_path=default_cache_path(), use_saved_text=True).scan_with_paths()
+    def scan_cli(cls, notes: pathlib.Path, *, closed_text: bool = True) -> CliScan:
+        return cls(notes, cache_path=default_cache_path(), use_saved_text=True, closed_text=closed_text).scan_with_paths()
 
     def scan_with_paths(self) -> CliScan:
         paths: list[pathlib.Path] = []
         self._cli_paths = paths
         rows, warnings = self.scan(wi_constants.WI_STATES)
-        return CliScan(rows, warnings, paths)
-
-    def unchanged_metadata(self, path: pathlib.Path, real_directories: dict[str, str]) -> dict[str, typing.Any] | None:
-        try:
-            info, real_path = _file_info(path, real_directories)
-        except OSError:
-            return None
-        saved = self._saved.get(real_path)
-        if saved is None or not saved.has_text or saved.change_ns is None:
-            return None
-        if (info.st_mtime_ns, info.st_size, info.st_ctime_ns, _change_ns(path, info)) != (
-            saved.mtime_ns,
-            saved.size,
-            saved.ctime_ns,
-            saved.change_ns,
-        ):
-            return None
-        return saved.metadata
+        return CliScan(rows, warnings, paths, self._closed_text)
 
     def enable_change_tracking(self) -> None:
         self._tracking = True

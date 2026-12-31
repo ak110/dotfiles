@@ -6,7 +6,7 @@ import pathlib
 import re
 import shlex
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
 from agent_toolkit._agents_server import review_breakage
 from agent_toolkit._agents_server.launch_requests_inputs import (
@@ -19,6 +19,7 @@ from agent_toolkit._agents_server.launch_requests_materials import (
     full_review_head,
     material_paths,
     prepare_reader_materials,
+    previous_reader_targets,
 )
 from agent_toolkit._common import delivery_class, renamed_fields, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError, for_error
@@ -34,6 +35,22 @@ _INSTRUCTION_LABEL = "instruction:"
 
 def named_followup_body(prompt: str) -> str:
     return prompt.partition(_SUPPLEMENT_BOUNDARY)[0]
+
+
+def latest_inputs_with(name: str, launch_prompt: str, followups: Sequence[str], document: pathlib.Path) -> dict[str, str]:
+    declaration = task_documents.read_declaration(document)
+    instructions = (
+        {item.instruction for item in declaration.continuations if name in item.accepted}
+        if isinstance(declaration, task_documents.TaskDocumentDeclaration)
+        else set()
+    )
+    for followup in reversed(followups):
+        lines = named_followup_body(followup).strip().splitlines()
+        if lines and lines[0] in instructions:
+            params = task_documents.parse_named_inputs(lines[1:])
+            if name in params:
+                return params
+    return task_documents.task_prompt_inputs(launch_prompt)
 
 
 def _send_command(*given: str) -> str:
@@ -82,6 +99,7 @@ def continuation_prompt(
     extra_params: Mapping[str, str] | None = None,
     supplement: str | None = None,
     cwd: object = "",
+    followups: Sequence[str] = (),
 ) -> str:
     first_line = launch_prompt.split("\n", 1)[0]
     documents = task_documents.find_task_documents(first_line)
@@ -140,7 +158,14 @@ def continuation_prompt(
         params = dict(extra_params or {})
     params = renamed_fields.with_accepted_names(params, contract.accepted)
     missing = [name for name in contract.required if not params.get(name)]
-    minimal = {name: params.get(name) or f"<{name}>" for name in contract.required}
+    if documents[0].name == "reader-fit-review.subagent.md" and not params.get("成果物"):
+        try:
+            previous = previous_reader_targets(latest_inputs_with("成果物", launch_prompt, followups, documents[0]))
+        except ActionableError, KeyError, ValueError:
+            missing.append("成果物")
+        else:
+            params = {**params, "成果物": previous}
+    minimal = {name: params.get(name) or f"<{name}>" for name in dict.fromkeys([*contract.required, *missing])}
     if missing and prompt is not None:
         if documents[0].name == "exec-review.subagent.md":
             _check_review_responses(launch_prompt, documents[0], None, cwd)
@@ -186,9 +211,7 @@ def continuation_prompt(
                 params["対象HEAD"], cwd if isinstance(cwd, str) else None, undelivered="再レビューは未配送。"
             )
     inputs = (
-        prepare_reader_materials(params, continuation=True)
-        if documents[0].name == "reader-fit-review.subagent.md" and "成果物" in params
-        else params
+        prepare_reader_materials(params, continuation=True) if documents[0].name == "reader-fit-review.subagent.md" else params
     )
     body = "\n".join([contract.instruction, *named_input_lines(inputs)])
     breakage = ""

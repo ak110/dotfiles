@@ -213,6 +213,8 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     monkeypatch.setenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, "1")
     monkeypatch.setenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, "1")
     monkeypatch.setattr(wi_filenames, "_first_seq", lambda: 1)
+    if (config_access := sys.modules.get("agent_toolkit._atk.ssh.config_access")) is not None:
+        monkeypatch.setattr(config_access, "_posix_hosts", {})
     # 待ちへの登録は祖先のClaude・Codexで変わるため、試験の自プロセスを起動元にする。 pyfltr: allow-comment(判断の理由)
     monkeypatch.setenv(session_activity.LAUNCHER_PID_ENV, str(os.getpid()))
 

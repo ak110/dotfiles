@@ -11,7 +11,13 @@ from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remot
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _hold_route, _wait_connected, expect_saved
+from agent_toolkit._testing.serve_browser_support import (
+    _BrowserHarness,
+    _hold_route,
+    _pause_clock,
+    _wait_connected,
+    expect_saved,
+)
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -463,7 +469,7 @@ async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness:
             stalled.set()
 
     content = "---\ntarget_repo: github.com/example/repo\n---\n\n弱い回線からの本文"
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(browser_harness.base_url + "/")
     await page.get_by_role("button", name="新規追加").click()
     dialog = page.locator("#create-dialog")

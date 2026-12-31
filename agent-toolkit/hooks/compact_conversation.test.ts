@@ -98,6 +98,8 @@ for (const { name, messages, kept, omitted } of [
     const [notice, ...rest] = result.messages ?? [];
     expect(rest.map((message) => message.handle)).toEqual(kept);
     expect(notice?.text).toBe(compactionNotices.restoreContext({ kept: kept.length > 0, omitted }));
+    const supersedesCapacityNotice = /必ず扱って.*容量.*通知.*従わず.*作業を続け.*圧縮の後に新しく届いた容量の通知には従って/.test(notice?.text ?? "");
+    expect(supersedesCapacityNotice).toBe(kept.length > 0);
   });
 }
 

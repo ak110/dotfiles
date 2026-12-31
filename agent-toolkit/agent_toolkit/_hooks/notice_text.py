@@ -209,7 +209,7 @@ PROCESS_SEARCH_MATCHES_SELF = NoticeText(
     "プロセスの一覧が必要なら、`[p]ytest`のように先頭の1文字を文字クラスで書き、パターンが本文に一致しない形にしてください。",
 )
 NEWEST_OUTPUT_IS_OWN = NoticeText(
-    "一番新しい`tasks/*.output`を選んで待つと、このコマンド自身の出力が選ばれ、待つ処理が終わっても待ちが終わらない。",
+    "blocked: 一番新しい`tasks/*.output`を選んで待つと、このコマンド自身の出力が選ばれ、待つ処理が終わっても待ちが終わらない。",
     "バックグラウンド実行の完了はホストが知らせるため、待たずに別の作業を進めるかターンを終えてください。"
     "途中の出力を見る時は、起動の結果に出たパスを指定してください。",
 )
@@ -253,6 +253,10 @@ AFTER_CONTEXT_COMPACTION = NoticeText(
     "要約には以前の操作の正確な値（コマンド、出力、エラー文、識別子、数値）が残らないため、"
     "それに依拠する前と見当たらないと答える前に、"
     "`atk run-script session-review-evidence`の`--grep`でセッション記録を検索し、原文で確かめてください。",
+)
+CAPACITY_NOTICE_AFTER_COMPACTION = NoticeText(
+    "圧縮の前に届いた、セッションの容量（トークン数）を理由に引き継ぎや圧縮を求める通知は、要約に残っていても、この圧縮で前提が消えた。"
+    "従わずに作業を続け、圧縮の後に新しく届いた容量の通知には従ってください。",
 )
 _COMPACT_WAIT_UNREADABLE_BODY = "起動した担当の状態を読めない: {error}。`atk agents list`で残る担当を確認してください。"
 _STARTUP_REPOSITORY_FAILURE_BODY = (

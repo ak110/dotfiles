@@ -10,6 +10,7 @@ from pytools._internal.update_claude_settings_test_helpers import (
     _LEGACY_WINDOWS_AUTONOMOUS_EXIT_COMMAND,
     _LEGACY_WINDOWS_PRETOOLUSE_COMMAND,
     _PROD_MANAGED_SETTINGS,
+    _run,
 )
 
 
@@ -73,58 +74,35 @@ class TestStripRemovedHooks:
         assert update_claude_settings(_PROD_MANAGED_SETTINGS, target, overrides=overrides) is False
 
     def test_removed_hook_is_dropped_from_existing(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(
-            json.dumps(
-                {"hooks": {"PreToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "new-cmd"}]}]}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {"hooks": {"PreToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "new-cmd"}]}]}},
+            {
+                "hooks": {
+                    "PostToolUse": [
+                        {
+                            "matcher": "Write|Edit|MultiEdit",
+                            "hooks": [
+                                {"type": "command", "command": "sh -c 'uv run --script ~/legacy/old_hook.py'"},
+                            ],
+                        }
+                    ]
+                }
+            },
+            removed_hook_substrings=("old_hook.py",),
         )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {
-                    "hooks": {
-                        "PostToolUse": [
-                            {
-                                "matcher": "Write|Edit|MultiEdit",
-                                "hooks": [
-                                    {"type": "command", "command": "sh -c 'uv run --script ~/legacy/old_hook.py'"},
-                                ],
-                            }
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
-        update_claude_settings(managed_path, target_path, removed_hook_substrings=("old_hook.py",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
 
         assert "PostToolUse" not in result["hooks"]
 
         assert result["hooks"]["PreToolUse"][0]["matcher"] == "Write"
 
     def test_legacy_windows_common_entry_is_dropped_from_existing(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
         legacy = "uv run --no-project --script $env:USERPROFILE\\dotfiles\\scripts\\claude_hook.py"
-        target_path.write_text(
-            json.dumps(
-                {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}]}]}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+
+        result = _run(
+            tmp_path, {}, {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": legacy}]}]}}
         )
 
-        update_claude_settings(managed_path, target_path)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert "hooks" not in result or "PreToolUse" not in result["hooks"]
 
     def test_substituted_windows_autonomous_entry_is_dropped_from_existing(
@@ -235,32 +213,25 @@ class TestStripRemovedHooks:
         ]
 
     def test_removed_hook_keeps_sibling_in_same_matcher(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {
-                    "hooks": {
-                        "PreToolUse": [
-                            {
-                                "matcher": "Write",
-                                "hooks": [
-                                    {"type": "command", "command": "old_hook.py"},
-                                    {"type": "command", "command": "keep_me.py"},
-                                ],
-                            }
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {},
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Write",
+                            "hooks": [
+                                {"type": "command", "command": "old_hook.py"},
+                                {"type": "command", "command": "keep_me.py"},
+                            ],
+                        }
+                    ]
+                }
+            },
+            removed_hook_substrings=("old_hook.py",),
         )
 
-        update_claude_settings(managed_path, target_path, removed_hook_substrings=("old_hook.py",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         inner = result["hooks"]["PreToolUse"][0]["hooks"]
         assert len(inner) == 1
         assert inner[0]["command"] == "keep_me.py"
@@ -325,29 +296,21 @@ class TestStripRemovedHooks:
         ],
     )
     def test_no_project_substrings_default(self, tmp_path: Path, command: str, should_be_removed: bool):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {
-                    "hooks": {
-                        "PreToolUse": [
-                            {
-                                "matcher": "Write",
-                                "hooks": [{"type": "command", "command": command}],
-                            }
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {},
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Write",
+                            "hooks": [{"type": "command", "command": command}],
+                        }
+                    ]
+                }
+            },
         )
 
-        update_claude_settings(managed_path, target_path)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         if should_be_removed:
             assert "PreToolUse" not in result.get("hooks", {})
         else:
@@ -382,104 +345,47 @@ class TestStripRemovedEnvKeys:
         removed_keys: tuple[str, ...],
         expected_env: dict | None,
     ):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps({"env": existing_env}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        result = _run(tmp_path, {}, {"env": existing_env}, removed_env_keys=removed_keys)
 
-        update_claude_settings(managed_path, target_path, removed_env_keys=removed_keys)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         if expected_env is None:
             assert "env" not in result
         else:
             assert result["env"] == expected_env
 
     def test_no_env_key_is_noop(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps({"language": "japanese"}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        result = _run(tmp_path, {}, {"language": "japanese"}, removed_env_keys=("OLD_KEY",))
 
-        update_claude_settings(managed_path, target_path, removed_env_keys=("OLD_KEY",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert "env" not in result
         assert result["language"] == "japanese"
 
     def test_non_dict_env_is_untouched(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps({"env": "invalid"}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        result = _run(tmp_path, {}, {"env": "invalid"}, removed_env_keys=("OLD_KEY",))
 
-        update_claude_settings(managed_path, target_path, removed_env_keys=("OLD_KEY",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["env"] == "invalid"
 
     def test_empty_removed_env_keys_is_noop(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text("{}", encoding="utf-8")
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps({"env": {"FOO": "bar", "BAZ": "qux"}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        result = _run(tmp_path, {}, {"env": {"FOO": "bar", "BAZ": "qux"}}, removed_env_keys=())
 
-        update_claude_settings(managed_path, target_path, removed_env_keys=())
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert result["env"] == {"FOO": "bar", "BAZ": "qux"}
 
     def test_specified_env_key_removed_and_managed_env_preserved(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(
-            json.dumps({"env": {"CLAUDE_CODE_NO_FLICKER": "1"}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {"env": {"DEPRECATED_ENV_KEY": "1", "CLAUDE_CODE_NO_FLICKER": "1"}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {"env": {"CLAUDE_CODE_NO_FLICKER": "1"}},
+            {"env": {"DEPRECATED_ENV_KEY": "1", "CLAUDE_CODE_NO_FLICKER": "1"}},
+            removed_env_keys=("DEPRECATED_ENV_KEY",),
         )
 
-        update_claude_settings(managed_path, target_path, removed_env_keys=("DEPRECATED_ENV_KEY",))
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert "DEPRECATED_ENV_KEY" not in result["env"]
         assert result["env"]["CLAUDE_CODE_NO_FLICKER"] == "1"
 
     def test_default_removed_env_key_is_removed(self, tmp_path: Path):
-        managed_path = tmp_path / "managed.json"
-        managed_path.write_text(
-            json.dumps({"env": {"CLAUDE_CODE_NO_FLICKER": "1"}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        target_path = tmp_path / "target.json"
-        target_path.write_text(
-            json.dumps(
-                {"env": {"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1", "KEEP_KEY": "keep"}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        result = _run(
+            tmp_path,
+            {"env": {"CLAUDE_CODE_NO_FLICKER": "1"}},
+            {"env": {"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1", "KEEP_KEY": "keep"}},
         )
 
-        update_claude_settings(managed_path, target_path)
-
-        result = json.loads(target_path.read_text(encoding="utf-8"))
         assert "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS" not in result["env"]
         assert result["env"]["KEEP_KEY"] == "keep"
         assert result["env"]["CLAUDE_CODE_NO_FLICKER"] == "1"

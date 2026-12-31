@@ -319,15 +319,15 @@ _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrst
 def normalize_start_label(label: str | None) -> str | None:
     if label is None:
         return None
-    return "-".join(label.split()).translate(_ASCII_LOWER)
+    return "-".join(label.replace("_", " ").split()).translate(_ASCII_LOWER)
 
 
 def validate_start_label(label: str | None) -> None:
     if label is not None and not _valid_label(label):
         raise StartInputError(
             Check.MISTAKE.explain(
-                "labelは32文字以内の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
-                "ASCIIの大文字と語の間の空白は受理の前に小文字とハイフンへ変えます。不可視文字や空の語は使えません。"
+                "labelは1〜32文字の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
+                "ASCIIの大文字は小文字へ、空白とアンダースコアはハイフンへ、受理の前に変えます。ハイフンの連続、先頭と末尾のハイフン、ほかの記号、不可視文字は使えません。"
             ),
             next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`atk agents start`を再実行する",
             kind="type_mismatch",
@@ -410,19 +410,28 @@ def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
     )
 
 
-def current_role_model(session: SessionState | SessionResumeState, *, include_explicit: bool = False) -> str | None:
-    if not session.model_type or (not include_explicit and role_model_was_explicit(session)):
-        return None
+def current_role_declaration(
+    session: SessionState | SessionResumeState,
+) -> tuple[pathlib.Path | None, task_documents.TaskDocumentDeclaration | None]:
     original = task_documents.launched_task_document(session.prompt)
     if original is None:
-        return None
+        return None, None
     current = (
         _publication_for_legacy_document(original)
         or task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, original.name)
         or original
     )
     declaration = task_documents.read_declaration(current)
-    return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
+    if not isinstance(declaration, task_documents.TaskDocumentDeclaration):
+        return None, None
+    return current, declaration
+
+
+def current_role_model(session: SessionState | SessionResumeState, *, include_explicit: bool = False) -> str | None:
+    if not session.model_type or (not include_explicit and role_model_was_explicit(session)):
+        return None
+    declaration = current_role_declaration(session)[1]
+    return None if declaration is None else declaration.model_type
 
 
 async def reject_stale_role_reply(session: SessionState | SessionResumeState) -> None:

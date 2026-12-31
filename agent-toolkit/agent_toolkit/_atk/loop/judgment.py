@@ -21,7 +21,9 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 _WRITTEN_AGENT = re.compile(rf"(?<![0-9A-Za-z-]){agents_db.ID_PREFIX}[0-9a-f]{{8}}[0-9a-f-]*")
-_PROGRESS = re.compile(r"(?:実行|処理|稼働|動作|作業|進行|起票|起草|反証|調査|点検|依頼|提出|取り込み|扱い)中|起動済み")
+_PROGRESS = re.compile(
+    r"(?:実行|処理|稼働|動作|作業|進行|起票|起草|反証|調査|点検|依頼|提出|取り込み|扱い)中|起動(?:済み|した|\s*[:：]|$)|(?:件|本|人)起動(?!する|し直)"
+)
 _WRITTEN_WI = re.compile(r"(?<![0-9-])[0-9]{8}-[0-9]{6}-[0-9]{3,}(?![0-9])")
 _SHORT_WI = re.compile(r"(?<![0-9-])[0-9]{6}-[0-9]{3,}(?![0-9-])")
 _SHORT_WI_DAYS = 14

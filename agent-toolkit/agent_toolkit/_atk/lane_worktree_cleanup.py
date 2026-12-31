@@ -37,8 +37,9 @@ def _starts_with_regular_file(path: pathlib.Path, prefix: bytes) -> bool:
         return handle.read(len(prefix)) == prefix
 
 
-def _recorded_venv_files(root: pathlib.Path) -> dict[pathlib.Path, tuple[str, str]]:
-    installed: dict[pathlib.Path, tuple[str, str]] = {}
+def _recorded_venv_files(root: pathlib.Path) -> dict[str, tuple[str, str]]:
+    installed: dict[str, tuple[str, str]] = {}
+    prefix = os.path.join(root, "")
     for site in (root / "Lib" / "site-packages", *root.glob("lib/python*/site-packages")):
         for record in site.glob("*.dist-info/RECORD"):
             if record.is_symlink() or not record.is_file() or not record.resolve().is_relative_to(root):
@@ -46,9 +47,9 @@ def _recorded_venv_files(root: pathlib.Path) -> dict[pathlib.Path, tuple[str, st
             with record.open(encoding="utf-8", newline="") as source:
                 for row in csv.reader(source, strict=True):
                     if len(row) == 3:
-                        target = pathlib.Path(os.path.normpath(site / row[0]))
-                        if target.is_relative_to(root):
-                            installed[target.relative_to(root)] = (row[1], row[2])
+                        target = os.path.normpath(os.path.join(site, row[0]))
+                        if target.startswith(prefix):
+                            installed[os.path.normcase(target.removeprefix(prefix))] = (row[1], row[2])
     return installed
 
 
@@ -70,9 +71,7 @@ def _record_matches(path: pathlib.Path, recorded: tuple[str, str]) -> bool:
     return base64.urlsafe_b64encode(computed).decode("ascii").rstrip("=") == encoded
 
 
-def _venv_file(root: pathlib.Path, relative: pathlib.Path, installed: dict[pathlib.Path, tuple[str, str]]) -> bool:
-    if relative in installed:
-        return _record_matches(root / relative, installed[relative])
+def _unrecorded_venv_file(relative: pathlib.Path) -> bool:
     if _is_bytecode(relative):
         return True
     if len(relative.parts) == 1:
@@ -95,6 +94,28 @@ def _venv_file(root: pathlib.Path, relative: pathlib.Path, installed: dict[pathl
             "pydoc.bat",
         }
     )
+
+
+def _venv_unchanged(root: pathlib.Path) -> bool:
+    installed = _recorded_venv_files(root)
+    recorded: list[tuple[pathlib.Path, tuple[str, str]]] = []
+    for directory, folders, files in os.walk(root, onerror=_raise):
+        if ".git" in {name.casefold() for name in (*folders, *files)}:
+            return False
+        if any(os.path.isjunction(os.path.join(directory, name)) for name in folders):
+            return False
+        base = os.path.relpath(directory, root)
+        # `os.walk`は、ディレクトリを指すリンクを、たどらずに`folders`へ入れる。 pyfltr: allow-comment(外部制約)
+        for name in (*files, *(name for name in folders if os.path.islink(os.path.join(directory, name)))):
+            relative = os.path.normpath(os.path.join(base, name))
+            if (expected := installed.get(os.path.normcase(relative))) is not None:
+                recorded.append((root / relative, expected))
+            elif not _unrecorded_venv_file(pathlib.Path(relative)):
+                return False
+    link = root / "lib64"
+    if os.path.lexists(link) and (not link.is_symlink() or link.resolve() != root / "lib"):
+        return False
+    return all(_record_matches(path, expected) for path, expected in recorded)
 
 
 def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
@@ -231,14 +252,14 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     if not recognized:
         return False
 
-    is_venv = relative == pathlib.Path(".venv")
-    try:
-        installed = _recorded_venv_files(path) if is_venv else {}
-    except csv.Error:
-        return False
+    if relative == pathlib.Path(".venv"):
+        try:
+            return _venv_unchanged(path)
+        except csv.Error:
+            return False
     is_cache = path.name in {".pytest_cache", ".ruff_cache"}
-    fingerprints = None if is_venv or is_cache else _projection_fingerprints(path)
-    if not is_venv and not is_cache and fingerprints is None:
+    fingerprints = None if is_cache else _projection_fingerprints(path)
+    if not is_cache and fingerprints is None:
         return False
     projected_dirs = {
         parent.as_posix() for relative in fingerprints or () for parent in pathlib.PurePosixPath(relative).parents
@@ -255,12 +276,7 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
         for name in files:
             file = directory / name
             child = file.relative_to(path)
-            if is_venv:
-                if not _venv_file(path, child, installed):
-                    return False
-                if child == pathlib.Path("lib64") and (not file.is_symlink() or file.resolve() != path / "lib"):
-                    return False
-            elif is_cache:
+            if is_cache:
                 if not _cache_file(path, child):
                     return False
             elif (

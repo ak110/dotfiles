@@ -28,7 +28,7 @@ from agent_toolkit._atk import (
     lane_treatments,
     lane_worktree_cleanup,
 )
-from agent_toolkit._atk.wi import assignments, lease
+from agent_toolkit._atk.wi import assignments, lease, sync
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import state_paths
 from agent_toolkit._git import worktrees as git_worktrees
@@ -200,17 +200,32 @@ def new_owner(session: str) -> lease.Owner:
     return lease.acquire(datetime.datetime.now(datetime.UTC), {"CLAUDE_CODE_SESSION_ID": session}, context)
 
 
-def _queue(monkeypatch: pytest.MonkeyPatch) -> None:
-    real_plan = lane_claims._plan
+class _UnlockedStorage(sync.Storage):
+    @contextlib.contextmanager
+    def mutation(
+        self, private_notes: pathlib.Path, *, push_pending: bool = False, skip_push: bool = False
+    ) -> Generator[sync.Mutation]:
+        del push_pending
+        yield sync.Mutation(private_notes, skip_push=skip_push)
 
-    def plan(*args: Any) -> lane_claims.Claims:
+
+def _queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_snapshot = lane_claims._snapshot
+    read: dict[str, str] = {}
+
+    def contents(notes: pathlib.Path) -> str:
+        return "\0".join(path.read_text(encoding="utf-8") for path in sorted(notes.rglob("*.md")))
+
+    def snapshot(notes: pathlib.Path, *args: Any) -> lane_claims.Claims:
         modelcheck.step(("queue",), write=False, label="read-queue")
-        return real_plan(*args)
+        read[acting()] = contents(notes)
+        return real_snapshot(notes, *args)
 
     def transition(notes: pathlib.Path, *, action: str, filenames: list[str], **_options: Any) -> list[str]:
         modelcheck.step(("queue",), write=True, label=action)
-        if (validate := _options.get("validate_start")) is not None and not validate():
-            raise ValueError("割り当ての条件が変わった")
+        # 読んだ後の別の場所の更新は、着手の送信の拒否で分かる。 pyfltr: allow-comment(判断の理由)
+        if _options.get("held") is not None and contents(notes) != read[acting()]:
+            raise ValueError("送信が拒否された")
         session = CONVERSATIONS.get(acting(), CONVERSATIONS["A"])
         if any(holder.session != session for holder in lease.current_leases(notes, filenames).values()):
             raise ValueError("別の着手が処理中")
@@ -219,7 +234,9 @@ def _queue(monkeypatch: pytest.MonkeyPatch) -> None:
             write_wi(notes, name, "processing" if starting else "inbox", new_owner(session) if starting else None)
         return filenames
 
-    monkeypatch.setattr(lane_claims, "_plan", plan)
+    monkeypatch.setattr(lane_claims, "_snapshot", snapshot)
+    monkeypatch.setattr(lane_claims, "_plan", snapshot)
+    monkeypatch.setattr(sync, "DEFAULT_STORAGE", _UnlockedStorage())
     monkeypatch.setattr(lane_claims.transitions, "transition_entries", transition)
     monkeypatch.setattr(lease, "remember", lambda *lane_arguments: None)
 

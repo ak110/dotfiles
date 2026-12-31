@@ -19,7 +19,7 @@ from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _hold_route, _serve
+from agent_toolkit._testing.serve_browser_support import _hold_route, _pause_clock, _serve
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
     lose_answers,
@@ -69,7 +69,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     async with _serve(app, browser) as (_context, page, port):
-        await page.clock.install()
+        await _pause_clock(page)
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         opener = page.locator("#process-loop-intervene-button")

@@ -13,7 +13,7 @@ from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
-from agent_toolkit._testing.serve_browser_support import _serve, expect_saved
+from agent_toolkit._testing.serve_browser_support import _pause_clock, _serve, expect_saved
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
     lose_answers,
@@ -173,7 +173,7 @@ async def test_setting_is_saved_once_when_its_answer_is_lost(
 async def test_saved_setting_is_reported_after_every_answer_is_lost(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await screen_harness.prepare_values()
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(screen_harness.base_url + "/settings?group=serve")
     row = page.locator('[data-setting="serve_port"]')
     await _open_setting(row)

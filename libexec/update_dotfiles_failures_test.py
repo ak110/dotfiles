@@ -14,6 +14,7 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
         _REAL_UPDATE_GIT_WITH_RECOVERY,
         UPDATE_FIXTURES,
         _create_git_pair,
+        _fake_commands,
         _fake_popen,
         _fake_run,
         _FakePopen,
@@ -27,17 +28,9 @@ class TestStepFailureStopsExecution:
     def test_step2_failure_skips_step3_and_4(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         sync_report_path: pathlib.Path,
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({"init": 3}, calls, stderr_by_command={"init": "chezmoi: template evaluation failed\n"}),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        calls = _fake_commands(monkeypatch, {"init": 3}, stderr_by_command={"init": "chezmoi: template evaluation failed\n"})
 
         assert update_dotfiles.main() == 3
         assert len(calls) == 3
@@ -46,11 +39,8 @@ class TestStepFailureStopsExecution:
         report = json.loads(sync_report_path.read_text(encoding="utf-8"))
         assert "template evaluation failed" in report["stderr_tail"]
 
-    def test_dotfiles_pull_failure_stops_before_init(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({"git": 4}, calls))
-        monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+    def test_dotfiles_pull_failure_stops_before_init(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls = _fake_commands(monkeypatch, {"git": 4})
 
         assert update_dotfiles.main() == 4
         assert [call[1] for call in calls] == ["git"]
@@ -64,10 +54,7 @@ class TestStepFailureStopsExecution:
         failed_command: str,
         exit_code: int,
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(subprocess, "run", _fake_run({failed_command: exit_code}, calls))
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        calls = _fake_commands(monkeypatch, {failed_command: exit_code})
         ready = tmp_path / "prune-ready"
         monkeypatch.setenv(update_dotfiles_runtime.PRUNE_READY_ENV, str(ready))
 
@@ -79,16 +66,13 @@ class TestStepFailureStopsExecution:
         assert "失敗しても後続の段を続けた段:" in err
         assert f"chezmoi {failed_command}" in err
 
-    def test_failure_guidance_follows_continued_failure_list_once(
+    def test_continued_failures_are_all_listed_before_one_guidance(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
+        sync_report_path: pathlib.Path,
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(subprocess, "run", _fake_run({"status": 2, "diff": 7}, calls))
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch, {"status": 2, "diff": 7})
 
         assert update_dotfiles.main() == 1
         err = capsys.readouterr().err
@@ -96,17 +80,16 @@ class TestStepFailureStopsExecution:
         assert err.count("永続ログ:") == 1
         assert err.count("診断の詳細は update-dotfiles logs") == 1
         assert err.index("失敗しても後続の段を続けた段:") < err.index("次の操作:") < err.index("永続ログ:")
+        assert "chezmoi status" in err and "chezmoi diff" in err
+        report = json.loads(sync_report_path.read_text(encoding="utf-8"))
+        assert "chezmoi status" in report["failed_stage"] and "chezmoi diff" in report["failed_stage"]
 
     def test_forwarded_apply_failure_does_not_claim_to_have_saved_child_output(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(subprocess, "run", _fake_run({"apply": 1}, calls))
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch, {"apply": 1})
 
         assert update_dotfiles.main() == 1
         err = capsys.readouterr().err
@@ -114,31 +97,10 @@ class TestStepFailureStopsExecution:
         assert "chezmoi apply (post-apply実行)（exit=1）" in err
         assert "永続ログ:" not in err
 
-    def test_multiple_continued_failures_are_all_listed(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-        sync_report_path: pathlib.Path,
-    ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(subprocess, "run", _fake_run({"status": 2, "diff": 7}, calls))
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
-
-        assert update_dotfiles.main() == 1
-        err = capsys.readouterr().err
-        assert "chezmoi status" in err and "chezmoi diff" in err
-        report = json.loads(sync_report_path.read_text(encoding="utf-8"))
-        assert "chezmoi status" in report["failed_stage"] and "chezmoi diff" in report["failed_stage"]
-
     def test_apply_failure_after_continued_failure_keeps_apply_exit_code(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(subprocess, "run", _fake_run({"status": 2, "apply": 5}, calls))
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch, {"status": 2, "apply": 5})
         ready = tmp_path / "prune-ready"
         monkeypatch.setenv(update_dotfiles_runtime.PRUNE_READY_ENV, str(ready))
 
@@ -168,7 +130,6 @@ class TestStepFailureStopsExecution:
     ) -> None:
         local, _seed, _remote = _create_git_pair(tmp_path)
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
         monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
         monkeypatch.setattr(update_dotfiles_git, discard, lambda: False)
         _patch_real_pull(monkeypatch, local)
@@ -186,13 +147,9 @@ class TestSyncReport:
     def test_successful_run_is_recorded_as_succeeded(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         sync_report_path: pathlib.Path,
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch)
 
         assert update_dotfiles.main() == 0
 
@@ -207,17 +164,9 @@ class TestSyncReport:
     def test_failed_stage_and_stderr_are_recorded(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         sync_report_path: pathlib.Path,
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({"apply": 5}, calls, stderr_by_command={"apply": "対象ツールの導入に失敗しました\n"}),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch, {"apply": 5}, stderr_by_command={"apply": "対象ツールの導入に失敗しました\n"})
 
         assert update_dotfiles.main() == 5
 
@@ -240,7 +189,6 @@ class TestSyncReport:
     def test_launch_failure_keeps_log_stage_and_report_title(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         sync_report_path: pathlib.Path,
         failed_command: str,
         log_stage: str,
@@ -263,7 +211,6 @@ class TestSyncReport:
 
         monkeypatch.setattr(subprocess, "Popen", popen)
         monkeypatch.setattr(subprocess, "run", run)
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
 
         assert update_dotfiles.main() == 1
         log_text = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")  # noqa: SLF001
@@ -276,31 +223,11 @@ class TestCapturedStderr:
     def test_successful_git_output_is_forwarded_to_stdout(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(
-            subprocess,
-            "Popen",
-            _fake_popen(
-                {},
-                calls,
-                stdout_by_command={"git": "git stdout\n"},
-                stderr_by_command={"git": "remote: Enumerating objects\n"},
-            ),
+        _fake_commands(
+            monkeypatch, stdout_by_command={"git": "git stdout\n"}, stderr_by_command={"git": "remote: Enumerating objects\n"}
         )
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run(
-                {},
-                calls,
-                stdout_by_command={"git": "git stdout\n"},
-                stderr_by_command={"git": "remote: Enumerating objects\n"},
-            ),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
 
         assert update_dotfiles.main() == 0
         captured = capsys.readouterr()
@@ -311,21 +238,9 @@ class TestCapturedStderr:
     def test_failed_git_stderr_remains_stderr(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(
-            subprocess,
-            "Popen",
-            _fake_popen({"git": 2}, calls, stderr_by_command={"git": "fatal: pull failed\n"}),
-        )
-        monkeypatch.setattr(
-            subprocess,
-            "run",
-            _fake_run({"git": 2}, calls, stderr_by_command={"git": "fatal: pull failed\n"}),
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        calls = _fake_commands(monkeypatch, {"git": 2}, stderr_by_command={"git": "fatal: pull failed\n"})
 
         assert update_dotfiles.main() == 2
         captured = capsys.readouterr()
@@ -341,22 +256,16 @@ class TestCapturedStderr:
     def test_successful_chezmoi_query_stderr_is_forwarded(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         command: str,
     ) -> None:
-        calls: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
-        monkeypatch.setattr(
-            subprocess, "run", _fake_run({}, calls, stderr_by_command={command: f"chezmoi {command} warning\n"})
-        )
-        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "locks" / "update-dotfiles.lock")
+        _fake_commands(monkeypatch, stderr_by_command={command: f"chezmoi {command} warning\n"})
 
         assert update_dotfiles.main() == 0
         assert capsys.readouterr().err == f"chezmoi {command} warning\n"
 
 
-def test_interrupted_apply_reports_stage_and_exits_130(monkeypatch, tmp_path, capsys, sync_report_path):
+def test_interrupted_apply_reports_stage_and_exits_130(monkeypatch, capsys, sync_report_path):
     monkeypatch.setattr(update_dotfiles_runtime, "chezmoi_executable", lambda: "chezmoi")
     reported = []
     monkeypatch.setattr(
@@ -372,7 +281,6 @@ def test_interrupted_apply_reports_stage_and_exits_130(monkeypatch, tmp_path, ca
         return run(argv, *args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", interrupt_apply)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update-dotfiles.lock")
     assert update_dotfiles.main() == 130
     diagnostic = capsys.readouterr().err
     assert "chezmoi apply" in diagnostic and "中断しました" in diagnostic and "未完了" in diagnostic

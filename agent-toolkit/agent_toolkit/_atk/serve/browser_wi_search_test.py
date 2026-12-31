@@ -704,7 +704,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
-    await page.clock.install()
+    await _pause_clock(page)
     await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
     await _wait_connected(page)
@@ -725,32 +725,15 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
     await page.clock.fast_forward(300)
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     await playwright.async_api.expect(search).to_have_value("")
-    held = asyncio.Event()
-    release = asyncio.Event()
-
-    async def hold_search(route: playwright.async_api.Route) -> None:
-        if "q=" not in route.request.url:
-            await route.continue_()
-            return
-        response = await route.fetch()
-        held.set()
-        await release.wait()
-        await route.fulfill(response=response)
-
-    await page.route("**/api/entries?*", hold_search)
-    try:
+    async with _hold_route(page, lambda url: "/api/entries?" in url and "q=" in url) as (held, _):
         await search.fill("不採用")
         await page.clock.fast_forward(300)
         await held.wait()
         await page.get_by_role("radio", name="通常表示", exact=True).check()
         await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
-        release.set()
-        await _wait_screen_requests_consumed(page, ("wi",))
-        await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
-        await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
-    finally:
-        release.set()
-        await page.unroute("**/api/entries?*", hold_search)
+    await _wait_screen_requests_consumed(page, ("wi",))
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
+    await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -853,16 +836,16 @@ async def test_detail_closed_before_empty_list_arrives(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, move_focus: bool
 ) -> None:
     page = browser_harness.page
-    entries = browser_harness.operations.entries_with_warnings
+    entry_page = browser_harness.operations.entry_page
     release = threading.Event()
 
-    def delay_empty_list(filters: dict[str, str]) -> tuple[list[wi_operations.ListEntry], list[dict[str, str]]]:
-        result = entries(filters)
-        if filters.get("answered") == "no" and not result[0]:
+    def delay_empty_list(filters: dict[str, str], page: int, page_size: int) -> wi_operations.EntryPage:
+        result = entry_page(filters, page, page_size)
+        if filters.get("answered") == "no" and not result.entries:
             release.wait()
         return result
 
-    monkeypatch.setattr(browser_harness.operations, "entries_with_warnings", delay_empty_list)
+    monkeypatch.setattr(browser_harness.operations, "entry_page", delay_empty_list)
     try:
         await _answer_last_question(browser_harness)
         await page.keyboard.press("Escape")

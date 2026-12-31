@@ -64,8 +64,7 @@ MANAGED = {
 }
 
 
-def _run(tmp_path: Path, managed: dict, existing: dict | None = None) -> dict:
-    return run_update_claude_settings(tmp_path, managed, existing)
+_run = run_update_claude_settings
 
 
 def _use_managed_files(

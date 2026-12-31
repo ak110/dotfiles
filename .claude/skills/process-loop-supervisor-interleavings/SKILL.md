@@ -86,6 +86,16 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
   - 前のバージョンが見限った起動の後始末（`Operations.retire`）は起こさない。
   - 従量課金の指定を受けたagents_serverが従量課金の巡だけで監査役を起動し、結果がオーケストレーターへ届くことは、モデルの外である。
 
+### 2か所の監査の順番
+
+`agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit_interleaving_test.py`は、別の場所の監査の応答ごとの判断と、2か所の起動の順番を確かめる。
+`test_two_places_take_turns_auditing`は、2つの`Supervisor`に実際の照会の応答（`process_loop_remote.payload`）を互いに読ませ、8時間分の起動の並びを確かめる。
+
+- 列挙する値は、最初の監査の時刻、点検の時刻のずれ、片方の失敗・無応答・停止・利用上限、片側か両側の照会の切断と、その始まりと長さである。
+  変数がないときは、始まりと長さの組を減らし、点検の時刻のずれは15秒だけを実行する。
+- 相手の監査からの経過秒には照会の遅れ（5秒）を含める。
+  両方が照会してから保存するまでの間の重なり、満員、新旧のバージョンの混在、3か所以上は範囲の外である。
+
 ## 定時便
 
 `agent-toolkit/agent_toolkit/_atk/loop/scheduled_release_interleaving_test.py`は、実際の`scheduled_release.advance`と、公開の前の確認（`confirmed_evidence`）を動かす。
@@ -120,7 +130,7 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
 試験ごとの性質と破れた時の害、変異の名前・ねらい・期待する違反は、次で出す。
 
 ```bash
-uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervisor_interleaving_test.py --file scheduled_release_interleaving_test.py
+uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervisor_interleaving_test.py --file supervisor_audit_interleaving_test.py --file scheduled_release_interleaving_test.py
 ```
 
 `--list`と`--file`の代わりに変異の名前を渡すと、その変異を当てて検出を確かめる。
@@ -137,7 +147,7 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 次はモデルが起こさないか固定するか、モデルの外にあるため、対象の関数の試験が直接確かめる。
 
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない。
-- 満員で断られた担当の空きの知らせは起こさない。
+- 満員で断られた担当の空きの知らせと、断られた起動の控えの片付けは起こさず、`agent-toolkit/agent_toolkit/_agents_server/process_loop_writer_test.py`で確かめる。
 - 回復を観測できない種類のClaudeの枠（`seven_day_overage_included`など）は起こさず、枠は5時間枠に固定する。
 - 実装候補の枯渇、週予算の変更の提案、配布物の更新（最小稼働時間、認証失敗の分類を含む）は起こさない。
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（受付の順序は`git-sync-interleavings`「tellの共有の受付」）。

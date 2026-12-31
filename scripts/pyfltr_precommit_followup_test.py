@@ -117,13 +117,19 @@ def test_after_a_success_a_change_that_can_break_other_files_is_checked_with_eve
     assert _targets(repo, launched[-1]) == ["first_test.py"]
 
 
-def _reporting_pyfltr(monkeypatch: pytest.MonkeyPatch, *, lint: int = 0, failed: tuple[str, ...] = ()) -> list[list[str]]:
-    """実物のpyfltrと同じ形の記録を、渡された出力先へ書く。 pyfltr: allow-comment(外部制約)"""
+def _reporting_pyfltr(
+    monkeypatch: pytest.MonkeyPatch, *, lint: int = 0, failed: tuple[str, ...] = (), short: bool = False
+) -> list[list[str]]:
+    """実物のpyfltrと同じ形の記録を、渡された出力先へ書く。`short`では、少数の試験を実物のpytestで直接動かす。
+    pyfltr: allow-comment(外部制約)
+    """
     launched: list[list[str]] = []
     actual = subprocess.run
 
     def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if args[0] != "test-pyfltr":
+            if any(arg.startswith("--junitxml=") for arg in args):
+                launched.append(args)
             return actual(args, check=kwargs.pop("check", False), **kwargs)
         launched.append(args)
         tests = "pytest" not in args[args.index("--disable") + 1].split(",")
@@ -142,7 +148,7 @@ def _reporting_pyfltr(monkeypatch: pytest.MonkeyPatch, *, lint: int = 0, failed:
         pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else which(name, **kw)
     )
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
-    monkeypatch.setattr(pyfltr_precommit.short_pytest, "targets_are_short", lambda *_args: False)
+    monkeypatch.setattr(pyfltr_precommit.short_pytest, "targets_are_short", lambda *_args: short)
     return launched
 
 
@@ -199,24 +205,102 @@ def test_after_only_tests_failed_the_rest_is_not_repeated(
     assert not verification_records.review_static_unfinished(repo, head)
 
 
-def test_failures_that_remain_after_a_fix_stay_in_the_next_run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("short", [True, False])
+def test_failures_that_remain_after_a_fix_stay_in_the_next_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, short: bool
+) -> None:
     repo, base = _reviewed_lane(tmp_path, monkeypatch)
     directory = verification_records.records_dir(repo)
     assert directory is not None
     (directory / "review-static.json").unlink()
+    names = ("first_test.py", "second_test.py", "scan_invariant_test.py")
+    for name in names:
+        (repo / name).write_text(
+            f"import pathlib\n\n\ndef test_it():\n    assert {name!r} not in pathlib.Path('src/a.py').read_text()\n",
+            encoding="utf-8",
+        )
+    first_failure = (repo / "second_test.py").read_text(encoding="utf-8")
 
-    def check(value: int, **report: Any) -> tuple[int, list[str]]:
-        (repo / "src" / "a.py").write_text(f"x = {value}\n", encoding="utf-8")
-        commit_all(repo, f"修正{value}")
+    def check(message: str, *, failed: tuple[str, ...] = (), lint: int = 0) -> tuple[int, list[str]]:
+        (repo / "src" / "a.py").write_text(f"x = {[message, *failed]}\n", encoding="utf-8")
+        commit_all(repo, message)
         with monkeypatch.context() as patch:
-            launched = _reporting_pyfltr(patch, **report)
-            return pyfltr_precommit.main(["--review-static", base]), _targets(repo, launched[-1])
+            launched = _reporting_pyfltr(patch, lint=lint, failed=failed, short=short)
+            return pyfltr_precommit.main(["--review-static", base]), sorted(_targets(repo, launched[-1]))
 
-    assert check(3, failed=("scan_invariant_test.py", "first_test.py"))[0] == 1
-    assert check(4, lint=1) == (1, ["src/a.py"])
-    assert check(5, failed=("first_test.py",)) == (1, ["first_test.py", "scan_invariant_test.py"])
-    assert check(6) == (0, ["first_test.py"])
+    assert check("最初の失敗", failed=("scan_invariant_test.py", "first_test.py"))[0] == 1
+    assert check("lintの失敗", lint=1) == (1, ["src/a.py"])
+    (repo / "second_test.py").write_text(f"{first_failure}\n# 変更\n", encoding="utf-8")
+    assert check("新しい失敗", failed=("second_test.py",)) == (1, sorted(names))
+    (repo / "second_test.py").write_text(first_failure, encoding="utf-8")
+    assert check("残る失敗", failed=("second_test.py",)) == (1, ["second_test.py"])
+    assert check("修正") == (0, ["second_test.py"])
     assert not verification_records.needs_review_static(repo, git_output(repo, "rev-parse", "HEAD"))
+
+
+@pytest.mark.parametrize("broken", ["collection", "maxfail"])
+def test_a_short_run_that_did_not_finish_every_test_keeps_the_previous_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    directory = verification_records.records_dir(repo)
+    assert directory is not None
+    (directory / "review-static.json").unlink()
+    with monkeypatch.context() as patch:
+        _reporting_pyfltr(patch, failed=("scan_invariant_test.py",))
+        assert pyfltr_precommit.main(["--review-static", base]) == 1
+    content = (
+        "import missing_module\n" if broken == "collection" else _TEST.format(value=0) + "\n\ndef test_other():\n    assert 0\n"
+    )
+    (repo / "first_test.py").write_text(content, encoding="utf-8")
+    commit_all(repo, "誤った修正")
+    with monkeypatch.context() as patch:
+        if broken == "maxfail":
+            patch.setenv("PYTEST_ADDOPTS", "--maxfail=2")
+        _reporting_pyfltr(patch, short=True)
+        assert pyfltr_precommit.main(["--review-static", base]) == (2 if broken == "collection" else 1)
+    (repo / "first_test.py").write_text(_TEST.format(value=1), encoding="utf-8")
+    (repo / "src" / "a.py").write_text("x = 3\n", encoding="utf-8")
+    commit_all(repo, "修正")
+    launched = _reporting_pyfltr(monkeypatch, short=True)
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+    assert _targets(repo, launched[-1]) == ["scan_invariant_test.py"]
+
+
+@pytest.mark.parametrize("case", ["fixed", "disabled", "upstream", "no-agent"])
+def test_commit_message_format_is_checked_before_the_slow_checks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    trailers = "Co-Authored-By: Claude <noreply@anthropic.com>"
+    message = "fix: 直す\n\n20260101-000000-001.mdの再発を防ぐ。\n"
+    if case != "no-agent":
+        message += f"\nWI: 20260101-000000-002.md\n{trailers}\n"
+    if case == "upstream":
+        run_git(repo, "checkout", "--quiet", "develop")
+    (repo / "src" / "a.py").write_text("x = 1\n\n", encoding="utf-8")
+    run_git(repo, "commit", "--quiet", "--all", "-m", message)
+    if case == "upstream":
+        run_git(repo, "checkout", "--quiet", "lane")
+        run_git(repo, "merge", "--quiet", "--no-edit", "-X", "ours", "develop")
+    if case == "disabled":
+        run_git(repo, "config", "agent-toolkit.pushFormatCheck", "false")
+    launched = _record_pyfltr(monkeypatch)
+    capsys.readouterr()
+
+    code = pyfltr_precommit.main(["--review-static", base])
+
+    if case != "fixed":
+        assert code == 0
+        return
+    assert code == 1
+    assert not launched
+    out = capsys.readouterr().out
+    assert git_output(repo, "rev-parse", "HEAD")[:12] in out
+    assert "20260101-000000-001.md" in out and "git commit --amend" in out
+    fixed = f"fix: 直す\n\n再発を防ぐ。\n\nWI: 20260101-000000-002.md\n{trailers}\n"
+    run_git(repo, "commit", "--quiet", "--amend", "-m", fixed)
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
 
 
 @pytest.mark.parametrize("name", ["a.md", "a.py", "a_test.py"])

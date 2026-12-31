@@ -338,11 +338,12 @@ def register(
         if after is not None:
             joined = {"joined": older is None or any(event["position"] <= after for event in events)}
             events = [event for event in events if event["position"] > after]
+        rendered = await read_thread.run(with_assistant_html, {"events": events})
         return json_no_store(
             {
                 **joined,
                 "stale": stale,
-                "events": with_assistant_html({"events": events})["events"],
+                "events": rendered["events"],
                 "before": older,
                 "running": running,
                 "host": host,

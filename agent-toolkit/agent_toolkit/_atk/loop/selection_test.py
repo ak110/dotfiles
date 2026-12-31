@@ -14,11 +14,11 @@ from agent_toolkit import atk
 from agent_toolkit._atk import output_file, place
 from agent_toolkit._atk.loop import cli, lane_presence, runner, selection, snapshot, surplus
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.wi import assignments, constants, entry_index, lease, listing_candidates
+from agent_toolkit._atk.wi import assignments, constants, entry_index, entry_store, lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import file_lock, session_launchers, session_registry
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_entry_files import HELD_LEASE
+from agent_toolkit._testing.wi_entry_files import HELD_LEASE, write_awi, write_uwi
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
 type Run = Callable[..., str]
@@ -62,6 +62,12 @@ def _run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest
 
 def _name(number: int) -> str:
     return f"20261201-000000-{number:03d}.md"
+
+
+def _settle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """書いた直後のWIも、更新の途中でないものとして索引へ保存させる。 pyfltr: allow-comment(判断の理由)"""
+    clock = types.SimpleNamespace(time_ns=lambda: time.time_ns() + 10_000_000_000, monotonic=time.monotonic)
+    monkeypatch.setattr(entry_index, "time", clock)
 
 
 def _judge(run: Run, tmp_path: pathlib.Path, values: object, **kwargs) -> str:
@@ -129,6 +135,7 @@ def test_undecided_wis_are_listed_before_the_next_assignment(
             f"  kind: process_loop\n  session: {session}\n  acquired: '2026-12-20T00:00:00+00:00'\n"
         )
         _change(notes, name, "state: inbox\n", f"state: processing\n{owner}")
+    _settle(monkeypatch)
     reads: list[pathlib.Path] = []
     read_text = pathlib.Path.read_text
 
@@ -573,9 +580,7 @@ def test_queue_queries_reuse_unchanged_bodies(
         root = tmp_path / "alias"
         root.symlink_to(notes, target_is_directory=True)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(root))
-    monkeypatch.setattr(
-        entry_index, "time", types.SimpleNamespace(time_ns=lambda: time.time_ns() + 10_000_000_000, monotonic=time.monotonic)
-    )
+    _settle(monkeypatch)
     monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda *_args: root)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
     monkeypatch.setattr(cli.place_status, "remote_states", list)
@@ -595,3 +600,72 @@ def test_queue_queries_reuse_unchanged_bodies(
         atk.main(["wi", *command], home=tmp_path)
     assert result.value.code == 0
     assert not reads
+
+
+@pytest.mark.parametrize(
+    ("command", "shown", "needed"),
+    [
+        (("list", "--state=inbox", "--jsonl", "--target-repo=github.com/example/foo"), (_name(1), '"ready":true'), [_name(3)]),
+        (
+            ("list", "--state=processable", "--jsonl", "--skip-pull", "--target-repo=github.com/example/foo"),
+            (_name(1), '"ready":true'),
+            [_name(3)],
+        ),
+        (("process-loop", "candidates"), (_name(1), "github.com/example/foo: 未割当1件"), [_name(3)]),
+        (("process-loop", "candidates"), (), []),
+        (("grep", "--state=open", "--target-repo=all", "--files-with-matches", "."), (_name(1),), []),
+    ],
+    ids=["list", "list-skip-pull", "candidates", "candidates-unregistered", "grep"],
+)
+def test_open_queries_scan_once_and_read_only_needed_closed_bodies(
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+    shown: tuple[str, ...],
+    needed: list[str],
+) -> None:
+    repo = "github.com/example/foo"
+    write_awi(notes, _name(1), target_repo=repo, depends_on=(_name(3),))
+    for number, state in ((2, "adopted"), (4, "rejected")):
+        write_awi(notes, _name(number), target_repo=repo, state=state)
+    write_uwi(notes, _name(3), target_repo=repo, state="adopted", answer="はい")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    if not shown:
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
+    _settle(monkeypatch)
+    monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda *_args: notes)
+    monkeypatch.setattr(cli, "_own_session", lambda: "first")
+    entry_index.EntryIndex.scan_cli(notes)
+    loaded: list[str] = []
+    scans: list[pathlib.Path] = []
+    reads: list[str] = []
+    load, walk, read_text = entry_store.EntryStore.load, entry_index.iter_entry_paths, pathlib.Path.read_text
+
+    def recording_load(self: entry_store.EntryStore, **kwargs: Any) -> Any:
+        result = load(self, **kwargs)
+        loaded.extend(pathlib.Path(path).name for path in result[1])
+        return result
+
+    def recording_walk(root: pathlib.Path, **kwargs: Any) -> Any:
+        scans.append(root)
+        return walk(root, **kwargs)
+
+    def recording_read(self: pathlib.Path, *args: Any, **kwargs: Any) -> str:
+        if self.is_relative_to(notes) and self.suffix == ".md":
+            reads.append(self.name)
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(entry_store.EntryStore, "load", recording_load)
+    monkeypatch.setattr(entry_index, "iter_entry_paths", recording_walk)
+    monkeypatch.setattr(pathlib.Path, "read_text", recording_read)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", *command], home=tmp_path)
+    assert result.value.code == 0
+    captured = capsys.readouterr()
+    assert all(text in captured.out for text in shown)
+    assert ("対象として登録したリポジトリがない" in captured.err) == (not shown)
+    assert loaded == [_name(1)]
+    assert len(scans) == 1
+    assert reads == needed

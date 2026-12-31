@@ -49,6 +49,10 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "ホーム全体と会話の記録の全体の走査で、数分の待ちと時間切れのやり直しが起きるのを防ぐ。警告は実行の後に届く。"
         "会話で1回だけ止め、もう一度の実行で解消する"
     ),
+    ("shell_checks_process", "_check_bash_waits_on_newest_output"): (
+        "自分の出力を待ち続け、時間切れまで空回りするのを防ぐ（2026年12月31日に約19分）。警告は待機の後に届く。"
+        "起動の結果のパスを指定して解消する"
+    ),
     ("shell_checks_git", "duplicate_autosquash_subject"): (
         "統合先を一意に決められないfixupを止め、未公開の履歴の誤った統合を防ぐ。`fixup! <完全OID>`の件名で作り直して解消する"
     ),

@@ -327,6 +327,8 @@ class Supervisor(Commands, Drains):
             if info.error:
                 reason += f"。エラー: {info.error}"
             return self._begin_handoff(now, distribution, reason, failure=True, info=info)
+        if info.status == "completed":
+            self._forget_declined_starts()
         if (suspended := st.handoff_suspended) is not None and self._handoff_retry_due(now):
             return self._begin_handoff(now, distribution, suspended["reason"], kind=suspended.get("kind", ""))
         if (request := self._read_request("handoff.json")) is not None:

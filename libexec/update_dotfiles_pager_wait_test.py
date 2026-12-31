@@ -298,7 +298,6 @@ def test_update_main_reaches_later_stages_beside_listing(monkeypatch: pytest.Mon
     _git(local, "config", "alias.b", "branch")
     upstream = _push_upstream_change(local, seed)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
     _patch_real_pull(monkeypatch, local)
     monkeypatch.setattr(update_dotfiles_git, "time", _PacedTime())

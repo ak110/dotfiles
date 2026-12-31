@@ -141,12 +141,15 @@ async def _wait_read_retry(*attempts: Callable[[], int], count: int = 2) -> None
         await asyncio.sleep(0.02)
 
 
-async def _pause_clock(page: playwright.async_api.Page) -> None:
+async def _pause_clock(page: playwright.async_api.Page, *, at: datetime.datetime | None = None) -> None:
     """`page.clock.install()`だけでは時計が実時間で進み、確認や操作が負荷で遅れると、先に次の再取得が始まる。
     過ぎた時刻には止められないため、設置の遅れより長い余裕を取る。 pyfltr: allow-comment(外部制約)
     """
-    await page.clock.install()
-    await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=10))
+    margin = datetime.timedelta(seconds=10)
+    if at is None:
+        at = datetime.datetime.now(datetime.UTC) + margin
+    await page.clock.install(time=at - margin)
+    await page.clock.pause_at(at)
 
 
 async def _step_read_retry(page: playwright.async_api.Page, attempts: Callable[[], int], *, count: int = 2) -> None:

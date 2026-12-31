@@ -4,7 +4,14 @@ from pathlib import Path
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_layout_support import measure
+from agent_toolkit._testing.serve_browser_layout_support import (
+    LONG_COLUMN_TABLE,
+    SHORT_CELLS,
+    SHORT_COLUMN_TABLES,
+    measure,
+    measure_all,
+    short_cell_lines,
+)
 from agent_toolkit._testing.serve_browser_sessions_support import (
     _MARKDOWN_REMOTE_HOST,
     _MARKDOWN_REMOTE_PATH,
@@ -40,6 +47,20 @@ async def test_session_assistant_markdown_rendered(
             assert "## " not in text
             assert "| ---" not in text
             assert await page.locator("#detail .event.kind-assistant > pre").count() == 0
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_tables_keep_short_columns_on_one_line_and_long_columns_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: playwright.async_api.Browser
+) -> None:
+    path = _write_local_session(tmp_path, "tables", _assistant_record(f"{SHORT_COLUMN_TABLES}\n段落\n\n{LONG_COLUMN_TABLE}"))
+    async with _markdown_sessions_page(tmp_path, monkeypatch, browser) as (page, base_url):
+        await _open_session(page, base_url, "browser-test", path)
+        for width in (1280, 853):
+            await page.set_viewport_size({"width": width, "height": 800})
+            assert await short_cell_lines(page.locator("#detail")) == [(word, 1) for word in [*SHORT_CELLS, "残す", "原文照合"]]
+            long_cells = page.locator("#detail .table-scroll").last.locator("[data-text=long]")
+            assert min(await measure_all(long_cells, "cells => cells.map(cell => cell.clientWidth)")) >= 100
 
 
 @pytest.mark.asyncio(loop_scope="session")

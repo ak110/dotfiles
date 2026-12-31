@@ -266,6 +266,9 @@ class ReadOnlyUnsupported(Exception):
     pass
 
 
+_posix_hosts: dict[str, bool] = {}
+
+
 def is_posix_host(host: str) -> bool:
     platform = run_posix(host, "uname -s")
     if platform.returncode == 255:
@@ -275,16 +278,36 @@ def is_posix_host(host: str) -> bool:
     return platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}
 
 
+def _run_on_host(
+    host: str, operation: str, payload: dict[str, typing.Any] | None, **options: int
+) -> tuple[subprocess.CompletedProcess[bytes], ConfigRunner]:
+    """接続の失敗とWindowsの応答は`uname -s`の終了コードで区別できず、接続先のOSも変わりうるため、操作が成功した判定だけを覚える。
+    pyfltr: allow-comment(判断の理由)
+    """
+    posix = _posix_hosts.get(host)
+    succeeded = False
+    try:
+        if posix is None:
+            posix = is_posix_host(host)
+        runner = run_posix if posix else run_unelevated
+        result = runner(host, operation, payload, **options)
+        succeeded = result.returncode == 0
+        return result, runner
+    finally:
+        if succeeded and posix is not None:
+            _posix_hosts[host] = posix
+        else:
+            _posix_hosts.pop(host, None)
+
+
 def run_remote_atk(host: str, operation: str, *, timeout: int) -> subprocess.CompletedProcess[bytes]:
-    runner = run_posix if is_posix_host(host) else run_unelevated
-    return runner(host, operation, None, timeout=timeout)
+    return _run_on_host(host, operation, None, timeout=timeout)[0]
 
 
 def wallet_rpc(host: str, payload: dict[str, typing.Any]) -> dict[str, typing.Any]:
     if host not in remote_hosts():
         raise ValueError("共有財布の接続先が登録されていない")
-    runner = run_posix if is_posix_host(host) else run_unelevated
-    result = runner(host, "atk config update --wallet-rpc", payload, timeout=90)
+    result, _runner = _run_on_host(host, "atk config update --wallet-rpc", payload, timeout=90)
     if result.returncode:
         raise ValueError(f"共有財布の応答を確認できない（{failure_reason(result)}）")
     if not isinstance(response := json.loads(result.stdout), dict):
@@ -295,11 +318,10 @@ def wallet_rpc(host: str, payload: dict[str, typing.Any]) -> dict[str, typing.An
 def remote_snapshot(
     host: str, *, read_only: bool = False, observe_usage: bool = False
 ) -> tuple[dict[str, typing.Any], ConfigRunner]:
-    runner: ConfigRunner = run_posix if is_posix_host(host) else run_unelevated
     operation = "atk config snapshot --read-only" if read_only else "atk config snapshot"
     if observe_usage and read_only:
         operation += " --observe-usage"
-    result = runner(host, operation, None)
+    result, runner = _run_on_host(host, operation, None)
     if result.returncode == 0:
         snapshot = json.loads(result.stdout)
         if not isinstance(snapshot, dict) or not isinstance(snapshot.get("settings"), dict):

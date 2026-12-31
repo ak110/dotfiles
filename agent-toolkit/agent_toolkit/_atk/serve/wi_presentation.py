@@ -47,6 +47,9 @@ MARKDOWN = (
     .use(markdown_tables.plugin)
     .use(markdown_links.plugin)
 )
+# 規則の表は初回の整形で作られる。複数のスレッドが同時に初回を動かすと、作りかけの表で整形した結果が残る。
+# pyfltr: allow-comment(外部制約)
+MARKDOWN.render("*a*")
 
 
 class WebApiInputError(ValueError):

@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import contextvars
 import functools
+import hashlib
 import json
 import logging
 import pathlib
@@ -18,6 +19,7 @@ from agent_toolkit._agents_server import (
     caller_credentials,
     conversation_inputs,
     delivery_records,
+    lane_naming,
     launch_admission,
     launch_requests,
     managed_interrupt,
@@ -58,6 +60,21 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_request_id", default=None)
 REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("runner_reply_awaited", default=True)
 ON_ACCEPTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar("runner_on_accepted", default=None)
+REQUESTED: contextvars.ContextVar[Mapping[str, Any] | None] = contextvars.ContextVar("runner_requested", default=None)
+"""満員で断った起動を後任が頼み直せるよう、組み立てた依頼文でなく、頼んだ側が書いた引数を残す。
+pyfltr: allow-comment(判断の理由)
+"""
+_RETRY_CHOICES = frozenset(
+    {
+        "claude_quota_override",
+        "step",
+        "model_type",
+        "model_override",
+        "model_override_evidence",
+        "subscription_only",
+    }
+)
+"""断られた後に変えて頼み直しても、仕事は同じままの引数。 pyfltr: allow-comment(判断の理由)"""
 POLL_SECONDS = 0.2
 STEWARD_CHECK_SECONDS = 2.0
 SEND_TIMEOUT_SECONDS = 60.0
@@ -243,10 +260,11 @@ async def start(
         "started_at": moment,
         "updated_at": moment,
     }
+    requested = None if place.orchestrator is None else _requested(cwd, label, agent_id)
     root = await asyncio.to_thread(_own_root)
     creation = asyncio.ensure_future(
         asyncio.to_thread(
-            functools.partial(_create, place.asker, new_work) if replaces is None else _create_conversation,
+            functools.partial(_create, place.asker, new_work, requested) if replaces is None else _create_conversation,
             withheld,
             agent_id=agent_id,
             owner_root=place.owner_root,
@@ -450,9 +468,29 @@ def _taken(message_id: int) -> bool:
         return agents_db.message(connection, message_id)["taken_by"] is not None
 
 
-def _create(asker: admission.Asker, new_work: bool, withheld: Mapping[str, str], **values: Any) -> int:
+def _requested(cwd: str, label: str | None, agent_id: str) -> admission.Requested | None:
+    if (given := REQUESTED.get()) is None:
+        return None
+    # `lane`は作業ディレクトリに直してあり、残すと、番号を使い回した別のレーンで始まる。
+    # pyfltr: allow-comment(判断の理由)
+    arguments = {name: value for name, value in given.items() if value and name != "lane"} | {"cwd": cwd}
+    identity = {"cwd": cwd, "label": label}
+    if not given.get("label") and not lane_naming.numbered(label):
+        identity = {name: value for name, value in arguments.items() if name not in _RETRY_CHOICES} | identity
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return admission.Requested(digest, arguments, agent_id)
+
+
+def _create(
+    asker: admission.Asker,
+    new_work: bool,
+    requested: admission.Requested | None,
+    withheld: Mapping[str, str],
+    **values: Any,
+) -> int:
     model_type = values["launch"]["model_type"]
-    with _saving(), admission.seat(asker, model_type=model_type, new_work=new_work), agents_db.connect() as connection:
+    seat = admission.seat(asker, model_type=model_type, new_work=new_work, requested=requested)
+    with _saving(), seat, agents_db.connect() as connection:
         message_id = agents_db.create(connection, **values, steward_delay=_steward_delay(withheld, values["caller"]))
     _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
     return message_id
@@ -653,6 +691,7 @@ def _compose(agent_id: str, arguments: Mapping[str, Any]) -> str:
         extra_params=arguments.get("extra_params"),
         supplement=arguments.get("supplement"),
         cwd=agent["cwd"],
+        followups=() if resume is None else resume.followup_prompts,
     )
     validate_prompt(prompt)
     return prompt

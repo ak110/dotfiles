@@ -207,6 +207,8 @@ def test_builtin_child_compaction_keeps_main_records_and_points_to_its_own_temp(
     assert "--conversation-digest" not in output
     assert not (tmp_path / "compaction-digest").exists()
     assert notice_text.DELEGATED_COMPACT_NOTICE in output
+    # 標準の要約になる子には、圧縮前の容量の通知が要約に残る。 pyfltr: allow-comment(外部制約)
+    assert notice_text.CAPACITY_NOTICE_AFTER_COMPACTION.body in output
 
 
 # test-copy-contract: 主体種別・委譲環境・ホストを変えても、サブエージェントへは入口の所在の1行だけを配送する契約。

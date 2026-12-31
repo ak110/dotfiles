@@ -6,8 +6,8 @@ import pytest
 
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import state, wi_operations
-from agent_toolkit._atk.wi import attachments, layout
+from agent_toolkit._atk.serve import state, wi_operations, wi_routes
+from agent_toolkit._atk.wi import archive, attachments, layout
 from agent_toolkit._common import wi_archive
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
@@ -125,3 +125,91 @@ async def test_origin_ignores_quotation_heading_after_append_section(tmp_path: p
     sections = {item["filename"]: item["html"] for item in result["sections"]}
     assert "最初の発話" in sections[initial_awi] and "後日の回答" not in sections[initial_awi]
     assert "詳細化前の発話" in sections[refined_awi] and "追記の発話" not in sections[refined_awi]
+
+
+@pytest.mark.asyncio
+async def test_entry_page_reads_only_its_archived_bodies(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = "github.com/example/repo"
+    awi, uwi = {"type": "awi", "target_repo": repo}, {"type": "uwi", "target_repo": repo}
+    report = {**uwi, "question_type": "report"}
+    kinds = [(awi, False), (uwi, True), (awi, False), (uwi, False), (report, False), (awi, False), (uwi, True)]
+    texts, metadata = {}, {}
+    for index, (fields, answered) in enumerate(kinds):
+        name = f"20250101-123456-00{index}.md"
+        metadata[name] = {**fields, "state": "rejected" if index == 5 else "adopted"}
+        header = "".join(f"{key}: {value}\n" for key, value in metadata[name].items())
+        texts[name] = f"---\n{header}---\n\n## 質問\n\n項目{index}\n\n## 回答\n\n{'済み' if answered else ''}\n"
+    notes = init_repository(tmp_path / "notes", files={f"2025/01/{name}": text for name, text in texts.items()})
+    commit = commit_all(notes, "完了")
+    records = {
+        name: wi_archive.Record(
+            path := f"2025/01/{name}",
+            commit,
+            git_output(notes, "rev-parse", f"HEAD:{path}"),
+            metadata[name],
+            answered,
+            None,
+            "Git",
+        )
+        for (name, (_fields, answered)) in zip(texts, kinds, strict=True)
+    }
+    for name in texts:
+        (notes / "2025/01" / name).unlink()
+    live = notes / "2025/01/20250131-000000-001.md"
+    live.write_text(f"---\nstate: inbox\ntype: awi\ntarget_repo: {repo}\n---\n\n未着手\n", encoding="utf-8")
+    ledger = wi_archive.ledger_path(notes, "202501")
+    ledger.parent.mkdir()
+    ledger.write_bytes(wi_archive.encode(records))
+    client = serve_app.create_app(notes, config.ServeConfig("127.0.0.1", 28766), state.ServeState(notes)).test_client()
+    monkeypatch.setattr(wi_routes, "_ENTRY_PAGE_SIZE", 2)
+    read: list[str] = []
+    bodies = archive.bodies
+
+    def counted(notes: pathlib.Path, items: dict[str, wi_archive.Record]) -> dict[str, str]:
+        read.extend(items)
+        return bodies(notes, items)
+
+    monkeypatch.setattr(archive, "bodies", counted)
+    for query, total in (
+        ({"status": "all"}, 8),
+        ({"status": "adopted"}, 6),
+        ({"status": "all", "answered": "yes"}, 2),
+        ({"status": "all", "answered": "no"}, 1),
+        ({"status": "all", "q": "項目2"}, 1),
+    ):
+        everything = (await (await client.get("/api/entries", query_string=query)).get_json())["entries"]
+        assert len(everything) == total
+        for page in range(1, (total + 1) // 2 + 1):
+            read.clear()
+            shown = await (await client.get("/api/entries", query_string={**query, "page": page})).get_json()
+            assert shown["entries"] == everything[(page - 1) * 2 : page * 2]
+            assert shown["pagination"]["total_count"] == total
+            assert shown["state_counts"]["unstarted"] == (query == {"status": "all"})
+            if "q" not in query:
+                reports = {name for name, item in metadata.items() if "answered" in query and "question_type" in item}
+                assert set(read) == {row["filename"] for row in shown["entries"] if row["filename"] in texts} | reports
+
+
+def test_archive_ledger_is_parsed_again_only_after_a_change(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    metadata = {"state": "adopted", "type": "awi", "target_repo": "example/repo"}
+    names = [f"20250101-123456-00{index}.md" for index in range(2)]
+    items = {name: wi_archive.Record(f"2025/01/{name}", "0" * 40, "1" * 40, metadata, False, None, "Git") for name in names}
+    ledger = wi_archive.ledger_path(tmp_path, "202501")
+    ledger.parent.mkdir()
+    ledger.write_bytes(wi_archive.encode({names[0]: items[names[0]]}))
+    monkeypatch.setattr(wi_archive.file_times, "settled", lambda *_stamps, read_started_ns: True)
+    parsed: list[str] = []
+    decode = wi_archive.decode
+
+    def counted(raw: bytes, month: str, wanted: set[str] | None = None) -> dict[str, wi_archive.Record]:
+        parsed.append(month)
+        return decode(raw, month, wanted)
+
+    monkeypatch.setattr(wi_archive, "decode", counted)
+    wi_archive.records(tmp_path).clear()
+    assert list(wi_archive.records(tmp_path)) == names[:1]
+    assert parsed == ["202501"]
+    ledger.write_bytes(wi_archive.encode(items))
+    assert list(wi_archive.records(tmp_path)) == names
+    ledger.unlink()
+    assert not wi_archive.records(tmp_path)

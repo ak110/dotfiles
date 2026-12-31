@@ -121,6 +121,7 @@ async def test_multiple_roots_keep_selection_search_update_and_copy_portable_pat
         headings.add(current_heading)
         headings_by_index.append(current_heading)
         await harness.page.get_by_role("button", name="パスをコピー").click()
+        await playwright.async_api.expect(harness.page.locator("#plan-copy-status")).to_have_text("パスをコピーしました。")
         assert await harness.page.evaluate("navigator.clipboard.readText()") == expected_paths[current_heading]
     assert headings == {"新ルート", "旧ルート"}
 
@@ -192,6 +193,7 @@ async def test_plan_link_resolves_source_before_selecting_file(
     else:
         assert heading in {"新ルート", "旧ルート"}
     await page.get_by_role("button", name="パスをコピー").click()
+    await playwright.async_api.expect(page.locator("#plan-copy-status")).to_have_text("パスをコピーしました。")
     root = serve_plans.NEW_PORTABLE_ROOT if selected_source == serve_plans.NEW_SOURCE_ID else serve_plans.LEGACY_PORTABLE_ROOT
     assert await page.evaluate("navigator.clipboard.readText()") == f"{root}/{path}"
 

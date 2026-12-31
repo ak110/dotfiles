@@ -126,9 +126,17 @@ def closed_timestamp(text: str, state: str, entry_type: str | None) -> datetime.
     if state not in (WI_STATE_ADOPTED, WI_STATE_REJECTED) or (parsed := parse_frontmatter(text)) is None:
         return None
     metadata, body = parsed
-    if state == WI_STATE_ADOPTED and entry_type == WI_TYPE_AWI and "adopted_at" in metadata:
-        return _closed_timestamp(metadata["adopted_at"])
+    if records_adoption(metadata, state, entry_type):
+        return adopted_timestamp(metadata)
     return _result_timestamp(body, state)
+
+
+def records_adoption(metadata: Mapping[str, object], state: str, entry_type: str | None) -> bool:
+    return state == WI_STATE_ADOPTED and entry_type == WI_TYPE_AWI and "adopted_at" in metadata
+
+
+def adopted_timestamp(metadata: Mapping[str, object]) -> datetime.datetime | None:
+    return _closed_timestamp(metadata["adopted_at"])
 
 
 def _result_timestamp(body: str, state: str) -> datetime.datetime | None:

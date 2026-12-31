@@ -430,6 +430,7 @@ async def _launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
 
 
 async def start(cwd: str | None = None, **given: Any) -> dict[str, Any]:
+    runner_client.REQUESTED.set(given)
     return await _launch(**agents_server_tools.canonical_arguments({"cwd": cwd, **given}))
 
 

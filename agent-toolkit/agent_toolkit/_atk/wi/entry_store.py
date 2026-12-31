@@ -50,15 +50,21 @@ class EntryStore:
         self._path = path
         self._damaged = False
 
-    def load(self, *, with_texts: bool = False) -> tuple[dict[str, SavedEntry], dict[str, bytes]]:
+    def load(
+        self, *, with_texts: bool = False, textless_states: tuple[str, ...] = ()
+    ) -> tuple[dict[str, SavedEntry], dict[str, bytes]]:
         """圧縮した本文も、使う側では同じ読み取りで取る。後から読むと、間の更新で、古い状態と新しい本文を組にする。
         pyfltr: allow-comment(判断の理由)
         """
         content = "content" if with_texts else "NULL"
+        if with_texts and textless_states:
+            marks = ", ".join("?" * len(textless_states))
+            content = f"CASE WHEN json_extract(record, '$[2].state') IN ({marks}) THEN NULL ELSE content END"
         try:
             with contextlib.closing(self._connect(create=False)) as connection:
                 rows = connection.execute(
-                    f"SELECT path, record, checksum, digest, {content} FROM entries LEFT JOIN texts USING(path)"  # noqa: S608
+                    f"SELECT path, record, checksum, digest, {content} FROM entries LEFT JOIN texts USING(path)",  # noqa: S608
+                    textless_states if with_texts else (),
                 ).fetchall()
         except (OSError, sqlite3.Error) as error:
             # 壊れた値の読み取りは、破損の番号が付かないエラーにもなる。 pyfltr: allow-comment(外部制約)
@@ -75,11 +81,12 @@ class EntryStore:
                 self._damaged = True
                 return {}, {}
             entry = SavedEntry(*json.loads(record))
-            if entry.has_text and (digest != entry.digest or (with_texts and not isinstance(text, bytes))):
+            loads_text = with_texts and entry.metadata.get("state") not in textless_states
+            if entry.has_text and (digest != entry.digest or (loads_text and not isinstance(text, bytes))):
                 self._damaged = True
                 return {}, {}
             entries[path] = entry
-            if entry.has_text and with_texts:
+            if entry.has_text and loads_text:
                 texts[path] = text
         return entries, texts
 

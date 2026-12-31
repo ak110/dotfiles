@@ -601,6 +601,7 @@ async function init() {
     await initialDetail;
     initialDetail = null;
   } else if (!selected && sessions.length > 0 && !mobile) {
+    // 最初の画面を出した後に、隠れたまま裏で読み終えておく（20260907-183449-001.md）。 pyfltr: allow-comment(ユーザーの決定)
     await openSession(sessions[0].host, sessions[0].engine, sessions[0].path, [], false, false);
   }
 }
