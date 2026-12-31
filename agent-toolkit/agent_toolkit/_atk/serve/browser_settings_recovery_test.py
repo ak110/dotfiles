@@ -403,7 +403,13 @@ async def test_entering_a_deadline_scrolls_back_to_the_field_pushed_out_by_failu
         await _open_setting(item)
         until = item.get_by_label("until", exact=True)
         await until.focus()
-        await until.evaluate("field => field.scrollIntoView({block: 'end'})")
+        # 端の余白より内側に欄があると、ブラウザーが欄の位置を保ち、押し出されない。 pyfltr: allow-comment(外部制約)
+        await until.evaluate(
+            """field => {
+                const main = field.closest("main");
+                main.scrollTop += field.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom;
+            }"""
+        )
         broken = True
         await page.evaluate(_READ_AGAIN)
         await expect(page.locator('#settings-group-temporary [data-failed-host="remote"]')).to_be_attached()
