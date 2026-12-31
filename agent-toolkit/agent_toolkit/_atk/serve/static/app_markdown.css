@@ -81,6 +81,7 @@
 }
 .markdown-body h1 { font-size: var(--font-size-document-title); }
 .markdown-body h2 { font-size: var(--font-size-heading); }
+.markdown-body :is(h4, h5, h6) { font-size: var(--font-size-secondary); }
 .markdown-body > :first-child { margin-block-start: 0; }
 
 .markdown-body p { margin-block: 0 var(--space-2); }
@@ -226,7 +227,7 @@
 
 .markdown-body[data-density="compact"] h1 { font-size: var(--font-size-heading); }
 .markdown-body[data-density="compact"] h2 { font-size: var(--font-size-body); }
-.markdown-body[data-density="compact"] :is(h3, h4, h5, h6) {
+.markdown-body:where([data-density="compact"]) :is(h3, h4, h5, h6) {
   margin-block: var(--space-3) var(--space-1);
   color: var(--color-secondary-text);
 }
