@@ -178,6 +178,8 @@ _MARKERS = {
     "shell": "実行識別",
     "write": "書込識別",
     "auto-resume": "再開識別",
+    "long-cache-wait": "長い保持の待ち識別",
+    "short-cache-wait": "短い保持の待ち識別",
 }
 
 
@@ -259,6 +261,14 @@ atk agents notify
 ### 自動再開
 
 {markers["auto-resume"]}
+
+### キャッシュの保持が1時間の担当の待ち方
+
+{markers["long-cache-wait"]}
+
+### キャッシュの保持が5分の担当の待ち方
+
+{markers["short-cache-wait"]}
 """
 
 

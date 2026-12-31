@@ -8,7 +8,15 @@ from typing import Any
 import claude_agent_sdk
 import pytest
 
-from agent_toolkit._agents_server import claude, claude_skills, launch_requests, result_projection, session_handoff, wait_output
+from agent_toolkit._agents_server import (
+    claude,
+    claude_skills,
+    launch_prompts,
+    launch_requests,
+    result_projection,
+    session_handoff,
+    wait_output,
+)
 from agent_toolkit._agents_server.state import ResumePrompt, SessionState
 from agent_toolkit._common import host_homes, runtime_environment, session_registry, task_documents
 from agent_toolkit._testing import legacy_registry
@@ -92,6 +100,12 @@ def test_prompt_cache_lifetime_follows_the_launch_and_not_the_caller(
     for passed in (options.env, settings):
         assert passed.get(_CACHE_TTL) == ttl
         assert passed["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"] == "1h"
+    # 5分の担当に長い待ちを案内すると、待つたびに会話全体のキャッシュを書き直す。 pyfltr: allow-comment(判断の理由)
+    waits = {short: launch_prompts.auto_resume_notice(short_cache=short) for short in (True, False)}
+    assert waits[True] != waits[False]
+    assert isinstance(options.system_prompt, str)
+    assert waits[ttl == "5m"] in options.system_prompt
+    assert waits[ttl != "5m"] not in options.system_prompt
 
 
 @pytest.mark.asyncio
