@@ -69,7 +69,7 @@ atk --help
 1. 一覧で`agent-toolkit`と`agent-basics`が導入・有効化され、`atk`が起動することを確認する。
 2. 新しい会話のスキル一覧に、`agent-toolkit:atk-mode`と`agent-toolkit:process-wi`があることを確認する。
 3. 会話の入力欄で`/mcp`を実行し、`agents_server`が接続済み（`connected`）であることを確認する。
-4. Codexでは会話の入力欄で`/hooks`を実行し、イベントを選んで、agent-toolkitのフックの`Trust`が`Trusted`であることを確認する。
+4. Codexでは会話の入力欄で`/hooks`を実行し、`Installed`が1以上のイベントを1つずつ全部開いて、agent-toolkitのフックの`Trust`がどれも`Trusted`であることを確認する。
 
 確認できない時は、次のとおり対処する。
 
