@@ -9,7 +9,7 @@ lazy from collections.abc import Iterable, Iterator, Sequence
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import storage_locations
-lazy from agent_toolkit._common.bash_invocations import BashInvocation, extract_bash_effects
+lazy from agent_toolkit._common.bash_invocations import BashInvocation, SubstitutionScope, extract_bash_effects, is_upstream
 lazy from agent_toolkit._hooks.notice_text import HOME_SCANNED, RECORDS_SCANNED
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _first_for_actor
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import _SEARCH_VALUE_OPTIONS, _bundled_search_value_option
@@ -32,6 +32,15 @@ _RECORD_ROOTS = frozenset(
     }
 )
 _FIND_NAME_TESTS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex"})
+_FIND_RUNS_COMMAND = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_PRINTED_NAME_RE = re.compile(r"%[-+ #\d.]*[pPfhH]")
+_TEXT_FILTERS = frozenset(
+    {"sort", "uniq", "cut", "tr", "sed", "cat", "column", "numfmt", "awk", "gawk", "mawk", "grep", "egrep", "fgrep", "rg"}
+)
+_NARROWING = frozenset({"wc", "head", "tail"})
+_NAME_READERS = frozenset({"xargs", "parallel", "read", "mapfile", "readarray"})
+_AWK_READS_RE = re.compile(r"getline|system\s*\(", re.ASCII)
+_PYTHON_READS_RE = re.compile(r"(?<![A-Za-z0-9_])open\(|\.read_(?:text|bytes)\(")
 _FIND_TIME_TEST_RE = re.compile(r"-(?:[amcB](?:time|min)|newer\w*|used)")
 _GLOB_OPTIONS = frozenset({"-g", "--glob", "--iglob", "--include"})
 _HOME = "~"
@@ -78,12 +87,60 @@ def _is_whole_name(pattern: str) -> bool:
     return all(_WHOLE_NAME_RE.fullmatch(part) for part in pattern.split("/") if part)
 
 
-def _scanned_by_shell(item: BashInvocation, base: _Parts | None) -> Iterator[bool]:
+def _command_name(item: BashInvocation) -> str:
+    return pathlib.PurePosixPath(item.displayed_tokens[0]).name
+
+
+def _only_filters_text(item: BashInvocation) -> bool:
+    """知らないコマンドは、受け取った名前のファイルを読むとみなす。 pyfltr: allow-comment(判断の理由)"""
+    if item.from_xargs:
+        return False
+    if (source := _python_source(item)) is not None:
+        return _PYTHON_READS_RE.search(source) is None
+    name = _command_name(item)
+    if name.endswith("awk") and _AWK_READS_RE.search(" ".join(item.displayed_tokens)):
+        return False
+    return name in _TEXT_FILTERS or name in _NARROWING
+
+
+def _find_feeds_reader(item: BashInvocation, invocations: Sequence[BashInvocation]) -> bool:
+    """名前や大きさだけを集める`find`は、全部の記録でも1秒以内に終わる（euryaleの約1万6千件で0.27秒、2026年12月）ため、
+    見つけた名前が、件数や先頭・末尾に絞られる前に、中身を読むコマンドへ届くかを見る。 pyfltr: allow-comment(判断の理由)
+    """
+    arguments = item.displayed_tokens
+    if not _FIND_RUNS_COMMAND.isdisjoint(arguments):
+        return True
+    formats = [value for option, value in itertools.pairwise(arguments) if option == "-printf"]
+    if formats and {"-print", "-print0", "-ls"}.isdisjoint(arguments) and not any(map(_PRINTED_NAME_RE.search, formats)):
+        return False
+    others = [other for other in invocations if other.variable_tokens and other is not item]
+    # `grep w $(find …) | head`の`head`は、`find`の名前でなく`grep`の結果を受け取る。 pyfltr: allow-comment(判断の理由)
+    substitution = [scope for scope in item.cwd_scope if isinstance(scope, SubstitutionScope)][-1:]
+    last = item
+    for last in (other for other in others if is_upstream(item, other) and set(substitution) <= set(other.cwd_scope)):
+        if not _only_filters_text(last):
+            return True
+        if _command_name(last) in _NARROWING and not any(word.startswith("+") for word in last.displayed_tokens[1:]):
+            return False
+    saved = last.outputs[0]
+    if not isinstance(saved, str) or saved == "/dev/null":
+        return last.captured
+    return any(
+        other.from_xargs
+        or _command_name(other) in _NAME_READERS
+        or saved in {*other.displayed_tokens, other.stdin_path}
+        and (other.captured or not _only_filters_text(other))
+        for other in others
+    )
+
+
+def _scanned_by_shell(item: BashInvocation, base: _Parts | None, invocations: Sequence[BashInvocation]) -> Iterator[bool]:
     """見つけた対象ごとに、ホーム全体なら真、会話の記録の全体なら偽を返す。 pyfltr: allow-comment(判断の理由)"""
     name, *arguments = item.displayed_tokens
     name = pathlib.PurePosixPath(name).name
     if name == "find":
         paths, limit, narrowed = _find_targets(arguments)
+        narrowed = narrowed or not _find_feeds_reader(item, invocations)
         recursive = limit is None or limit > 2
         whole_home = limit is None or limit > _SHORT_HOME_FIND_DEPTH
     elif name == "rg" or name in _GREPS:
@@ -290,7 +347,8 @@ def _scans_whole_home(command: str) -> bool | None:
         command = _HOME_VARIABLE_RE.sub(_HOME, command)
     found: list[bool] = []
     directories: dict[tuple[object, ...], _Parts | None] = {(): None}
-    for item in extract_bash_effects(command):
+    invocations = list(extract_bash_effects(command))
+    for item in invocations:
         scope = item.cwd_scope
         for length in range(1, len(scope) + 1):
             directories.setdefault(scope[:length], directories[scope[: length - 1]])
@@ -301,7 +359,7 @@ def _scans_whole_home(command: str) -> bool | None:
             directories[scope] = _changed_directory(item.displayed_tokens, base)
             continue
         source = _python_source(item)
-        found.extend(_scanned_by_shell(item, base) if source is None else _scanned_by_python(source, base))
+        found.extend(_scanned_by_shell(item, base, invocations) if source is None else _scanned_by_python(source, base))
     return any(found) if found else None
 
 

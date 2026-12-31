@@ -162,6 +162,11 @@ class Commands:
     def _finish_command(self, key: str, result: CommandResult) -> None:
         st = self.state
         run = st.periodic_runs[key]
+        if result.deferred:
+            # 実施を記録すると、調べていない間に過ぎた期限が次の回の対象から外れる。 pyfltr: allow-comment(判断の理由)
+            del st.periodic_runs[key]
+            self._save()
+            return
         self._record_command(key, run["at"])
         handed = self._hands_over(key, result, run["at"])
         if handed:

@@ -13,7 +13,7 @@ import markdown_it
 import mdit_py_plugins.footnote
 
 from agent_toolkit._atk.serve import markdown_links, markdown_tables, uwi_thread_view
-from agent_toolkit._atk.wi import archive, frontmatter, origins
+from agent_toolkit._atk.wi import archive, frontmatter, origin_list, origins
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
@@ -141,7 +141,7 @@ class NotificationEntry(_Entry):
 
 
 class Detail(_OwnedEntry):
-    origin_parents: typing.NotRequired[list[str]]
+    origins: typing.NotRequired[list[origin_list.Origin]]
     referenced_wi_names: list[str]
     content: str
     content_html: str
@@ -461,7 +461,7 @@ def read_detail(
         return {
             **detail_entry,
             "referenced_wi_names": sorted(names),
-            **({"origin_parents": parents} if (parents := origins.parents(metadata)) else {}),
+            **({"origins": listed} if (listed := origin_list.read(private_notes, origins.parents(metadata))) else {}),
             "confirm_plan": wi_constants.is_confirm_plan(metadata),
             "content": text,
             "content_html": (

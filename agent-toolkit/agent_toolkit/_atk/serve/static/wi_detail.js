@@ -119,16 +119,15 @@ export function receiveLatest(entry, {keep = true, unchanged = false} = {}) {
   wiState.detailOriginKey = entryKey(entry);
   wiState.detailLatest = {latest: entry};
   wiState.detailNews.readFailure = '';
+  renderOrigins(entry, byId);
   if (input && !answering && (input.rewrites || !changed || isUnanswered(entry.filename))) {
     keepOpenedInput(input, entry);
-    renderOrigins(shown, byId("detail-content"));
     judgeDetail();
     return {kept: true};
   }
   if (unchanged && !wiState.detailRefreshRequired) {
     wiState.currentEntry = entry;
     renderMetadata(entry, byId('detail-metadata'));
-    renderOrigins(entry, byId('detail-content'));
     judgeDetail();
     return {};
   }
@@ -303,8 +302,6 @@ export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   closeWiReferences();
   const returnTarget = detailReturnTarget();
   detailRead.leave();
-  const origins = byId('detail-view')?.querySelector('.wi-origins');
-  if (origins) origins.load = origins.path = null;
   closeDeleteDialog({restoreFocus: false, read});
   closeDialog(detailDialog, {restoreFocus: false, read});
   wiState.currentEntry = null;

@@ -1,4 +1,4 @@
-"""Markdownの文単位の改行と全角丸括弧の入れ子を検査する。
+"""Markdownの文単位の改行、全角丸括弧の入れ子、READMEと利用ガイドの長い段落を検査する。
 
 表記の回帰をCIで拒否する明示要件に従い、通常の体裁の`warning`と異なり`error`を返す。
 --fixは原文へ改行・リスト継続字下げだけを追加する。
@@ -20,6 +20,8 @@ from check_rejection import Check
 
 _COMMENT = re.compile(r"<!--[\s\S]*?(?:-->|$)")
 _LIST = re.compile(r"^(\s*)(?:[-+*]|\d+[.)])(\s+)")
+_LONG_PARAGRAPH_SENTENCES = 8
+_LONG_PARAGRAPH_CHARACTERS = 500
 _EXTERNAL = ".chezmoi-source/dot_gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md"
 
 
@@ -69,39 +71,51 @@ def _excluded_source(text: str) -> str:
     return _COMMENT.sub(lambda m: re.sub(r"[^\r\n]", " ", m[0]), source)
 
 
-def _sentence_breaks(text: str) -> list[int]:
-    masked = _mask(text)
+def _sentence_ends(masked: str) -> list[int]:
     stack: list[str] = []
     pairs = {"（": "）", "(": ")", "「": "」", "『": "』"}
-    breaks = []
+    ends = []
     for index, char in enumerate(masked):
         if char in pairs:
             stack.append(pairs[char])
         elif stack and char == stack[-1]:
             stack.pop()
         elif char == "。" and not stack:
-            end = index + 1
+            ends.append(index + 1)
+    return ends
 
-            while end < len(text):
-                closing = re.match(r"\*\*|__|~~|\*|_", text[end:])
-                if closing and text[:end].count(closing[0]) % 2:
-                    end += len(closing[0])
+
+def _sentence_breaks(text: str) -> list[int]:
+    masked = _mask(text)
+    breaks = []
+    for end in _sentence_ends(masked):
+        while end < len(text):
+            closing = re.match(r"\*\*|__|~~|\*|_", text[end:])
+            if closing and text[:end].count(closing[0]) % 2:
+                end += len(closing[0])
+                continue
+            if text[end:].startswith("]("):
+                link_end = text.find(")", end + 2)
+                if link_end >= 0:
+                    end = link_end + 1
                     continue
-                if text[end:].startswith("]("):
-                    link_end = text.find(")", end + 2)
-                    if link_end >= 0:
-                        end = link_end + 1
-                        continue
-                break
-            line_end = masked.find("\n", end)
-            if line_end < 0:
-                line_end = len(masked)
-            if text[end:line_end].strip():
-                breaks.append(end)
+            break
+        line_end = masked.find("\n", end)
+        if line_end < 0:
+            line_end = len(masked)
+        if text[end:line_end].strip():
+            breaks.append(end)
     return breaks
 
 
-def _inspect(text: str, *, sentences: bool, python_examples: bool = False) -> tuple[list[_Issue], dict[int, str]]:
+def _is_reader_guide(path: pathlib.Path, root: pathlib.Path) -> bool:
+    relative = path.relative_to(root) if path.is_relative_to(root) else path
+    return path.name == "README.md" or relative.parts[:2] == ("docs", "guide")
+
+
+def _inspect(
+    text: str, *, sentences: bool, python_examples: bool = False, long_paragraphs: bool = False
+) -> tuple[list[_Issue], dict[int, str]]:
     source = _excluded_source(text)
     lines = source.splitlines(keepends=True)
     offsets = [0]
@@ -168,6 +182,18 @@ def _inspect(text: str, *, sentences: bool, python_examples: bool = False) -> tu
                 depth += 1
             elif char == "）":
                 depth = max(0, depth - 1)
+        if token.type == "inline" and paragraph and long_paragraphs:
+            count = len(_sentence_ends(masked))
+            shown = "".join(child.content for child in token.children or [] if child.type in {"text", "code_inline"})
+            if count >= _LONG_PARAGRAPH_SENTENCES or len(shown) >= _LONG_PARAGRAPH_CHARACTERS:
+                issues.append(
+                    _Issue(
+                        offsets[start],
+                        f"1つの段落が{count}文・{len(shown)}字ある。画面では改行が消えて1つの塊になるため、"
+                        "並列は箇条書き、比較は表、順番のある操作は手順にし、話題ごとに段落を分ける"
+                        f"（{_LONG_PARAGRAPH_SENTENCES}文以上か{_LONG_PARAGRAPH_CHARACTERS}字以上で失敗する）",
+                    )
+                )
         if token.type != "inline" or not sentences or not paragraph or token.content.lstrip().startswith("逐語引用:"):
             continue
         first_content = token.content.split("\n", maxsplit=1)[0]
@@ -198,7 +224,11 @@ def main(argv: list[str] | None = None) -> int:
             if resolved.is_relative_to(root) and "fixtures" in resolved.relative_to(root).parts:
                 continue
             sentences = not path.as_posix().endswith(_EXTERNAL)
-            options = {"sentences": sentences, "python_examples": path.name == "AGENTS.md"}
+            options = {
+                "sentences": sentences,
+                "python_examples": path.name == "AGENTS.md",
+                "long_paragraphs": _is_reader_guide(resolved, root),
+            }
             issues, insertions = _inspect(text, **options)
             if args.fix and insertions:
                 newline = "\r\n" if "\r\n" in text else "\n"

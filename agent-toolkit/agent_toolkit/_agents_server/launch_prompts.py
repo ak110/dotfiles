@@ -15,6 +15,7 @@ from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     delegated_session,
+    host_homes,
     message_format,
     output_policy,
     plugin_environment,
@@ -42,6 +43,7 @@ CLAUDE_AGENT_NOTICE_HEADING = "Claude CodeのAgentツールで委譲された場
 SERVER_NOTICE_HEADING = "agents_serverで委譲された場合"
 ROLES_HEADING = "起動の種類ごとの役割"
 AUTO_RESUME_HEADING = "自動再開"
+CODEX_BUILTIN_HEADING = "Codexの組み込みの委譲で始めた場合"
 ROLE_HEADINGS: dict[LaunchKind, str] = {"delegate": "通常の委譲", "explore": "探索", "shell": "実行", "write": "書込"}
 RESULT_CONTRACT_START = "<!-- subagent-result-contract:start -->"
 RESULT_CONTRACT_END = "<!-- subagent-result-contract:end -->"
@@ -197,7 +199,7 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False, auto_resume
         server_body = "\n".join(_playbook_lines()[server[0] + 1 : server[1]]).partition(RESULT_CONTRACT_START)[0]
         if not server_body.strip():
             raise _missing(f"「{SERVER_NOTICE_HEADING}」の本文が無い")
-        excluded = [_section(2, ROLES_HEADING), claude_agent]
+        excluded = [_section(2, ROLES_HEADING), _section(2, CODEX_BUILTIN_HEADING), claude_agent]
         if notice_in_base:
             excluded.append(_section(2, NOTICE_HEADING))
         lines = (line for index, line in enumerate(_playbook_lines()) if not any(a <= index < b for a, b in excluded))
@@ -388,6 +390,41 @@ def _project_skills_notice(project: str) -> str:
     )
 
 
+def _markdown_files(directory: pathlib.Path) -> Iterator[pathlib.Path]:
+    seen: set[pathlib.Path] = set()
+    for current, directories, names in directory.walk(follow_symlinks=True):
+        # Claude Codeはリンクの先の規範も読む。リンクが循環しても終わるよう、同じ実体には2回入らない。
+        # pyfltr: allow-comment(外部制約)
+        if (actual := current.resolve()) in seen:
+            directories.clear()
+            continue
+        seen.add(actual)
+        directories.sort()
+        yield from (current / name for name in sorted(names) if name.endswith(".md"))
+
+
+def _claude_rules_notice(project: str) -> str:
+    start = pathlib.Path(project)
+    directories = (start, *start.parents)
+    root = next((path for path in directories if (path / ".git").exists()), start)
+    candidates = [host_homes.claude_config_dir() / "CLAUDE.md"]
+    for directory in directories:
+        candidates.append(directory / "CLAUDE.local.md")
+        if not (directory / "AGENTS.md").exists():
+            candidates.append(directory / "CLAUDE.md")
+    for directory in directories[: directories.index(root) + 1]:
+        candidates += _markdown_files(directory / ".claude/rules")
+    listed = {path.resolve(): path for path in reversed(candidates) if path.is_file() or path.is_symlink()}
+    checked = (
+        "Codexが自分で読まないClaude Code向けの規範（`~/.claude/CLAUDE.md`、上位の階層の`CLAUDE.local.md`と`CLAUDE.md`、"
+        "`.claude/rules/`）は、起動側が実在を確かめた。"
+        "`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」と、ほかの場所の探索は要らない。"
+    )
+    if not listed:
+        return checked + "実在するものはない。"
+    return "\n".join([checked + "実在する次のファイルのうち、作業に関係するものを読む。", *map(str, reversed(listed.values()))])
+
+
 def plugin_resource_instructions(
     toolkit_root: pathlib.Path,
     host: str,
@@ -404,7 +441,7 @@ def plugin_resource_instructions(
     toolkit_notice = f"agent-toolkit plugin root: {toolkit_root}\n" if host in {"claude", "agy"} else ""
     completion = "\n\n" + CODEX_COMPLETION_GUIDANCE if starting and host == "codex" else ""
     if starting and host == "codex" and launch_kind == "delegate":
-        completion += "\n\n" + _reading_notice(toolkit_root, basics_root)
+        completion += "\n\n" + _reading_notice(toolkit_root, basics_root) + "\n\n" + _claude_rules_notice(project)
     # CodexとAntigravityは`.claude/skills/`を自動で読まない。ClaudeとOpenCodeは自分で見つける。
     # pyfltr: allow-comment(外部制約)
     if starting and host in {"codex", "agy"} and launch_kind == "delegate" and (skills := _project_skills_notice(project)):

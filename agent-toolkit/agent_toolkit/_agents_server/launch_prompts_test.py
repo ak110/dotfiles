@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
+import typing
 from collections.abc import Iterator
 
 import pytest
@@ -15,6 +18,7 @@ from agent_toolkit._agents_server import (
     codex_instructions,
     launch_prompts,
     opencode,
+    plugin_root,
     result_contract,
     session_errors,
 )
@@ -229,6 +233,10 @@ atk agents notify
 ## 返却と終了
 
 {markers["closing"]}
+
+## Codexの組み込みの委譲で始めた場合
+
+作業の前に読む。
 
 ## 起動の種類ごとの役割
 
@@ -551,6 +559,94 @@ def test_project_skills_the_host_reads_by_itself_are_not_listed_again(tmp_path: 
     (shared.parent / "code-review/SKILL.md").write_text("---\nname: x\n---\n", encoding="utf-8")
     text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, host, str(repository), starting=True)
     assert "プロジェクトのスキル" not in text
+
+
+def _launched(host: str, cwd: pathlib.Path, launch_kind: LaunchKind = "delegate") -> str:
+    return launch_prompts.plugin_resource_instructions(_SERVER_ROOT, host, str(cwd), starting=True, launch_kind=launch_kind)
+
+
+def test_claude_rules_reach_codex_without_a_search(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "home/.claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    repository = tmp_path / "group/repo"
+    cwd = repository / "sub"
+    (repository / ".git").mkdir(parents=True)
+    cwd.mkdir()
+    absent = _launched("codex", cwd)
+    assert "実在するものはない。" in absent and str(tmp_path) not in absent
+
+    read = [
+        config / "CLAUDE.md",
+        repository / ".claude/rules/nested/style.md",
+        repository / "CLAUDE.local.md",
+        tmp_path / "group/CLAUDE.md",
+    ]
+    shadowed = repository / "CLAUDE.md"
+    for path in (*read, shadowed, repository / "AGENTS.md"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("規範\n", encoding="utf-8")
+    lines = _launched("codex", cwd).splitlines()
+    assert {str(path) for path in read} <= set(lines)
+    assert str(shadowed) not in lines
+    for host, kind in (("claude", "delegate"), ("codex", "explore")):
+        assert "Codexが自分で読まない" not in _launched(host, cwd, typing.cast(LaunchKind, kind))
+
+
+def test_linked_claude_rules_are_listed_once(tmp_path: pathlib.Path) -> None:
+    repository, shared = tmp_path / "repo", tmp_path / "shared"
+    rules = repository / ".claude/rules"
+    (rules / "local").mkdir(parents=True)
+    (repository / ".git").mkdir()
+    shared.mkdir()
+    for path in (rules / "local/direct.md", shared / "shared.md", tmp_path / "single.md"):
+        path.write_text("規範\n", encoding="utf-8")
+    try:
+        (rules / "linked").symlink_to(shared, target_is_directory=True)
+        (rules / "single.md").symlink_to(tmp_path / "single.md")
+        (shared / "loop").symlink_to(rules, target_is_directory=True)
+        (rules / "again").symlink_to(rules, target_is_directory=True)
+    except OSError:
+        pytest.skip("リンクを作る権限がない")
+    lines = _launched("codex", repository).splitlines()
+    for name in ("direct.md", "shared.md", "single.md"):
+        assert len([line for line in lines if line.startswith(str(repository)) and line.endswith(name)]) == 1
+
+
+_RUN_TO_END_SCREEN = """
+const replies = [{session_id: 7, output: "a"}, {session_id: 7, output: "b"}, {exit_code: 3, output: "c"}];
+const calls = [], shown = [];
+const reply = name => async args => { calls.push([name, args.session_id ?? args.cmd]); return replies.shift(); };
+const tools = {exec_command: reply("exec_command"), write_stdin: reply("write_stdin")};
+const text = value => shown.push(value.output);
+await eval(process.argv[1])("make test");
+console.log(JSON.stringify({calls, shown}));
+"""
+
+
+@pytest.mark.parametrize("source", ["launch_notice", "host_skill"])
+def test_codex_function_keeps_waiting_in_the_same_cell_until_the_command_ends(source: str) -> None:
+    skill = (plugin_root.SERVER_PLUGIN_ROOT / "skills" / "host-codex" / "SKILL.md").read_text(encoding="utf-8")
+    body = output_policy.CODEX_WAITING if source == "launch_notice" else skill
+    form = re.search(r"async cmd=>\{.*\}\}", body)
+    assert form is not None
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", _RUN_TO_END_SCREEN, form[0]],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert json.loads(result.stdout) == {
+        "calls": [["exec_command", "make test"], ["write_stdin", 7], ["write_stdin", 7]],
+        "shown": ["a", "b", "c"],
+    }
+
+
+def test_builtin_codex_reading_step_is_not_sent_to_server_launches() -> None:
+    launch_prompts._playbook_lines.cache_clear()
+    step = "作業の前に`agent-toolkit:host-codex/SKILL.md`"
+    assert step in launch_prompts.SUBAGENT_PLAYBOOK.read_text(encoding="utf-8")
+    assert step not in launch_prompts.launch_prompt("delegate")
 
 
 def test_project_without_skills_adds_no_notice(tmp_path: pathlib.Path) -> None:

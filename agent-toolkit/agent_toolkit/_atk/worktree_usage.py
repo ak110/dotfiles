@@ -659,15 +659,13 @@ def prepare_unignored(worktree: pathlib.Path) -> None:
         return
     tracked: set[str] = set()
     for name in _tracked(worktree):
-        if name:
-            path = pathlib.PurePosixPath(name)
-            tracked.update(item.as_posix() for item in (path, *path.parents))
+        while name and name not in tracked:
+            tracked.add(name)
+            name = name.rpartition("/")[0]
 
     with _ignore_query(worktree) as ignored:
 
-        def skip(path: pathlib.Path) -> bool:
-            relative = path.relative_to(worktree)
-            name = relative.as_posix()
-            return name not in tracked and relative.parts[0] != ".git" and ignored(name)
+        def skip(relative: str) -> bool:
+            return relative not in tracked and relative.partition("/")[0] != ".git" and ignored(relative)
 
         temp_permissions.prepare_tree(worktree, skip=skip)

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration, lane_result, publisher_gate, runner_records_port
+from agent_toolkit._atk import lane_integration, lane_result, publisher_gate, runner_records_port, verification_records
 from agent_toolkit._atk.loop import lane_review_rounds, supervisor_lines
 from agent_toolkit._atk.wi import entries, uwi_thread
 from agent_toolkit._common import agents_db, state_paths
@@ -79,6 +79,37 @@ def test_submit_without_arguments_uses_the_worktree_it_runs_in(flow: _Flow, monk
     saved = lane_result.read_report(pathlib.Path(result["report"]))
     assert (saved.phase, saved.head, saved.integrated_head) == ("integrated", head, head)
     assert json.loads(flow.ok("lane", "submit"))["report"] == result["report"], "再実行は同じ結果を返す"
+
+
+@pytest.mark.parametrize(("command", "configured"), [(True, False), (False, True), (True, True)])
+@pytest.mark.parametrize("advanced", [False, True])
+def test_submit_reports_only_verification_records_of_the_integrated_commit(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, *, advanced: bool, command: bool, configured: bool
+) -> None:
+    wi, lane, _ = _lane(flow)
+    tree = pathlib.Path(lane["worktree"])
+    (tree / "pyproject.toml").write_text(
+        '[tool.agent-toolkit.lane-integration]\nverification = ["git", "merge-base", "HEAD"]\n' if configured else "",
+        encoding="utf-8",
+    )
+    head = git_repository.commit_all(tree, f"build: 取り込みの検証\n\nWI: {wi}")
+    _reviewed(lane, head)
+    monkeypatch.chdir(tree)
+    verify = ("run-script", "verify-command", "--", "--timeout", "60", "--")
+    passed = json.loads(flow.ok(*verify, "git", "diff", "--check"))["record_path"]
+    failed = json.loads(flow.atk(*verify, "git", "rev-parse", "--verify", "missing")[1])["record_path"]
+    if advanced:
+        _advance_target(flow)
+
+    records = ("--verification-record", passed, "--verification-record", failed)
+    result = json.loads(flow.ok("lane", "submit", "--run-verification", *(["git rev-parse HEAD"] if command else []), *records))
+
+    assert (result["integrated_head"] == head) is not advanced
+    reported = result["verification_records"]
+    assert (passed in reported) is not advanced and failed not in reported
+    assert len(reported) == command + configured + (not advanced), "取り込みの検証の記録は、取り込んだ先端の合格として残る"
+    assert not any(verification_records.problem(pathlib.Path(path), result["integrated_head"]) for path in reported)
+    assert list(lane_result.read_report(pathlib.Path(result["report"])).verification_records) == reported
 
 
 def test_changes_after_the_review_stop_until_confirmed(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

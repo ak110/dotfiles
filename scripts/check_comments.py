@@ -14,14 +14,14 @@ from check_rejection import Check
 from pyfltr.comment_check.check import SUFFIXES, Comment, candidates
 
 LINKED = "連動先"
-DECISION = "ユーザーの決定"
+REQUEST = "ユーザーの要望"
 KINDS = {
     LINKED: "一緒に直す実在のパスか名前をバッククォートで囲んで書く",
     "外部制約": "OS・外部ツール・プロトコルなど、このリポジトリで変えられない制約",
     "実行時に参照": "ヘルプやツールの説明として実行時に読む",
     "公開API": "配布するライブラリの公開APIの説明",
     "判断の理由": "採らなかった案や、値を決めた実測。1〜2文",
-    DECISION: "ユーザーが自分の言葉で求めた・断ったか、推奨以外を選んだ動作。決めた内容とWIのファイル名だけを1行で書く",
+    REQUEST: "ユーザーの要件・選好・認可に当たる動作。求められた内容とWIのファイル名だけを1行で書く",
 }
 MARK = "pyfltr: allow-comment"
 _HIDDEN_MARK = MARK.upper()
@@ -44,7 +44,7 @@ MISSING_LINK = (
     "あれば、一緒に直すファイルのパスか、別の場所にある名前をバッククォートで囲んで書いてください。"
 )
 MISSING_WI = (
-    f"種類「{DECISION}」に、ユーザーの発話があるWIのファイル名（`20261227-113254-269.md`の形）がありません。ファイル名を足してください。"
+    f"種類「{REQUEST}」に、ユーザーの発話があるWIのファイル名（`20261227-113254-269.md`の形）がありません。ファイル名を足してください。"
     "推奨への了承だけで決まった動作なら、この種類を使わず、説明を消してください。"
 )
 
@@ -160,7 +160,7 @@ def diagnose(relative: str, source: str, links: Links) -> list[tuple[Comment, st
             problems.append((comment, REMOVE_AGAIN if any(message == REMOVE for _, message in problems) else REMOVE))
         elif LINKED in (kind.strip() for kind in marks) and not links.exists(relative, hidden, comment.body):
             problems.append((comment, MISSING_LINK))
-        elif DECISION in (kind.strip() for kind in marks) and not _WI_NAME.search(comment.body):
+        elif REQUEST in (kind.strip() for kind in marks) and not _WI_NAME.search(comment.body):
             problems.append((comment, MISSING_WI))
     return problems
 

@@ -53,7 +53,8 @@ git -C <REPO> worktree add --detach <記録先>/tree origin/develop
    競合したら`git -C <記録先>/tree merge --abort`し、本書「戻す」で戻す。
    残りは続ける。
 4. 依存を合わせる: `uv sync --directory <記録先>/tree --frozen`。
-5. 取り込む。
+5. 手順3のマージに競合がなく、手順4も終了0で終わったことを確かめてから、次の応答で取り込む。
+   同じ応答で並べて呼ぶと、作りかけの候補を検証する。
    `--branch`に、候補に入れたブランチを全部渡す。
 
    ```sh

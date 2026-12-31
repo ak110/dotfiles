@@ -65,7 +65,7 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 
 ## 継続と新規起動
 
-- 同じタスクの未完作業・指摘対応・`再レビュー`で工程（`--step`）が一致する間は、同一`session_id`へ`atk agents send-message`で差分だけを追送する。
+- 同じタスクの未完作業・追加の調査・指摘対応・`再レビュー`で工程（`--step`）が一致する間は、同一`session_id`へ`atk agents send-message`で差分だけを追送する。
   配送が未確定の追送がある時は「追送の配送が未確定の場合」で先に確定させる。
 - 工程の変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・作業ディレクトリ消失時は新規起動（または前任終了確認後の`atk agents start --handoff-from <前任ID>`）へ切り替える。
 - 安全方針拒否を隠して別モデルへ迂回させない。

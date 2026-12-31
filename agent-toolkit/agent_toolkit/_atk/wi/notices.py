@@ -10,20 +10,20 @@ from collections.abc import Iterator
 
 from agent_toolkit._atk import outcome, wi_save
 from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
-from agent_toolkit._atk.wi import add, attachments, frontmatter, origins, sync, uwi_thread
+from agent_toolkit._atk.wi import add, attachments, frontmatter, origin_list, origins, sync, uwi_thread
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi.add_validation import thread_body
 from agent_toolkit._atk.wi.constants import (
-    NOTICE_ACTION,
-    NOTICE_CHANGE,
+    NOTICE_DIRECTORY as DIRECTORY,
+)
+from agent_toolkit._atk.wi.constants import (
+    NOTICE_FINDINGS,
     NOTICE_KINDS,
     QUESTION_TYPE_REPORT,
     REPORT_TITLE_PREFIX,
+    RETIRED_NOTICE_ACTION,
     WI_TYPE_UWI,
     batch_ids,
-)
-from agent_toolkit._atk.wi.constants import (
-    NOTICE_DIRECTORY as DIRECTORY,
 )
 from agent_toolkit._atk.wi.constants import (
     NOTICE_SOURCE as SOURCE,
@@ -105,7 +105,12 @@ def _read(path: pathlib.Path) -> _Notice:
     uwi_thread.reject_reserved_markup(body, what="お知らせ")
     title, rest = uwi_thread.split_title(body)
     at = datetime.datetime.fromisoformat(str(fields["at"]))
-    if at.tzinfo is None or not title or not fields.get("target_repo") or fields.get("notice") not in NOTICE_KINDS:
+    if (
+        at.tzinfo is None
+        or not title
+        or not fields.get("target_repo")
+        or fields.get("notice") not in (*NOTICE_KINDS, RETIRED_NOTICE_ACTION)
+    ):
         raise ValueError("日時、表題、対象リポジトリまたは通知種別が不正")
     title = re.sub(r"^(?:(?:報告|通知)[:：]\s*)+", "", title) or title
     return _Notice(
@@ -155,58 +160,19 @@ def _lowered(body: str, numbers: Iterator[int]) -> str:
     return "\n".join(lines)
 
 
-def _latest_updates(notices: list[_Notice]) -> list[_Notice]:
-    updates: dict[tuple[str, str], int] = {}
-    result: list[_Notice] = []
-    for notice in notices:
-        product, _, version = notice.title.rpartition("を")
-        if notice.kind != NOTICE_ACTION or not product or not version.endswith("に更新できる"):
-            result.append(notice)
-            continue
-        key = notice.repo, product.casefold()
-        if key not in updates:
-            updates[key] = len(result)
-            result.append(notice)
-            continue
-        index = updates[key]
-        previous = result[index]
-        notes = previous.body
-        for token, title in top_level_atx_headings(previous.body, 2):
-            if title == "更新手順" and token.map is not None:
-                notes = "\n".join(previous.body.split("\n")[: token.map[0]]).rstrip()
-                break
-        result[index] = notice._replace(
-            body="\n\n".join(filter(None, (notes, notice.body))),
-            roots=tuple(dict.fromkeys(previous.roots + notice.roots)),
-        )
-    return result
-
-
-def _compose(notices: list[_Notice], at: datetime.datetime) -> str:
+def _compose(private_notes: pathlib.Path, notices: list[_Notice], at: datetime.datetime) -> str:
     names = {notice.repo: notice.repo.rsplit("/", 1)[-1] for notice in notices}
-    sections: dict[str, list[tuple[str, str]]] = {"行ってほしい操作": []}
-    sections.update({name: [] for name in names.values()})
-    sections["調べた結果など"] = []
-    for notice in _latest_updates(notices):
-        name = names[notice.repo]
-        if notice.kind == NOTICE_CHANGE:
-            section, title = name, notice.title
-        else:
-            section = "行ってほしい操作" if notice.kind == NOTICE_ACTION else "調べた結果など"
-            title = notice.title
-            if not re.match(rf"{re.escape(name)}(?![a-z0-9_.-])", title, re.IGNORECASE):
-                title = f"{name}: {title}"
-        if notice.roots:
-            title += "（元のAWI: " + "、".join(notice.roots) + "）"
-        sections[section].append((title, notice.body))
-    head = f"{REPORT_TITLE_PREFIX}{at.month}月{at.day}日のお知らせ（{'、'.join(dict.fromkeys(names.values()))}）"
+    sections: dict[str, list[str]] = {name: [] for name in names.values()}
     numbers = itertools.count(1)
-    parts = [head]
-    for section, items in sections.items():
-        if items:
-            entries = [f"{'#' * _ITEM_LEVEL} {title}\n\n{_lowered(body, numbers)}".strip() for title, body in items]
-            parts.append(f"# {section}\n\n" + _SEPARATOR.join(entries))
-    return "\n\n".join(parts)
+    for name, items in sections.items():
+        own = [notice for notice in notices if names[notice.repo] == name]
+        for notice in sorted(own, key=lambda item: item.kind == NOTICE_FINDINGS):
+            parts = [f"{'#' * _ITEM_LEVEL} {notice.title}", _lowered(notice.body, numbers)]
+            if listed := origin_list.read(private_notes, notice.roots):
+                parts.append("元のAWI:\n\n" + "\n".join(f"- {item['filename']} {item['title']}".rstrip() for item in listed))
+            items.append("\n\n".join(filter(None, parts)))
+    head = f"{REPORT_TITLE_PREFIX}{at.month}月{at.day}日のお知らせ（{'、'.join(sections)}）"
+    return "\n\n".join([head, *(f"# {name}\n\n" + _SEPARATOR.join(items) for name, items in sections.items())])
 
 
 def _with_attachments(
@@ -271,8 +237,7 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
                 return None
         composed, added, sources = _with_attachments(private_notes, notices)
         changes = attachments.Changes(added=added, reports=False) if added else None
-        roots = list(dict.fromkeys(root for notice in notices for root in notice.roots))
-        metadata: dict[str, object] = {origins.KEY: roots} if roots else {}
+        metadata: dict[str, object] = {}
         if runs := list(dict.fromkeys(run for notice in notices for run in notice.batch_run_ids)):
             metadata["batch_run_ids"] = runs
         ((filename, _content),) = add.add_entries_locked(
@@ -281,7 +246,12 @@ def deliver(private_notes: pathlib.Path, now: datetime.datetime, *, stopping: bo
                 (
                     metadata,
                     thread_body(
-                        _compose(composed, at), {}, question_type=QUESTION_TYPE_REPORT, choices=None, source=SOURCE, now=now
+                        _compose(private_notes, composed, at),
+                        {},
+                        question_type=QUESTION_TYPE_REPORT,
+                        choices=None,
+                        source=SOURCE,
+                        now=now,
                     ),
                 )
             ],

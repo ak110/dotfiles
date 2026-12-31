@@ -137,7 +137,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=(
             "回答を求めない通知の届け方（reportだけ。省略時はchange）。process-loopが動く場所では、now以外を1日1件にまとめて届ける。"
-            "change: 使い方や見た目の変更。action: 急がない操作の依頼（先頭に載る）。findings: 調べた結果など（最後に載る）。"
+            "change: 使い方や見た目の変更。findings: 調べた結果など（リポジトリごとの最後に載る）。"
             "now: 放っておくと使えなくなる機能かなくなるデータがある知らせと、頼まれた作業の返事。すぐに届く。"
         ),
     )

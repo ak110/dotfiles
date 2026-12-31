@@ -124,7 +124,7 @@ def public_session(
         preference = session.get("launch_preference")
         result["launch_preference"] = preference if isinstance(preference, dict) else {"reason": "unknown"}
     if human:
-        # コンテキストの長さと使用率はエージェントへ返さない（20261106-132005-001.md）。 pyfltr: allow-comment(ユーザーの決定)
+        # コンテキストの長さと使用率は、残量を気にして作業を縮めるのを防ぐため、エージェントへ返さない（20261106-132005-001.md）。 pyfltr: allow-comment(判断の理由)
         result.update(context_usage.fields(session.get("context_tokens"), session.get("context_window")))
     if detailed:
         result.update(state.fast_mode_fields(session.get("engine"), session.get("fast_mode")))

@@ -107,6 +107,42 @@ def test_nested_parentheses_are_errors_even_with_fix(
     assert path.read_text(encoding="utf-8") == source
 
 
+@pytest.mark.parametrize(
+    ("name", "source", "location"),
+    [
+        ("README.md", "# 題名\n\n" + "説明。\n" * 8, ":3:1:"),
+        ("README.md", "# 題名\n\n" + "説明。\n" * 7, None),
+        ("README.md", "あ" * 499 + "。\n", ":1:1:"),
+        ("README.md", "あ" * 498 + "。\n", None),
+        ("a/README.md", "説明。\n\n- 項目。\n" + "  補足。\n" * 7, ":3:1:"),
+        ("docs/guide/usage.md", "説明。\n" * 8, ":1:1:"),
+        ("docs/guide/usage.md", "説明。\n" * 4 + "\n" + "説明。\n" * 4, None),
+        ("README.md", "- 項目。\n" * 8, None),
+        ("README.md", "[表示](https://example.com/" + "a" * 500 + ")。\n", None),
+        ("docs/development/design.md", "説明。\n" * 8, None),
+        ("AGENTS.md", "説明。\n" * 8, None),
+    ],
+)
+def test_long_paragraphs_fail_only_in_readme_and_guide(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    source: str,
+    location: str | None,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = pathlib.Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    assert check_markdown_structure.main([name]) == int(location is not None)
+    diagnostics = capsys.readouterr().err
+    if location is None:
+        assert not diagnostics
+    else:
+        assert f"{path}{location} error: 1つの段落が" in diagnostics
+
+
 def test_fixture_and_external_exclusions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     fixture = tmp_path / "fixtures" / "request.md"

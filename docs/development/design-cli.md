@@ -3,7 +3,7 @@
 [設計記録の索引](design.md)
 
 `atk`のCLIの入力・出力・起動・通信の再試行について、コードから読めない理由、採らなかった案、外部の観測を残す。
-ユーザーが決めた出力と操作の方針は[concepts-workflows.md](concepts-workflows.md#atkの出力と操作)にある。
+出力と操作の方針は[concepts-workflows.md](concepts-workflows.md#atkの出力と操作)にある。
 
 ## サブコマンドの登録と引数の拒否
 

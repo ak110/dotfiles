@@ -50,7 +50,7 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
 | 待っている伝言の照会 | 待ち、受け取った、渡らなかった、確かめられない（同じ2通り）、照会不能 | `Operations.deliver` |
 | 空きの確認 | 空きなし、照会の失敗（空きがある場合は起こさない） | `Operations.vacancy` |
 | 失敗のUWI | 保存・終了の成功と失敗（空きの確認のUWIだけは、開いた状態からも列挙し、確認が成功するまで閉じないことを確かめる） | `Operations.open_failure`・`Operations.close_failure` |
-| 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
+| 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、見送り（次の点検で動かし直す）、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
 | 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
 | 保存の直後の強制終了 | 点検の中のどの保存の直後にも強制終了する（出来事と失敗の数に1を足す）。メモリーの中だけの値は消える | `Supervisor._save` |
 | 残る仕事の照会と、サービスの無効化 | 照会は担当の有無と照会不能、無効化は成功と失敗 | `Operations.drain_remains`・`Operations.disable_service` |

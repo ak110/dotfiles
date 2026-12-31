@@ -25,7 +25,7 @@
 | 画面・通知を書く・直す前 | `agent-basics:ui-ux-standards/SKILL.md` |
 | テストコードを書く・直す前か、検証方法を選ぶ前 | `agent-basics:testing-standards/SKILL.md` |
 | コード・スクリプト・CI設定を書く・直す前 | `agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は同スキルの表に当たる時だけ） |
-| 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
+| 画面・通知か、ユーザーが読む文章をエージェントに書かせる指示・載せ先を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行する処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た、指定された手段を替えたくなった、ユーザーが了承した案を変えるか補う | `agent-toolkit:confirm-with-user/SKILL.md`（了承の重みは「承認源と適用範囲」） |
@@ -65,8 +65,7 @@
   バグ修正や自明な内部整理など、好みや設計の分かれ目がなければ省く。
 - 検証はプロジェクトのコマンドで行う。
   Claude Codeの待ち方は`agent-toolkit:delegate/references/wait.md`「待機区間の構成」に従う（10分以内に終わる見込みで、並行して進める仕事がなければ前景で動かす）。
-  Codexで入力不要の検証や提出の終了を待つだけなら、1つのセルで待つ。
-  セルの1行目に`// @exec: {"yield_time_ms": 4510000}`を置き、`exec_command`が返した`session_id`に、終了コードが返るまで同じセルで`write_stdin`（空入力、`yield_time_ms: 300000`）を繰り返す。
+  Codexは、検証や提出の終了も、`agent-toolkit:host-codex/SKILL.md`「Codex固有の入出力」の形（起動時の案内と同じ）で、1つのセルで待つ。
   画面の変更は`127.0.0.1`で配信した実描画とキーボード操作でも確かめ、直す前後の同じ画面の画像を`atk wi attach`で添付して、変わった点を`## 処理結果`に書く。
 - コミットは担当分だけを論理単位で作り、末尾に`WI: <ファイル名>`（WIごとに1行）と`Co-Authored-By:`を置く。
   `--no-verify`と`git stash`は使わない。
@@ -115,7 +114,13 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 ```sh
 atk lane submit
 # --check-only の route が「ブランチで渡す」なら --result <実装・検証・レビューの結果のファイル> を付ける
+# 「直接取り込む」なら --verification-record <下で作った記録> を付ける（複数なら繰り返す）
 ```
+
+その場で取り込む時は、公開担当が同じ検証を省けるよう、レビュー指摘の修正もコミットした、提出する先端で記録を作る。
+未コミットの変更がない状態で`atk run-script verify-command -- --timeout <秒> -- <プロジェクトの検証コマンド>`を実行し、出力の`record_path`を渡す。
+使える記録は出力の`verification_records`に出る。
+渡した記録がなければ、先端が違うか未コミットの変更があった（統合先を取り込んで先端が変わった時は、`--run-verification`が作る記録が代わりに出る）。
 
 数分から45分かかり、途中で切れると検証からやり直しになるので、Codex以外か、並行して進める仕事がある時はバックグラウンドで実行する（`timeout`は`4500000`）。
 待つ間に出力ファイルを読み直さず、進める仕事がなければターンを終えて完了の通知で再開する。
@@ -132,8 +137,9 @@ atk lane submit
 `--continue`を付けたWIがあれば、同じレーンで残りを実装し、レビューの後にもう一度`atk lane submit`を実行する。
 残りの実装の区切りごとと、次を渡す前に、渡したWIを`atk wi show <WI>`で読んで前のブランチの結果を確かめ、続きを次のように渡す。
 
-- 統合先に入った（`adopted`）: 統合先を取り込んでから渡す（入るまでは断られる）。
+- 統合先に入った（`adopted`）: 統合先を取り込んでから渡す（コミットを渡す提出は、入るまで断られる）。
 - 取り込み待ち（`inbox`で`merge_branch`がある）: 担当が交代しても、過去の「列から戻した変更」が残っていても、列のWIには着手せず残りを進める。
+  残りの全部がコミットを渡さずに終わるなら、待たずに`atk lane submit`を実行してレーンを終える。
 - マージキューから戻された（`inbox`で`merge_branch`がなく、本文に`## 列から戻した変更`がある）: 先に`atk wi start-processing <戻されたWI>`で着手し直す。
   戻された分の直しを優先し（1時間たつと別の場所が着手でき、その上に積んだ続きも渡せなくなる）、続きと一緒に渡すかは本書「着手と詳細化」で決める。
 

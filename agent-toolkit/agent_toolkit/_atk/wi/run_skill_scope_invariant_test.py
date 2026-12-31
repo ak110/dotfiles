@@ -8,7 +8,6 @@ from agent_toolkit._atk.run_skill_test import _engine_env, _records, _run, _star
 from agent_toolkit._atk.wi import entries, frontmatter
 from agent_toolkit._atk.wi.uwi_test import _invoke_question_add, _make_uwi_add_fake, _setup_notes
 from agent_toolkit._common import mcp_environment, session_activity, session_review, skill_modes
-from agent_toolkit._testing.run_skill_support import without_resume_guide
 from agent_toolkit._testing.wi_bodies import question_json
 
 __all__ = ["_engine_env"]
@@ -59,7 +58,7 @@ def _skill_invocation(engine_env, tmp_path, monkeypatch, capsys):
             assert record["env"][session_review.BATCH_ENV] == str(manifest)
             batch_attribute = f' batch-run="{manifest.stem}"'
         work = expected_scope.removeprefix("agent-toolkit:")
-        assert without_resume_guide(record["argv"][-1]) == (
+        assert record["argv"][-1] == (
             f'<atk-auto source="run-skill" kind="goal"{batch_attribute}>\n'
             f"このセッションが担当するスキル`{expected_scope}`の工程を完遂する"
             "（起動元が終了後に行う検収と確定は含まない）。"

@@ -17,7 +17,10 @@ import pytest
 from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock, sync_record
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot, throughput
+from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot
+from agent_toolkit._atk.loop.supervisor_records import DELIVERY_DEADLINE_SECONDS, CommandResult
+from agent_toolkit._atk.loop.supervisor_test import NOW as START
+from agent_toolkit._atk.loop.supervisor_test import FakeOps, _started
 from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._atk.wi import entry_index, listing_candidates
 from agent_toolkit._common import inherited_venv, storage_locations
@@ -639,7 +642,7 @@ def test_main_writes_the_result_for_the_supervisor(
     assert "PYTHONPATH" not in os.environ
 
 
-def test_contended_queue_reads_the_committed_candidates_then_syncs(
+def test_contended_status_reads_the_committed_candidates_then_syncs(
     context: periodic_commands.Context, queue: _Queue, atk: _Atk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     remote = git_repository.init_bare_repository(context.notes.parent / "notes.git")
@@ -668,7 +671,6 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
 
     outputs: list[subprocess.CompletedProcess[str]] = []
     monkeypatch.setattr(children, "atk", read_status)
-    queue.queue["unassigned"]["回答済みUWI"].update(count=1)
     received_at = 1_700_000_000.0
     with repo_lock(context.notes):
         sync_record.write(context.notes, "synced", fetched_at=received_at)
@@ -677,7 +679,7 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
         assert git_repository.git_output(context.notes, "rev-parse", "FETCH_HEAD") == published
         result = queue.run(context)
         assert git_repository.git_output(context.notes, "rev-parse", "HEAD") == before
-        assert local.is_file() and newly_published not in result.text
+        assert local.is_file()
         local.unlink()
     (first,) = outputs
     assert first.returncode == 0
@@ -692,11 +694,9 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     (repo,) = reference["repositories"]
     assert repo["local_ready_inbox"] == [committed]
     assert not any(row["source"] == "wi_queue" for row in reference["unconfirmed"])
-    assert not result.urgent
-    assert "ローカル確定記録" in result.text and committed in result.text
-    assert "未割当の回答済みUWI" not in result.text and scratch not in result.text
+    assert result.deferred and not result.handoff and "repo_lock_timeout" in result.text
 
-    queue.run(context)
+    assert not queue.run(context).deferred
     after = git_repository.git_output(context.notes, "rev-parse", "HEAD")
     last = json.loads(outputs[-1].stdout)
     assert outputs[-1].returncode == 0 and after == published
@@ -706,53 +706,78 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     assert [row["divisions"]["未割当"] for row in last["repositories"]] == [2]
 
 
-@pytest.mark.parametrize("other_failure", [False, True])
-def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
-    context: periodic_commands.Context, queue: _Queue, other_failure: bool
+@pytest.mark.parametrize("waiting", [False, True])
+def test_a_round_met_by_a_held_lock_is_repeated_until_it_looks_at_every_item(
+    tmp_path: pathlib.Path, context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch, waiting: bool
 ) -> None:
-    queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": "a" * 40}
-    queue.status["repositories"] = [{"target": REPO, "local_ready_inbox": ["committed.md"]}]
-    queue.queue["unassigned"]["回答済みUWI"].update(count=1)
-    queue.due("due.md")
-    queue.neglect("idle.md")
-    result = queue.run(context, reconcile=int(other_failure))
-    assert result.handoff is other_failure
-    assert not result.urgent
-    assert "committed.md" in result.text
-    assert ("reconcile-remote" in result.text) is other_failure
-    for speculative in ("回答済みUWI", "due.md", "idle.md"):
-        assert speculative not in result.text
-    assert result.queue_counts["処理量"] is None and "未確認" in result.text
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    due = START + periodic.INTERVAL_SECONDS
+    clock = due
+    rounds: list[float] = []
+
+    def start(_ident: str, key: str, since: float) -> None:
+        rounds.append(clock)
+        ops.results[key] = queue.run(dataclasses.replace(context, since=since, now=clock))
+
+    def step(at: float) -> None:
+        nonlocal clock
+        clock = at
+        periodic.record(supervisor.directory, orchestrator, [key for key in periodic.KEYS if key != "queue"], at=at)
+        supervisor.step(at, "gen-1")
+
+    monkeypatch.setattr(ops, "start_command", start)
+    periodic.record_command(supervisor.directory, "queue", START)
+    queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_lock": {"code": "repo_lock_timeout"}}
+    if waiting:
+        for name, until in (("before.md", due - 60), ("between.md", due + 45)):
+            queue.entries.append(_entry(name, cooldown_until=_iso(until)))
+            queue.ready.add(name)
+    step(due)
+    step(due + 30)
+    ops.status[orchestrator] = "completed"
+    queue.status["freshness"] = {"wi_queue": "pulled"}
+    if waiting:
+        queue.status["attention"] = [{"kind": "surplus_idle", "engine": "claude"}]
+    step(due + 60)
+    assert not supervisor.state.pending and not ops.sent
+    step(due + 90)
+    assert rounds == [due, due + 30, due + 60]
+    assert periodic.read(supervisor.directory)["queue"] == due + 60
+    step(due + 90 + DELIVERY_DEADLINE_SECONDS)
+    assert len(ops.sent) == int(waiting)
+    for _, text in ops.sent:
+        assert "期限を迎えた項目が2件ある: before.md、between.md" in text and "surplus_idle" in text
+
+    queue.status["attention"] = []
+    ops.status[orchestrator] = "completed"
+    following = due + 60 + periodic.INTERVAL_SECONDS
+    step(following)
+    step(following + 30)
+    assert rounds[3:] == [following] and not supervisor.state.pending, "知らせた期限を次の回で繰り返さない"
 
 
-def test_contended_queue_counts_adoptions_at_the_reported_revision(
-    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_held_lock_does_not_repeat_an_unchanged_result(tmp_path: pathlib.Path) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, _ = _started(tmp_path, ops)
+    same = CommandResult(True, "同じ対象", subject="A")
+    made = []
+    for result in (same, CommandResult(False, deferred=True), same):
+        supervisor.state.periodic_runs["queue"] = {"id": f"queue-{len(made)}", "at": START, "since": SINCE, "lost": False}
+        supervisor._finish_command("queue", result)
+        made.append(len(supervisor.state.pending))
+    assert made == [1, 1, 1]
+
+
+def test_queue_counts_adoptions_up_to_the_synced_commit(context: periodic_commands.Context, queue: _Queue) -> None:
     notes = init_notes(context.notes.parent, int(context.now))
-    revision = git_repository.git_output(notes, "rev-parse", "HEAD")
-    normal = queue.run(context).queue_counts
-    assert normal["処理量"] == 2 and normal["観測時刻"] == int(context.now)
-
+    counts = queue.run(context).queue_counts
+    assert counts["処理量"] == 2 and counts["観測時刻"] == int(context.now)
     name = "20261207-111500-001.md"
     write_wi(notes / "2026" / "12" / name, frontmatter=f"target_repo: {REPO}\ntype: awi\nstate: adopted", body="# 通常")
     git(notes, "add", ".")
     git(notes, "commit", "-m", f"chore: process {name} (adopted)", env={"GIT_COMMITTER_DATE": f"@{int(NOW) - 90}"})
     assert queue.run(context).queue_counts["処理量"] == 3
-    (notes / "2026/12/20261207-100100-001.md").unlink()
-    queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": revision}
-    with repo_lock(notes):
-        locked = queue.run(context)
-    assert not locked.handoff
-    assert locked.queue_counts["処理量"] == normal["処理量"]
-    assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
-    assert "放置" not in locked.queue_counts and locked.neglect is None
-    assert "3時間の採用 2件" in locked.text
-    monkeypatch.setattr(throughput, "_history_blobs", lambda *_: None)
-    unreadable = queue.run(context)
-    assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
-    queue.status["freshness"]["wi_queue_revision"] = git_repository.git_output(notes, "rev-list", "--max-parents=0", "HEAD")
-    empty = queue.run(context)
-    assert empty.queue_counts["処理量"] == 0 and "3時間の採用 0件" in empty.text
 
 
 def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:

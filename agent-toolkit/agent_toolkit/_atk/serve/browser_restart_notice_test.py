@@ -164,8 +164,9 @@ async def test_screen_without_its_service_worker_returns_by_itself(
 
 
 @pytest.mark.cpu_limit(4.0, reason="Service Workerを登録し直せない画面で保存する。")
+@pytest.mark.parametrize("noticed", [True, False])
 async def test_save_ends_when_the_service_worker_does_not_return(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, noticed: bool
 ) -> None:
     _write_entries(tmp_path)
     _write_marker(tmp_path)
@@ -177,11 +178,24 @@ async def test_save_ends_when_the_service_worker_does_not_return(
             await page.locator("#user-comment-button").click()
             await page.locator("#user-comment-input").fill("書きかけの内容")
             await page.evaluate("() => { ServiceWorkerContainer.prototype.register = () => new Promise(() => {}); }")
+            await page.evaluate(
+                """noticed => {
+              const sw = navigator.serviceWorker;
+              const {controller} = sw;
+              window.released = new Promise(resolve => {
+                sw.addEventListener('controllerchange', () => {
+                  if (!noticed) Object.defineProperty(sw, 'controller', {get: () => controller});
+                  resolve();
+                }, {once: true});
+              });
+            }""",
+                noticed,
+            )
             devtools = await page.context.new_cdp_session(page)
             await devtools.send(
                 "Storage.clearDataForOrigin", {"origin": f"http://127.0.0.1:{port}", "storageTypes": "service_workers"}
             )
-            await page.wait_for_function("() => !navigator.serviceWorker.controller")
+            await page.evaluate("window.released")
             await page.locator("#save-user-comment-button").click()
             await _advance_until(page, page.get_by_text("暗号化した通信へ戻せません").first, visible=True)
             await _expect(page.locator("#user-comment-input")).to_have_value("書きかけの内容")
@@ -190,4 +204,5 @@ async def test_save_ends_when_the_service_worker_does_not_return(
             await _advance_until(page, status, visible=True)
             await _expect(status).to_contain_text("画面を読み直してください")
             await _expect(status).not_to_contain_text("動いているか確かめてください")
-            assert "書きかけの内容".encode() not in recorder.data
+            if noticed:
+                assert "書きかけの内容".encode() not in recorder.data
