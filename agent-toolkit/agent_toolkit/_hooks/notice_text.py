@@ -254,6 +254,10 @@ AFTER_CONTEXT_COMPACTION = NoticeText(
     "それに依拠する前と見当たらないと答える前に、"
     "`atk run-script session-review-evidence`の`--grep`でセッション記録を検索し、原文で確かめてください。",
 )
+CAPACITY_NOTICE_AFTER_COMPACTION = NoticeText(
+    "圧縮の前に届いた、セッションの容量（トークン数）を理由に引き継ぎや圧縮を求める通知は、要約に残っていても、この圧縮で前提が消えた。"
+    "従わずに作業を続け、圧縮の後に新しく届いた容量の通知には従ってください。",
+)
 _COMPACT_WAIT_UNREADABLE_BODY = "起動した担当の状態を読めない: {error}。`atk agents list`で残る担当を確認してください。"
 _STARTUP_REPOSITORY_FAILURE_BODY = (
     "リポジトリ設定を確認できない: {error}。`atk config repos list`で診断を確認してください。"
