@@ -788,6 +788,7 @@ async def test_agent_document_scroll_and_compact_values(screen_harness: _ScreenH
             "status": "running",
             "elapsed": "13h25m",
             "usage": "360.9k/36%",
+            "record": {"host": "browser-test", "engine": "codex", "path": f"/{number}.jsonl"},
             "children": [],
         }
         for number in range(40)
@@ -812,6 +813,16 @@ async def test_agent_document_scroll_and_compact_values(screen_harness: _ScreenH
             row.locator(".agent-status, .agent-status .status-chip, .agent-elapsed, .agent-usage"),
             "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth)",
         )
+        await row.locator(".agent-name").focus()
+        await page.evaluate("window.scrollTo(0, 100)")
+        await panel.locator(".agent-name").nth(12).focus()
+        for number in range(11, -1, -1):
+            await page.keyboard.press("Shift+Tab")
+            name = panel.locator(".agent-name").nth(number)
+            await expect(name).to_be_focused()
+            top = await measure(name, "e => e.getBoundingClientRect().top")
+            bar = await measure(page.locator(".app-header:visible"), "e => e.getBoundingClientRect().bottom")
+            assert top >= bar + 2, (width, number, top, bar)
 
 
 @pytest.mark.asyncio(loop_scope="session")

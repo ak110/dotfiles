@@ -4,12 +4,38 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
-from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
+from agent_toolkit._testing.serve_browser_layout_support import measure, measure_all, measured_box
 from agent_toolkit._testing.serve_browser_support import _at_viewport, _open_filters
 
 pytestmark = [
     pytest.mark.browser,
 ]
+
+# フォーカスの枠のうち、スクロール領域の端で切れるか、留まる帯の下に隠れた分を返す。一巡したらnullを返す。
+# pyfltr: allow-comment(判断の理由)
+_HIDDEN_FOCUS_SCRIPT = """() => {
+  const element = document.activeElement;
+  if (element === document.body) return window.visited.size ? null : [];
+  if (window.visited.has(element)) return null;
+  window.visited.add(element);
+  const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+  if (box.height > innerHeight / 2) return [];
+  const reach = style.outlineStyle === "none" ? 0 : parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+  let cut = Math.max(-box.top, box.bottom - innerHeight);
+  for (let clip = element.parentElement; clip && clip !== document.body; clip = clip.parentElement) {
+    if (["auto", "scroll"].includes(getComputedStyle(clip).overflowY)) {
+      const top = clip.getBoundingClientRect().top + clip.clientTop;
+      cut = Math.max(cut, top - box.top, box.bottom - top - clip.clientHeight);
+    }
+    if (clip.tagName === "DIALOG") break;
+  }
+  for (const bar of document.querySelectorAll(".app-header, .reading-toolbar")) {
+    if (bar.contains(element) || !bar.checkVisibility() || element.closest("dialog")) continue;
+    const edge = bar.getBoundingClientRect();
+    if (edge.left < box.right && box.left < edge.right && edge.top < box.bottom) cut = Math.max(cut, edge.bottom - box.top);
+  }
+  return cut + reach > 0.6 ? [`${element.outerHTML.slice(0, 100)}: ${(cut + reach).toFixed(1)}px`] : [];
+}"""
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -387,3 +413,58 @@ async def test_workspace_headings_identify_main_without_repeating_screen_name(sc
         await playwright.async_api.expect(main).to_be_visible()
         heading = main.get_by_role("heading", name=label, level=2, exact=True)
         await playwright.async_api.expect(heading).to_have_class("visually-hidden")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_controls_stay_on_one_row_between_phone_and_desktop_widths(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    tops = "all => [...new Set(all.map(e => Math.round(e.getBoundingClientRect().top)))]"
+    await page.goto(screen_harness.base_url + "/settings")
+    links = page.locator(".app-nav:visible a")
+    categories = page.get_by_role("navigation", name="設定の分類").get_by_role("button")
+    await expect(categories.first).to_be_visible()
+    for width in (769, 832, 833, 960, 961, 1088, 1089):
+        async with _at_viewport(page, width, 800):
+            await expect(links).to_have_count(7)
+            assert len(await measure_all(links, tops)) == 1, width
+            if width < 992:
+                assert len(await measure_all(categories, tops)) <= 2, width
+    async with _at_viewport(page, 609, 800):
+        await page.goto(screen_harness.base_url + "/?filename=awi.md")
+        actions = page.locator("#detail-scroll-actions").get_by_role("button")
+        await expect(actions.last).to_be_visible()
+        assert len(await measure_all(actions, tops)) == 1
+
+
+@pytest.mark.cpu_limit(3.0, reason="3つの画面の操作へTabキーとShift+Tabで順に移り、枠が隠れないかを測る")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_tab_shows_whole_controls_below_sticky_bars(screen_harness: _ScreenHarness) -> None:
+    await screen_harness.prepare_values()
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    for path, ready in (
+        ("/settings", ".settings-guide"),
+        ("/sessions", "#sessions .session-item"),
+        ("/?filename=question.md", "#detail-close-button"),
+    ):
+        async with _at_viewport(page, 900, 400):
+            await page.goto(screen_harness.base_url + path)
+            await expect(page.locator(ready).filter(visible=True).first).to_be_visible()
+            await expect(page.locator("[data-starting]").filter(visible=True)).to_have_count(0)
+            if path == "/sessions":
+                await page.locator("#sessions .session-item").first.click()
+                await expect(page.locator("#detail details").first).to_be_visible()
+            for key in ("Tab", "Shift+Tab"):
+                await page.evaluate("() => { window.visited = new Set(); document.activeElement.blur(); }")
+                hidden: list[str] = []
+                for _ in range(200):
+                    await page.keyboard.press(key)
+                    found = await page.evaluate(_HIDDEN_FOCUS_SCRIPT)
+                    if found is None:
+                        break
+                    hidden += found
+                else:
+                    pytest.fail(f"{path}: {key}で一巡しない")
+                assert await page.evaluate("window.visited.size") > 3, (path, key)
+                assert not hidden, (path, key, hidden)

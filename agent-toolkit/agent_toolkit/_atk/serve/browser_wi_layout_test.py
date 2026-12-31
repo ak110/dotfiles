@@ -821,9 +821,10 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
     prefix = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
     ref = f"{prefix}-113139-025.md"
     titles = (f"{ref}の続き", f"対象は{ref}です", f"一覧の表示を直した{ref}の続きを行い、残りの部品も同じ形にそろえる")
-    for i, title in enumerate(titles):
+    repositories = ("ak110/dotfiles", "example/warehouse-inventory-synchronizer", "ak110/dotfiles")
+    for i, (title, repository) in enumerate(zip(titles, repositories, strict=True)):
         _entry_path(browser_harness.root, f"{prefix}-21545{i}-201.md").write_text(
-            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n# {title}\n", encoding="utf-8"
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: github.com/{repository}\n---\n\n# {title}\n", encoding="utf-8"
         )
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
@@ -834,13 +835,12 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
     await playwright.async_api.expect(table.locator(".summary-cell a")).to_have_count(len(titles))
     count = await controls.count()
     assert count >= 3 * len(titles)
-    for width in (700, 768, 800, 900, 1280, 320):
+    for width in (609, 768, 769, 960, 1280, 320):
         async with _at_viewport(page, width, 800):
             linked = table.locator(".summary-cell:has(a)")
             heights = await measure_all(linked, "cells => cells.map(cell => cell.getBoundingClientRect().height)")
             assert await measure_all(linked, "cells => cells.every(cell => getComputedStyle(cell).overflowX === 'hidden')")
-            if width in (768, 800):
-                assert await measure(table, "table => table.scrollWidth > table.clientWidth")
+            assert await measure(table, "table => table.scrollWidth <= table.clientWidth"), width
             await table.focus()
             for key, indices in (("Tab", range(count)), ("Shift+Tab", range(count - 2, -1, -1))):
                 for index in indices:

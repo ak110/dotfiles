@@ -54,7 +54,7 @@
 .wi-screen .wi-table-scroll:focus-visible > .wi-entry-table { position: relative; z-index: var(--layer-below); }
 .wi-screen .wi-entry-table {
   display: grid;
-  grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
+  grid-template-columns: max-content max-content max-content minmax(5rem, max-content) minmax(6rem, 1fr) auto;
 }
 .wi-screen :is(.wi-entry-head, .entry-list, .entry-row) {
   display: grid;
@@ -115,13 +115,14 @@
   font-size: var(--font-size-small);
   white-space: nowrap;
 }
-.wi-screen .target-repo-cell { white-space: nowrap; }
+.wi-screen .target-repo-cell { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wi-screen .entry-row:hover .status-chip {
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }
 
-@media (width <= 38rem) {
+/* 列が画面に収まらない幅では、題名とコピーを横に隠さず、1件を段に組む。 pyfltr: allow-comment(判断の理由) */
+@media (width <= 48rem) {
   .wi-screen .wi-table-scroll { overflow-x: visible; }
   .wi-screen :is(.wi-entry-table, .entry-list) { display: block; }
   .wi-screen .wi-entry-head {
