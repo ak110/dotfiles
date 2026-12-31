@@ -10,7 +10,7 @@ from agent_toolkit._common import context_policy, display_time, usage_observatio
 
 AUTO_UPDATE_ENV = "AGY_CLI_DISABLE_AUTO_UPDATE"
 AUTO_COMPACT_ENV = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
-_AUTO_COMPACT_TOKENS = re.compile(r"(?P<count>\d+(?:\.\d+)?)(?P<unit>[KM]?)", re.IGNORECASE | re.ASCII)
+_FORMER_AUTO_COMPACT = "500K"
 API_KEY_AUTH = "gemini-api-key"
 
 QUOTA_REASON_PREFIX = "agyの利用枠が上限に達している"
@@ -50,21 +50,17 @@ def launch_environment(environment: Mapping[str, str], *, windows: bool = sys.pl
     result = {key: value for key, value in environment.items() if key.upper() not in {"GEMINI_API_KEY", "GOOGLE_API_KEY"}}
     if windows:
         result[AUTO_UPDATE_ENV] = "true"
-    _cap_auto_compact(result)
+    _replace_former_auto_compact(result)
     _use_basic_grep(result)
     return result
 
 
-def _cap_auto_compact(environment: dict[str, str]) -> None:
-    """起動し続ける親（process-loopなど）は配布の値を下げた後も古い大きい値を渡すため、起動のたびに抑える。
-    未設定、割合の指定、より小さい値は呼び出し元の選択として残す。 pyfltr: allow-comment(判断の理由)
+def _replace_former_auto_compact(environment: dict[str, str]) -> None:
+    """起動し続ける親（process-loopなど）は`user.env`の変更後も以前の配布値を渡すため、その値だけを今の値にする。
+    ほかの値は利用者の指定として残す。 pyfltr: allow-comment(判断の理由)
     """
-    match = _AUTO_COMPACT_TOKENS.fullmatch(environment.get(AUTO_COMPACT_ENV, ""))
-    if match is None:
-        return
-    tokens = float(match["count"]) * {"": 1, "K": 1_000, "M": 1_000_000}[match["unit"].upper()]
-    if tokens > context_policy.ANTIGRAVITY_FALLBACK_TOKENS:
-        environment[AUTO_COMPACT_ENV] = str(context_policy.ANTIGRAVITY_FALLBACK_TOKENS)
+    if environment.get(AUTO_COMPACT_ENV) == _FORMER_AUTO_COMPACT:
+        environment[AUTO_COMPACT_ENV] = f"{context_policy.ANTIGRAVITY_FALLBACK_TOKENS // 1000}K"
 
 
 def _use_basic_grep(environment: dict[str, str]) -> None:

@@ -19,23 +19,16 @@ def test_launch_environment_follows_the_running_platform() -> None:
     assert ("AGY_CLI_DISABLE_AUTO_UPDATE" in environment) is (sys.platform == "win32")
 
 
-@pytest.mark.parametrize(
-    ("inherited", "launched"),
-    [
-        ("500K", "400000"),
-        ("0.5m", "400000"),
-        ("500000", "400000"),
-        ("400K", "400K"),
-        ("250K", "250K"),
-        ("80%", "80%"),
-        ("", ""),
-        (None, None),
-    ],
-)
-def test_launch_environment_caps_a_larger_inherited_auto_compact_value(inherited: str | None, launched: str | None) -> None:
-    original = {} if inherited is None else {"AGY_CLI_AUTO_COMPACT_OVERRIDE": inherited}
-    environment = antigravity_cli.launch_environment(original, windows=False)
-    assert environment.get("AGY_CLI_AUTO_COMPACT_OVERRIDE") == launched
+@pytest.mark.parametrize("value", ["800K", "1M", "600000", "80%", "400K", "250K", ""])
+def test_launch_environment_keeps_the_users_auto_compact_value(value: str) -> None:
+    environment = antigravity_cli.launch_environment({"AGY_CLI_AUTO_COMPACT_OVERRIDE": value}, windows=False)
+    assert environment["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == value
+
+
+def test_launch_environment_replaces_only_the_formerly_distributed_auto_compact_value() -> None:
+    environment = antigravity_cli.launch_environment({"AGY_CLI_AUTO_COMPACT_OVERRIDE": "500K"}, windows=False)
+    assert environment["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "400K"
+    assert "AGY_CLI_AUTO_COMPACT_OVERRIDE" not in antigravity_cli.launch_environment({}, windows=False)
 
 
 def test_launch_environment_adds_basic_grep_to_inherited_git_config_once() -> None:
