@@ -39,7 +39,8 @@ managed-tempに1つのファイルを作り、レビュー担当へ`検証結果
 1. `agent-toolkit:delegate/roles/exec-review.parent.md`に従い`atk agents start --role exec-review`で起動する。
    この工程の待機や結果を伝える時は、総称ではなく「`実行レビュー`の完了を待っています」「`実行レビュー`: 指摘0件」のように工程名で書く。
    - 処理の順序を変えた時（`agent-toolkit:implement/references/pre-check.md`「順序を変える時」）は、`order-review`を並行して1回起動する。
-   - 画面・通知の変更がある場合は`ui-ux-review`を並行起動し、公開インターフェースを新設し、自分で使ってみるだけでは初めての人の迷いや誤用が分からない時は`使い手の試行`（`usage-trial`）を起動する（`読者別探索`はレビュー担当側が担う）。
+   - 画面・通知の変更がある場合は`agent-toolkit:delegate/roles/ui-ux-review.parent.md`に従って`ui-ux-review`を並行起動する。
+     公開インターフェースを新設し、自分で使ってみるだけでは初めての人の迷いや誤用が分からない時は`使い手の試行`（`usage-trial`）を起動する（`読者別探索`はレビュー担当側が担う）。
      比較画像を読む観点は前回の指摘の再確認を含めて毎回新しいセッションに渡し、前回確認版と今回の画像のパスを添える。
 2. `agent-toolkit:delegate/references/wait.md`「待機手段の選択」に従って返却を受け、`agent-toolkit:delegate/roles/exec-review.parent.md`「受領時に確かめること」に従う。
 3. 未解決の指摘が1件以上なら`agent-toolkit:exec-review/references/fix.md`に従い採否を決めて直し、返却の`再レビュー:`が「要」の範囲だけを`再レビュー`へ出す。

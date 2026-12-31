@@ -280,6 +280,7 @@ process-loopのオーケストレーターは、AWIのユーザーコメント�
 - **公開担当**: 公開工程を受け持つ担当（役割`publication`、publish-changes）。
 - **オーケストレーター・スーパーバイザー**: オーケストレーターは選定・検収・公開を判断するLLMセッション、スーパーバイザーはそれを起動・交代させる`atk wi process-loop run`プロセスを指す（process-loop）。
 - **画面・通知の変更**: エンドユーザーの画面か通知を足すか変える差分で、`UI/UXレビュー`の対象となる（exec-review）。
+  ユーザーが読む文章をエージェントに書かせる指示と、その文章の載せ先の変更も含む（扱いは`agent-toolkit:delegate/roles/ui-ux-review.parent.md`「画面・通知を変えた時の判定の確認」）。
 - **セッション記録**: Claude Code・Codex等のセッション記録ファイル（query-session-records）。
 - **フック通知**: フックが`atk-auto`タグで届ける機械通知。
 
