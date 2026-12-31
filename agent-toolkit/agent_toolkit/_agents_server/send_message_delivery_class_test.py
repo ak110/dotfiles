@@ -88,9 +88,6 @@ def test_unclassified_and_deferred_errors() -> None:
     assert delivery_class.parse("配送区分: 不明な値") is None
 
 
-_REGISTRY_SESSION = "7c6b5a49-3827-4165-a4f3-2e1d0c9b8a76"
-
-
 @pytest.mark.asyncio
 async def test_backend_exception_is_undetermined(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):

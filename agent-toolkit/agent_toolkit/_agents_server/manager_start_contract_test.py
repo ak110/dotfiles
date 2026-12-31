@@ -189,10 +189,6 @@ async def test_unreadable_launcher_record_warning_names_failed_path(tmp_path, mo
     assert "atk agents logs" not in messages[0]
 
 
-class _WindowsAccessDenied(PermissionError):
-    winerror = 5
-
-
 class ObservedBackend(agents_server_support.FakeBackend):
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         session = await super().start(*args, **kwargs)

@@ -48,12 +48,7 @@ class EditOperation:
     fragments: tuple[EditFragment, ...]
     whole_after_text: str | None = None
     source_path: str | None = None
-    source_display_path: str | None = None
     line_based: bool = False
-
-    @property
-    def exists_after_apply(self) -> bool:
-        return self.kind != KIND_DELETE
 
 
 @dataclasses.dataclass(frozen=True)
@@ -292,7 +287,6 @@ def _section_to_operations(section: _PatchSection, cwd: str) -> list[EditOperati
             display_path=section.move_to,
             fragments=fragments,
             source_path=_resolve(section.path, cwd),
-            source_display_path=section.path,
             line_based=True,
         ),
         EditOperation(
