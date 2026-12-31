@@ -17,7 +17,7 @@ Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展�
 ## 導入の形態
 
 既存の外部参照を維持するため、`install-claude.sh`・`install-claude.ps1`と`docs/guide/claude-code-guide.md`の名前は変更しない。
-維持する導入の形態は[品質基準の持ち主の決定](concepts-quality-ownership.md)にある。
+維持する導入の形態は[品質基準の持ち主の方針](concepts-quality-ownership.md)にある。
 
 ## OpenCodeの対話ホストへの導入
 

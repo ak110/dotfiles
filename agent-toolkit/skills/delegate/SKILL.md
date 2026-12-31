@@ -30,6 +30,7 @@ description: >
 成果を個別に検証でき、書き込み先が競合しない単位で分ける。
 既存不良の原因調査だけを切り出す役割`defect-investigation`の契約は`agent-toolkit:delegate/roles/defect-investigation.parent.md`を参照する。
 原文判断と切り離せる広域検索や収集は`explore`等へ切り出す。
+メインが既に内容を知っている調査や修正は、メインのコンテキストを減らすことだけを理由に委譲しない（担当が読み直すことになる）。
 
 ### 実行手段
 
@@ -47,6 +48,7 @@ description: >
 汎用の定義（`general-purpose`・`claude`・省略、Antigravityでは`self`・`research`と役割名も）で代える時は、依頼本文に`Agentを使う理由: <理由>`の行を書く（ないと起動が拒否される）。
 `run_workflow`では、同じ行を`Description`に書く。
 組み込みの委譲で役割文書を渡す時は、共通の返却契約が届かないため、`agent-toolkit:delegate/references/subagent.md`も読むよう依頼文に書く。
+Codexの`spawn_agent`では、モデルと推論量を指定しない（Codexが選ぶ値の方が動作が安定する）。
 Codex CLIを直接起動する時は、`< /dev/null`等で標準入力を閉じる。
 
 ### 会話を引き継ぐ委譲
@@ -118,6 +120,7 @@ Codex CLIを直接起動する時は、`< /dev/null`等で標準入力を閉じ�
 #### 受領後の扱い
 
 保存出力はパスで後続へ渡し、委譲先から届いた`気付いた改善点:`は重複なくメインが処置または受付記録へ振り分ける。
+ツールや実行基盤の同じ種類の異常が2回届いたら、振り返りを待たずに調べ始める。
 
 #### 助言の依頼と応答
 
@@ -183,7 +186,7 @@ WIで実装モデルが指定されていれば、`exec`の`対象WI`にファ�
 接続・課金の設定（予算・アカウント・`account_settings`・`claude_code_mode`）の変更は、ユーザーの明示指示か承認がある場合に限る。
 対話中のClaude Codeでは、キーと値を直接書いた`atk config`の実行時に出る確認へのユーザーの回答で、確認を出せない実行（委譲先・Codex・Antigravity）では`atk config approval-request --from-wi <元のWI名かnone>`で承認を得る。
 工程別モデルの保存値は同じprivate-notesを使う全端末で共有し、一時指定は設定した端末にだけ適用する。
-`write_models`は、基本はユーザーが選んだ値を使う。
+`write_models`は、基本はユーザーが選んだ値のまま使い、替えた方がよい時は見直しを提案する。
 
 WIで工程別モデルの保存値・候補の順・一時指定を変える時は、変更が及ぶ役割ごとの今と変更後の1会話の額と、品質を比べた役割をWIに書く（`allocation-review`が自動で行う配分には要らない）。
 1つの役割での試行や、期限付きの一時指定を根拠に、比べていない役割まで変えない。

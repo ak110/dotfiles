@@ -35,7 +35,7 @@
     期日の延期に数えられる`--cooldown-until`と、1日候補から外れる`--recheck`は使わない。
 - `high`は、着手できてから1時間以内に担当が動くようにする。
   コードを変えないものはレーンの外の担当に渡し、変えるものは追加できるか次に空くレーンの最初に入れる（`agent-toolkit:manage-wi/references/wi-fields.md`「優先度」に当たらなければ`normal`に戻す）。
-- どの製品でも、エージェントが足した案は、実装中のWIと`surplus-improvement`も含めて、これからの保守の負担と効果を比べ（ツールのWIは`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」も使う）、必要な分をレーンに渡す。
+- どの製品でも、エージェントが足した案は、登録済みでも要るかを確かめ、実装中の分と`surplus-improvement`も含めて、これからの保守の負担と効果を比べ（ツールのWIは`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」も使う）、必要な分をレーンに渡す。
   一度の修正費だけでは見送らず、見送る案だけのエージェント由来のWIは理由を書いて`atk wi reject`で閉じる。
 - 別の場所の`process_loop`か`delegate`が処理中のWIと同じ所を変える通常のAWIは、自分に重なるレーンがなければ、1回だけその場所に任せてよい。
   相手のWIは`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で見て、任せる時は判断を`別の場所に任せる: <場所>`で始めて記録する。

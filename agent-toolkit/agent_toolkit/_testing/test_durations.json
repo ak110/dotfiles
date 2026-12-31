@@ -1438,7 +1438,7 @@
     "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_tail_test.py::test_large_session_shows_latest_events_and_omission": 2.363,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_test.py::test_closed_events_share_row_height_regardless_of_kind": 4.489,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_test.py::test_closed_tool_summaries_show_distinct_name_suffixes": 8.496,
-    "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_test.py::test_event_disclosure_mark_follows_the_text_as_the_user_chose": 5.346,
+    "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_test.py::test_event_disclosure_mark_follows_the_text": 5.346,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_test.py::test_full_text_search_keeps_matches_and_only_retries_temporary_records": 2.968,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_test.py::test_full_text_search_waits_for_explicit_resume_after_screen_switch": 3.367,
     "agent-toolkit/agent_toolkit/_atk/serve/browser_sessions_test.py::test_mobile_session_keeps_list_visible_after_return_during_fetch[detail]": 1.355,
