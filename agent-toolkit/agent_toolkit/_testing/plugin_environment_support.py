@@ -32,3 +32,24 @@ def prepare_plugin_environment(root: pathlib.Path, environment: dict[str, str], 
     python = plugin_environment.prepared_python(root, environment)
     assert python is not None
     return python
+
+
+def write_plugin_root(directory: pathlib.Path) -> pathlib.Path:
+    directory.mkdir()
+    script = directory / plugin_environment.DEPENDENCY_SCRIPT
+    script.parent.mkdir()
+    script.write_text('"""依存を持たない起動部分。"""\n', encoding="utf-8")
+    plugin_environment.dependency_lock(directory).write_text("lock", encoding="utf-8")
+    manifest = directory / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text('{"version":"1.0.0"}', encoding="utf-8")
+    return directory
+
+
+def user_data(directory: pathlib.Path) -> dict[str, str]:
+    return {
+        "HOME": str(directory),
+        "USERPROFILE": str(directory),
+        "XDG_DATA_HOME": str(directory),
+        "LOCALAPPDATA": str(directory),
+    }

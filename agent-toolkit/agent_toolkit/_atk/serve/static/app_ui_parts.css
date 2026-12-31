@@ -626,3 +626,22 @@
   .login-page { display: grid; place-items: center; block-size: 100svh; overflow-y: auto; padding: var(--page-gutter); box-sizing: border-box; }
   .login-panel { inline-size: min(100%, 32rem); box-sizing: border-box; }
 }
+
+/* 強制カラーは、文字色と地の色の差をなくし、透明な線にも色を付ける。現在地と選択中の項目だけに下端の線を出す。
+   項目の位置が動かないよう、線は重ねて描く。 pyfltr: allow-comment(外部制約) */
+@layer components {
+  @media (forced-colors: active) {
+    .ui-tabs > :is(a, [role="tab"][aria-selected="false"]),
+    .ui-segmented label:not(:has(:checked)) { border-block-end-color: var(--color-forced-ground); }
+    :is(.app-nav a[aria-current="page"], .pane-item[aria-current="true"], .entry-row:has([aria-current="true"])) {
+      position: relative;
+    }
+    :is(.app-nav a[aria-current="page"], .pane-item[aria-current="true"], .entry-row:has([aria-current="true"]))::after {
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: var(--tab-indicator-width) solid var(--color-forced-current);
+      pointer-events: none;
+      content: "";
+    }
+  }
+}
