@@ -42,6 +42,7 @@ class Summary:
     warned: list[str] = dataclasses.field(default_factory=list)
     failures: list[str] = dataclasses.field(default_factory=list)
     tests: list[str] = dataclasses.field(default_factory=list)
+    failed_files: list[str | None] = dataclasses.field(default_factory=list)
 
     def launch(self, argv: Sequence[str], env: dict[str, str] | None, targets: Sequence[str]) -> int:
         """`targets`は試験の実行の時だけ渡す。 pyfltr: allow-comment(判断の理由)"""
@@ -100,6 +101,7 @@ class Summary:
             file = modules[module] if module is not None else where
             counts[file] = counts.get(file, 0) + 1
             if (problem := case.find("failure") if case.find("failure") is not None else case.find("error")) is not None:
+                self.failed_files.append(modules.get(module) if module is not None else None)
                 failures.append(f"{file}::{case.get('name')}\n{_indented(_excerpt(problem.get('message') or problem.text))}")
         with self.log.open("a", encoding="utf-8") as stream:
             stream.writelines(f"試験の件数: {name} {count}件\n" for name, count in counts.items())

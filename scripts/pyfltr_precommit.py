@@ -429,7 +429,10 @@ def _run_review_static(
         if short:
             # pyfltrは試験にいつも共有実行枠を取る。直接動かすと、共通のプラグインが短い試験の枠を使う。
             # pyfltr: allow-comment(外部制約)
-            return _launch([sys.executable, "-m", "pytest", summary.junit_argument(), *targets], root, env, targets)
+            code = _launch([sys.executable, "-m", "pytest", summary.junit_argument(), *targets], root, env, targets)
+            if (current := summary.active()) is not None:
+                rerun.note_direct_failures(root, current.log, code, current.failed_files)
+            return code
         return _run_pyfltr(root, executable, others, targets, env=env)
 
 
