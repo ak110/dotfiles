@@ -13,7 +13,15 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
-from agent_toolkit._common import claude_settings_sources, env_values, host_homes, json_file, runtime_environment, state_paths
+from agent_toolkit._common import (
+    claude_settings_sources,
+    env_values,
+    host_homes,
+    json_file,
+    runtime_environment,
+    session_layout,
+    state_paths,
+)
 
 CREDENTIAL_ENV = (
     "ANTHROPIC_API_KEY",
@@ -114,13 +122,22 @@ class Connection:
 
 class SettingsFile(str):
     def cleanup(self) -> None:
-        pathlib.Path(self).unlink(missing_ok=True)
+        path = pathlib.Path(self)
+        path.unlink(missing_ok=True)
+        _remove_own_directory(path.parent)
 
     def __enter__(self) -> SettingsFile:
         return self
 
     def __exit__(self, *_exception: object) -> None:
         self.cleanup()
+
+
+def _remove_own_directory(directory: pathlib.Path) -> None:
+    if directory.parent.name.startswith(session_layout.SETTINGS_DIRECTORY_PREFIX):
+        with contextlib.suppress(OSError):
+            directory.rmdir()
+            directory.parent.rmdir()
 
 
 def read_api_env_file(path: str) -> dict[str, str]:
@@ -191,7 +208,12 @@ def merge_settings(
     content = json.dumps(settings, ensure_ascii=False)
     if not from_file and not force_file:
         return content
-    directory = state_paths.state_dir() / "agents-server" / (root or f"settings-{uuid.uuid4()}") / "claude-settings"
+    directory = (
+        state_paths.state_dir()
+        / "agents-server"
+        / (root or f"{session_layout.SETTINGS_DIRECTORY_PREFIX}{uuid.uuid4()}")
+        / "claude-settings"
+    )
     directory.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         from agent_toolkit._common import windows_security
@@ -208,7 +230,7 @@ def merge_settings(
             with stream:
                 stream.write(content)
     except BaseException:
-        pathlib.Path(path).unlink(missing_ok=True)
+        SettingsFile(path).cleanup()
         raise
     return SettingsFile(path)
 
