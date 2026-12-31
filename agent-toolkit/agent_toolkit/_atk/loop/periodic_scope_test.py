@@ -28,6 +28,7 @@ def test_every_job_decides_where_it_runs() -> None:
         "alerts": periodic.Scope.REPOSITORY,
         "publication": periodic.Scope.REPOSITORY,
         "queue": periodic.Scope.PLACE,
+        "reviews": periodic.Scope.REPOSITORY,
         "report": periodic.Scope.PLACE,
         "notices": periodic.Scope.PLACE,
         "operations": periodic.Scope.PLACE,

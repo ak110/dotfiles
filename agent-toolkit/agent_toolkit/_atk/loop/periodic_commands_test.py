@@ -232,13 +232,6 @@ def _entry(name: str, **metadata: Any) -> entry_index.IndexedEntry:
     return cast(entry_index.IndexedEntry, row)
 
 
-def _startable(count: int) -> dict[str, Any]:
-    return {
-        "divisions": {listing_candidates.UNASSIGNED: count, listing_candidates.TOGETHER: 0},
-        "line": f"{REPO}: 未割当{count}件",
-    }
-
-
 def _status_row(target: str, waiting: int, used: int, limit: int) -> dict[str, Any]:
     return {"target": target, "divisions": {listing_candidates.UNASSIGNED: waiting}, "lanes": {"used": used, "limit": limit}}
 
@@ -248,11 +241,10 @@ class _Queue:
         self.status: dict[str, Any] = {"attention": [], "unconfirmed": [], "repositories": []}
         self.entries: list[entry_index.IndexedEntry] = []
         self.readable = True
-        self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}, "high": {}}
+        self.queue: dict[str, Any] = {"repositories": [], "unassigned": {"回答済みUWI": {"count": 0}}, "high": {}}
         self.queue["neglect_candidates"] = {}
         self.queue["undecided"] = []
         self.queue["answered_uwi"] = []
-        self.reports = 0
         self.ready: set[str] = set()
         self.atk = atk
         monkeypatch.setattr(snapshot, "scan_entries", lambda _notes: self.entries if self.readable else None)
@@ -279,7 +271,6 @@ class _Queue:
             (context.directory / state_file.NAME).write_text(json.dumps({"neglect": history}), encoding="utf-8")
         self.atk.reply("wi reconcile-remote", "", reconcile)
         self.atk.reply("status --pull --json", self.status)
-        self.atk.reply("review-audit pending", {"counts": {"copilot": self.reports, "dependabot": 0}})
         return periodic_commands.execute("queue", context)
 
 
@@ -304,10 +295,54 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
     ]
     assert not queue.run(context).handoff
     assert atk.calls[0] == ["wi", "reconcile-remote"]
-    assert not any(call[0] == "review-audit" for call in atk.calls), "着手できる候補があれば照会しない"
-    queue.queue["repositories"] = [_startable(0)]
-    assert not queue.run(context).handoff
-    assert ["review-audit", "pending", "--repo=example/app"] in atk.calls
+
+
+def _pending(*alerts: int, reviews: Sequence[int] = (), patched: str | None = "2.0.0", revision: str = "a") -> dict[str, Any]:
+    rows = [{"number": number, "first_patched_version": patched, "category": "manifest_present"} for number in alerts]
+    return {
+        "reviews": [{"pr": 1, "databaseId": ident} for ident in reviews],
+        "threads": [],
+        "dependabot": {"status": "available", "alerts": rows, "revision": revision * 40},
+    }
+
+
+@pytest.mark.usefixtures("worktree")
+def test_reviews_are_told_once_until_something_new_appears(context: periodic_commands.Context, atk: _Atk) -> None:
+    def run(hours: float, output: Any, code: int = 0, *, stderr: str = "") -> CommandResult:
+        atk.reply("review-audit pending", output, code, stderr=stderr)
+        return periodic_commands.execute("reviews", dataclasses.replace(context, now=NOW + hours * 3600))
+
+    assert not run(0, _pending()).handoff
+    first = run(1, _pending(217, 218))
+    assert first.handoff and "example/appのCopilotとDependabotの報告が2件ある（新しいもの2件）" in first.text
+    assert '"number": 217' in first.text, "監査の担当へ渡す内容を含む"
+    assert not run(2, _pending(217, 218)).handoff
+    assert not run(3, _pending(218)).handoff, "監査が1件ずつ判定を済ませる間は知らせ直さない"
+    assert not run(4, _pending()).handoff
+    assert not run(5, _pending(217, 218, revision="b")).handoff, "既定ブランチが進んで未判定に戻っても知らせ直さない"
+    assert "2件ある（新しいもの1件）" in run(6, _pending(218, 219)).text, "件数が同じでも別の報告は知らせる"
+    assert run(7, _pending(219, patched="3.0.0")).handoff, "修正済みのバージョンが変われば知らせる"
+    assert run(8, _pending(219, patched="3.0.0", reviews=[11])).handoff
+    assert not run(31, _pending(219, patched="3.0.0")).handoff
+    assert run(32, _pending(219, patched="3.0.0")).handoff, "判定されないまま24時間たてば知らせ直す"
+
+    failed = run(33, "", 1, stderr="API rate limit exceeded (request 1A2B)")
+    assert failed.handoff and "review-audit pending" in failed.text
+    assert not run(34, "", 1, stderr="API rate limit exceeded (request 3C4D)").handoff
+    assert not run(35, _pending(219, patched="3.0.0")).handoff
+    assert not run(36, "", 1, stderr="API rate limit exceeded").handoff, "失敗と回復を繰り返しても、起こすのは24時間に1回"
+    assert run(57, "", 1, stderr="API rate limit exceeded").handoff
+
+
+@pytest.mark.usefixtures("worktree")
+def test_reviews_are_read_from_the_file_an_agent_environment_saves(
+    context: periodic_commands.Context, atk: _Atk, tmp_path: pathlib.Path
+) -> None:
+    saved = tmp_path / "output.txt"
+    saved.write_text(json.dumps(_pending(217)), encoding="utf-8")
+    atk.reply("review-audit pending", f'保存先: {saved}\n行数: 1\n{{"counts": {{"dependabot": 1}}}}\n')
+    result = periodic_commands.execute("reviews", context)
+    assert result.handoff and str(saved) in result.text and "1件ある" in result.text
 
 
 @pytest.mark.parametrize("finished", [False, True])
@@ -325,7 +360,6 @@ def test_queue_tells_an_expired_cooldown_only_after_its_dependency_ends(
     git_repository.commit_all(context.notes, "queue")
     atk.reply("wi reconcile-remote", "")
     atk.reply("status --pull --json", {"attention": [], "unconfirmed": [], "repositories": []})
-    atk.reply("review-audit pending", {"counts": {}})
 
     result = periodic_commands.execute("queue", context)
 
@@ -342,7 +376,6 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "進められるのに担当がいない時間が6時間以上": lambda queue: queue.neglect("idle.md"),
     "行き先を決めていないAWIが1件ある: any.md": lambda queue: queue.queue["undecided"].append("any.md"),
     "読めない": lambda queue: setattr(queue, "readable", False),
-    "CopilotとDependabot": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
 }
 
 
@@ -399,7 +432,6 @@ _NEW_TARGETS: dict[str, Callable[[_Queue], None]] = {
     "high": lambda queue: (queue.entries.append(_entry("high.md")), queue.queue["high"].update({"high.md": "未割当"}))[0],
     "行き先": lambda queue: queue.queue["undecided"].append("any.md"),
     "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
-    "監査の報告": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
 }
 
 
