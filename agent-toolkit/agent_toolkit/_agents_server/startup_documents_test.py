@@ -9,9 +9,15 @@ import pytest
 
 from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
+from agent_toolkit._agents_server.session_handoff_test import _record_extractor as _record_extractor
 from agent_toolkit._common import plugin_roots, startup_documents, task_documents
 from agent_toolkit._testing import manager_conversation
-from agent_toolkit._testing.agents_server_support import _manager_with_fake, _observed_input_params, _recording_candidates
+from agent_toolkit._testing.agents_server_support import (
+    _complete,
+    _manager_with_fake,
+    _observed_input_params,
+    _recording_candidates,
+)
 from agent_toolkit._testing.launch_requests_support import _prepare_exec_review_plan
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -48,12 +54,11 @@ async def _delivered(
     tmp_path: pathlib.Path,
     role: str,
     params: dict[str, str] | None = None,
-    engine: str = "codex",
 ) -> str:
     contract = tmp_path / "work-contract.md"
     contract.write_text("# 全体作業契約\n目的: 起動時の配送の検証\n", encoding="utf-8")
-    _recording_candidates(monkeypatch, engine)
-    async with _manager_with_fake(engine) as (manager, backend):
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         await agent_operations.start(
             str(tmp_path),
@@ -191,9 +196,31 @@ async def test_question_review_receives_decision_criteria(monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize(
+    ("role", "changes", "document"),
+    [
+        ("user-reply", {}, "intake-request/SKILL.md"),
+        ("exec", {"担当種別": "CI修正担当"}, "delegate/references/exec-worker.md"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_user_reply_receives_policy_steps_on_every_engine(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
+async def test_first_launch_and_successors_receive_startup_documents(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    record_extractor: pathlib.Path,
+    engine: str,
+    role: str,
+    changes: dict[str, str],
+    document: str,
 ) -> None:
-    prompt = await _delivered(monkeypatch, tmp_path, "user-reply", engine=engine)
-    assert _body(SERVER_PLUGIN_ROOT / "skills/intake-request/SKILL.md") in prompt
+    assert record_extractor.is_file()
+    _recording_candidates(monkeypatch, engine)
+    params = _observed_input_params(f"{role}.subagent.md", tmp_path) | changes
+    async with _manager_with_fake(engine) as (manager, backend):
+        manager_conversation.use(monkeypatch, manager)
+        started = await agent_operations.start(str(tmp_path), subagent_md_path=role, extra_params=params)
+        for _ in range(2):
+            predecessor = manager.sessions[started["session_id"]]
+            _complete(predecessor)
+            started = await manager.start_handoff(predecessor.session_id, record_only=True)
+        assert [prompt.count(_body(SERVER_PLUGIN_ROOT / "skills" / document)) for prompt in backend.prompts] == [1, 1, 1]
