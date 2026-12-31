@@ -10,7 +10,7 @@ lazy from agent_toolkit._atk.managed_temp import trial_registry
 
 
 def handed_off(record: dict[str, typing.Any], head: str) -> bool:
-    return lane_stage.handed_over(record) and record["handoff"]["head"] == head
+    return lane_stage.handed_over(record) and head in {record["handoff"]["head"], record["handoff"].get("settled_head")}
 
 
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:

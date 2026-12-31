@@ -346,7 +346,7 @@ def test_check_only_runs_the_precheck_and_shows_its_reason(flow: _Flow, monkeypa
     git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", head)
     _advance_base(flow, bare, f"src/{_stem(flow, first)}.py")
     for treatment in (("--return", second), ("--leave", second), ("--reject", f"{second}=不要になった")):
-        assert "waiting" in json.loads(flow.ok(*unfinished, *treatment)), "渡すブランチがなければ、競合と事前の確認を見ない"
+        assert "waiting" not in json.loads(flow.ok(*unfinished, *treatment)), "渡すブランチがなければ、取り込みも競合も見ない"
     git_repository.run_git(pathlib.Path(record["worktree"]), "reset", "--quiet", "--hard", "ORIG_HEAD")
     code, _, err = flow.atk(*following, "--check-only")
     assert code == 2 and "次の操作: リリースを取り込む" in err and "と競合する" in err, err
