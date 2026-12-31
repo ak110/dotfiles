@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock, sync_record
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, snapshot
+from agent_toolkit._atk.loop import children, dotfiles_update, periodic, periodic_commands, quota_recovery, snapshot
 from agent_toolkit._atk.loop.supervisor_records import DELIVERY_DEADLINE_SECONDS, CommandResult
 from agent_toolkit._atk.loop.supervisor_test import NOW as START
 from agent_toolkit._atk.loop.supervisor_test import FakeOps, _started
@@ -308,6 +308,15 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
     queue.queue["repositories"] = [_startable(0)]
     assert not queue.run(context).handoff
     assert ["review-audit", "pending", "--repo=example/app"] in atk.calls
+
+
+def test_queue_tells_a_recovered_quota_even_when_nothing_else_needs_a_decision(
+    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert not queue.run(context).handoff
+    monkeypatch.setattr(quota_recovery, "observe", lambda *_args: ["Claudeの週の枠 weekly_all（使用率 96%→3%）"])
+    result = queue.run(context)
+    assert result.handoff and result.subject is None and "利用枠が戻った: Claudeの週の枠" in result.text
 
 
 @pytest.mark.parametrize("finished", [False, True])

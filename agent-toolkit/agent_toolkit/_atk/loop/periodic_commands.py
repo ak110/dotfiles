@@ -31,6 +31,7 @@ from agent_toolkit._atk.loop import (
     neglect,
     publication_workers,
     quota_deadline,
+    quota_recovery,
     report_history,
     selection,
     snapshot,
@@ -481,7 +482,15 @@ def _queue(context: Context) -> CommandResult:
 
 def _queue_with_deadlines(context: Context) -> CommandResult:
     result = _queue(context)
+    if result.deferred:
+        return result
     try:
+        if recovered := quota_recovery.observe(context.directory, context.now):
+            reason = (
+                f"- 利用枠が戻った: {'、'.join(recovered)}。"
+                "`agent-toolkit:process-loop`「レーンの進め方」に従い、利用枠を理由に待たせた仕事を見直す"
+            )
+            result = dataclasses.replace(result, handoff=True, text=f"{reason}\n{result.text}".rstrip(), subject=None)
         return dataclasses.replace(result, expiring=quota_deadline.unsubmitted(context.supervisor_id))
     except surplus.UNREADABLE:
         return result
