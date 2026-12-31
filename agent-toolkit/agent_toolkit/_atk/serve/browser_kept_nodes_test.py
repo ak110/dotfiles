@@ -448,7 +448,7 @@ async def test_usage_sections_that_stay_are_not_moved(screen_harness: _ScreenHar
 
     async def usage(route: playwright.async_api.Route) -> None:
         remote = {host: {"error": "模擬の中断"} for host in failing}
-        await route.fulfill(json={"windows": [window], "payg_remote_hosts": failing, "remote_usage": remote})
+        await route.fulfill(json={"windows": [window], "payg_remote_hosts": list(remote), "remote_usage": remote})
 
     await page.route("**/api/usage", usage)
     await page.clock.set_fixed_time(now)
