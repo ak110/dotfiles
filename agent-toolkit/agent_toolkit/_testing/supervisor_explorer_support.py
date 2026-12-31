@@ -458,7 +458,9 @@ def fingerprint(node: Node) -> str:
     }
     rows = [(entry["seq"], entry["row"]) for entry in world.entries]
     undelivered = {
-        run: end for run, end in world.commands.items() if end != "nothing" and f"periodic-{run}" not in world.received_items
+        run: end
+        for run, end in world.commands.items()
+        if end not in ("nothing", "deferred") and f"periodic-{run}" not in world.received_items
     }
     text = json.dumps(
         [
