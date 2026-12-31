@@ -290,7 +290,7 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
         await playwright.async_api.expect(detail.locator("#update-status")).to_contain_text("WIの詳細を取得できません。")
         assert "削除操作をやり直してください" in await detail.locator("#detail-alert").inner_text()
         await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()
-        await page.unroute(f"**/api/entries/{failure_path.name}", failing)
+        await page.unroute_all(behavior="wait")
         await page.keyboard.press("Escape")
 
     await page.locator('.entry-select[data-key="delete-conflict.md"]').click()
