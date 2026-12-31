@@ -354,9 +354,11 @@ class _FakeRun:
         monkeypatch.setattr(ci_candidate, "_run", fake)
         monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{**self.row, "headBranch": "ci-candidate/x"}])
         monkeypatch.setattr(ci_candidate.time, "sleep", lambda _seconds: None)
-        monkeypatch.setattr(ci_candidate.wait_ci_failed_tests, "fetch_with_gh", self._log)
+        monkeypatch.setattr(ci_candidate.ci_failure_details.wait_ci_failed_tests, "fetch_with_gh", self._log)
 
     def _log(self, command: typing.Sequence[str], _timeout: float) -> bytes:
+        if "/annotations" in command[2]:
+            raise OSError("HTTP 404")
         job_id = next(part for part in command if "/jobs/" in part).split("/jobs/")[1].split("/")[0]
         return f"FAILED tests/browser_test.py::test_job_{job_id} - assert False\n".encode()
 
@@ -820,7 +822,7 @@ def test_resubmit_reports_later_failed_jobs_before_push_and_allows_retry_after_a
     )
     monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: next(job_states))
     monkeypatch.setattr(
-        ci_candidate.wait_ci_failed_tests,
+        ci_candidate.ci_failure_details.wait_ci_failed_tests,
         "fetch_with_gh",
         lambda _cmd, _timeout: b"FAILED tests/browser_shared_operations_test.py::test_example - assert False\n",
     )
@@ -862,6 +864,9 @@ def test_resubmit_proceeds_immediately_when_only_first_job_failed(
         ],
     }
     monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: run_data)
+    log = ci_candidate._logs_dir(ci_candidate._PREFIX, first_sha) / "job-201.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("FAILED tests/a_test.py::test_a", encoding="utf-8")
 
     assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_CI_FAILED
     (repository / "file").write_text("修正済み\n", encoding="utf-8")
@@ -949,7 +954,7 @@ def test_resubmit_after_timeout_reports_later_failed_jobs_and_proceeds_if_none(
     )
     monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, _run_id: next(job_states))
     monkeypatch.setattr(
-        ci_candidate.wait_ci_failed_tests,
+        ci_candidate.ci_failure_details.wait_ci_failed_tests,
         "fetch_with_gh",
         lambda _cmd, _timeout: b"FAILED tests/timeout_follow_up_test.py::test_late - assert False\n",
     )

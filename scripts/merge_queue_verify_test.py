@@ -309,7 +309,7 @@ def _late_jobs(calls: list[str], tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{"databaseId": 7, "url": "https://example.org/runs/7"}])
     monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda *_args: {"jobs": jobs})
     log = b"FAILED tests/late_test.py::test_late - assert False\n"
-    monkeypatch.setattr(ci_candidate.wait_ci_failed_tests, "fetch_with_gh", lambda *_args: log)
+    monkeypatch.setattr(ci_candidate.ci_failure_details.wait_ci_failed_tests, "fetch_with_gh", lambda *_args: log)
 
     def ci(_base: object, **kwargs: object) -> int:
         if kwargs["check_previous_failures"] and (code := ci_candidate._check_previous_failures("example/dotfiles", "head")):

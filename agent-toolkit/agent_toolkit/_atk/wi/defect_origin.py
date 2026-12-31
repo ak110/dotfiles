@@ -25,6 +25,7 @@ GUIDE = "agent-toolkit:draft-wi/SKILL.md「通常AWIの本文」"
 
 _LINE = re.compile(rf"^[ \t*+`-]*({INTRODUCED_BY}|{FOUND_BY})[*`]*[:：](.*)$", re.MULTILINE)
 _CAUSE = re.compile(rf"^ {{0,3}}#{{1,6}}[ \t]+{REQUEST_H2_CAUSE}(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
+_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
 _NAME = re.compile(r"(?<!\d)(\d{8}-\d{6}-\d{3})(?!\d)")
 
 
@@ -72,14 +73,14 @@ def gap(data: Mapping[str, object], body: str) -> str | None:
     return f"不具合のAWIに記入がない: {'・'.join(lacking)}" if lacking else None
 
 
-def _draft_gap(data: Mapping[str, object], body: str) -> str | None:
+def _draft_gaps(data: Mapping[str, object], body: str) -> list[tuple[str | None, str]]:
     if _CAUSE.search(body):
         if data.get("kind") == "feature":
             data = {**data, "kind": "bug"}
     elif not prevention.has_prevention(body):
-        return None
+        return []
     if not expected(data, body):
-        return None
+        return []
 
     # 原因分析の下では問題ごとに見出しと一組の行を書く。由来だけを補う追記は直前の分析に含める。
     # pyfltr: allow-comment(判断の理由)
@@ -105,13 +106,14 @@ def _draft_gap(data: Mapping[str, object], body: str) -> str | None:
             introduction = bool(cause and not analysis and not _LINE.search(section))
         elif problems:
             problems[-1] += section
-    origins = [read(problem) for problem in problems]
-    lacking = []
-    if any(not origin.written for origin in origins):
-        lacking.append(INTRODUCED_BY)
-    if any(not origin.found for origin in origins):
-        lacking.append(FOUND_BY)
-    return f"不具合のAWIに記入がない: {'・'.join(lacking)}" if lacking else None
+    gaps: list[tuple[str | None, str]] = []
+    for problem in problems:
+        origin = read(problem)
+        lacking = [key for key, written in ((INTRODUCED_BY, origin.written), (FOUND_BY, origin.found)) if not written]
+        if lacking:
+            heading = _HEADING.match(problem)
+            gaps.append((heading[1] if heading else None, "・".join(lacking)))
+    return gaps
 
 
 def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = False, draft: str | None = None) -> None:
@@ -128,12 +130,19 @@ def warn(name: str, data: Mapping[str, object], body: str, *, settling: bool = F
             f"{name}: `{INTRODUCED_BY}`が`{UNKNOWN}`のまま",
             next_action=f"実装で原因が分かっていれば、AWI名か`{NOT_DEFECT}`に直す。調べても分からなければ、このままでよい（{GUIDE}）",
         )
-    lacking = gap(data, body) if settling else _draft_gap(data, body)
+    gaps = [] if settling else _draft_gaps(data, body)
+    headed = any(heading is not None for heading, _keys in gaps)
+    if settling:
+        lacking = gap(data, body)
+    else:
+        shown = [keys if heading is None else f"{keys}（見出し「{heading}」）" for heading, keys in gaps]
+        lacking = f"不具合のAWIに記入がない: {'、'.join(shown)}" if shown else None
     if lacking is not None:
+        place = "問題の見出しごとに1組ずつ、その見出しの下" if headed else "本文"
         outcome.report_warning(
             f"{name}: {lacking}",
             next_action=(
-                f"原因を調べて分かったことを、本文の`{INTRODUCED_BY}: <AWI名か`{UNKNOWN}`か`{NOT_DEFECT}`>`と"
+                f"原因を調べて分かったことを、{place}の`{INTRODUCED_BY}: <AWI名か`{UNKNOWN}`か`{NOT_DEFECT}`>`と"
                 f"`{FOUND_BY}: <{'か'.join(FOUND_CHOICES)}>`の行に書く。週ごとの不備の率をこの行から数える（{GUIDE}）"
             ),
         )
