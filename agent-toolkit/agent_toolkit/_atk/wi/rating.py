@@ -44,7 +44,8 @@ def rate(private_notes: pathlib.Path, filename: str, rating: str | None, *, stor
         metadata.pop(KEY, None)
         if rating is not None:
             # 週次の振り返りが1行の検索で対象の週を選べるように、付けた日時も同じ値に入れる。 pyfltr: allow-comment(判断の理由)
-            metadata[KEY] = f"{rating} {datetime.datetime.now().astimezone().isoformat(timespec='seconds')}"
+            rated_at = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            metadata[KEY] = f"{rating} {rated_at}"
         frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter(metadata, body))
         mutation.commit("chore: rate wi item", restoration.changes([path]))
     return True
