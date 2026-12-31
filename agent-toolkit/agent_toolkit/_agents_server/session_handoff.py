@@ -161,25 +161,33 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
     return compose_prompt(session, conversation, record.paths)
 
 
-def _record_instruction(path: pathlib.Path) -> str:
+def _record_instruction(path: pathlib.Path) -> tuple[bool, str]:
     try:
         if not stat.S_ISREG(path.stat().st_mode):
             reason = "記録先が通常ファイルではない"
         else:
-            with path.open("rb"):
-                pass
-            return (
+            with path.open("rb") as stream:
+                if not stream.read(1):
+                    return False, "この引き継ぎ記録は空のため、以下の資料から復元する。"
+            return True, (
                 "この引き継ぎ記録を最初に読み、確定事項と残工程を復元する。"
                 "読めない場合は、前任が書いた値を失った可能性があるものとして以下の資料と成果物の現物から復元し、"
                 "復元できない値を委譲元へ返す。"
             )
     except FileNotFoundError:
-        return "この引き継ぎ記録は存在しないため、以下の資料から復元する。"
+        return False, "この引き継ぎ記録は存在しないため、以下の資料から復元する。"
     except OSError as error:
         reason = str(error)
-    return (
+    return False, (
         f"この引き継ぎ記録を読めない（{reason}）。前任が書いた値を失った可能性があるため、"
         "以下の資料と成果物の現物から確定事項と残工程を復元し、復元できない値を委譲元へ返す。"
+    )
+
+
+def _read_only_when_needed(material: str) -> str:
+    return (
+        f"{material}は、引き継ぎ記録の不足や現物との食い違いがある時と、"
+        "引き継ぎ記録を書いた後に進んだ分が分からない時だけ、必要な箇所を読む。"
     )
 
 
@@ -320,8 +328,13 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
     if has_handoff:
         lines.append(f"引き継ぎ記録: {path}")
     lines += [
-        "セッション記録と利用できる引き継ぎ記録から、最新の追送・認可と終端までの進捗を確かめる。"
-        "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
+        (
+            "引き継ぎ記録と委譲元からの追送を読み、成果物の現物と比べて、最新の認可と終端までの進捗を確かめる。"
+            + _read_only_when_needed("セッション記録")
+            if has_handoff
+            else "セッション記録から、最新の追送・認可と終端までの進捗を確かめる。"
+        )
+        + "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
         _children_instruction(),
     ]
     if record is not None:
@@ -343,8 +356,10 @@ def compose_prompt(
 ) -> str:
     original, path, history = _handoff_input(session.prompt)
     lines = _handoff_lines(original, _FULL_HANDOFF_NOTICE, history)
+    has_handoff = False
     if path is not None:
-        lines += [_record_instruction(pathlib.Path(path))]
+        has_handoff, instruction = _record_instruction(pathlib.Path(path))
+        lines.append(instruction)
     lines += [
         f"前任セッション: {session.session_id}",
         _children_instruction(),
@@ -352,7 +367,10 @@ def compose_prompt(
         f"終了状態: {session.status}",
         f"終了理由: {json.dumps(predecessor_error(session), ensure_ascii=False)}",
         f"会話の流れ: {conversation.resolve()}",
-        "会話の流れ・追送・各ターンの最終応答を読み、引き継ぎ記録を読めた場合はその記述とも比べ、現在の確定事項と残工程を復元する。",
+        "引き継ぎ記録・追送・各ターンの最終応答を成果物の現物と比べ、現在の確定事項と残工程を復元する。"
+        + _read_only_when_needed("会話の流れとセッション記録")
+        if has_handoff
+        else "会話の流れ・追送・各ターンの最終応答を読み、現在の確定事項と残工程を復元する。",
         "完了済みの操作と作成済みの成果物を現物で確かめ、最新の指示で中止された範囲と既に完了・続行済みの範囲は再実行せず、"
         "残る認可内の工程だけを続ける。",
         *_stopped_task_lines(session),

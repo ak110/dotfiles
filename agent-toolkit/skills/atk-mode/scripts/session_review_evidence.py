@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import os
 import re
 import sys
@@ -111,10 +112,10 @@ def main(
         _print_events([event])
         return 0
     if args.scan_claude_projects or args.scan_codex_history:
-        if not args.tool_calls or not args.failure_fixed_string or args.since is None or args.observation_boundary is None:
+        if not args.tool_calls or args.since is None or args.failure_fixed_string == "":
             return _print_error(
                 "横断照会の指定が不足",
-                next_action="--tool-calls・--failure-fixed-string・--since・--observation-boundaryを指定する",
+                next_action="--tool-callsと--sinceを指定する。--failure-fixed-stringは、絞る時だけ空でない文言を付ける",
             )
         if (
             args.transcript_path
@@ -197,6 +198,8 @@ def main(
             return _print_error(
                 f"観測境界が不正: {args.observation_boundary}", next_action=for_error(error, known=_BOUNDARY_NEXT_ACTION)
             )
+    elif args.catalog_claude_project or args.catalog_codex_history:
+        boundary = datetime.datetime.now(datetime.UTC)
     if (
         (args.scan_all or args.catalog_claude_project or args.catalog_codex_history)
         and since is not None
@@ -206,8 +209,9 @@ def main(
         return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
     if args.scan_all:
         if (
-            user_pattern is None
-            or not user_pattern.pattern
+            not args.user_events
+            or (user_pattern is None and since is None and boundary is None)
+            or (user_pattern is not None and not user_pattern.pattern)
             or any(
                 value is not None and value is not False
                 for name, value in vars(args).items()
@@ -217,9 +221,10 @@ def main(
         ):
             return _print_error(
                 "全会話の発話検索の指定が不正",
-                next_action="`--scan-all --user-events`と`--user-match-fixed <語句>`か`--user-match-regex <正規表現>`を指定する。期間は`--since`・`--observation-boundary`で絞る",
+                next_action="`--scan-all --user-events`に、語句（`--user-match-fixed <語句>`か`--user-match-regex <正規表現>`）と"
+                "期間（`--since`・`--observation-boundary`）の少なくとも一方を付ける",
             )
-        _print_events(session_evidence_user_index.scan_users(user_pattern, since, boundary))
+        _print_events(session_evidence_user_index.scan_users(user_pattern or re.compile(""), since, boundary))
         return 0
     summaries = [
         name
@@ -296,8 +301,6 @@ def main(
         )
     if catalog_root is not None and args.since is None:
         return _print_error("カタログ走査には--sinceが必要", next_action=_SINCE_NEXT_ACTION)
-    if catalog_root is not None and args.observation_boundary is None:
-        return _print_error("カタログ走査には--observation-boundaryが必要", next_action=_BOUNDARY_NEXT_ACTION)
     sources = (
         args.transcript_path,
         args.transcript,
