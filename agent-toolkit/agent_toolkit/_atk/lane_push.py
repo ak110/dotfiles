@@ -328,7 +328,7 @@ def _judge(
     judgment = lane_judgment.judge(subject)
     lane_judgment.require(judgment.problems)
     # 更新の前のバージョンが残した受け渡しは、WIごとの扱いを持たない。 pyfltr: allow-comment(判断の理由)
-    return _Judged(judgment, completed)
+    return _Judged(judgment, completed, kept=resumed.get("kept") if resumed is not None else None)
 
 
 def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
@@ -403,6 +403,8 @@ def _hand_off(
         "rows": plan.rows,
         "treatments": plan.described,
         "completed": list(completed),
+        # 止まった後の再実行までに、前のブランチが取り込まれるか戻されることがある。 pyfltr: allow-comment(判断の理由)
+        "kept": kept,
     }
     record["handoff_pending"] = state
     # 統合先へ取り込む前に止まった取り込みは、ブランチで渡せば続きが要らない。 pyfltr: allow-comment(判断の理由)
@@ -427,7 +429,7 @@ def _hand_off(
             plan, tree, ref, head, branch, f"{draft.report}\n\n{together}{_head_line(head)}\nCI: {ci}\n", draft.texts, notes
         )
         rollback.pop_all()
-    return _finish(path, record, kept)
+    return _finish(path, record)
 
 
 def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any], completed: tuple[str, ...]) -> _Judged:
@@ -524,13 +526,11 @@ def _return(
         )
 
 
-def _finish(
-    path: pathlib.Path, record: dict[str, typing.Any], kept: dict[str, typing.Any] | None = None
-) -> dict[str, typing.Any]:
+def _finish(path: pathlib.Path, record: dict[str, typing.Any]) -> dict[str, typing.Any]:
     pending = record.pop("handoff_pending")
     keys = ("head", "merge_branch", "finished", "unfinished", "wis", "chosen", "treatments")
     record["handoff"] = {key: pending[key] for key in keys if key in pending}
-    if kept is not None:
+    if kept := pending.get("kept"):
         record["handoff"] |= _merged(kept, pending)
     lane_records.save(path, record)
     _archive_review(pending["finished"])

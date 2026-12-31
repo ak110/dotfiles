@@ -156,6 +156,33 @@ def test_work_without_commits_ends_while_the_previous_branch_waits(
     assert code == 0 and deleted["removed"] == ["lane-01"], deleted
 
 
+def test_previous_branch_that_lands_before_the_rerun_of_a_stopped_submission_stays_recorded(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, first)
+    handed = json.loads(flow.ok(*_submit(flow, head, "--continue", second)))
+    args = _submit(flow, head, "--reject", f"{second}=不要になった")
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_push, "_finish", lambda *_args: (_ for _ in ()).throw(OSError("記録の前に停止")))
+        assert flow.atk(*args)[0] == 2
+    assert _states(flow, [first, second]) == ["inbox", "rejected"]
+    git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", head)
+    flow.ok("wi", "start-processing", first, "--target-repo", str(flow.repo))
+    flow.ok("wi", "adopt", first, "--note", "取り込んだ", "--commit", head, "--target-repo", str(flow.repo))
+
+    flow.ok(*args)
+
+    handoff = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["handoff"]
+    assert (handoff["merge_branch"], handoff["finished"]) == (handed["branch"], [first])
+    code, deleted = _delete(flow, record)
+    assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
 def test_a_change_of_another_lane_is_kept_until_it_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wi = _add_awi(flow, "first")
     record = _create_lane(flow, "lane-01", wi)
