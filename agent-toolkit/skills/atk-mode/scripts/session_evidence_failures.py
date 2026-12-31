@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import re
 from pathlib import Path
@@ -106,14 +107,19 @@ def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
     if not root.is_absolute() or not root.is_dir():
         raise ValueError("走査対象は実在する絶対ディレクトリで指定する")
     since = _parse_cli_timestamp(args.since)
-    boundary = _parse_cli_timestamp(args.observation_boundary)
+    boundary = (
+        _parse_cli_timestamp(args.observation_boundary)
+        if args.observation_boundary is not None
+        else datetime.datetime.now(datetime.UTC)
+    )
     if boundary < since:
         raise ValueError("観測境界は開始境界以後を指定する")
     pattern = re.compile(args.input_regex) if args.input_regex is not None else None
     output: list[dict[str, Any]] = []
     code = 0
     candidates = 0
-    forms = _written_forms(args.failure_fixed_string)
+    phrase = args.failure_fixed_string or ""
+    forms = _written_forms(phrase)
 
     def read_candidate(path: Path) -> _RecordLoad | None:
         if not file_times.maybe_written_after(path.stat(), since.timestamp()):
@@ -187,7 +193,7 @@ def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
         calls = [
             event for event in calls if event.get("kind") == "tool-call" and _parse_timestamp(event["timestamp"]) <= boundary
         ]
-        selected = failure_calls([item], calls, args.failure_fixed_string)
+        selected = failure_calls([item], calls, phrase)
         gaps = [event for event in _collection_events([item], []) if event["kind"] == "record-gap"]
         output.extend([{**event, **({"partial": True} if gaps else {})} for event in [*selected, *gaps]])
     output.append(

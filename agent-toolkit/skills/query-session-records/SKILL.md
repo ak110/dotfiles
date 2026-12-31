@@ -40,7 +40,10 @@ UWIの`submitter_session`は回答の通知先で、委譲時は依頼元をた�
 
 ```sh
 atk run-script session-review-evidence -- --scan-all --user-events --user-match-fixed '<語句>'
+atk run-script session-review-evidence -- --scan-all --user-events --since '<開始の時刻>'
 ```
+
+語句と期間は、少なくとも一方を付ける。
 
 会話IDか担当のIDが分からない時は、次のように探す。
 
@@ -57,6 +60,8 @@ FROM agents AS a LEFT JOIN conversations AS c ON c.agent_id = a.id
 WHERE julianday(a.created_at) >= julianday(:開始)
   AND julianday(a.created_at) < julianday(:終了);
 ```
+
+`conversations`の列は`conv_id`・`agent_id`・`opening_id`だけで、日時の列は`agents`の`created_at`・`updated_at`を使う。
 
 候補の依頼を`atk agents show <担当のID>`で確かめる。
 担当の登録と会話の記録のどちらかが欠けた時は、調べたホスト・期間と、特定できた担当・本文まで読めた会話を分けて示す。
@@ -81,12 +86,15 @@ atk run-script session-review-evidence -- --claude-session-id <ID> --stats --sum
 範囲の照会は1件約1000字で切り、切った行に`omitted`の印を付けるので、原文で判断する時は、印のある行を`--detail <記録>:<行番号>`で読む。
 `main`はメインの記録を指し、範囲の始点は`--grep`や`--user-events`が返す行番号から決める。
 
-全プロジェクトの会話から失敗したツール呼び出しを探す時は、結果に含まれる文言と期間で絞る。
+全プロジェクトの会話から失敗したツール呼び出しを探す時は、開始の時刻を指定する。
+結果に含まれる文言が分かれば`--failure-fixed-string '<文言>'`を足す（文言を含まない記録を読まずに済み、速い）。
 Codexの記録は`--scan-codex-history ~/.codex`で探す。
 
 ```sh
-atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/projects --tool-calls --failure-fixed-string '<文言>' --since '<開始の時刻>' --observation-boundary '<終了の時刻>'
+atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/projects --tool-calls --since '<開始の時刻>'
 ```
+
+複数の会話を横断する照会は、終了の時刻（`--observation-boundary`）を省くと現在までを対象にする。
 
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 
