@@ -199,13 +199,10 @@
           <section id="detail-view" class="ui-stack" hidden>
             <dl id="detail-metadata" class="metadata detail-metadata ui-meta ui-panel" data-muted></dl>
             <div class="detail-body ui-stack" data-density="loose">
-              <div class="wi-origins ui-stack" data-density="loose" hidden></div>
-              <div class="origin-error ui-notice" data-tone="error" role="alert" hidden>
-                <div class="ui-split" data-keep-line>
-                  <span></span> <button type="button" class="button-secondary">再取得</button>
-                </div>
-                <div class="ui-notice-text"></div>
-              </div>
+              <section class="wi-origins ui-panel ui-stack" data-density="compact" hidden>
+                <h3 class="section-heading">元のAWI</h3>
+                <div class="markdown-body" data-density="compact"><ul></ul></div>
+              </section>
               <div id="detail-content" class="entry-content markdown-body" data-density="compact"></div>
             </div>
           </section>

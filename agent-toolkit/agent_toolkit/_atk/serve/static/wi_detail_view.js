@@ -1,14 +1,14 @@
-import {mergeDocument, setBusy, setText} from "./common.js";
+import {keepEqualNodes, mergeDocument, setText} from "./common.js";
 import {resetCopyButton} from "./copy_button.js";
 import {REFERENCE, attachmentUrl} from "./wi_attachments.js";
 import {AWI_SETTINGS, changedSettings, reportWaitText, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {editAttachments, enterAnswerEdit} from "./wi_detail_inputs.js";
-import {api, scrollAreaOf, setFieldError} from "./wi_feedback.js";
+import {scrollAreaOf, setFieldError} from "./wi_feedback.js";
 import {holdFocus} from "./focus_keeper.js";
 import {renderDestinationOptions} from "./wi_list.js";
 import {entryStateText} from "./wi_list_render.js";
 import {renderMetadata} from "./wi_metadata.js";
-import {linkWiReferences, openTextAttachment} from "./wi_reference.js";
+import {linkWiReferences, openTextAttachment, wiLink} from "./wi_reference.js";
 import {
   DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES, SETTABLE_STATES, TERMINAL_STATES, byId, wiState
 } from "./wi_state.js";
@@ -105,159 +105,15 @@ export function rememberReadingPosition(trackParagraph = false, content = byId("
   };
 }
 
-function syncDialogHeight(dialog, entry) {
-  const commenting = dialog?.querySelector("#user-comment-panel:not([hidden])");
-  dialog?.toggleAttribute("data-stable-height", Boolean(commenting || entry?.origin_parents?.length));
-}
-
-function rememberOriginReadingPosition(content) {
-  const restore = rememberReadingPosition(false, content);
-  const panel = scrollAreaOf(content);
-  const bounds = panel.getBoundingClientRect();
-  const visible = [];
-  for (const node of content.querySelectorAll("p, li:not(.uwi-post), h1, h2, h3, h4, h5, h6, pre, tr")) {
-    const rect = node.getBoundingClientRect();
-    if (rect.height && rect.top < bounds.bottom && rect.bottom > bounds.top) visible.push([node, rect.top]);
-  }
-  return () => {
-    for (const [node, top] of visible) {
-      const rect = node.getBoundingClientRect();
-      if (rect.height) {
-        scrollAreaOf(content).scrollTop += rect.top - top;
-        return;
-      }
-    }
-    restore();
-  };
-}
-
-export function renderOrigins(entry, content, reopened = false) {
-  const body = content.parentElement.querySelector(".wi-origins");
-  const error = content.parentElement.querySelector(".origin-error");
-  const retry = error.querySelector("button");
-  const query = new URLSearchParams();
-  for (const name of entry.origin_parents ?? []) query.append("parent", name);
-  const path = "/api/wi-origins?" + query;
-  if (reopened || body.path !== path) {
-    body.path = path;
-    body.replaceChildren();
-    body.hidden = error.hidden = true;
-    body.failed = false;
-    body.sections = [];
-    body.load = null;
-    setBusy(retry, false);
-  }
-  syncDialogHeight(content.closest("dialog"), entry);
-  if (!query.size) return;
-
-  async function load(prompt = false) {
-    if (prompt) setBusy(retry, true);
-    const request = api(path, {prompt}).catch(() => null);
-    body.load = request;
-    const result = await request;
-    if (body.load !== request || !body.isConnected) return;
-    setBusy(retry, false);
-    const restore = body.editing ? null : rememberOriginReadingPosition(content);
-    const missing = result?.missing ?? entry.origin_parents;
-    const failed = missing.length > 0;
-    if (!failed && document.activeElement === retry) content.closest(".dialog-body").focus({preventScroll: true});
-    const stale = body.sections
-      .filter(item => !result || missing.includes(item.filename))
-      .map(item => ({...item, previous: true}));
-    if (failed) {
-      setText(error.querySelector("span"), stale.length ? "更新失敗。前回分を表示" : "元のAWIを取得できません");
-      setText(error.querySelector(".ui-notice-text"), missing.join("\n"));
-    }
-    const sections = [...(result?.sections ?? []), ...stale];
-    if (JSON.stringify(sections) !== JSON.stringify(body.sections)) {
-      body.sections = sections;
-      mergeDocument(body, sections.map(({html, filename, attachments, previous}) => {
-        const item = document.createElement("section");
-        item.className = "ui-stack";
-        item.dataset.density = "compact";
-        item.dataset.originFilename = filename;
-        const heading = document.createElement("h3");
-        heading.className = "section-heading";
-        heading.textContent = (previous ? "元のAWI（前回分）: " : "元のAWI: ") + filename;
-        const requestBody = document.createElement("div");
-        requestBody.className = "entry-content markdown-body";
-        requestBody.dataset.density = "compact";
-        requestBody.innerHTML = html;
-        requestBody.dataset.originText = normalizedOriginText(requestBody);
-        renderAttachmentReferences(requestBody, {filename, attachments});
-        item.append(heading, requestBody);
-        linkWiReferences(item, entry);
-        return item;
-      }));
-    }
-    body.failed = failed;
-    setOriginVisibility(body, body.editing);
-    restore?.();
-  }
-  retry.onclick = () => {
-    if (!retry.hasAttribute("aria-disabled")) void load(true);
-  };
-  void load();
-}
-
-const UTTERANCE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?:の発話|に書かれた発話)[:：]?$/;
-const UTTERANCE_ORIGIN_WI = /^発話の元:\s*WI\s+(\S+)$/;
-
-function normalizedOriginText(element) {
-  return (element.textContent ?? "")
-    .replace(REFERENCE, "")
-    .split(/\r?\n/)
-    .map(line => line.replace(/^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)?/, "").replaceAll("`", ""))
-    .join("")
-    .replace(/\s+/g, "");
-}
-
-function duplicateOriginQuote(postBody, originTexts) {
-  const first = postBody.firstElementChild;
-  if (!first) return [];
-  const timestamp = first.tagName === "P" && UTTERANCE_TIMESTAMP.test(first.textContent.trim()) ? first : null;
-  const quote = timestamp ? timestamp.nextElementSibling : first;
-  if (quote?.tagName !== "BLOCKQUOTE") return [];
-  const quoteText = quote.dataset.plainText ?? normalizedOriginText(quote);
-  if (!quoteText || !originTexts.some(text => text.includes(quoteText))) return [];
-  return timestamp ? [timestamp, quote] : [quote];
-}
-
-function syncDuplicateOriginQuotes(originsBody, content) {
-  if (!originsBody || !content) return;
-  const originTexts = originsBody.hidden
-    ? []
-    : [...originsBody.querySelectorAll(".markdown-body")]
-        .map(node => node.dataset.originText ?? normalizedOriginText(node))
-        .filter(Boolean);
-  const originFilenames = new Set(
-    originsBody.hidden
-      ? []
-      : [...originsBody.querySelectorAll(":scope > section")].map(section => section.dataset.originFilename).filter(Boolean),
-  );
-  for (const postBody of content.querySelectorAll(".uwi-post-body")) {
-    for (const node of postBody.querySelectorAll("[data-origin-duplicate]")) {
-      node.hidden = false;
-      delete node.dataset.originDuplicate;
-    }
-    for (const node of duplicateOriginQuote(postBody, originTexts)) {
-      node.hidden = true;
-      node.dataset.originDuplicate = "";
-    }
-    const last = postBody.lastElementChild;
-    const match = last?.tagName === "P" ? UTTERANCE_ORIGIN_WI.exec(last.textContent.trim()) : null;
-    if (match && originFilenames.has(match[1])) {
-      last.hidden = true;
-      last.dataset.originDuplicate = "";
-    }
-  }
-}
-
-function setOriginVisibility(body, editing) {
-  body.editing = editing;
-  body.hidden = editing || !body.children.length;
-  body.parentElement.querySelector(".origin-error").hidden = editing || !body.failed;
-  syncDuplicateOriginQuotes(body, body.parentElement.querySelector(":scope > .entry-content"));
+export function renderOrigins(entry, part) {
+  const container = part("detail-content").parentElement.querySelector(".wi-origins");
+  const origins = entry.origins ?? [];
+  container.hidden = !origins.length;
+  keepEqualNodes(container.querySelector("ul"), origins.map(({filename, title}) => {
+    const item = document.createElement("li");
+    item.append(wiLink(filename), title && ` ${title}`);
+    return item;
+  }));
 }
 
 export function renderDetailView(entry, part) {
@@ -268,7 +124,7 @@ export function renderDetailView(entry, part) {
   status.dataset.state = entry.state;
   status.textContent = entryStateText(entry);
   part('detail-view').hidden = false;
-  renderOrigins(entry, part("detail-content"), reopened);
+  renderOrigins(entry, part);
   const content = document.createElement('div');
   content.innerHTML = entry.body_html ?? entry.content_html ?? '';
   if (entry.source === 'process-loop' && entry.kind === 'uwi') {
@@ -286,14 +142,10 @@ export function renderDetailView(entry, part) {
       if (!next || next.matches('h1, h2, h3')) heading.remove();
     }
   }
-  for (const node of content.querySelectorAll(".uwi-post-body > blockquote")) {
-    node.dataset.plainText = normalizedOriginText(node);
-  }
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);
   if (part === byId) showAnswerEditControl(content, entry);
   const target = part('detail-content');
-  syncDuplicateOriginQuotes(target.parentElement.querySelector('.wi-origins'), content);
   if (reopened) target.replaceChildren(...content.childNodes);
   else mergeDocument(target, [...content.children]);
   renderMetadata(entry, part('detail-metadata'));
@@ -326,8 +178,6 @@ export function setDetailMode(mode) {
   const held = wiState.currentEntry?.state === 'hold';
   const terminal = wiState.currentEntry && TERMINAL_STATES.has(wiState.currentEntry.state);
   byId('edit-panel').hidden = !editing;
-  const origins = byId("detail-view")?.querySelector(".wi-origins");
-  if (origins) setOriginVisibility(origins, editing);
   if (!editing) editAttachments.reset();
   byId('cancel-detail-edit-button').hidden = !editing;
   const answering = !mutating && answerableEntry(wiState.currentEntry);
@@ -362,7 +212,7 @@ export function setDetailMode(mode) {
   setHint('confirm-report-hint', waitText);
   document.querySelector('.detail-footer-end').hidden = waiting;
   byId('user-comment-panel').hidden = !commenting;
-  syncDialogHeight(byId("detail-dialog"), wiState.currentEntry);
+  byId("detail-dialog").toggleAttribute("data-stable-height", commenting);
   byId('detail-view').toggleAttribute('data-grow', commenting);
   setHint('user-comment-input-hint', wiState.currentEntry?.user_comment == null ? '' : '空にして保存すると、ユーザーコメント節を削除する。');
   byId('decision-panel').hidden = decisionAction === '';

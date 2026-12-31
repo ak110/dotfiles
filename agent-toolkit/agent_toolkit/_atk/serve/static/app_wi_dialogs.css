@@ -1,8 +1,6 @@
 @layer screens {
 .wi-dialog-frame { display: contents; }
 @media (height <= 30rem) {
-  /* 短い参照本文でも、元の依頼の高さだけ上へ送れる余白を残す。 pyfltr: allow-comment(判断の理由) */
-  .wi-reference-dialog[data-stable-height] .detail-body > .entry-content { min-block-size: 50svh; }
   .detail-dialog:is([data-stable-height], .wi-reference-dialog):not(:has(.ui-notice[data-pinned]:not([hidden]))) {
     scroll-padding-block-start: 7rem;
     .ui-dialog-header {
@@ -156,5 +154,4 @@ dialog[data-dropping] .ui-dialog-body {
   }
   .detail-body > .entry-content { min-block-size: calc(100% + var(--space-4)); }
 }
-.wi-origins .markdown-body h1 { font-size: var(--font-size-base); }
 }
