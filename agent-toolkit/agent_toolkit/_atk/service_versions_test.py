@@ -150,7 +150,7 @@ def test_cli_isolated_version_does_not_decide_publication(publication, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_two_publications_require_runtime_activation(publication, tmp_path):
+async def test_two_publications_require_runtime_activation(publication, tmp_path, monkeypatch, capsys):
     origin, checkout, first = publication
     running_agents = versions.published_plugin(checkout, first, "develop")
     assert running_agents is not None
@@ -159,10 +159,17 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
 
     def start():
         app = serve_app.create_app(notes, config.ServeConfig("127.0.0.1", 28766), state.ServeState(notes))
-        serve_app.register_version_routes(
-            app, checkout, versions.RunningCode(checkout / "agent-toolkit"), agents_version=lambda: (True, running_agents)
-        )
+        serve_app.register_version_routes(app, versions.RunningCode(checkout / "agent-toolkit"))
         return app.test_client()
+
+    async def show(client):
+        running = versions.ServeIdentity(**await (await client.get(versions.IDENTITY_PATH)).get_json())
+        monkeypatch.setattr(versions, "serve_identity", lambda *_address, **_kwargs: running)
+        code = versions.show_versions(
+            checkout, published=None, serve_address=("127.0.0.1", 28766), agents=(True, running_agents)
+        )
+        published_line, serve, agents, *_guides = capsys.readouterr().out.splitlines()
+        return code, running.revision, published_line, serve, agents
 
     client = start()
     previous = first
@@ -171,61 +178,49 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert versions.latest_publication(checkout, local_only=True) == (previous, "develop")
         assert versions.latest_publication(checkout) == (published, "develop")
         assert versions.published_plugin(checkout, published, "develop") is None
-        unavailable = await (await client.get("/api/runtime-versions")).get_json()
-        assert "atk serve: 公開OIDを含むか確認できません" in unavailable[0]
-        assert "公開バージョン: 配布バージョン不明" in unavailable[0]
-        assert published not in unavailable[0]
-        assert unavailable[1].startswith("agents_server: 公開コミットが未取得（")
-        assert f"公開: {published[:12]}）" in unavailable[1]
+        code, _revision, _published, serve, agents = await show(client)
+        assert code == 1
+        assert "atk serve: 公開OIDを含むか確認できません" in serve
+        assert "公開バージョン: 配布バージョン不明" in serve
+        assert published not in serve
+        assert agents.startswith("agents_server: 公開コミットが未取得（")
+        assert f"公開: {published[:12]}）" in agents
         git(checkout, "pull", "--ff-only")
 
-        assert (await (await client.get("/api/runtime-identity")).get_json())["revision"] == previous
-        warnings = await (await client.get("/api/runtime-versions")).get_json()
-        assert warnings == [
-            "atk serve: 公開バージョンと不一致（未反映）（稼働バージョン: 配布バージョン不明、"
-            f"公開バージョン: {versions.revision_version(checkout, published, 'develop')}）",
-            versions.VersionCheck(
-                "agents_server", running_agents, versions.published_plugin(checkout, published, "develop")
-            ).message(),
-        ]
-        assert warnings[1].startswith("agents_server: 公開バージョンと不一致")
-        assert previous not in warnings[0] and published not in warnings[0]
-        assert version in warnings[0]
-        assert version in warnings[1]
+        code, revision, _published, serve, agents = await show(client)
+        assert (code, revision) == (1, previous)
+        assert serve.startswith("atk serve: Git OIDが不一致（未反映）（稼働バージョン: 配布バージョン不明、")
+        assert agents.startswith("agents_server: 公開バージョンと不一致")
+        assert previous not in serve and published not in serve
+        assert version in serve
+        assert version in agents
 
         client = start()
-        assert await (await client.get("/api/runtime-versions")).get_json() == warnings[1:]
+        code, revision, _published, serve, still_old = await show(client)
+        assert (code, revision, still_old) == (1, published, agents)
+        assert serve.startswith("atk serve: Git OIDが一致")
         running_agents = versions.published_plugin(checkout, published, "develop")
-        assert (await (await client.get("/api/runtime-identity")).get_json())["revision"] == published
-        assert not await (await client.get("/api/runtime-versions")).get_json()
+        assert (await show(client))[0] == 0
         previous = published
 
     publish(checkout, "1.0.3")
     client = start()
     assert versions.latest_publication(checkout)[0] == previous
-    assert not await (await client.get("/api/runtime-versions?view=browser")).get_json()
+    assert (await show(client))[0] == 0
 
     publish(checkout, "1.0.4")
-    assert not await (await client.get("/api/runtime-versions")).get_json(), (
-        "作業ツリーが先行しても、公開済みのバージョンを含む間は知らせない"
-    )
+    assert (await show(client))[0] == 0, "作業ツリーが先行しても、公開済みのバージョンを含む間は一致とみなす"
 
     publish(origin, "1.0.5")
     git(checkout, "fetch", "origin")
-    details = await (await client.get("/api/runtime-versions")).get_json()
-    assert [detail.partition("（稼働")[0] for detail in details] == [
-        f"{service}: 公開バージョンと不一致（未反映）" for service in ("atk serve", "agents_server")
-    ]
-    browser = await (await client.get("/api/runtime-versions?view=browser")).get_json()
-    assert browser == [
-        {"service": service, "status": "mismatch", "detail": detail}
-        for service, detail in zip(("atk serve", "agents_server"), details, strict=True)
-    ]
+    code, _revision, _published, serve, agents = await show(client)
+    assert code == 1
+    assert all("不一致（未反映）" in line for line in (serve, agents))
 
     git(checkout, "remote", "set-url", "origin", str(tmp_path / "missing"))
-    warnings = await (await client.get("/api/runtime-versions")).get_json()
-    assert len(warnings) == 2
-    assert all("バージョンを取得できません" in warning for warning in warnings)
+    code, _revision, published_line, serve, agents = await show(client)
+    assert (code, published_line) == (1, "公開バージョン: 取得不能")
+    assert all("バージョンを取得できません" in line for line in (serve, agents))
 
 
 def test_publication_warning_preserves_reason_and_redacts_credentials(publication, monkeypatch, caplog):

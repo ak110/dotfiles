@@ -359,7 +359,6 @@ def _dispatch_with_log(
         try:
             resources.enter_context(lock.acquire(timeout=getattr(args, "lock_timeout", 0)))
         except filelock.Timeout:
-            args.run_skill_concurrent = True
             _log_line(log, "終了状態: 同じ対象リポジトリと同じスキルの実行が進行中のため起動しなかった")
             next_action = "進行中の実行の終了を確認してから、`atk run-skill`を元の引数で再実行する"
             _log_line(log, f"次の操作: {next_action}")

@@ -42,7 +42,7 @@ class ResidentHelperClient:
         raise NotImplementedError
 
     async def _set_status(self, status: typing.Literal["connecting", "connected", "disconnected"]) -> None:
-        raise NotImplementedError
+        pass
 
     async def _wait_before_reconnect(self) -> None:
         await asyncio.sleep(self._backoff)

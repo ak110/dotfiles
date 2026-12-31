@@ -97,9 +97,6 @@ def create_context(
     )
     state.saved_local_list = _load_local_list(state.local_list_path)
     state.slim_records.prune()
-    state.host_status[resolved_hostname] = "connected"
-    for host in hosts:
-        state.host_status[host] = "connecting"
     return SessionsContext(
         hostname=resolved_hostname,
         claude_home=claude_home if claude_home is not None else _host_homes.claude_config_dir(),
@@ -407,11 +404,6 @@ async def session_cost(context: SessionsContext, engine: str, host: str, path: s
     if host != context.hostname:
         raise SessionNotFoundError(f"推定費用を別に取得できるのはローカルの記録だけです: {host}")
     return await read_thread.run(read_local_cost, context, engine, path)
-
-
-async def host_status(context: SessionsContext) -> dict[str, str]:
-    async with context.state.lock:
-        return dict(context.state.host_status)
 
 
 def start_remote_clients(context: SessionsContext) -> None:

@@ -508,8 +508,7 @@ async def open_browser(
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
     _isolate_screen_server(tmp_path, monkeypatch)
-    if request.node.get_closest_marker("real_payg_week") is None:
-        _fix_payg_week(monkeypatch)
+    _fix_payg_week(monkeypatch)
     if os.name != "posix":
         pytest.skip("ブラウザー試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)

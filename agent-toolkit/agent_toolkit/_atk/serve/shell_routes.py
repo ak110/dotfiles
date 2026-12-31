@@ -539,10 +539,6 @@ def register_session_routes(
             raise FileNotFoundError(str(error)) from error
         return json_no_store({"cost": cost})
 
-    @app.get("/api/sessions/host-status")
-    async def sessions_host_status() -> quart.Response:
-        return json_no_store({"hosts": await serve_sessions.host_status(context)})
-
 
 def _render_wi_notice(event: str) -> tuple[str, str]:
     return event, json.dumps({"published_at_ms": round(time.time() * 1000)})

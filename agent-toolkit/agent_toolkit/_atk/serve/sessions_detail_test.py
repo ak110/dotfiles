@@ -474,7 +474,7 @@ async def test_detail_formats_messages_without_blocking_and_only_once(
     try:
         while not started.is_set():
             await asyncio.sleep(0)
-        assert (await client.get("/api/sessions/host-status")).status_code == 200
+        assert (await client.get("/api/review-records/host-status")).status_code == 200
         assert not first.done()
     finally:
         release.set()

@@ -30,7 +30,6 @@ __all__ = ["_isolate_platformdirs"]
 
 _OFFLINE_VALUE = "claude:opus/high"
 _REMOTE_VALUE = "claude:sonnet/medium"
-_SIGNAL_SECONDS = 5
 
 
 @pytest.mark.parametrize(
