@@ -103,6 +103,14 @@ def verification_summary(state: typing.Mapping[str, typing.Any]) -> list[str]:
     return lines
 
 
+def integration_records(state: typing.Mapping[str, typing.Any]) -> list[pathlib.Path]:
+    return [
+        pathlib.Path(observed["record_path"])
+        for key, observed in (state.get("results") or {}).items()
+        if _VERIFICATION_KEY.fullmatch(key) is not None and isinstance(observed, dict) and "record_path" in observed
+    ]
+
+
 def integration_command(
     record: dict[str, typing.Any],
     state: dict[str, typing.Any],
