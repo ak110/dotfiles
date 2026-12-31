@@ -133,6 +133,24 @@ def test_gemini_recent_pace_finds_surplus_even_when_period_average_is_high() -> 
     assert "直近の速さだと" in line and "約93%の見込み" in line
 
 
+@pytest.mark.parametrize(
+    ("points", "remaining", "found"),
+    [
+        ([(-3660, 45.6), (-60, 45.6)], 141 * 3600, False),
+        ([(-3660, 10.0), (-60, 10.0)], 141 * 3600, True),
+        ([(-18000, 80.0), (-13320, 0.0), (-3660, 12.8), (-60, 14.0)], 22 * 3600, True),
+        ([(-3660, 71.0), (-60, 71.2)], 6.4 * 3600, True),
+    ],
+    ids=["pause_early_in_week", "slow_early_in_week", "last_day", "last_hours"],
+)
+def test_gemini_pause_is_surplus_only_near_the_reset_or_with_a_low_average(
+    points: list[tuple[float, float]], remaining: float, found: bool
+) -> None:
+    now = time.time()
+    _observe_gemini(now, [(now + offset, used) for offset, used in points], remaining_seconds=remaining)
+    assert bool(surplus.find("sup", now=now, idle=True)) is found
+
+
 def test_gemini_detects_slowdown_right_after_burst_consumption() -> None:
     base = time.time() - 7200
     resets_at = base + 8.3 * 3600

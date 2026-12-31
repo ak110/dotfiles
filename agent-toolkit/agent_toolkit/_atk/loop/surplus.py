@@ -45,6 +45,11 @@ pyfltr: allow-comment(判断の理由)
 """
 _MIN_RECENT_SPAN_SECONDS = 900.0
 _MAX_RECENT_SPAN_SECONDS = 6 * 3600.0
+_RECENT_ONLY_SECONDS = 86400.0
+"""調査の合間は消費が止まるため、直近の速さだけで決めると、週の前半に執筆分まで使い切る。
+5時間枠の8割までに抑えて週の枠を使い切るには約25時間かかるため、更新までこの時間を切ってからは直近の速さだけで決める。
+pyfltr: allow-comment(判断の理由)
+"""
 _GEMINI_SHORT_LIMIT_PERCENT = 80
 """Geminiの5時間枠は日本語の執筆分として2割を残し、80%以上なら余りの調査を増やさない。
 pyfltr: allow-comment(判断の理由)
@@ -212,6 +217,8 @@ def _agy_group_surplus(
     if antigravity_cli.quota_family(window["window_id"]) != "gemini":
         return None if average is None else (average[0], average[1], False, True)
     if not _gemini_writing_reserve_ok(window, short_windows, now):
+        return None
+    if average is None and (window["resets_at"] or 0) - now > _RECENT_ONLY_SECONDS:
         return None
     recent = _recent_forecast(window, history, now)
     if recent is not None:
