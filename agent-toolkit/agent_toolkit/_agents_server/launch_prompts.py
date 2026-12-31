@@ -390,6 +390,19 @@ def _project_skills_notice(project: str) -> str:
     )
 
 
+def _markdown_files(directory: pathlib.Path) -> Iterator[pathlib.Path]:
+    seen: set[pathlib.Path] = set()
+    for current, directories, names in directory.walk(follow_symlinks=True):
+        # Claude Codeはリンクの先の規範も読む。リンクが循環しても終わるよう、同じ実体には2回入らない。
+        # pyfltr: allow-comment(外部制約)
+        if (actual := current.resolve()) in seen:
+            directories.clear()
+            continue
+        seen.add(actual)
+        directories.sort()
+        yield from (current / name for name in sorted(names) if name.endswith(".md"))
+
+
 def _claude_rules_notice(project: str) -> str:
     start = pathlib.Path(project)
     directories = (start, *start.parents)
@@ -400,7 +413,7 @@ def _claude_rules_notice(project: str) -> str:
         if not (directory / "AGENTS.md").exists():
             candidates.append(directory / "CLAUDE.md")
     for directory in directories[: directories.index(root) + 1]:
-        candidates += sorted((directory / ".claude/rules").rglob("*.md"))
+        candidates += _markdown_files(directory / ".claude/rules")
     listed = {path.resolve(): path for path in reversed(candidates) if path.is_file() or path.is_symlink()}
     checked = (
         "Codexが自分で読まないClaude Code向けの規範（`~/.claude/CLAUDE.md`、上位の階層の`CLAUDE.local.md`と`CLAUDE.md`、"

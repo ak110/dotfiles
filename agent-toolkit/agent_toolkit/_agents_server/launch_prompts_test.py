@@ -589,6 +589,26 @@ def test_claude_rules_reach_codex_without_a_search(tmp_path: pathlib.Path, monke
         assert "Codexが自分で読まない" not in _launched(host, cwd, typing.cast(LaunchKind, kind))
 
 
+def test_linked_claude_rules_are_listed_once(tmp_path: pathlib.Path) -> None:
+    repository, shared = tmp_path / "repo", tmp_path / "shared"
+    rules = repository / ".claude/rules"
+    (rules / "local").mkdir(parents=True)
+    (repository / ".git").mkdir()
+    shared.mkdir()
+    for path in (rules / "local/direct.md", shared / "shared.md", tmp_path / "single.md"):
+        path.write_text("規範\n", encoding="utf-8")
+    try:
+        (rules / "linked").symlink_to(shared, target_is_directory=True)
+        (rules / "single.md").symlink_to(tmp_path / "single.md")
+        (shared / "loop").symlink_to(rules, target_is_directory=True)
+        (rules / "again").symlink_to(rules, target_is_directory=True)
+    except OSError:
+        pytest.skip("リンクを作る権限がない")
+    lines = _launched("codex", repository).splitlines()
+    for name in ("direct.md", "shared.md", "single.md"):
+        assert len([line for line in lines if line.startswith(str(repository)) and line.endswith(name)]) == 1
+
+
 def test_builtin_codex_reading_step_is_not_sent_to_server_launches() -> None:
     launch_prompts._playbook_lines.cache_clear()
     step = "作業の前に`agent-toolkit:host-codex/SKILL.md`"
