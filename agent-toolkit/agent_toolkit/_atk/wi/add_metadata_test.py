@@ -261,6 +261,7 @@ def test_cli_add_accepts_matching_default_awi_type(tmp_path: pathlib.Path, monke
         ("reservation_companion", "forged"),
         ("target_commit_history", "forged"),
         ("submitter_session", "forged-session"),
+        ("user_rating", "good 2026-12-31T20:00:00+09:00"),
         ("plan_file", "$(atk config get private_notes)/plans/2026/09/forged.md"),
     ],
 )

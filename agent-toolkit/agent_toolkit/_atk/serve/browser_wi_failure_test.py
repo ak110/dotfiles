@@ -90,6 +90,7 @@ _OPERATIONS = {
         "**/api/entries/target.md/settings",
         after_move="processingへ移動したため、この操作はできません。選んだ設定（priorityをhigh）は反映していません。",
     ),
+    "rate": _Operation("の評価を保存でき", _AGENT_AWI, "#rate-bad-button", "**/api/entries/rate"),
     "delete": _Operation("を削除でき", _AGENT_AWI, "#delete-submit-button", "**/api/entries/remove"),
 }
 _CONFLICT = {"status": 409, "json": {"error": "合成の競合", "code": "edit_conflict"}}
