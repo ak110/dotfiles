@@ -44,6 +44,9 @@ def test_other_prefix_success_preserves_late_failures(candidate, monkeypatch, ca
         result = next(results)
         if result == wait_ci.EXIT_CI_FAILED:
             jobs.append({"databaseId": 100, "name": "early-job", "conclusion": "failure"})
+            logs = ci_candidate._logs_dir(first, candidate)
+            logs.mkdir(parents=True)
+            (logs / "job-100.log").write_text("FAILED a_test.py::test_a", encoding="utf-8")
         return result
 
     def runs(_repo, prefix, sha):
@@ -56,7 +59,7 @@ def test_other_prefix_success_preserves_late_failures(candidate, monkeypatch, ca
     monkeypatch.setattr(wait_ci, "main", wait)
     monkeypatch.setattr(ci_candidate, "_runs", runs)
     monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, number: {"jobs": jobs} if number == 7 else {})
-    monkeypatch.setattr(ci_candidate.wait_ci_failed_tests, "fetch_with_gh", lambda *_args: b"")
+    monkeypatch.setattr(ci_candidate.ci_failure_details.wait_ci_failed_tests, "fetch_with_gh", lambda *_args: b"")
     assert verify(first) == initial
     assert verify(second) == 0
     jobs.append({"databaseId": 101, "name": "late-job", "conclusion": "failure"})
@@ -160,9 +163,13 @@ def test_reporting_old_jobs_preserves_concurrent_result(monkeypatch, first, seco
             if update == "success":
                 ci_candidate._record_success(new, first)
             elif update == "failure":
+                logs = ci_candidate._logs_dir(first, new)
+                logs.mkdir(parents=True)
+                (logs / "job-201.log").write_text("FAILED a_test.py::test_a", encoding="utf-8")
                 ci_candidate._record_last_failure(repository, first, new)
             else:
                 ci_candidate._record_pending_run(first, new)
+        return {job["databaseId"] for job in unseen}
 
     monkeypatch.setattr(ci_candidate, "_runs", listing)
     monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda _repo, number: {"jobs": jobs[number]})
