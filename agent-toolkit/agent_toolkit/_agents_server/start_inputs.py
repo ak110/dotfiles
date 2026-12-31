@@ -96,22 +96,27 @@ def role_inputs(role: str, params: Mapping[str, str], prompt: str | None, cwd: s
     return placed, notes
 
 
-_DESTINATION = re.compile(r"^(?:[ \t]*[-*][ \t]+)?(?:共通:[ \t]*)?投入先(?:の対象リポジトリ)?(?:[：:]|[ \t])", re.MULTILINE)
+_DESTINATION = re.compile(r"^(?:[ \t]*[-*][ \t]+)?(?:共通:[ \t]*)?投入先(?:の対象リポジトリ)?[：: \t]", re.MULTILINE)
+_HEADING_DESTINATION = re.compile(
+    r"^#{1,6}[ \t].*?投入先(?:の対象リポジトリ)?[：:][ \t]*(?:(?:AWI|UWI)[ \t]+)?`?[\w.~:-]*[/\\]", re.MULTILINE | re.ASCII
+)
+_DEFAULT_DESTINATION = "投入先が書かれていない要求の既定の投入先"
 _COMMON_INPUT = re.compile(
     r"^(?:[ \t]*[-*][ \t]+)?共通(?:の入力|入力)?[：:][ \t]*(?P<path>[^`\r\n]+|`[^`\r\n]+`)[ \t]*$",
     re.MULTILINE,
 )
-_REQUIREMENT = re.compile(r"^##[ \t]+要求(?:[ \t：:]|$)", re.MULTILINE)
+_REQUIREMENT = re.compile(r"(?=^##[ \t]+要求(?:[ \t：:（(#A-Za-z0-9０-９-]|$))", re.MULTILINE)
+_OTHER_REQUIREMENT = re.compile(r"(?=^#{2,6}[ \t])|(?!\A)(?=^#[ \t])|(?=^#[ \t](?s:.*)^#[ \t])", re.MULTILINE)
 
 
 def _add_destination(params: dict[str, str], cwd: str) -> list[str]:
     text = params.get("投入する要求", "").strip()
-    if not text or "投入先" in params:
+    if not text or not params.keys().isdisjoint(("投入先", _DEFAULT_DESTINATION)):
         return []
     if "\n" not in text and pathlib.Path(text).is_absolute():
         text = _read_requirement(pathlib.Path(text))
     text = without_literal_blocks(text).strip()
-    preamble, *requirements = _REQUIREMENT.split(text)
+    preamble, *requirements = (_REQUIREMENT if _REQUIREMENT.search(text) else _OTHER_REQUIREMENT).split(text)
     shared = [preamble]
     for reference in _COMMON_INPUT.finditer(preamble):
         path = pathlib.Path(reference["path"].strip().strip("`"))
@@ -120,12 +125,12 @@ def _add_destination(params: dict[str, str], cwd: str) -> list[str]:
     entry = text.partition("\n")[0].split("=", maxsplit=3)
     if (
         any(map(_DESTINATION.search, shared))
-        or (requirements and all(map(_DESTINATION.search, requirements)))
+        or (requirements and all(_DESTINATION.search(item) or _HEADING_DESTINATION.search(item) for item in requirements))
         or (len(entry) == 4 and entry[2].casefold() in {"awi", "uwi"})
     ):
         return []
     target = _repository(cwd)
-    params["投入先"] = target
+    params[_DEFAULT_DESTINATION] = target
     return [f"投入先の書かれていない要求の投入先を、作業ディレクトリのリポジトリにした: {target}"]
 
 

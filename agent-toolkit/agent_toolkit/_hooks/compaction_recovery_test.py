@@ -240,3 +240,4 @@ def test_compact_without_resolved_path_has_executable_id_lookup(tmp_path, monkey
     assert "run-script session-review-evidence -- --claude-session-id unresolved --user-events`" in output
     assert "当初の目的と現行の要求を見失わないよう、作業契約と取得したユーザー発話の原文を読んでください" in output
     assert "conversation_path" not in output
+    assert "圧縮の後に新しく届いた容量の通知には従ってください" in output
