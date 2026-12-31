@@ -20,25 +20,26 @@ def read(notes: Path, names: Iterable[str]) -> list[Origin]:
     """この場所の記録で読めないWIは、題名を空にして名前だけを返す。押せば、読めない理由が子ダイアログに出る。
     pyfltr: allow-comment(判断の理由)
     """
-    pending = list(names)
-    visited: set[str] = set()
-    result: list[Origin] = []
-    for name in pending:
-        if name in visited:
-            continue
-        visited.add(name)
-        try:
-            text = _local_text(notes, name)
-        except OSError, UnicodeError, ActionableError:
-            result.append({"filename": name, "title": ""})
-            continue
-        data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
-        if parents := origins.parents(data):
-            pending.extend(parents)
-        elif constants.normalized_wi_type(data.get("type")) != constants.WI_TYPE_UWI:
-            title = formatters.body_summary(text, sys.maxsize).lstrip("#").strip()
-            result.append({"filename": name, "title": title})
-    return result
+    titles: dict[str, str] = {}
+
+    def load(batch: list[str]) -> dict[str, origins.Node]:
+        nodes = {}
+        for name in batch:
+            try:
+                text = _local_text(notes, name)
+            except OSError, UnicodeError, ActionableError:
+                nodes[name] = origins.Node(True, [])
+                continue
+            data, _ = frontmatter.parse_frontmatter(text) or ({}, "")
+            titles[name] = formatters.body_summary(text, sys.maxsize).lstrip("#").strip()
+            nodes[name] = origins.Node(
+                constants.normalized_wi_type(data.get("type")) != constants.WI_TYPE_UWI, origins.parents(data)
+            )
+        return nodes
+
+    traced = origins.trace(names, load)
+    roots = dict.fromkeys(root for found in traced.values() for root in found)
+    return [{"filename": name, "title": titles.get(name, "")} for name in roots]
 
 
 def _local_text(notes: Path, name: str) -> str:

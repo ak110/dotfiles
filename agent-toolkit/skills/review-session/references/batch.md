@@ -28,7 +28,8 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
 1. 対策ごとに採否を決め、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の基準に当たるものをAWI（`source: session-review`）に登録する。
 2. 改善点ごとに、何が起きるか、どう扱ったか（登録したAWIのファイル名、直したもの、見送り）、その理由を、報告用UWI（`--question-type=report`、`--source`は省く）へ保存する。
    登録も修正もしなかった回も、気付かなかった問題や判断の誤りをユーザーが指摘できるように保存する。
-   直さないと決めたレビューの指摘があった回は、その原因と対策も書く。
+   直さないと決めたレビューの指摘があった回は、不要な指摘が出た原因（レビュー担当の誤り、渡した情報の不足、基準の不備）と対策も書く。
    採否ごとの件数などの集計は、ユーザーの判断に使わないため、分析記録だけに残す。
-   ユーザーが待つ結果や、新規作業・確認・依頼がある回は`--notice=now`、それ以外の定例報告は朝のまとめに載せるため`--notice=findings`を付ける。
+   朝のまとめに載せるため`--notice=findings`を付け、ユーザーが待つ結果だけ`--notice=now`にする。
+   ユーザーへの確認と操作の依頼は、報告に入れず、`agent-toolkit:draft-wi/references/draft-uwi.md`に従って別のUWIにする。
 3. `atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。
