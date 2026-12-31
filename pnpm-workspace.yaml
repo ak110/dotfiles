@@ -6,6 +6,6 @@ verifyDepsBeforeRun: install
 frozenLockfile: true
 # 上流がまだ取り込んでいない、脆弱性を直したバージョン。上流が取り込んだら消す。
 overrides:
-  glob: ">=14.0.6"
+  glob: ">=15.0.14"
   katex: ">=0.18.2"
   minimatch: ">=11.0.25"

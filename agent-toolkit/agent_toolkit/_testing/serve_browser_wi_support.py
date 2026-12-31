@@ -546,6 +546,9 @@ async def _submit(page: playwright.async_api.Page, operation: str, *, press: boo
     if operation == "confirm":
         await page.locator("#confirm-report-button").click()
         return ""
+    if operation == "rate":
+        await page.locator("#rate-bad-button").click()
+        return ""
     case = _DETAIL_MUTATION_CASES[operation]
     if case.mode_button is not None:
         await _open_detail_more_if_needed(page, case.mode_button)

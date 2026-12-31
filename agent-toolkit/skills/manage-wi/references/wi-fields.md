@@ -36,6 +36,8 @@
 原稿のfrontmatterには、`target_repo`・`target_branch`・`kind`・`priority`・`source`・`proposal_id`と、マージAWI用の`merge_branch`・`merge_ci_workflow`・`merge_local_verification`を書ける。
 `type`・`depends_on`・`cooldown_until`・`cooldown_reason`と、UWI用の`question_type`・`scope`は、`atk wi add`の同じ名前のオプション（`--depends-on`など）で指定する。
 UWIの`choices`は、`--question-file`のJSONに書く。
+`user_rating`（`good`か`bad`と日時）は、ユーザーが画面で付けた評価で、週次の振り返りが読む。
+`good`は全部への同意ではなく、`bad`も中止の指示ではないため、合意・認可・採否の根拠にしない。
 
 ### 優先度
 

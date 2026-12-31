@@ -36,6 +36,7 @@ from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import mutations as awi_mutations
+from agent_toolkit._atk.wi import rating as wi_rating
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
@@ -598,6 +599,9 @@ class Operations:
         return uwi_mutations.confirm_reply(
             self.private_notes, filename=filename, expected_content=expected_content, storage=self._storage
         )
+
+    def rate(self, filename: str, rating: str | None, saved: uwi_mutations.SavedAnswer) -> bool:
+        return wi_rating.rate(self.private_notes, filename, rating, storage=self._storage, saved=saved)
 
     def transition(
         self,

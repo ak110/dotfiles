@@ -49,9 +49,9 @@ def test_only_publisher_checks_ci_imports_and_audits(
         tmp_path, datetime.datetime.now(datetime.UTC), "github", APP, tmp_path, None, grouped=grouped
     )
     assert imports.call_count == int(owner != REMOTE), "Issue・PRの取り込みも公開担当だけが行う"
-    audit = Mock(return_value=Mock(returncode=0, stdout='{"counts":{}}'))
+    audit = Mock(return_value=Mock(returncode=0, stdout='{"reviews":[],"threads":[],"dependabot":{"alerts":[]}}'))
     monkeypatch.setattr(periodic_commands, "_atk", audit)
     context = periodic_commands.Context(tmp_path, "sup", 0, 0, tmp_path)
-    periodic_commands._review_audits(context, periodic_commands._Report())
+    assert not periodic_commands.execute("reviews", context).handoff
     assert ci.call_count == audit.call_count == int(owner != REMOTE)
     assert publication_scope.release_due_here() == (owner != REMOTE)

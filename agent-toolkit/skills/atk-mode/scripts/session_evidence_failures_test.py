@@ -63,6 +63,22 @@ def test_scan_failure_window(tmp_path: pathlib.Path, capsys):
     assert not [row for row in _rows(capsys) if row["kind"] == "tool-call"]
 
 
+@pytest.mark.parametrize("option", ["--scan-claude-projects", "--scan-codex-history"])
+def test_scan_returns_every_failure_since_the_start(tmp_path: pathlib.Path, capsys, option: str):
+    codex = option == "--scan-codex-history"
+    for name, error in [("rollout-failed", True), ("rollout-succeeded", False)]:
+        text = _codex_failure() if codex else "\n".join(json.dumps(entry) for entry in _entries(error))
+        if codex and not error:
+            text = text.replace("code 2", "code 0")
+        (tmp_path / f"{name}.jsonl").write_text(text, encoding="utf-8")
+    args = [option, str(tmp_path), "--tool-calls", "--since"]
+    assert evidence.main([*args, "2026-11-01T00:00:00Z"]) == 0
+    calls = [row for row in _rows(capsys) if row["kind"] == "tool-call"]
+    assert [pathlib.Path(row["record"]).stem for row in calls] == ["rollout-failed"]
+    assert evidence.main([*args, "2026-11-01T01:00:00Z"]) == 0
+    assert not [row for row in _rows(capsys) if row["kind"] == "tool-call"]
+
+
 def test_partial_main_and_prepare(tmp_path: pathlib.Path, capsys):
     path = tmp_path / "broken.jsonl"
     rows = _entries()
@@ -185,6 +201,7 @@ def test_failure_query_invalid_combinations(tmp_path: pathlib.Path, capsys):
         ["--failure-fixed-string", "x"],
         ["--tool-calls", "--failure-fixed-string="],
         ["--scan-claude-projects", str(tmp_path), "--tool-calls", "--failure-fixed-string", "x"],
+        ["--scan-claude-projects", str(tmp_path), "--tool-calls", "--failure-fixed-string=", "--since", "2026-11-01"],
         ["--catalog-claude-project", str(tmp_path), "--tool-calls", "--failure-fixed-string", "x"],
     ]:
         assert evidence.main(args) == 2

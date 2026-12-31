@@ -17,7 +17,6 @@ _CALLED_FROM_TESTS = {
     "save_config",
     "list_files",
     "saved_slot",
-    "_git_head",
     "scan_activity",
     "bash_read_paths",
     "role_startup_reading",

@@ -2,7 +2,8 @@
 
 コーディングエージェントへ作業を依頼し、調査・計画・実装・レビュー・公開まで一貫して進めるツールキットである。
 スキル、行動規範、フック、委譲用の`agents_server` MCP、作業要求を管理する`atk` CLIを提供する。
-後で自動処理する作業要求をAWI、ユーザーの回答・判断・操作待ちと結果報告をUWIと呼び、ユーザーの手元のキュー（private-notesリポジトリ）で管理する。
+後で自動処理する作業要求をAWI、ユーザーの回答・判断・操作待ちと結果報告をUWIと呼び、両方をまとめてWIと呼ぶ。
+WIは、ユーザーの手元のキュー（private-notesリポジトリ）で管理する。
 
 品質判断には[agent-basics](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)を使い、次のように分担する。
 
@@ -42,7 +43,7 @@ Claude Code・Codex・Antigravity CLI・OpenCodeを使うには、既定の`full
 
 ローカルでは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
 `update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
-Codexの既存`~/.codex/AGENTS.md`は保持する。
+`update-dotfiles`は、既存の`~/.codex/AGENTS.md`のうちユーザーが書いた部分を残す（個人の規範がある時は、標識で囲んだ区間に書き込む）。
 `~/.local/bin`がPATHに含まれないという警告が出た場合は、そのディレクトリをPATHへ追加して新しいターミナルを開く。
 
 環境ごとの手順は次を参照。
@@ -51,7 +52,7 @@ Codexの既存`~/.codex/AGENTS.md`は保持する。
 - Antigravity CLIの初回認証とOpenCodeの接続先: [ホスト別の設定](https://github.com/ak110/dotfiles/blob/master/docs/guide/dotfiles-options.md#antigravity-cli)
 - Claude Codeクラウド、claude.ai、Coworkへの導入: [導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md)
 
-最初に起動するスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
+最初に起動するスキルは`atk-mode`である。
 
 ## 導入確認
 
@@ -66,8 +67,9 @@ atk --help
 続けて、次の順に確認する。
 
 1. 一覧で`agent-toolkit`と`agent-basics`が導入・有効化され、`atk`が起動することを確認する。
-2. 新しい会話のスキル一覧に、`agent-toolkit:atk-mode`の作業`process-wi`などがあることを確認する。
-3. MCPの接続状態を確認する。
+2. 新しい会話のスキル一覧に、`agent-toolkit:atk-mode`と`agent-toolkit:process-wi`があることを確認する。
+3. 会話の入力欄で`/mcp`を実行し、`agents_server`が接続済み（`connected`）であることを確認する。
+4. Codexでは会話の入力欄で`/hooks`を実行し、`Installed`が1以上のイベントを1つずつ全部開いて、agent-toolkitのフックの`Trust`がどれも`Trusted`であることを確認する。
 
 確認できない時は、次のとおり対処する。
 

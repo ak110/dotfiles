@@ -57,6 +57,8 @@ def test_record_only_handoff_uses_the_conversation_and_any_unique_recovery_input
     assert f"引き継ぎ記録先: {handoff}（継続）" in prompt
     assert (f"引き継ぎ記録: {handoff}" in prompt) is has_handoff
     assert handoff.is_file() is has_handoff
+    assert ("時だけ、必要な箇所を読む" in prompt) is has_handoff
+    assert ("セッション記録から、最新の追送" in prompt) is not has_handoff
 
 
 @pytest.mark.parametrize(
@@ -506,7 +508,6 @@ def test_prompt_delivers_full_history_and_record_paths(
         "引き継ぎ節を現在の開始条件として扱い",
         "既存の記録を読む",
         "会話の流れ・追送・各ターンの最終応答を読み",
-        "その記述とも比べ",
         "現在の確定事項と残工程を復元する",
         "完了済みの操作と作成済みの成果物を現物で確かめ",
         "最新の指示で中止された範囲",
@@ -522,11 +523,12 @@ def test_prompt_delivers_full_history_and_record_paths(
     ("observed", "expected"),
     [
         ("file", "この引き継ぎ記録を最初に読み"),
+        ("empty", "この引き継ぎ記録は空のため、以下の資料から復元する"),
         ("missing", "この引き継ぎ記録は存在しないため、以下の資料から復元する"),
         ("directory", "前任が書いた値を失った可能性があるため"),
         ("unreadable", "前任が書いた値を失った可能性があるため"),
     ],
-    ids=["file", "missing", "directory", "unreadable"],
+    ids=["file", "empty", "missing", "directory", "unreadable"],
 )
 def test_prompt_instruction_follows_observed_handoff_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, observed: str, expected: str
@@ -534,6 +536,8 @@ def test_prompt_instruction_follows_observed_handoff_record(
     handoff = tmp_path / "handoff.md"
     if observed in {"file", "unreadable"}:
         handoff.write_text("稼働中のプロセス: なし\n", encoding="utf-8")
+    elif observed == "empty":
+        handoff.touch()
     elif observed == "directory":
         handoff.mkdir()
     if observed == "unreadable":
@@ -553,11 +557,14 @@ def test_prompt_instruction_follows_observed_handoff_record(
         model_type="execute",
         status="failed",
     )
-    prompt = session_handoff.compose_prompt(predecessor, tmp_path / "conversation.md", ())
+    conversation, record = tmp_path / "conversation.md", tmp_path / "record.jsonl"
+    prompt = session_handoff.compose_prompt(predecessor, conversation, (record,))
+    assert f"会話の流れ: {conversation}" in prompt and str(record) in prompt
     assert f"引き継ぎ記録先: {handoff}（継続）" in prompt
     assert expected in prompt
     assert ("この引き継ぎ記録を最初に読み" in prompt) is (observed == "file")
-    assert "引き継ぎ記録を読めた場合はその記述とも比べ" in prompt
+    assert ("時だけ、必要な箇所を読む" in prompt) is (observed == "file")
+    assert ("会話の流れ・追送・各ターンの最終応答を読み" in prompt) is (observed != "file")
     assert "引き継ぎ記録がある場合" not in prompt
 
 

@@ -32,7 +32,7 @@
 | 差し戻し・途中成果・処置しないWIがある、割当にないWIのコミットを含む、`merge_branch`を持つAWIを取り込む | `agent-toolkit:process-wi/references/integration.md` |
 | 工程別モデルの保存値・候補の順・一時指定を変える | `agent-toolkit:delegate/SKILL.md`「候補列と設定の確認・変更」 |
 | 費用を減らすために、モデル・手順・読む量・レビューの範囲や回数を変える | `agent-toolkit:process-loop/references/upkeep.md`「費用を減らす変更の採否」 |
-| 既存の仕組みを別の設計へ置き換えたか、仕組みを新設した | `実行レビュー`の前に`agent-toolkit:implement/references/pre-check.md`「切り替える前の洗い出し」 |
+| 既存の仕組みを別の設計へ置き換えた、仕組みを新設した、2つ以上の手順や節をまとめて消した・移した・戻した、のいずれか | `実行レビュー`の前に`agent-toolkit:implement/references/pre-check.md`「切り替える前の洗い出し」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
 | 誤ると作り直しが大きい判断、常駐・定期の仕組みの追加か動く数・場所・主体の変更、並行する処理の順序かそれに依る試験の変更 | 実装の前に`agent-toolkit:implement/references/pre-check.md`の`実装前確認` |
 
@@ -92,7 +92,8 @@ atk agents start --role exec-review -C '<作業ツリー>' \
 ```
 
 自動再開の案内があれば、最終行を`待機中: <子のID>`（複数はカンマ区切り）にして終え、なければ`atk agents wait`で受け取る。
-受け取ったら、`レビューHEAD`が対象HEADと一致し、`読者別探索`、不具合ごとの`残る箇所`、完成条件と要求の全部の判定があることを確かめる。
+受け取ったら、`レビューHEAD`が対象HEADと一致し、`読者別探索`、不具合ごとの`残る箇所`、WIの`再発防止:`の行・完成条件・要求の全部の判定があることを確かめる。
+`再レビュー`でも`満たさない`の`再発防止:`の行は、判定と理由を`## 処理結果`に書いて取り込みへ進む。
 任意の動作確認はユーザーに求めず、未確認として`## 処理結果`に書く。
 返った指摘は`atk review-table show <表> --round <N>`で読み、行ごとに修正の前に採否を記録する。
 原要求の未達と実害は採用し、根拠のない追加要求は不採用にする。

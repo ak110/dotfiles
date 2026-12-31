@@ -411,15 +411,7 @@
   /* 見出しの行のアイコンの操作は塗らずに詰めて並べ、右端のアイコンを本文の右端にそろえる。
      pyfltr: allow-comment(判断の理由) */
   .ui-dialog-header > .ui-actions { gap: 0; }
-  .ui-dialog-header > .ui-actions > button[aria-expanded] { padding-inline: var(--space-1); }
-  @media (width <= 23rem) {
-    .ui-dialog-header[data-stack-narrow] > .ui-actions:has(> button[aria-expanded]:not([hidden])) {
-      grid-area: 3 / 1 / auto / 4;
-      justify-self: end;
-      margin-block-start: var(--space-1);
-    }
-  }
-  .ui-dialog-header > .ui-actions .button-secondary:not(:hover) { background: transparent; }
+  .ui-dialog-header > .ui-actions .button-secondary:not(:hover, [aria-pressed="true"]) { background: transparent; }
   .ui-dialog-header > .ui-dialog-close { margin-inline-end: calc(-1 * var(--icon-button-inset)); }
   .ui-dialog-body {
     position: relative;
@@ -471,6 +463,10 @@
     .ui-dialog-header[data-stack-narrow] > .page-heading > :last-child { grid-area: 2 / 1; place-self: center start; }
     .ui-dialog-header[data-stack-narrow] > .ui-actions { grid-area: 2 / 2 / auto / 4; margin-inline-end: calc(-1 * var(--icon-button-inset)); }
     .ui-dialog-header[data-stack-narrow] > .ui-dialog-close { grid-area: 1 / 3; justify-self: end; }
+  }
+  /* 操作の組が2つ並んで状態と1段に入らない幅では、状態を省略せずに操作を3段目へ送る。 pyfltr: allow-comment(判断の理由) */
+  @media (width <= 23rem) {
+    .ui-dialog-header[data-stack-narrow] > .ui-actions:has(> .ui-actions:not([hidden]) ~ .ui-actions) { grid-area: 3 / 1 / auto / 4; justify-self: end; }
   }
   /* 低い画面では折り返す操作欄が本文を押し潰すため、ダイアログ全体を1つのスクロール領域にする。
      pyfltr: allow-comment(判断の理由) */

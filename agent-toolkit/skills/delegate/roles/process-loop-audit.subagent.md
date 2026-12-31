@@ -7,6 +7,8 @@ required_inputs:
 optional_inputs:
 - 点検する場所
 writes_worktree: false
+startup_documents:
+- agent-basics:bugfix/SKILL.md
 skills:
 - agent-toolkit:draft-wi
 - agent-toolkit:handle-permission-denial
@@ -54,6 +56,7 @@ skills:
    停滞があれば、オーケストレーターの主な判断と待ちを、外す・迂回する・まとめて1回にする案と比べる。
 3. オーケストレーターの裁量で解ける遅れは伝言、別の場所が処置するものは`別の場所への依頼`、繰り返す構造の欠陥は重複を確かめて`--source process-loop-audit`のAWI、ユーザーだけが決められる事項はUWIにする。
    処置中でない停滞の原因には、このどれかを必ず出す。
+   不具合のAWIの原因分析は、起動の本文に入っている`agent-basics:bugfix/SKILL.md`「記録」に従って書く。
 4. AWIもUWIも作らずに見送る事象は、見送りを決める前に、過去7日の監査の結果（`スーパーバイザーの記録`の`audit/history/*.md`）を`grep`で検索する。
    言い回しは監査ごとに違うため、コマンド名・WI名・エラー文など2つ以上の語で探し、当たった行の前後だけを読む。
    ほかの場所の結果も、同じ語でSSHから検索する。

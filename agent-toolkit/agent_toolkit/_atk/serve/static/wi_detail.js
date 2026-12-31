@@ -140,6 +140,21 @@ export function receiveLatest(entry, {keep = true, unchanged = false} = {}) {
   return {arrived, follows, drafting: answering};
 }
 
+// 評価は本文を変えないので、以前の形式の回答欄に書きかけがあっても、外部の更新として止めない。 pyfltr: allow-comment(判断の理由)
+export function displayRated(entry) {
+  const shown = wiState.currentEntry;
+  if (entry.state !== shown.state || entry.body_html !== shown.body_html) {
+    receiveLatest(entry);
+    return;
+  }
+  wiState.currentEntry = entry;
+  wiState.detailLatest = {latest: entry};
+  detailRead.displayed(entry);
+  renderMetadata(entry, byId('detail-metadata'));
+  setDetailMode('view');
+  judgeDetail();
+}
+
 export function focusDetail(button) {
   const target = button && button !== document.body && usable(button) ? button : byId('detail-dialog-body');
   target.focus({preventScroll: true});

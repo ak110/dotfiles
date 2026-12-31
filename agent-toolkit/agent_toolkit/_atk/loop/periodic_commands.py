@@ -31,6 +31,7 @@ from agent_toolkit._atk.loop import (
     neglect,
     publication_workers,
     quota_deadline,
+    quota_recovery,
     report_history,
     selection,
     snapshot,
@@ -39,6 +40,7 @@ from agent_toolkit._atk.loop import (
     upstream_releases,
 )
 from agent_toolkit._atk.loop.followup_records import FOLLOWUP_RECORDS, read_record, record_path
+from agent_toolkit._atk.loop.supervisor_commands import REVIEW_SECONDS
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.loop_state import publication_scope, state_file
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
@@ -324,20 +326,47 @@ def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context, ready:
     return expired, unfounded
 
 
-def _review_audits(context: Context, report: _Report) -> None:
+def _reported(name: str, result: subprocess.CompletedProcess[str]) -> set[str]:
+    saved = re.match(r"保存先: (.+)", result.stdout)
+    pending = json.loads(pathlib.Path(saved[1]).read_text(encoding="utf-8")) if saved else children.json_output(result)
+    return {
+        *(f"{name} review:{row['databaseId']}" for row in pending["reviews"]),
+        *(f"{name} thread:{row['pr']}" for row in pending["threads"]),
+        *(
+            f"{name} dependabot:{row['number']} {row['first_patched_version']} {row['category']}"
+            for row in pending["dependabot"]["alerts"]
+        ),
+    }
+
+
+def _reviews(context: Context) -> CommandResult:
+    """監査の途中と既定ブランチが進んだ時は、同じ報告が減ったり戻ったりするため、前回との一致でなく報告ごとに知らせた時刻で比べる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    path = context.directory / "commands" / "reviews-told.json"
+    told: dict[str, float] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    told = {item: at for item, at in told.items() if context.now - at < REVIEW_SECONDS}
+    report = _Report()
     for repo in publication_scope.repositories():
-        if not publication_scope.responsible(repo):
-            continue
         host, _, name = repo.partition("/")
-        if host != "github.com":
+        if host != "github.com" or not publication_scope.responsible(repo):
             continue
         args = ["review-audit", "pending", f"--repo={name}"]
-        result = _atk(context, args)
+        try:
+            result = _atk(context, args)
+        except subprocess.TimeoutExpired as error:
+            result = subprocess.CompletedProcess(args, 124, "", f"{error.timeout:g}秒で終わらず打ち切った")
+        items = {f"{name} 照会の失敗"} if result.returncode else _reported(name, result)
+        if not (fresh := items - told.keys()):
+            continue
         if result.returncode:
             report.reasons.append(_failure(args, result))
-        elif count := sum(children.json_output(result)["counts"].values()):
-            report.reasons.append(f"{name}のCopilotとDependabotの報告が{count}件ある")
+        else:
+            report.reasons.append(f"{name}のCopilotとDependabotの報告が{len(items)}件ある（新しいもの{len(fresh)}件）")
             report.outputs.append(_output(result))
+        told |= dict.fromkeys(items, context.now)
+    atomic_write(path, json.dumps(told, ensure_ascii=False))
+    return report.result()
 
 
 def _queue_status_failure(report: _Report, args: list[str], result: subprocess.CompletedProcess[str]) -> None:
@@ -443,11 +472,6 @@ def _queue(context: Context) -> CommandResult:
     for kind in ("通常", "マージ用"):
         counts[f"未割当{kind}"] = queue["unassigned"].get(kind, {}).get("count")
     _count_adoptions(context, counts)
-    startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
-    if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
-        told = len(report.reasons)
-        _review_audits(context, report)
-        subject["reviews"] = report.reasons[told:]
     confirmed = not status.returncode
     state = state_file.read(context.directory)
     idle = snapshot.observe_neglect(context.directory, entries, queue, rows, observed_at) if confirmed else None
@@ -481,7 +505,15 @@ def _queue(context: Context) -> CommandResult:
 
 def _queue_with_deadlines(context: Context) -> CommandResult:
     result = _queue(context)
+    if result.deferred:
+        return result
     try:
+        if recovered := quota_recovery.observe(context.directory, context.now):
+            reason = (
+                f"- 利用枠が戻った: {'、'.join(recovered)}。"
+                "`agent-toolkit:process-loop`「レーンの進め方」に従い、利用枠を理由に待たせた仕事を見直す"
+            )
+            result = dataclasses.replace(result, handoff=True, text=f"{reason}\n{result.text}".rstrip(), subject=None)
         return dataclasses.replace(result, expiring=quota_deadline.unsubmitted(context.supervisor_id))
     except surplus.UNREADABLE:
         return result
@@ -713,6 +745,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "alerts": _alerts,
     "publication": _publication,
     "queue": _queue_with_deadlines,
+    "reviews": _reviews,
     "report": _report,
     "notices": _notices,
     "operations": _operations,

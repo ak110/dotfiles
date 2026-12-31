@@ -76,6 +76,8 @@ Codexでは`/agent-toolkit:`を`$`に替える。
   エージェント起票分はユーザーコメントを書き、`/agent-toolkit:atk-mode process-user-comments`で反映する。
   再開は`atk wi unhold`
 - `processing`なら新しいAWIを登録する
+- エージェントが書いたWIの詳細で付けるgoodとbadは、週1回の振り返りで改善の手がかりになる。
+  badを付けても作業は止まらないので、止める時は却下する
 
 - コメントに操作・対象・範囲を具体的に書くと、その範囲の外部操作の承認になる。
   「進めて」だけでは承認にならない

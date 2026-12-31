@@ -6,7 +6,7 @@ import {
   dropFailures, firstInvalid, focusBelowAlert, focusWithActions, openDialog, resolveFailure, revealAlert, setFieldError, setTextMessage
 } from "./wi_feedback.js";
 import {
-  announceDetail, closeDetailDialog, detailRead, displaySentAnswer, entryButtonForKey,
+  announceDetail, closeDetailDialog, detailRead, displayRated, displaySentAnswer, entryButtonForKey,
   explainUnavailableAction, failureKey, focusDetail, invalidateDeleteConfirmation, reloadOpenDetailFromExternalChange,
   receiveLatest, revealLatestPost, showMissingEntry
 } from "./wi_detail.js";
@@ -444,6 +444,30 @@ export async function confirmReport() {
     onSuccess: showConfirmed,
     available, settled: '確認済みです',
     moved: latest => !available(latest) && (replied ? latest.posts?.length === entry.posts?.length : latest.state === 'adopted')
+  });
+}
+
+export async function rateEntry(rating) {
+  const entry = wiState.currentEntry;
+  if (!entry || wiState.detailRefreshRequired || wiState.waitingMovePending || pendingDetailButton()) return;
+  const key = entryKey(entry);
+  const sent = sentFromDetail();
+  const chosen = entry.rating === rating ? null : rating;
+  clearDialogMessages('detail');
+  await submitDetailMutation({
+    operation: 'rate', sent, action: `${key}の評価を保存でき`,
+    button: byId(`rate-${rating}-button`),
+    request: timing => api('/api/entries/rate', {
+      method: 'POST', body: JSON.stringify({filename: entry.filename, rating: chosen}), timing
+    }),
+    message: chosen ? `${key}に${chosen}を付けました。` : `${key}の${rating}を取り消しました。`,
+    onSuccess: (message, result) => {
+      if (!isCurrentMutationDetail(sent)) return notifySuccess({key, message});
+      displayRated(result.entry);
+      return announceDetail(message);
+    },
+    available: latest => latest.ratable === true, settled: '同じ評価に変わっています',
+    moved: latest => latest.rating === chosen
   });
 }
 

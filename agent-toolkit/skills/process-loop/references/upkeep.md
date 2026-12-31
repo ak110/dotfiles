@@ -82,7 +82,6 @@ UWIは並べ直さない。
 `atk wi process-loop judgment report --file <本文の絶対パス>`で記録する。
 
 - ユーザーの結果や運用を変える独自の判断は、報告用のUWIにも保存する（許可済みの利用枠の配分だけなら保存しない）。
-- アラートは`atk wi check-alerts --target-repo <作業ツリー>`で確かめる。
 
 ## 自ホストのdotfilesの更新（`dotfiles-update`）
 

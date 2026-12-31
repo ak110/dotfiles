@@ -61,6 +61,7 @@ _FIELD_REASONS = {
     "target_repo": "処理対象のリポジトリを指定する",
     "type": "依頼を実装候補とユーザーへの問いに分ける",
     "unconfirmed_reply": "ユーザーがエージェントの返事を確認するまで一覧に残す。手入力しない",
+    "user_rating": "ユーザーが画面で付けたgoodかbadと日時を、週次の振り返りが読む。手入力しない",
     "weekly_slot": "同じ週次枠の結果に対応付ける。手入力しない",
 }
 
@@ -85,6 +86,7 @@ _SAVED_READERS = {
     "wi/notices.py": {"_read"},
     "wi/operation_permissions.py": {"permission_status"},
     "wi/prevention.py": {"missing"},
+    "wi/rating.py": {"rating_of"},
     "wi/readiness.py": {"_queue_entry", "_dependency_names", "awaits_release"},
     "wi/rework.py": {"returned"},
     "wi/uwi.py": {"_is_affirmative_post_approval"},

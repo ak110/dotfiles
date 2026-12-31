@@ -39,6 +39,7 @@ JOBS: tuple[Job, ...] = (
     Job("alerts", Scope.REPOSITORY),
     Job("publication", Scope.REPOSITORY, new_work=False),
     Job("queue", Scope.PLACE),
+    Job("reviews", Scope.REPOSITORY, 3600),
     Job("report", Scope.PLACE, new_work=False),
     Job("notices", Scope.PLACE, new_work=False),
     Job("operations", Scope.PLACE, 3 * 3600),

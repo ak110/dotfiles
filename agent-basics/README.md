@@ -2,12 +2,13 @@
 
 コード・設計・テスト・レビュー・文章の品質基準を、作業に応じて読むスキルとして提供する。
 分野やプロジェクトの種類を問わずに使える。
+ふだんはエージェントが作業に合うスキルを選んで読むため、ユーザーは作業をそのまま頼めばよい。
 
 | 作業 | 使うスキル |
 | --- | --- |
 | どの作業でも最初に読む | `agent-basics:quality-principles` |
 | 文章を書く（命名、文章チェック、出力メッセージ、ADRなどを含む） | `agent-basics:writing-standards` |
-| 成果物を見直す（変更を複数のモデルに壊させる敵対的レビューを含む） | `agent-basics:review-standards` |
+| 成果物を見直す（複数のモデルに、変更の不具合を探させるレビューを含む） | `agent-basics:review-standards` |
 | 受けた指摘の採否を決める | `agent-basics:reviewee-standards` |
 | 事実の主張を調べて裏付ける | `agent-basics:evidence-standards` |
 | 外部の資料を取得する | `agent-basics:fetch-sources` |
@@ -23,9 +24,9 @@
 | フックを設計する | `agent-basics:agent-hook-design` |
 | アプリを操作して確かめる手順のスキルを作る | `agent-basics:verify-skill` |
 | 形式検証のスキルを作る | `agent-basics:formal-verification` |
-| 履歴から繰り返す誤りを型にまとめ、構造や自動チェックで防ぐ | `agent-basics:harden-from-history` |
+| 過去の修正や指摘から、繰り返している誤りを洗い出し、設計や自動チェックで防ぐ | `agent-basics:harden-from-history` |
 | 重要な操作の流れを一覧にし、CIで固定する | `agent-basics:lock-golden-paths` |
-| エージェントが誤りを入れにくいプロジェクトかを、層ごとに点検・改善する | `agent-basics:improve-agent-readiness` |
+| エージェントが誤りを入れにくく、入れてもすぐ気付けるプロジェクトかを点検・改善する | `agent-basics:improve-agent-readiness` |
 | 動画を作る | `agent-basics:video-production` |
 
 ## Claude Codeへの導入

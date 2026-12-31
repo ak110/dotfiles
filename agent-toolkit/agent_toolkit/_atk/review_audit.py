@@ -37,7 +37,7 @@ _PULL_REQUESTS_QUERY = (
     "query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){"
     "pullRequests(first:100,after:$cursor,states:[OPEN,CLOSED,MERGED]){nodes{number "
     "reviews(first:20){nodes{databaseId author{__typename login}} pageInfo{hasNextPage}} "
-    "reviewThreads(first:100){nodes{id isResolved comments(first:1){nodes{databaseId author{__typename login}}}} "
+    "reviewThreads(first:20){nodes{id isResolved comments(first:1){nodes{databaseId author{__typename login}}}} "
     "pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}}"
 )
 _REVIEWS_QUERY = (

@@ -279,6 +279,141 @@ def _reject_report_with_pending_reply(paths: typing.Iterable[pathlib.Path]) -> N
         )
 
 
+def transition_paths(
+    mutation: _wi_sync.Mutation,
+    restoration: restore.Restoration,
+    paths: list[pathlib.Path],
+    *,
+    action: str,
+    now: datetime.datetime,
+    target_repo: str | typing.Iterable[str] | None,
+    note: str | None = None,
+    commit: str | list[str] | None = None,
+    cooldown: Cooldown = Cooldown(),
+    local_worktree: pathlib.Path | None = None,
+    actor_is_agent: bool = False,
+    inbox_with_commit: list[str] | None = None,
+    lease: _lease.Owner | None = None,
+    answer_dispositions: str | None = None,
+    user_instruction: bool = False,
+    next_step: str | None = None,
+    force: bool = False,
+    expected_content: str | None = None,
+    force_lease_reason: str | None = None,
+    closing_reply: str | None = None,
+    closing_attachment_directory: pathlib.Path | None = None,
+    review_session: str | None = None,
+    review_unavailable_reason: str | None = None,
+    unassigned: bool = False,
+    handoff: dict[str, tuple[str, str]] | None = None,
+    initial_reject_states: dict[pathlib.Path, str] | None = None,
+) -> list[str]:
+    private_notes = mutation.private_notes
+    _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
+    _preflight.validate_transition_targets(
+        paths,
+        action=action,
+        target_repo=target_repo,
+        expected_content=expected_content,
+        cooldown=cooldown,
+        force=force or (actor_is_agent and action == "remove"),
+    )
+    if actor_is_agent and force_lease_reason is not None:
+        _outcome.report_warning(
+            f"自分が所有しないWIを拒否する検査（所有の不一致）を--force-leaseにより飛ばした（理由: {force_lease_reason}）",
+            next_action="飛ばした理由と、コマンド・所有の記録の不具合を報告に残し、必要なら再発防止のAWIを起票してください",
+        )
+        lease_check = None
+    else:
+        lease_check = _lease.guard(private_notes, paths, claiming=action == "start-processing") if actor_is_agent else None
+    answer_notes = _preflight.answer_disposition_notes(
+        paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
+    )
+    closing_attachments: dict[pathlib.Path, _attachments.Changes] = {}
+    if closing_reply is not None:
+        review_override = review_record_from_args(review_session, review_unavailable_reason)
+        attachment_dir = closing_attachment_directory if closing_attachment_directory is not None else pathlib.Path.cwd()
+        for path in paths:
+            entry_text = path.read_text(encoding="utf-8")
+            _uwi_thread.add_closing_post(entry_text, closing_reply)
+            if actor_is_agent:
+                parsed_entry = _frontmatter.parse_frontmatter(entry_text)
+                entry_meta = parsed_entry[0] if parsed_entry is not None else {}
+                if entry_meta.get("type") == WI_TYPE_UWI:
+                    review_question(
+                        entry_meta,
+                        entry_type=WI_TYPE_UWI,
+                        question_type=None,
+                        asking_again=False,
+                        body=closing_reply,
+                        is_reply=True,
+                        closing=True,
+                        thread_text=entry_text,
+                        override_record=review_override,
+                    )
+            attached = _attachment_references.changes(
+                closing_reply, attachment_dir, saved=_attachments.paths(private_notes, path.name)
+            )
+            if attached is not None:
+                closing_attachments[path] = attached
+    commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = (
+        commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
+        if action in {"adopt", "reject"}
+        else {path: None for path in paths}
+    )
+    states = {path: _wi_entries.entry_state_of(path) for path in paths}
+    if initial_reject_states is not None:
+        if initial_reject_states and states != initial_reject_states:
+            names = sorted(
+                path.name
+                for path in states.keys() | initial_reject_states.keys()
+                if states.get(path) != initial_reject_states.get(path)
+            )
+            raise WebInputError(
+                Check.DATA.explain(f"送信をやり直す間に不採用の対象の状態が変わった: {', '.join(names)}"),
+                next_action="atk wi showで現在の状態を確認し、不採用にするWIを選び直す",
+            )
+        initial_reject_states.update(states)
+    if inbox_with_commit is not None:
+        inbox_with_commit.extend(_inbox_names_with_commit(states, commit_values))
+    attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
+    returned = _returned_from_processing(action, states)
+    with contextlib.ExitStack() as attachment_stack:
+        for path, attached in closing_attachments.items():
+            attachment_stack.enter_context(attached.applied(private_notes, path.name))
+        claims = _apply_transition(
+            private_notes,
+            states,
+            action=action,
+            now=now,
+            note=note,
+            commit_values=commit_values,
+            cooldown=cooldown,
+            answer_notes=answer_notes,
+            lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
+            actor_is_agent=actor_is_agent,
+            closing_reply=closing_reply,
+            handoff=handoff,
+            next_step=next_step,
+            unassigned=unassigned,
+        )
+    for path in attachment_paths:
+        wi_save.remove(path)
+    message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
+    changed = restoration.changes((*paths, *attachment_paths))
+    for attached in closing_attachments.values():
+        changed += attached.relative_paths(private_notes)
+    if claims:
+        mutation.commit(message, changed, exclusive_claim=True, claims=claims)
+    elif lease_check is not None and not mutation.skip_push:
+        mutation.commit_guarded(message, changed, lease_check)
+    else:
+        mutation.commit(message, changed)
+    if not unassigned and not handoff:
+        _record_lane_returns(returned)
+    return [path.name for path in paths]
+
+
 def transition_entries(
     private_notes: pathlib.Path,
     *,
@@ -353,171 +488,31 @@ def transition_entries(
             missing_is_conflict=missing_is_conflict,
             actor_is_agent=actor_is_agent,
         )
-        _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
-        _preflight.validate_transition_targets(
+        return transition_paths(
+            mutation,
+            restoration,
             paths,
-            action=action,
-            target_repo=target_repo,
-            expected_content=expected_content,
-            cooldown=cooldown,
-            force=force or (actor_is_agent and action == "remove"),
-        )
-        if actor_is_agent and normalized_force_lease is not None:
-            _outcome.report_warning(
-                "自分が所有しないWIを拒否する検査（所有の不一致）を--force-leaseにより飛ばした"
-                f"（理由: {normalized_force_lease}）",
-                next_action="飛ばした理由と、コマンド・所有の記録の不具合を報告に残し、必要なら再発防止のAWIを起票してください",
-            )
-            lease_check = None
-        else:
-            lease_check = _lease.guard(private_notes, paths, claiming=action == "start-processing") if actor_is_agent else None
-        answer_notes = _preflight.answer_disposition_notes(
-            paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
-        )
-        closing_attachments: dict[pathlib.Path, _attachments.Changes] = {}
-        if closing_reply is not None:
-            review_override = review_record_from_args(review_session, review_unavailable_reason)
-            attachment_dir = closing_attachment_directory if closing_attachment_directory is not None else pathlib.Path.cwd()
-            for path in paths:
-                entry_text = path.read_text(encoding="utf-8")
-                _uwi_thread.add_closing_post(entry_text, closing_reply)
-                if actor_is_agent:
-                    parsed_entry = _frontmatter.parse_frontmatter(entry_text)
-                    entry_meta = parsed_entry[0] if parsed_entry is not None else {}
-                    if entry_meta.get("type") == WI_TYPE_UWI:
-                        review_question(
-                            entry_meta,
-                            entry_type=WI_TYPE_UWI,
-                            question_type=None,
-                            asking_again=False,
-                            body=closing_reply,
-                            is_reply=True,
-                            closing=True,
-                            thread_text=entry_text,
-                            override_record=review_override,
-                        )
-                attached = _attachment_references.changes(
-                    closing_reply, attachment_dir, saved=_attachments.paths(private_notes, path.name)
-                )
-                if attached is not None:
-                    closing_attachments[path] = attached
-        commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = (
-            commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
-            if action in {"adopt", "reject"}
-            else {path: None for path in paths}
-        )
-        states = {path: _wi_entries.entry_state_of(path) for path in paths}
-        if initial_reject_states is not None:
-            if initial_reject_states and states != initial_reject_states:
-                names = sorted(
-                    path.name
-                    for path in states.keys() | initial_reject_states.keys()
-                    if states.get(path) != initial_reject_states.get(path)
-                )
-                raise WebInputError(
-                    Check.DATA.explain(f"送信をやり直す間に不採用の対象の状態が変わった: {', '.join(names)}"),
-                    next_action="atk wi showで現在の状態を確認し、不採用にするWIを選び直す",
-                )
-            initial_reject_states.update(states)
-        if inbox_with_commit is not None:
-            inbox_with_commit.extend(_inbox_names_with_commit(states, commit_values))
-        attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
-        returned = _returned_from_processing(action, states)
-        with contextlib.ExitStack() as attachment_stack:
-            for path, attached in closing_attachments.items():
-                attachment_stack.enter_context(attached.applied(private_notes, path.name))
-            claims = _apply_transition(
-                private_notes,
-                states,
-                action=action,
-                now=now,
-                note=note,
-                commit_values=commit_values,
-                cooldown=cooldown,
-                answer_notes=answer_notes,
-                lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
-                actor_is_agent=actor_is_agent,
-                closing_reply=closing_reply,
-                handoff=handoff,
-                next_step=next_step,
-                unassigned=unassigned,
-            )
-        for path in attachment_paths:
-            wi_save.remove(path)
-        message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
-        changed = restoration.changes((*paths, *attachment_paths))
-        for attached in closing_attachments.values():
-            changed += attached.relative_paths(private_notes)
-        if claims:
-            mutation.commit(message, changed, exclusive_claim=True, claims=claims)
-        elif lease_check is not None and not mutation.skip_push:
-            mutation.commit_guarded(message, changed, lease_check)
-        else:
-            mutation.commit(message, changed)
-        if not unassigned and not handoff:
-            _record_lane_returns(returned)
-    return [path.name for path in paths]
-
-
-def apply_bulk_transition(
-    notes: pathlib.Path,
-    candidates: list[_wi_entries.EntryRecord],
-    *,
-    action: str,
-    target_repo: typing.Iterable[str],
-    now: datetime.datetime,
-    note: str | None,
-    commit: str | list[str] | None,
-    cooldown: Cooldown | None,
-    local_worktree: pathlib.Path | None,
-    skip_push: bool,
-    inbox_with_commit: list[str],
-    lease: _lease.Owner | None = None,
-    actor_is_agent: bool = False,
-    answer_dispositions: str | None = None,
-    user_instruction: bool = False,
-    next_step: str | None = None,
-) -> list[str]:
-    cooldown = cooldown or Cooldown()
-    paths = [entry[0] for entry in candidates]
-    names = [path.name for path, _, _, state, _ in candidates if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}]
-    states = {entry[0]: entry[3] for entry in candidates}
-    with restore.restored(notes, names) as restoration:
-        _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
-        _preflight.validate_transition_targets(
-            paths,
-            action=action,
-            target_repo=target_repo,
-            expected_content=None,
-            cooldown=cooldown,
-            force=True,
-        )
-        commit_values = commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
-        answer_notes = _preflight.answer_disposition_notes(
-            paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
-        )
-        inbox_with_commit.extend(_inbox_names_with_commit(states, commit_values))
-        lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
-        claims = _apply_transition(
-            notes,
-            states,
             action=action,
             now=now,
-            lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
+            target_repo=target_repo,
             note=note,
-            commit_values=commit_values,
+            commit=commit,
             cooldown=cooldown,
-            answer_notes=answer_notes,
+            local_worktree=local_worktree,
             actor_is_agent=actor_is_agent,
+            inbox_with_commit=inbox_with_commit,
+            lease=lease,
+            answer_dispositions=answer_dispositions,
+            user_instruction=user_instruction,
             next_step=next_step,
+            force=force,
+            expected_content=expected_content,
+            force_lease_reason=normalized_force_lease,
+            closing_reply=closing_reply,
+            closing_attachment_directory=closing_attachment_directory,
+            review_session=review_session,
+            review_unavailable_reason=review_unavailable_reason,
+            unassigned=unassigned,
+            handoff=handoff,
+            initial_reject_states=initial_reject_states,
         )
-        message = _transition_commit_message(action, len(paths), note)
-        changed = restoration.changes(paths)
-        if claims:
-            _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=True, claims=claims)
-        elif lease_check is not None and not skip_push:
-            _wi_sync.commit_guarded(notes, message, changed, lease_check)
-        else:
-            _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push)
-    _record_lane_returns(_returned_from_processing(action, states))
-    return [path.name for path in paths]
