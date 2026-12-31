@@ -46,7 +46,7 @@ GitHubの単回実行の選定前と常駐の監査通知時は、`agent-toolkit
 
 レーンの`取り込み完了`を受けるたびに、公開を待たずに`agent-toolkit:publish-changes/SKILL.md`「ローカルの開発環境への反映」を始める（省く条件も同じ節にある）。
 単回実行は選定分のレーン完了後に公開する。
-常駐は取り込みのたびに`publication`で統合先へプッシュする。
+常駐は、`取り込み完了`の返却か公開待ちの知らせを受けたら`publication`で統合先へプッシュする。
 公開担当の場所の常駐は、`pyproject.toml`に`[tool.agent-toolkit.scheduled-release]`がある最初の担当リポジトリの定時便を自動で始める。
 その便には担当を重ねず、`atk wi process-loop status --local`の「記録:」のディレクトリにある`scheduled-releases.json`で未処理の原因を確認する。
 それ以外のリリースは締切の伝言ごとに（巡回先に上の設定がなく伝言が来ない場所では公開時に）未反映分とCI成功を確かめ、プロジェクトの公開規範で決めて、リポジトリごとの結果か見送りの理由を記録へ残す。

@@ -58,7 +58,7 @@ description: >
 - 常駐・定期の仕組みを足すか、動く数・場所・主体を変える。
 - 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える。
 
-既存の仕組みを別の設計へ置き換えた時と、仕組みを新設した時は、`実行レビュー`の前に`agent-toolkit:implement/references/pre-check.md`「切り替える前の洗い出し」もする。
+既存の仕組みを別の設計へ置き換えた時、仕組みを新設した時、2つ以上の手順や節をまとめて消した・移した・戻した時は、`実行レビュー`の前に`agent-toolkit:implement/references/pre-check.md`「切り替える前の洗い出し」もする。
 <!-- references:pre-check-when:end -->
 
 ## 注意点
