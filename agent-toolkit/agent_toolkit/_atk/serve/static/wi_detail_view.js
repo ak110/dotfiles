@@ -228,6 +228,10 @@ export function setDetailMode(mode) {
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
   byId('save-entry-button').hidden = !editing;
+  byId('detail-rating').hidden = mutating || wiState.currentEntry?.ratable !== true;
+  for (const rating of ['good', 'bad']) {
+    byId(`rate-${rating}-button`).setAttribute('aria-pressed', String(wiState.currentEntry?.rating === rating));
+  }
   byId('save-user-comment-button').hidden = !commenting;
   byId('cancel-decision-button').hidden = !decisionAction;
   byId('confirm-adopt-button').hidden = decisionAction !== 'adopt';

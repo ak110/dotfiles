@@ -230,6 +230,7 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "reservation": "通常新規投入では除き、移行・復元では--batchを使う",
     "reservation_companion": "通常新規投入では除き、移行・復元では--batchを使う",
     "target_commit_history": "通常新規投入では除き、移行・復元では--batchを使う",
+    "user_rating": "指定せずに除く。ユーザーが画面で付ける",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（撤去した修復UWIの記録で、新しく書けない）",
     "repair_kind": "frontmatterからrepair_kindを除いて再実行する（撤去した修復UWIの記録で、新しく書けない）",
 }

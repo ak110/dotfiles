@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import archive, frontmatter, origin_list, origins
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi import rating as wi_rating
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
@@ -151,6 +152,8 @@ class Detail(_OwnedEntry):
     question_type: str
     choices: list[str]
     answer: str | None
+    ratable: bool
+    rating: str | None
     user_comment: str | None
     user_comment_editable: bool
     thread: bool
@@ -407,8 +410,10 @@ def read_detail(
             if state == wi_constants.WI_STATE_PROCESSING
             else None,
         }
+        ratable, rating = wi_rating.ratable(metadata), wi_rating.rating_of(metadata)
         # 撤去した観測待ちの記録は本文の節で読めるので、同じ内容の値と節の終端の目印を画面に出さない。
         # 質問の送信前レビューの記録は、保存済みのUWIにだけ残る長文で、答える時に使わない。
+        # ユーザーの評価は、押したボタンの見た目で示す。
         # pyfltr: allow-comment(判断の理由)
         hidden = (
             "observation",
@@ -417,6 +422,7 @@ def read_detail(
             "operation_approval",
             "operation_approval_last_use",
             "legacy_operation_approval",
+            wi_rating.KEY,
         )
         metadata = {key: value for key, value in metadata.items() if key not in hidden}
         display_text = text.replace("\n<!-- atk:observation-record:end -->\n", "\n")
@@ -476,6 +482,8 @@ def read_detail(
             "question_type": question_type,
             "choices": choices,
             "answer": _uwi_answer(text, kind or "unknown"),
+            "ratable": ratable,
+            "rating": rating,
             "user_comment": extracted_comment,
             "user_comment_editable": comment_editable,
             "thread": False,

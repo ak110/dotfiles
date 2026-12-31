@@ -419,7 +419,7 @@
       margin-block-start: var(--space-1);
     }
   }
-  .ui-dialog-header > .ui-actions .button-secondary:not(:hover) { background: transparent; }
+  .ui-dialog-header > .ui-actions .button-secondary:not(:hover, [aria-pressed="true"]) { background: transparent; }
   .ui-dialog-header > .ui-dialog-close { margin-inline-end: calc(-1 * var(--icon-button-inset)); }
   .ui-dialog-body {
     position: relative;

@@ -18,6 +18,7 @@ from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi import rating as wi_rating
 from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi.mutations import awi_settings
 from agent_toolkit._common.frontmatter import normalize_newlines
@@ -655,6 +656,18 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         filename, expected = _specified_string(data, "filename"), _specified_string(data, "expected_content")
         assert filename is not None and expected is not None
         return quart.jsonify(changed=await workers.run(ops.confirm_reply, filename, expected))
+
+    @app.post("/api/entries/rate")
+    async def rate() -> quart.Response:
+        keys = {"filename", "rating"}
+        data = _json_object(await _request_json(), allowed=keys, required=keys)
+        filename, rating = _specified_string(data, "filename"), data["rating"]
+        assert filename is not None
+        if rating not in (*wi_rating.RATINGS, None):
+            raise _wi_operations.WebApiInputError("ratingはgood、bad、nullのどれかで指定してください")
+        changed = await workers.run(ops.rate, filename, rating)
+        saved = await runtime.read_workers.run(_detail_with_attachments, ops, wi_constants.WI_STATE_INBOX, filename)
+        return quart.jsonify(changed=changed, entry=saved)
 
     transition_specs = {
         "start-processing": {"filenames", "target_repo", "state"},

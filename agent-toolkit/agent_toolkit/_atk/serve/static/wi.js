@@ -30,7 +30,7 @@ import {
   updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
-  changeSettings, confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
+  changeSettings, confirmReport, deleteEntry, openDeleteDialog, rateEntry, saveAnswer, saveEntry, saveUserComment, transitionDetail
 } from "./wi_mutations.js";
 import {
   moveWaiting
@@ -346,6 +346,8 @@ function bindEvents() {
   byId('waiting-previous-button').addEventListener('click', () => { void moveWaiting(-1); });
   byId('waiting-next-button').addEventListener('click', () => { void moveWaiting(1); });
   byId('confirm-report-button').addEventListener('click', () => { void confirmReport(); });
+  byId('rate-good-button').addEventListener('click', () => { void rateEntry('good'); });
+  byId('rate-bad-button').addEventListener('click', () => { void rateEntry('bad'); });
   byId('save-user-comment-button').addEventListener('click', saveUserComment);
   byId('adopt-button').addEventListener('click', () => enterDecision('adopt'));
   byId('reject-button').addEventListener('click', () => enterDecision('reject'));

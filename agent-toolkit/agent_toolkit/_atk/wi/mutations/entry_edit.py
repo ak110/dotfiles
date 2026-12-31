@@ -107,6 +107,7 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "proposal_fingerprint": "frontmatterからproposal_fingerprintを除いて再実行する（原稿の指紋はatkが記録する）",
     _add_drafts.RETRY_FINGERPRINT: "frontmatterのdraft_retry_fingerprintは編集前の値を保つ（再投入の照合値はatkが記録する）",
     "submitter_session": "frontmatterからsubmitter_sessionを除いて再実行する（submitter_sessionはatkが記録する）",
+    "user_rating": "frontmatterからuser_ratingを除いて再実行する（ユーザーだけが画面で付ける）",
     "batch_run_ids": "朝のまとめと振り返りを結ぶ実行識別子はatkが記録する。手入力しない",
     "run_skill_run_id": "frontmatterからrun_skill_run_idを除いて再実行する（実行識別子はatkが記録する）",
 }
