@@ -12,7 +12,7 @@ import psutil
 import pytest
 
 from agent_toolkit._common import process_tree, reclaim_records, recorded_process, session_registry
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import late_descendant, process_state
 
 
 @contextlib.contextmanager
@@ -105,7 +105,7 @@ def test_root_and_descendant_reclaimed_returns_none_without_record(tmp_path: pat
             assert children, "子プロセスが起動しなかった"
             child = children[0]
             assert recorded_process.stop_recorded_executor(identity) is None
-            assert not child.is_running() or child.status() == psutil.STATUS_ZOMBIE
+            assert not child.is_running() or process_state.stopped(child.pid)
             assert not reclaim_records.path(identity.pid, identity.create_time).exists()
         finally:
             if root.poll() is None:

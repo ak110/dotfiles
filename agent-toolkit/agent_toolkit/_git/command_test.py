@@ -4,12 +4,11 @@ import subprocess
 import sys
 import time
 
-import psutil
 import pytest
 
 from agent_toolkit._git import command as subject
 from agent_toolkit._git import stale_lock
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, process_state
 
 pytestmark = pytest.mark.windows
 
@@ -226,7 +225,7 @@ def test_fetch_from_unresponsive_remote_stops_at_default_timeout(
     assert raised.value.timeout == pytest.approx(timeout)
     assert subject.timeout_cwd(raised.value) == str(repository)
     grandchild = int(pid_file.read_text(encoding="utf-8"))
-    while psutil.pid_exists(grandchild) and psutil.Process(grandchild).status() != psutil.STATUS_ZOMBIE:
+    while not process_state.stopped(grandchild):
         time.sleep(0.05)
 
 

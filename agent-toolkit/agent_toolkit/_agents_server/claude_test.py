@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import claude, claude_runtime, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import process_tree, session_registry
-from agent_toolkit._testing import late_descendant, manager_conversation
+from agent_toolkit._testing import late_descendant, manager_conversation, process_state
 from agent_toolkit._testing.agents_server_claude_support import _TransportClient
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -377,9 +377,7 @@ async def test_close_reclaims_cli_when_sdk_disconnect_never_returns(
                 await backend.close()
             assert disconnect_started.is_set()
             await asyncio.to_thread(process.wait)
-            assert all(
-                not target.is_running() or target.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD) for target in targets
-            )
+            assert all(not target.is_running() or process_state.stopped(target.pid) for target in targets)
         finally:
             await asyncio.to_thread(process_tree.reclaim_processes, targets, timeout=0.5)
             await asyncio.to_thread(process.wait)

@@ -14,7 +14,7 @@ import pytest
 
 from agent_toolkit._agents_server import claude, claude_runtime, claude_stream
 from agent_toolkit._common import process_tree
-from agent_toolkit._testing import helpers, late_descendant
+from agent_toolkit._testing import helpers, late_descendant, process_state
 from agent_toolkit._testing.agents_server_support import (
     QueueClaudeClient,
     ResultMessage,
@@ -197,9 +197,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                 await backend.close()
             assert finished.read_text(encoding="utf-8") == "finished"
             assert client.disconnected
-            assert targets and all(
-                not target.is_running() or target.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD) for target in targets
-            )
+            assert targets and all(not target.is_running() or process_state.stopped(target.pid) for target in targets)
             assert child_observed.is_set()
             if outcome == "timeout":
                 assert disconnect_cancelled.is_set()

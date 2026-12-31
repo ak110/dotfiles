@@ -464,10 +464,7 @@ def test_timeout_terminates_session_and_descendants(
     assert "次回の定期実行" not in err
     assert pid_file.exists(), "子孫プロセスが時間上限より前に起動しなかった"
     grandchild = int(pid_file.read_text(encoding="utf-8"))
-    while psutil.pid_exists(grandchild) and psutil.Process(grandchild).status() not in (
-        psutil.STATUS_ZOMBIE,
-        psutil.STATUS_DEAD,
-    ):
+    while not process_state.stopped(grandchild):
         time.sleep(0.05)
     assert "時間上限（600秒）を超えたため終了させた" in _log_files(engine_env)[0].read_text(encoding="utf-8")
 

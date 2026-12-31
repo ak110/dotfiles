@@ -21,7 +21,7 @@ import psutil
 import pytest
 from agent_toolkit._agents_server import logging_config
 from agent_toolkit._common import plugin_environment, process_tree, windows_job
-from agent_toolkit._testing import late_descendant, subprocess_diagnostics
+from agent_toolkit._testing import late_descendant, process_state, subprocess_diagnostics
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parent
 _LAUNCH_RUNTIME = _PROJECT_ROOT / "agent_toolkit/_agents_server/launch_runtime.py"
@@ -381,9 +381,7 @@ def test_launcher_signal_reaches_bounded_reclaim(tmp_path: pathlib.Path, diagnos
             assert len(targets) == 1
             process.send_signal(signal.SIGTERM)
             assert process.wait() == 128 + signal.SIGKILL
-            assert all(
-                not target.is_running() or target.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD) for target in targets
-            )
+            assert all(not target.is_running() or process_state.stopped(target.pid) for target in targets)
         finally:
             process_tree.reclaim_processes(targets, timeout=0.5)
 

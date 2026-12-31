@@ -3,8 +3,8 @@ import subprocess
 import sys
 import time
 
-import psutil
 import pytest
+from agent_toolkit._testing import process_state
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
@@ -57,10 +57,7 @@ def test_git_pull_timeout_terminates_stream_holding_descendant(
     while not pid_path.exists():
         time.sleep(0.05)
     descendant_pid = int(pid_path.read_text(encoding="utf-8"))
-    assert not psutil.pid_exists(descendant_pid) or psutil.Process(descendant_pid).status() in (
-        psutil.STATUS_ZOMBIE,
-        psutil.STATUS_DEAD,
-    )
+    assert process_state.stopped(descendant_pid)
 
 
 class TestLockExclusion:

@@ -3,9 +3,8 @@ import logging
 import pathlib
 import sys
 
-import psutil
 import pytest
-from agent_toolkit._testing import helpers, late_descendant
+from agent_toolkit._testing import helpers, late_descendant, process_state
 
 from pytools._internal import common as _common
 from pytools._internal import plugin_warmup as _plugin_warmup
@@ -236,7 +235,7 @@ def test_async_command_timeout_or_cancellation_reclaims_child_tree(tmp_path, mon
 
     asyncio.run(check())
     pid = int(pid_file.read_text())
-    assert not psutil.pid_exists(pid) or psutil.Process(pid).status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
+    assert process_state.stopped(pid)
 
 
 @pytest.mark.parametrize(

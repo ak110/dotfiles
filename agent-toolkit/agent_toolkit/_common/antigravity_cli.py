@@ -6,9 +6,11 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._common import display_time, usage_observation, windows_job
+from agent_toolkit._common import context_policy, display_time, usage_observation, windows_job
 
 AUTO_UPDATE_ENV = "AGY_CLI_DISABLE_AUTO_UPDATE"
+AUTO_COMPACT_ENV = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
+_FORMER_AUTO_COMPACT = "500K"
 API_KEY_AUTH = "gemini-api-key"
 
 QUOTA_REASON_PREFIX = "agyの利用枠が上限に達している"
@@ -48,8 +50,17 @@ def launch_environment(environment: Mapping[str, str], *, windows: bool = sys.pl
     result = {key: value for key, value in environment.items() if key.upper() not in {"GEMINI_API_KEY", "GOOGLE_API_KEY"}}
     if windows:
         result[AUTO_UPDATE_ENV] = "true"
+    _replace_former_auto_compact(result)
     _use_basic_grep(result)
     return result
+
+
+def _replace_former_auto_compact(environment: dict[str, str]) -> None:
+    """起動し続ける親（process-loopなど）は`user.env`の変更後も以前の配布値を渡すため、その値だけを今の値にする。
+    ほかの値はユーザーの指定として残す。 pyfltr: allow-comment(判断の理由)
+    """
+    if environment.get(AUTO_COMPACT_ENV) == _FORMER_AUTO_COMPACT:
+        environment[AUTO_COMPACT_ENV] = f"{context_policy.ANTIGRAVITY_FALLBACK_TOKENS // 1000}K"
 
 
 def _use_basic_grep(environment: dict[str, str]) -> None:

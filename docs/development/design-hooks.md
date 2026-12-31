@@ -319,8 +319,10 @@ CodexとAntigravityでも、`atk run-script verification -- run`の標準出力�
 - agents_serverのClaude委譲先は`setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（2026年12月9日の集計で発動を確認）。
   SDKのフックは`agent_id`を持たず、メインのコンテキストとして通知が届く。
 - agents_serverのCodex委譲先は`config.toml`の`model_auto_compact_token_limit`に従う（App Serverでの発動は12月13日に500kで観測）。
-- Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`で安全網を持ち、OpenCodeの安全網は未確認。
-  どちらも区切りの処置は未対応。
+- Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`の400kで自動圧縮する（400kを配布していた2026年11月30日〜12月2日の6回は387k〜400kで発動し、圧縮の後も作業を続けた）。
+  区切りの通知がなく、500kでは圧縮まで大きい会話を読み直し続けるため、共通の安全網より小さくした。
+  `atk`からの起動では、引き継いだ値が以前の配布値の`500K`なら`400K`に替え、ほかの値はユーザーの指定として残す（process-loopのスーパーバイザーは起動し直しても環境変数を保ち、`user.env`の変更が届かない）。
+- OpenCodeの安全網は未確認で、区切りの処置は未対応。
 - Claude Codeの`Agent`の子の使用量は、親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`にある（フックの`transcript_path`は親の記録を指す）。
   子の窓は親の窓と、ユーザーやプロジェクトのエージェント定義の`autoCompactWindow`の小さい方になり、プラグインのエージェント定義の値は無視される。
   子の記録296件では、自動圧縮36件がClaude Code 2.1.336で約360k〜375kで起きており、配布設定が400kだった時期に当たり、子が親の窓を継ぐことと合う。
