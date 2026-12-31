@@ -338,11 +338,47 @@ def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str
     return result
 
 
-LIMIT_SEARCH_THREADS = """if [ -n "${BASH_VERSION-}" ]; then
+ADJUST_SEARCH = r"""if [ -n "${BASH_VERSION-}" ]; then
   _atk_grep=$(declare -f grep 2>/dev/null) || _atk_grep=
   case "$_atk_grep" in
     *" -G --ignore-files --hidden "*)
-      eval "${_atk_grep// -G --ignore-files --hidden / -G -J2 --ignore-files --hidden }" ;;
+      _atk_grep=${_atk_grep// -G --ignore-files --hidden / -G -J2 --ignore-files --hidden }
+      eval "_atk_claude_grep ${_atk_grep#grep }"
+      grep() {
+        case "$*" in
+          *"{"*"}"*) ;;
+          *) _atk_claude_grep "$@"; return ;;
+        esac
+        local _atk_error _atk_status=0
+        { _atk_error=$(_atk_claude_grep "$@" 2>&1 >&3 3>&-) || _atk_status=$?; } 3>&1
+        case "$_atk_status:$_atk_error" in
+          2:*"exceeds complexity limits"*)
+            if [[ ! " $*" =~ \ -([[:alnum:]]*E|-ext) ]]; then
+              local _atk_word _atk_out _atk_previous=
+              for _atk_word in "$@"; do
+                shift
+                _atk_out=$_atk_word
+                if [[ "$_atk_word" == *"\{"* || "$_atk_previous" =~ ^-([[:alnum:]]*e|-regexp)$ ]]; then
+                  _atk_out=
+                  while [ -n "$_atk_word" ]; do
+                    case "$_atk_word" in
+                      "\\"[\(\){}\|+?]*) _atk_out+=${_atk_word:1:1}; _atk_word=${_atk_word:2} ;;
+                      "\\"?*) _atk_out+=${_atk_word:0:2}; _atk_word=${_atk_word:2} ;;
+                      [\(\){}\|+?]*) _atk_out+="\\${_atk_word:0:1}"; _atk_word=${_atk_word:1} ;;
+                      *) _atk_out+=${_atk_word:0:1}; _atk_word=${_atk_word:1} ;;
+                    esac
+                  done
+                fi
+                _atk_previous=$_atk_out
+                set -- "$@" "$_atk_out"
+              done
+            fi
+            _atk_claude_grep -P "$@"
+            return ;;
+        esac
+        [ -z "$_atk_error" ] || printf '%s\n' "$_atk_error" >&2
+        return "$_atk_status"
+      } ;;
   esac
   _atk_find=$(declare -f find 2>/dev/null) || _atk_find=
   case "$_atk_find" in
@@ -355,6 +391,11 @@ fi
 """Claude Codeは`grep`を組み込みの`ugrep`、`find`を組み込みの`bfs`を呼ぶ関数へ差し替える。
 指定がなければ`ugrep`は論理CPUと同じ数、`bfs`は最大8本のスレッドを使う。
 環境変数でもCPUの割り当てでも減らせないため、関数の本文へスレッドの数を足す。後ろに付く`-J`の指定が勝つ。
+`ugrep`は`.{0,200}語.{0,200}`のような式を複雑すぎるとして拒否する。
+拒否は標準入力を読む前に起きるため、その時だけ`-P`で引き直す。
+`-P`は`-E`のない`\\{0,200\\}`の式を0件にするため、先に`{0,200}`の書き方へ直す。
+標準の`grep`へ渡す案は、60MBの記録で2分以内に終わらない式があり、`.gitignore`の対象も探すため採らない。
+`rg`は60MBの記録で0.3秒（`-P`は30秒）と速いが、オプションの違いで結果が変わるため使わない。
 関数の文面が変わったバージョンでは何も変えず、差し替えた関数をそのまま使わせる。
 測定はdocs/development/design-agents-server.md「同時に動かす委譲先の上限」にある。
 pyfltr: allow-comment(外部制約)
@@ -375,7 +416,7 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
         scripts = f'"$(cygpath -u {scripts})"'
     exports = claude_exports(scripts, shlex.quote(str(runtime_data(environment))))
     if delegated_session.is_delegated(environment):
-        exports += LIMIT_SEARCH_THREADS
+        exports += ADJUST_SEARCH
     if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
         from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415
 

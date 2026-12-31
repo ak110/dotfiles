@@ -30,7 +30,7 @@ _THREAD_POOL_SIZE = "4"
 pyfltr: allow-comment(外部制約)
 """
 
-_SHORT_CACHE_ROLES = frozenset({"process-loop-audit", "wi-draft-review"})
+_SHORT_CACHE_ROLES = frozenset({"copilot-review-audit", "defect-investigation", "process-loop-audit", "wi-draft-review"})
 """前の要求から5分を超えて空くことが少なく、1時間の書き込み単価の方が高くつく役割。
 空くことの多い役割を足すと、空いた後の書き直しで逆に高くなる。
 pyfltr: allow-comment(判断の理由)

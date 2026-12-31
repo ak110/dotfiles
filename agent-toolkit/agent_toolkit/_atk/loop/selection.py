@@ -407,7 +407,6 @@ class _Table:
     waiting: list[_Row]
     waiting_for: list[str]
     following: str
-    idle: bool
     draining: bool
     quota: str
     kept: dict[str, str]
@@ -554,9 +553,9 @@ def idle_surplus(
     return [item for item in surplus.find(here.supervisor_id, idle=queue.idle) if item.short and item.notify]
 
 
-def _surplus_lines(supervisor_id: str, *, idle: bool) -> tuple[list[str], bool]:
+def _surplus_lines(supervisor_id: str) -> tuple[list[str], bool]:
     try:
-        found = surplus.find(supervisor_id, idle=idle)
+        found = surplus.find(supervisor_id, idle=True)
     except surplus.UNREADABLE as error:
         return [surplus.unreadable(error)], True
     if not found:
@@ -612,7 +611,6 @@ def _arrange(
         waiting,
         sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
         _following(queue, {item.repository.key: item for item in snapshots}),
-        queue.idle,
         queue.draining,
         queue.quota,
         {
@@ -740,7 +738,7 @@ def table(
         lines.append(found.quota)
     usable = not found.draining
     if not found.draining and here.supervisor_id is not None:
-        shares, usable = _surplus_lines(here.supervisor_id, idle=found.idle)
+        shares, usable = _surplus_lines(here.supervisor_id)
         lines += shares
     guidance_shown: set[str] = set()
     if found.immediate:
