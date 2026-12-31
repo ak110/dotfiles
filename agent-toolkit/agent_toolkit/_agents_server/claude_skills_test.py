@@ -65,11 +65,14 @@ def _exec_prompt(tmp_path: pathlib.Path) -> str:
         (None, "orchestrate", None),
         ("process-loop-audit", "review", "5m"),
         ("wi-draft-review", "review", "5m"),
+        ("defect-investigation", "execute", "5m"),
+        ("copilot-review-audit", "execute", "5m"),
         ("add-wi", "write", None),
         ("exec", "execute", None),
         ("exec-review", "review", None),
         ("ui-ux-review", "review", None),
         ("user-reply", "write", None),
+        ("publication", "execute", None),
     ],
 )
 def test_prompt_cache_lifetime_follows_the_launch_and_not_the_caller(

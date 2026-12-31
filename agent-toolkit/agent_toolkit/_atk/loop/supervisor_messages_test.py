@@ -412,7 +412,7 @@ def test_worker_improvements_are_saved_unsorted_and_wait_for_the_next_reassessme
         text="状態: completed\n気付いた改善点: Aが遅い\n- 気付いた改善点: Bが無い\n```text\n気付いた改善点: 例\n```\n",
     )
     text = _deliver(supervisor, ops, NOW + 5)
-    assert "improvement-intake" not in text, "1件ごとの扱いの案内を添えない"
+    assert text.count("improvement-intake -- decide") == 1, "処置の案内を受付IDごとに繰り返す"
     saved = json.loads((state_paths.state_dir() / "improvement-intake.json").read_text(encoding="utf-8"))
     first, second = saved
     assert re.findall(r"改善点の受付ID.*?: (.+)", text) == [first, f"{first} {second}"]
