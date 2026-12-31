@@ -256,6 +256,45 @@ test("MCP圧縮要求を表示要求と分けて予約受付する", async ($, o
   expect(result.reason).toContain("完了ではない");
 });
 
+test("会話IDが切り替わった後も、新しい会話の要求へ応答し、期限切れの回収と終了の要求を新しい会話で行う", async ($, on) => {
+  const launch = "b".repeat(32);
+  mock.env(on, { HOME: "/home/tester", AGENT_TOOLKIT_COMPLETION_LAUNCH_ID: launch });
+  const clock = mock.clock(on);
+  let session = "before-clear";
+  const ids: Record<string, string> = { "before-clear": "1".repeat(32), "after-clear": "2".repeat(32) };
+  on("session.id", () => ({ value: session }));
+  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
+  on("fs.exists", () => ({ value: true }));
+  on("fs.list", () => ({ value: Object.entries(ids).flatMap(([owner, id]) => [
+    { name: `ui-request-${owner}-${id}.txt`, kind: "file" as const, size: 1, mtimeMs: 0, isLink: false },
+    { name: `ui-response-${owner}-${"e".repeat(32)}.txt`, kind: "file" as const, size: 1, mtimeMs: -200_000, isLink: false },
+  ]) }));
+  on("fs.read", (_$, e) => {
+    const id = Object.values(ids).find((value) => e.path.endsWith(`-${value}.txt`));
+    return { value: JSON.stringify({ id, operation: "send_to_user", input: { message: "結論", kind: "completion" }, expires: 99999999999 }) };
+  });
+  const writes = new Map<string, string>();
+  on("fs.write", (_$, e) => { writes.set(e.path.slice(e.path.lastIndexOf("/") + 1), e.text); return { value: undefined }; });
+  on("ui.place", () => ({ value: { isPlaced: true, requestId: "placed-row" } }));
+  on("ui.toast", () => ({ value: undefined }));
+  const cleaned: string[] = [];
+  on("process.run", (_$, e) => {
+    cleaned.push(e.argv.at(-1) ?? "");
+    return { value: { exitCode: 1, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+  });
+  const answered = () => [...writes.keys()].filter((name) => name.startsWith("ui-response-"));
+  await $.turn.start({ text: "操作", turnId: "before-turn" });
+  await clock.advance(200);
+  expect(answered()).toEqual([`ui-response-before-clear-${ids["before-clear"]}.txt`]);
+  expect(cleaned).toEqual(["before-clear"]);
+  session = "after-clear";
+  await $.turn.start({ text: "続き", turnId: "after-turn" });
+  await clock.advance(200);
+  expect(answered().at(-1)).toBe(`ui-response-after-clear-${ids["after-clear"]}.txt`);
+  expect(JSON.parse(writes.get(`completion-exit-${launch}.txt`) ?? "{}")).toEqual({ status: "requested", session: "after-clear" });
+  expect(cleaned).toEqual(["before-clear", "after-clear"]);
+});
+
 type RuntimeStopEvidence = {
   receipt: { id: string; ok: boolean; reason: string };
   prompt: string;

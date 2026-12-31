@@ -24,7 +24,7 @@ function expireReplWait($: EngineInterface, wait: BackgroundWait): void {
 export function register(on: On): void {
   let busy = false;
   let initialized = false;
-  let cleanupFailed = false;
+  let cleanupFailedSession: string | undefined;
 
   on("session.start", { cwd: /^/ }, async ($, e, next) => {
     const result = await next(e);
@@ -37,13 +37,14 @@ export function register(on: On): void {
     initialized = true;
     const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
     const configured = await $.env.get("CLAUDE_CONFIG_DIR");
-    const sessionId = await $.session.id();
-    const sourceBase = exitStatePath(sessionId, configured, home, "ui-request");
-    const responseBase = exitStatePath(sessionId, configured, home, "ui-response");
-    if (sourceBase && responseBase) $.clock.every(100, async () => {
+    $.clock.every(100, async () => {
       if (busy) return;
       busy = true;
       try {
+        const sessionId = await $.session.id();
+        const sourceBase = exitStatePath(sessionId, configured, home, "ui-request");
+        const responseBase = exitStatePath(sessionId, configured, home, "ui-response");
+        if (!sourceBase || !responseBase) return;
         const directory = sourceBase.slice(0, sourceBase.lastIndexOf("/"));
         if (!(await $.fs.exists(directory))) return;
         const prefix = `ui-request-${sessionId}-`;
@@ -179,12 +180,12 @@ export function register(on: On): void {
           if (request.detached) cleanupNeeded = true;
         }
         }
-        if (cleanupNeeded && !cleanupFailed) {
+        if (cleanupNeeded && cleanupFailedSession !== sessionId) {
           try {
             const cleaned = await $.process.run(pluginLaunchCommand($.plugin.root, "agent_toolkit/_common/function_hook_requests.py", ["--cleanup-session", sessionId]), { timeoutMs: 30_000 });
             if (cleaned.exitCode !== 0 || cleaned.isStdoutTruncated || cleaned.isStderrTruncated || JSON.parse(cleaned.stdout)?.complete !== true) throw new Error("回収の確認応答がない");
           } catch (error) {
-            cleanupFailed = true;
+            cleanupFailedSession = sessionId;
             $.ui.toast(uiRequestCleanupNotice({ error: String(error) }));
           }
         }
