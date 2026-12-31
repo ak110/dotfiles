@@ -43,6 +43,7 @@ async def _shot(locator: playwright.async_api.Locator) -> PIL.Image.Image:
     return PIL.Image.open(io.BytesIO(await locator.screenshot(animations="disabled"))).convert("RGB")
 
 
+@pytest.mark.cpu_limit(2.5, reason="5画面を開き、現在地と選択中の項目ごとに2回描いて比べる（最大実測1.93秒）")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_current_items_stay_distinct_in_forced_colors(screen_harness: _ScreenHarness) -> None:
     await screen_harness.prepare_values()
