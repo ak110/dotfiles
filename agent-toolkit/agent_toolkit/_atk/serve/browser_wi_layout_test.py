@@ -918,6 +918,19 @@ async def test_many_labels_do_not_push_columns_out_of_view(browser_harness: _Bro
                     )
                     assert len(set(tops)) == 1, (labels, tops)
 
+    path.unlink()
+    _entry_path(browser_harness.root, "question.md").unlink()
+    await page.goto(browser_harness.base_url + "/")
+    await playwright.async_api.expect(page.locator(".entry-row").first).to_be_visible()
+    await playwright.async_api.expect(page.locator(".merge-pending-badge, .unanswered-badge")).to_have_count(0)
+    # labelsの列を狭く保つのはユーザーの指定。 pyfltr: allow-comment(判断の理由)
+    widths = await measure_all(
+        page.locator(".entry-row .status-cell"),
+        """cells => cells.map(cell => [cell.offsetWidth,
+          cell.lastElementChild.getBoundingClientRect().right - cell.getBoundingClientRect().left])""",
+    )
+    assert max(cell for cell, _ in widths) <= max(content for _, content in widths) + 1, widths
+
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_entry_focus_preserves_reading_and_click_positions(browser_harness: _BrowserHarness) -> None:

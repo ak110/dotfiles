@@ -123,7 +123,11 @@
 /* labelsの多い1件に合わせて列が広がると、全部の行のコピーが横に隠れるため、収まらない時はその件のlabelsだけを折り返す。
    pyfltr: allow-comment(判断の理由) */
 @media (width > 48rem) {
-  .wi-screen .status-cell { flex-wrap: wrap; min-inline-size: 9.5rem; }
+  .wi-screen .status-cell { flex-wrap: wrap; }
+}
+/* 全部の列が縮む幅でも、`inbox`と`unanswered`の行は1段に保つ。 pyfltr: allow-comment(判断の理由) */
+@media (48rem < width <= 52rem) {
+  .wi-screen .status-cell { min-inline-size: 9.5rem; }
 }
 
 /* 列が画面に収まらない幅では、題名とコピーを横に隠さず、1件を段に組む。 pyfltr: allow-comment(判断の理由) */
