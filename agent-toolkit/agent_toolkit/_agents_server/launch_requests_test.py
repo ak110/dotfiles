@@ -437,6 +437,10 @@ async def test_add_wi_destination_is_filled_unless_every_request_has_one(
         (["要求R1 投入先: AWI github.com/example/one", "要求R2"], True),
         (["要求1\n- 投入先: github.com/example/one", "要求（2）\n- 投入先: github.com/example/two"], False),
         (["要求1\n- 投入先: github.com/example/one", "要求（2）\n- 種別: AWI"], True),
+        (["要求1: 投入先: の補完を直す"], True),
+        (["R1 投入先: AWI github.com/example/one", "R2 投入先: UWI `github.com/example/two`"], False),
+        (["R1 投入先: AWI github.com/example/one", "R2"], True),
+        (["R1\n- 投入先: github.com/example/one", "R2\n- 種別: AWI"], True),
     ],
 )
 async def test_add_wi_destination_in_numbered_headings_is_not_overridden(
