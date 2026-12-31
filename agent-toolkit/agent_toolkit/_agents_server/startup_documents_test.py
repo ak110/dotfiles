@@ -44,12 +44,16 @@ def _assert_only_declared_bodies(prompt: str, delivered: set[pathlib.Path]) -> N
 
 
 async def _delivered(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, role: str, params: dict[str, str] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    role: str,
+    params: dict[str, str] | None = None,
+    engine: str = "codex",
 ) -> str:
     contract = tmp_path / "work-contract.md"
     contract.write_text("# 全体作業契約\n目的: 起動時の配送の検証\n", encoding="utf-8")
-    _recording_candidates(monkeypatch)
-    async with _manager_with_fake("codex") as (manager, backend):
+    _recording_candidates(monkeypatch, engine)
+    async with _manager_with_fake(engine) as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         await agent_operations.start(
             str(tmp_path),
@@ -184,3 +188,12 @@ async def test_question_review_receives_decision_criteria(monkeypatch: pytest.Mo
     draft.write_text("{}", encoding="utf-8")
     prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", {"原稿": str(draft), "根拠の所在": "依頼本文"})
     assert _body(SERVER_PLUGIN_ROOT / "skills/confirm-with-user/SKILL.md") in prompt
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.asyncio
+async def test_user_reply_receives_policy_steps_on_every_engine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
+) -> None:
+    prompt = await _delivered(monkeypatch, tmp_path, "user-reply", engine=engine)
+    assert _body(SERVER_PLUGIN_ROOT / "skills/intake-request/SKILL.md") in prompt
