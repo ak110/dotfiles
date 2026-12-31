@@ -348,7 +348,16 @@ def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dic
         found.add(name)
         assert "--tmpfs /opt/pytest-env:exec,size=3g" in str(workflow_mapping(job["container"])["options"]), name
         assert "ln -s /opt/pytest-env .venv" in [step.get("run") for step in steps[:sync]], name
-    assert found == {"pytest-root", "pytest-toolkit", "python-lint-other"}
+    assert found == {"pytest-root", "python-lint-other"}
+
+
+def test_toolkit_pytest_allows_user_namespaces_on_the_runner(workflow_data: dict[str, object]) -> None:
+    job = workflow_mapping(workflow_jobs(workflow_data)["pytest-toolkit"])
+    assert job["runs-on"] == "ubuntu-latest" and "container" not in job
+    names = [step.get("name") for step in workflow_steps(job)]
+    allow = names.index("一般ユーザーの名前空間を許可")
+    assert allow < names.index("Python 3.15 pytest toolkit")
+    assert "kernel.apparmor_restrict_unprivileged_userns=0" in str(workflow_steps(job)[allow]["run"])
 
 
 def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
