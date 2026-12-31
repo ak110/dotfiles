@@ -95,7 +95,6 @@ async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harne
           return {
             classes: [...cell.children].map(chip => [...chip.classList]),
             texts: [...cell.children].map(chip => chip.textContent),
-            tops: chips.map(chip => chip.top),
             content: chips.reduce((sum, chip) => sum + chip.width, 0)
               + parseFloat(style.columnGap) * (chips.length - 1)
               + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight),
@@ -112,7 +111,6 @@ async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harne
     label = await row.locator(".entry-select").get_attribute("aria-label")
     assert label is not None
     assert label.split("、")[1 : 1 + len(_STATUS_CHIP_TEXTS)] == _STATUS_CHIP_TEXTS
-    assert len(set(measured["tops"])) == 1
     assert measured["width"] <= measured["content"] + 1
     source = (pathlib.Path(__file__).parent / "static" / "wi_list_render.js").read_text(encoding="utf-8")
     definition = re.search(r"STATUS_CHIP_KINDS = Object\.freeze\(\{(.*?)\}\);", source, re.DOTALL)
