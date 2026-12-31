@@ -22,6 +22,7 @@ class LaneResult(pydantic.BaseModel):
     branch: str | None = None
     integrated_head: GitOid | None = None
     treatments: tuple[str, ...] = ()
+    verification_records: tuple[str, ...] = ()
 
 
 def reports_directory(record_path: pathlib.Path) -> pathlib.Path:

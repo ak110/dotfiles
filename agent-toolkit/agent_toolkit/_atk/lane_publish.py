@@ -7,7 +7,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 
-from agent_toolkit._atk import lane_publication, lane_records, publication_mark
+from agent_toolkit._atk import lane_publication, lane_records, publication_mark, verification_records
 from agent_toolkit._atk.outcome import report_failure
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
@@ -28,23 +28,8 @@ def _published_head(work: pathlib.Path, ref: str, candidate: str) -> str | None:
 
 
 def _require_verified(paths: Sequence[pathlib.Path], candidate: str) -> None:
-    expected = {
-        **{"git_head": candidate, "git_status": [], "child_exit_code": 0, "wrapper_exit_code": 0},
-        **{"timed_out": False, "signal": None, "failure": None},
-    }
     for path in paths:
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(record, dict):
-                raise ValueError("JSONのオブジェクトではない")
-            problem = "、".join(
-                f"{key}は{record.get(key, 'なし')}（要る値: {value}）"
-                for key, value in expected.items()
-                if key not in record or record[key] != value
-            )
-        except (OSError, ValueError) as error:
-            problem = str(error)
-        if problem:
+        if problem := verification_records.problem(path, candidate):
             raise ActionableError(
                 Check.DATA.explain(f"候補{candidate}の検証の合格を、記録{path}で確かめられない: {problem}"),
                 next_action="候補をチェックアウトした未コミットの変更のない作業ツリーで"

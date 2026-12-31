@@ -19,8 +19,9 @@ from agent_toolkit._atk import (
     lane_result,
     lane_treatments,
     outcome,
+    verification_records,
 )
-from agent_toolkit._atk.lane_integration_steps import EMPTY_RANGE_KEY, verification_summary
+from agent_toolkit._atk.lane_integration_steps import EMPTY_RANGE_KEY, integration_records, verification_summary
 from agent_toolkit._common import diagnostic_redaction, state_paths
 from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
@@ -108,6 +109,17 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "統合時の検証（[tool.agent-toolkit.lane-integration]の設定）をこのコマンドの中で実行する。"
             "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。ブランチで渡す時は使えない。"
+        ),
+    )
+    parser.add_argument(
+        "--verification-record",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        metavar="PATH",
+        help=(
+            "レーンで合格した`atk run-script verify-command`の`record_path`。"
+            "取り込んだ先端と同じコミットの合格なら結果の`verification_records`に残り、公開担当が再検証を省ける。反復できる。"
         ),
     )
     parser.add_argument(
@@ -290,7 +302,7 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
     if lane_integration.in_progress(record, tree):
         result = lane_integration.integrate(request, callers, head)
         if lane_records.is_ancestor(tree, head, target):
-            return _checked(result, None) if args.check_only else _integrated(path, record, result)
+            return _checked(result, None) if args.check_only else _integrated(path, record, result, args.verification_record)
         record = json.loads(path.read_text(encoding="utf-8"))
     pushes = _pushes(args, record, tree)
     if pushes and args.run_verification is not None:
@@ -349,7 +361,7 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
     if result["phase"] != "finalized":
         return result
     result["bypass_warnings"] = [*warnings, *result.get("bypass_warnings", [])]
-    return _integrated(path, record, result)
+    return _integrated(path, record, result, args.verification_record)
 
 
 def _output(
@@ -371,7 +383,12 @@ def _warned(output: dict[str, typing.Any], warnings: list[str], request: lane_in
     return output | ({"bypass_warnings": warnings, "bypass_reason": request.reason} if warnings else {})
 
 
-def _integrated(path: pathlib.Path, record: dict[str, typing.Any], state: dict[str, typing.Any]) -> dict[str, typing.Any]:
+def _integrated(
+    path: pathlib.Path,
+    record: dict[str, typing.Any],
+    state: dict[str, typing.Any],
+    verified: typing.Sequence[pathlib.Path],
+) -> dict[str, typing.Any]:
     head = state.get("new_head") or state["old_head"]
     described = [
         f"{row['name']}: {lane_treatments.LABELS[row['treatment']]}"
@@ -381,6 +398,14 @@ def _integrated(path: pathlib.Path, record: dict[str, typing.Any], state: dict[s
     output = _output(
         record, "integrated", head, described, branch=record["base_branch"], integrated_head=state["integrated_head"]
     )
+    # 統合先を取り込んで先端が変わると、レーンで合格した記録は公開に使えない。 pyfltr: allow-comment(判断の理由)
+    records = [
+        str(record_path.resolve())
+        for record_path in (*verified, *integration_records(state))
+        if not verification_records.problem(record_path, state["integrated_head"])
+    ]
+    if records:
+        output["verification_records"] = records
     output["report"] = report = _save(path, output)
     if lines := verification_summary(state):
         output = {"verification_summary": lines, **output}
