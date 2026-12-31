@@ -226,6 +226,10 @@
 
 .markdown-body[data-density="compact"] h1 { font-size: var(--font-size-heading); }
 .markdown-body[data-density="compact"] h2 { font-size: var(--font-size-body); }
+.markdown-body[data-density="compact"] :is(h3, h4, h5, h6) {
+  margin-block: var(--space-3) var(--space-1);
+  color: var(--color-secondary-text);
+}
 .markdown-body[data-density="document"] :is(ul, ol) { padding-inline-start: calc(var(--space-3) + var(--space-1)); }
 .markdown-body[data-density="document"] h2 + h3 { margin-block-start: 0; }
 .markdown-body[data-density="document"] .table-scroll { margin-block: var(--space-2) var(--space-3); }
