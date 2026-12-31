@@ -44,7 +44,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 | マージキュー担当（スーパーバイザーが起動） | `agent-toolkit:delegate/references/subagent.md`と、手順書の所在を示す起動の本文 | 手順は、`[tool.agent-toolkit.merge-queue]`の`guide`が指す文書に置く（dotfilesは`.claude/skills/develop-dotfiles/references/merge-queue.md`） |
 | 実行レビュー（`exec-review`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:exec-review/references/reviewer.md` | 確かめさせたい条文は`agent-toolkit:exec-review/references/reviewer.md`の手順4に置く |
 
-`~/.claude/CLAUDE.md`はCodexへは`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」経由で届く。
+`~/.claude/CLAUDE.md`は、Codexのメインと組み込みの委譲先へは`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」経由で、`agents_server`が起動したCodexの担当へは起動の通知が示すパスで届く。
 
 ## コンテキスト境界
 
