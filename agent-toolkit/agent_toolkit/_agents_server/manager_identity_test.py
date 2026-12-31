@@ -43,6 +43,7 @@ async def test_parallel_claude_delegates_get_distinct_session_ids(
         "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_test_parallel",
         "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT": "stale-parent-plugin-root",
         "CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2": "true",
+        "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h",
     }.items():
         monkeypatch.setenv(name, value)
     async with server_manager.AgentsServerManager(root_session_id=parent) as manager:
@@ -81,11 +82,13 @@ async def test_parallel_claude_delegates_get_distinct_session_ids(
                         "agent_toolkit_delegated_session",
                         "agent_toolkit_delegated_launch_kind",
                         "agent_toolkit_delegated_plugin_root",
+                        "claude_code_prompt_cache_ttl",
                     }
                     assert not forbidden.intersection(name.casefold() for name in environment)
                     assert environment["AGENT_TOOLKIT_OWNER_SESSION"] == parent
                     assert environment["AGENT_TOOLKIT_DELEGATED_SESSION"] == "1"
                     assert environment["AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND"] == "delegate"
+                    assert environment["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
                     assert (
                         environment["AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT"]
                         == claude_backend.plugin_roots.SERVER_PLUGIN_ROOT.as_posix()

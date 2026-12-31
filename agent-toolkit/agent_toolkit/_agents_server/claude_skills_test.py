@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from typing import Any
 
@@ -8,13 +9,15 @@ import claude_agent_sdk
 import pytest
 
 from agent_toolkit._agents_server import claude, claude_skills, launch_requests, result_projection, session_handoff, wait_output
-from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._common import host_homes, session_registry, task_documents
+from agent_toolkit._agents_server.state import ResumePrompt, SessionState
+from agent_toolkit._common import host_homes, runtime_environment, session_registry, task_documents
 from agent_toolkit._testing import legacy_registry
-from agent_toolkit._testing.agents_server_support import _observed_input_params
+from agent_toolkit._testing.agents_server_support import FakeClaudeClient, SystemMessage, _observed_input_params
 from agent_toolkit._testing.agents_server_support_claude import QueueClaudeClient, ResultMessage
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+_CACHE_TTL = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 
 
 def _skill(root: pathlib.Path, name: str, title: str | None = None) -> None:
@@ -53,16 +56,57 @@ def _exec_prompt(tmp_path: pathlib.Path) -> str:
     return launch_requests.task_document_request(str(document), params)[1]
 
 
+@pytest.mark.parametrize("caller_ttl", [None, "5m", "1h"])
 @pytest.mark.parametrize(
-    ("role", "ttl"),
-    [("process-loop-audit", "5m"), ("wi-draft-review", "5m"), ("add-wi", None), ("exec", None), ("exec-review", None)],
+    ("role", "model_type", "ttl"),
+    [
+        (None, "execute", "5m"),
+        (None, None, "5m"),
+        (None, "orchestrate", None),
+        ("process-loop-audit", "review", "5m"),
+        ("wi-draft-review", "review", "5m"),
+        ("add-wi", "write", None),
+        ("exec", "execute", None),
+        ("exec-review", "review", None),
+        ("ui-ux-review", "review", None),
+        ("user-reply", "write", None),
+    ],
 )
-def test_only_roles_without_long_pauses_use_the_short_prompt_cache(project: pathlib.Path, role: str, ttl: str | None) -> None:
-    document = task_documents.require_role_document(pathlib.Path(claude_skills.__file__).parents[2], role)
-    prompt = f"{task_documents.task_prompt_header(document)}\n入力:\n"
-    options = claude._build_options(str(project), "model", "high", "saved-session", handoff_prompt=prompt)
-    assert options.env.get("CLAUDE_CODE_PROMPT_CACHE_TTL") == ttl
-    assert options.env["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"] == "1h"
+def test_prompt_cache_lifetime_follows_the_launch_and_not_the_caller(
+    project: pathlib.Path, role: str | None, model_type: str | None, ttl: str | None, caller_ttl: str | None
+) -> None:
+    prompt = "自由本文の委譲"
+    if role is not None:
+        document = task_documents.require_role_document(pathlib.Path(claude_skills.__file__).parents[2], role)
+        prompt = f"{task_documents.task_prompt_header(document)}\n入力:\n"
+    environment = {**os.environ, **({_CACHE_TTL: caller_ttl} if caller_ttl else {})}
+    caller = runtime_environment.CallerContext(environment, project, parent_settings=json.dumps({"env": environment}))
+    with runtime_environment.bind(caller):
+        options = claude._build_options(
+            str(project), "model", "high", "saved-session", handoff_prompt=prompt, model_type=model_type
+        )
+    settings = json.loads(pathlib.Path(options.settings).read_text(encoding="utf-8"))["env"]
+    for passed in (options.env, settings):
+        assert passed.get(_CACHE_TTL) == ttl
+        assert passed["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"] == "1h"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize(("model_type", "ttl"), [("execute", "5m"), ("orchestrate", None)])
+async def test_started_and_resumed_orchestrator_keeps_its_prompt_cache(
+    project: pathlib.Path, model_type: str, ttl: str | None
+) -> None:
+    seen: list[Any] = []
+
+    def factory(options: Any) -> FakeClaudeClient:
+        seen.append(options)
+        return FakeClaudeClient([[SystemMessage("cli-session"), ResultMessage("状態: completed\n結果: 完了")]])
+
+    async with claude.ClaudeServerManager(client_factory=factory, root_session_id="owner") as manager:
+        await manager.start("開始", str(project), model_type=model_type)
+        await manager.resume("cli-session", ResumePrompt("再開"), str(project), model_type=model_type)
+    assert [options.env.get(_CACHE_TTL) for options in seen] == [ttl, ttl]
 
 
 def test_declared_role_keeps_every_skill_outside_our_plugins(tmp_path: pathlib.Path, project: pathlib.Path) -> None:
