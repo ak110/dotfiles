@@ -9,6 +9,11 @@ NOTICES = {
         "公開待ちと放置されたレーンの点検",
         "公開担当の起動、前回の反映の完了、レーンの片付けのうち要るものを判断する。理由と対象が変わらなければ、次は24時間後に届く",
     ),
+    "reviews": (
+        "CopilotとDependabotの報告の確認",
+        "delegate/roles/copilot-review-audit.parent.mdに従って監査の担当を起こし、照会の失敗は原因を解消する。"
+        "同じ報告と同じリポジトリの失敗は、24時間は届かない",
+    ),
     "report": (
         "点検報告",
         "process-loop/references/upkeep.md「点検報告」に従いatk wi process-loop judgment reportで記録する",
