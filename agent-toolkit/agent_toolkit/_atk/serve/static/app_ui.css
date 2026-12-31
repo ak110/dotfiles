@@ -8,10 +8,17 @@
 /* 要素の既定。部品と画面の指定より優先度が低く、要素の見た目の初期値だけを持つ。 pyfltr: allow-comment(判断の理由) */
 @layer base {
   html, body { height: 100%; }
-  html[data-screen="agents"] { overflow-y: scroll; scrollbar-gutter: stable; }
+  /* 上端に留まるナビの帯の下に、キーボードで移った項目を出す。 pyfltr: allow-comment(判断の理由) */
+  html[data-screen="agents"] {
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+    scroll-padding-block: calc(var(--field-height) + 3 * var(--space-2)) var(--space-2);
+  }
   :where(.screen main, .pane-sidebar, .dialog-body, .wi-screen-scroll) {
     scrollbar-gutter: stable;
   }
+  /* フォーカスの枠まで見える位置で止める。 pyfltr: allow-comment(判断の理由) */
+  :where(.screen main, .dialog-body) { scroll-padding-block: var(--space-2); }
 
   body {
     display: flex;
@@ -411,6 +418,7 @@
   /* 見出しの行のアイコンの操作は塗らずに詰めて並べ、右端のアイコンを本文の右端にそろえる。
      pyfltr: allow-comment(判断の理由) */
   .ui-dialog-header > .ui-actions { gap: 0; }
+  .ui-dialog-header[data-stack-narrow] > .ui-actions { flex: none; flex-wrap: nowrap; }
   .ui-dialog-header > .ui-actions .button-secondary:not(:hover, [aria-pressed="true"]) { background: transparent; }
   .ui-dialog-header > .ui-dialog-close { margin-inline-end: calc(-1 * var(--icon-button-inset)); }
   .ui-dialog-body {

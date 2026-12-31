@@ -370,6 +370,11 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
   background: var(--color-primary-quiet);
 }
 
+/* アイコンも並べると「設定」だけが2段目に落ちる幅では、名前だけを1段に並べる。 pyfltr: allow-comment(判断の理由) */
+@media (48rem < width <= 68rem) {
+  .app-nav .app-icon { display: none; }
+}
+
 @media (width <= 60rem) {
   .app-header {
     grid-template-columns: minmax(0, 1fr);
@@ -377,6 +382,9 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
     padding-block: var(--space-2);
   }
   .app-nav a { padding-inline: var(--space-2); }
+}
+@media (48rem < width <= 52rem) {
+  .app-nav a { padding-inline: var(--space-1); }
 }
 
 [data-editor] [role="alert"] {
