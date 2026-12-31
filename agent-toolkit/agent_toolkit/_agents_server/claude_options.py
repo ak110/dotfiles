@@ -91,6 +91,7 @@ def _build_options(
     connection_kind: connection_settings.ConnectionKind = "inherit",
     isolation_env_files: tuple[str, ...] = (),
     handoff_prompt: str = "",
+    model_type: str | None = None,
     startup_profile: startup_features.StartupProfile | None = None,
 ) -> Any:
     """起動区分ごとの自前システム指示と委譲先の印を持つSDKオプションを組む。
@@ -135,7 +136,7 @@ def _build_options(
     # 軽量起動（探索委譲とシェル実行委譲）は連続する要求の間隔が短く、5分でも失効しないため、書き込み単価の低い
     # 側を選ぶ。
     # 通常起動は配下のサブエージェントへユーザー設定ファイルの指定が届かないため、1時間を明示する。
-    # 本体は`_SHORT_CACHE_ROLES`の役割だけを5分にする。
+    # 本体は、役割文書のない担当（オーケストレーターを除く）と`_SHORT_CACHE_ROLES`の役割だけを5分にする。
     # pyfltr: allow-comment(判断の理由)
     lightweight = profile == "lightweight"
     if lightweight:
@@ -144,7 +145,11 @@ def _build_options(
     else:
         env["CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"] = "1h"
         document = task_documents.launched_task_document(handoff_prompt)
-        if document is not None and document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) in _SHORT_CACHE_ROLES:
+        if (
+            model_type != "orchestrate"
+            if document is None
+            else document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) in _SHORT_CACHE_ROLES
+        ):
             env["CLAUDE_CODE_PROMPT_CACHE_TTL"] = "5m"
     options: dict[str, Any] = {
         "cwd": cwd,
@@ -208,7 +213,9 @@ def _build_options(
             isolation_keys=connection_settings.isolation_keys(connection),
             cwd=cwd,
             project_settings=not lightweight,
-            drop_parent_env=frozenset({_delegated_session.HANDOFF_PATH_ENV, _delegated_session.SLOT_PRIORITY_ENV}),
+            drop_parent_env=frozenset(
+                {_delegated_session.HANDOFF_PATH_ENV, _delegated_session.SLOT_PRIORITY_ENV, "CLAUDE_CODE_PROMPT_CACHE_TTL"}
+            ),
             startup_overrides=startup_features.CLAUDE_SETTINGS if profile != "full" else None,
         )
         if isinstance(options["settings"], claude_settings.SettingsFile):

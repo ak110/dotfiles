@@ -504,6 +504,7 @@ class ClaudeServerManager(ClaudeStream):
             isolation_env_files=isolation_env_files,
             startup_profile=existing_session.startup_profile if existing_session is not None else None,
             handoff_prompt=existing_session.prompt if existing_session else launch_request,
+            model_type=model_type,
         )
         confirmed_connection = (
             await connection_kind_records.inherited_claude(child_environment.inherited(), cwd)
