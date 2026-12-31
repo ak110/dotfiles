@@ -487,7 +487,7 @@ def test_delegated_claude_searches_with_two_threads(
 _CLAUDE_GREP_REJECTING = """grep () {
     ( set -- -G --ignore-files --hidden "$@"
       case "$*" in
-        *" -P "*) shift 5; command grep "$@" ;;
+        *" -P "*) shift 5; command grep -E "$@" ;;
         *) echo 'ugrep: error: exceeds complexity limits' >&2; exit 2 ;;
       esac )
 }
@@ -500,9 +500,10 @@ _CLAUDE_GREP_REJECTING = """grep () {
         ("grep -oE '.{0,200}(試験|foo).{0,200}' \"$3\"", "前の試験の後\n", 0),
         ("cat \"$3\" | grep -oE '.{0,200}(試験|foo).{0,200}'", "前の試験の後\n", 0),
         ("cat \"$3\" | grep -o '.\\{0,200\\}試験.\\{0,200\\}'", "前の試験の後\n", 0),
+        ("grep -o -e '(\\|{\\|zz' -e '.\\{0,200\\}\\(試験\\|foo\\).\\{0,200\\}' \"$3\"", "前の試験の後\n", 0),
         ("grep -oE '.{0,200}none.{0,200}' \"$3\"", "", 1),
     ],
-    ids=["file", "pipe", "basic-regexp", "no-match"],
+    ids=["file", "pipe", "basic-regexp", "basic-regexp-alternatives", "no-match"],
 )
 def test_delegated_claude_grep_answers_patterns_rejected_as_too_complex(
     tmp_path: Path, command: str, expected: str, status: int
