@@ -5,7 +5,6 @@ import pytest
 
 from agent_toolkit._atk.wi import repo, user_comment, uwi
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi.mutations import targets as mutation_targets
 from agent_toolkit._testing import git_repository, wi_entry_files
 
 _AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
@@ -92,7 +91,6 @@ def _disable_convert_git(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
     monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
     monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(mutation_targets, "_git_head", lambda _path: "a" * 40)
 
 
 def _init_notes_with_origin(notes: pathlib.Path, remote: pathlib.Path) -> None:

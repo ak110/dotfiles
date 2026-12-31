@@ -25,6 +25,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import mutations as awi_mutations
+from agent_toolkit._atk.wi import restore, sync
 from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
@@ -648,19 +649,9 @@ def _return_from_processing(notes: pathlib.Path, entry: str, how: str) -> list[s
     if how == "個別":
         return awi_mutations.transition_entries(notes, action="return-to-inbox", filenames=[entry], now=now, skip_push=True)
     path = wi_entry_files.entry_path(notes, entry)
-    with git_sync_lock.repo_lock(notes):
-        return wi_transitions.apply_bulk_transition(
-            notes,
-            [(path, entry, "", "processing", None)],
-            action="return-to-inbox",
-            target_repo=[],
-            now=now,
-            note=None,
-            commit=None,
-            cooldown=None,
-            local_worktree=None,
-            skip_push=True,
-            inbox_with_commit=[],
+    with git_sync_lock.repo_lock(notes), restore.restored(notes, []) as restoration:
+        return wi_transitions.transition_paths(
+            sync.Mutation(notes, skip_push=True), restoration, [path], action="return-to-inbox", target_repo=[], now=now
         )
 
 

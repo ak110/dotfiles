@@ -291,6 +291,7 @@ def test_claim_is_withdrawn_even_if_the_delivery_check_uses_up_its_time(
 def test_reject_if_inbox_leaves_a_wi_that_another_place_started(
     places: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     agent: bool,
     when: str,
     targets: tuple[str, ...],
@@ -314,6 +315,8 @@ def test_reject_if_inbox_leaves_a_wi_that_another_place_started(
 
     assert (result.value.code == 0) is (when == "never" or "--all" in targets)
     assert _shared(remote)["state"] == ("rejected" if when == "never" else "processing")
+    if agent and when == "while-sending" and targets == (_TARGET,):
+        assert "other@elsewhere" in capsys.readouterr().err
     assert not list(notes.rglob("conflict-*.md"))
     _assert_nothing_left(notes)
 

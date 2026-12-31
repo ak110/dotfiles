@@ -59,14 +59,13 @@ def set_entry_dependencies(
     lock_timeout: float | None = None,
 ) -> dict[str, object | None]:
     inbox_dir = private_notes / WI_STATE_INBOX
-    processing_dir = private_notes / WI_STATE_PROCESSING
     _wi_filenames.validate_filenames_only([filename, *depends_on, *add_depends_on, *remove_depends_on], inbox_dir)
     normalized_target_repo = resolve_repo_id(target_repo) if target_repo is not None else None
 
     with _wi_sync.repo_lock(private_notes, timeout=lock_timeout):
         _wi_sync.push_pending_commits(private_notes)
         _wi_sync.pull(private_notes)
-        path = resolve_active_targets([filename], inbox_dir, processing_dir)[0]
+        path = resolve_active_targets([filename], inbox_dir)[0]
         text = path.read_text(encoding="utf-8")
         parsed = _frontmatter.parse_frontmatter(text)
         if parsed is None:

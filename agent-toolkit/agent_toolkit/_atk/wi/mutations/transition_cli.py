@@ -18,16 +18,20 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi import restore as _restore
 from agent_toolkit._atk.wi import show as _wi_show
+from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     WI_NEXT_STEP_KEY,
     WI_NEXT_STEP_MISSING_KEY,
+    WI_STATE_ADOPTED,
     WI_STATE_INBOX,
+    WI_STATE_REJECTED,
     normalized_wi_type,
 )
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
-from agent_toolkit._atk.wi.mutations.transitions import Cooldown, apply_bulk_transition, transition_entries
+from agent_toolkit._atk.wi.mutations.transitions import Cooldown, transition_entries, transition_paths
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import user_utterance
 from agent_toolkit._common.rejection import Check
@@ -112,24 +116,26 @@ def _bulk_transition(
     def apply_fn(notes: pathlib.Path, candidates: list[_wi_entries.EntryRecord]) -> list[str]:
         if action == "start-processing":
             _refuse_bulk_start_while_draining()
-        return apply_bulk_transition(
-            notes,
-            candidates,
-            action=action,
-            target_repo=args.target_repo,
-            now=now,
-            note=note,
-            commit=commit,
-            cooldown=cooldown,
-            local_worktree=local_worktree,
-            skip_push=skip_push,
-            lease=lease,
-            inbox_with_commit=inbox_with_commit,
-            actor_is_agent=actor_is_agent,
-            answer_dispositions=getattr(args, "answer_dispositions", None),
-            user_instruction=getattr(args, "user_instruction", False),
-            next_step=_next_step(args),
-        )
+        closed = [path.name for path, _, _, state, _ in candidates if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}]
+        with _restore.restored(notes, closed) as restoration:
+            return transition_paths(
+                _wi_sync.Mutation(notes, skip_push=skip_push),
+                restoration,
+                [path for path, *_ in candidates],
+                action=action,
+                target_repo=args.target_repo,
+                now=now,
+                note=note,
+                commit=commit,
+                cooldown=cooldown,
+                local_worktree=local_worktree,
+                lease=lease,
+                inbox_with_commit=inbox_with_commit,
+                actor_is_agent=actor_is_agent,
+                answer_dispositions=getattr(args, "answer_dispositions", None),
+                user_instruction=getattr(args, "user_instruction", False),
+                next_step=_next_step(args),
+            )
 
     filenames = _bulk.bulk_apply_entries(
         private_notes,
