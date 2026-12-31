@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit import wait_ci
 from agent_toolkit._common import short_pytest
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
+from pyfltr.config.config import load_config
 
 _GIT_RUN = verify.git.run
 
@@ -300,6 +301,69 @@ def test_precheck_runs_neither_local_checks_nor_ci(calls: list[str]) -> None:
     assert not calls
 
 
+@pytest.fixture(name="late_jobs")
+def _late_jobs(calls: list[str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    monkeypatch.chdir(init_repository(tmp_path / "repo", commit_message="候補"))
+    jobs: list[dict[str, object]] = [{"databaseId": 101, "name": "late-job", "conclusion": "failure"}]
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+    monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{"databaseId": 7, "url": "https://example.org/runs/7"}])
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda *_args: {"jobs": jobs})
+    log = b"FAILED tests/late_test.py::test_late - assert False\n"
+    monkeypatch.setattr(ci_candidate.wait_ci_failed_tests, "fetch_with_gh", lambda *_args: log)
+
+    def ci(_base: object, **kwargs: object) -> int:
+        if kwargs["check_previous_failures"] and (code := ci_candidate._check_previous_failures("example/dotfiles", "head")):
+            return code
+        calls.append("ci")
+        return 0
+
+    monkeypatch.setattr(ci_candidate, "verify", ci)
+    ci_candidate._record_pending_run(ci_candidate.LANE_PREFIX, "a" * 40)
+    return jobs
+
+
+def test_precheck_shows_late_failures_once_and_the_submission_still_checks_newer_ones(
+    calls: list[str], late_jobs: list[dict[str, object]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert verify.main(["--precheck", "head"]) == verify.FAILED
+    shown = capsys.readouterr().out
+    log = ci_candidate._baseline(ci_candidate.LANE_PREFIX, "a" * 40).with_suffix(".json.logs") / "job-101.log"
+    assert "tests/late_test.py::test_late" in shown and str(log) in shown
+    assert verify.main(["--precheck", "head"]) == verify.PASSED
+    assert not calls
+
+    late_jobs.append({"databaseId": 102, "name": "later-job", "conclusion": "failure"})
+    assert verify.main(["--lane", "head"]) == verify.FAILED
+    shown = capsys.readouterr().out
+    assert "later-job" in shown and "late-job" not in shown
+    assert "ci" not in calls
+    assert verify.main(["--lane", "head"]) == verify.PASSED
+    assert "ci" in calls
+
+
+@pytest.mark.parametrize("case", ["release", "resumed", "no-ci", "unreachable"])
+@pytest.mark.usefixtures("late_jobs")
+def test_precheck_stops_only_for_failures_that_would_stop_a_new_ci(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    if case == "release":
+        monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: "released")
+    if case == "resumed":
+        monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, prefix="": prefix == ci_candidate.LANE_PREFIX)
+    if case == "no-ci":
+        monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: [])
+    if case == "unreachable":
+
+        def unreachable() -> str:
+            raise subprocess.CalledProcessError(1, "gh", stderr="接続できない")
+
+        monkeypatch.setattr(ci_candidate, "_repository", unreachable)
+    assert verify.main(["--precheck", "head"]) == (verify.FAILED if case == "release" else verify.PASSED)
+    shown = capsys.readouterr().out
+    assert ("late-job" in shown) is (case == "release")
+    assert ("origin/master" in shown) is (case == "release")
+
+
 def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(verify, "_failed_local_check", lambda *_args: True)
     assert verify.main(["head"]) == verify.FAILED
@@ -338,11 +402,10 @@ def test_cross_file_tests_run_once_without_ci(calls: list[str], monkeypatch: pyt
 
     assert verify.main(["head"]) == verify.PASSED
 
-    integration = {path.name for path in root.rglob("*_invariant_test.py")}
-    repeated = [test for test in verify._CROSS_FILE_TESTS if pathlib.PurePosixPath(test).name in integration]
-    only_here = [test for test in verify._CROSS_FILE_TESTS if test not in repeated]
-    assert repeated and only_here
-    assert first == (only_here if case == "no-ci" else list(verify._CROSS_FILE_TESTS))
+    patterns = load_config(config_dir=root).values["pytest-always-targets"]
+    always = {pathlib.Path(path) for path in verify.pyfltr_precommit._always_tests(root, patterns)}
+    assert {root / test for test in verify._CROSS_FILE_TESTS} <= always
+    assert first == ([] if case == "no-ci" else list(verify._CROSS_FILE_TESTS))
     assert calls == [*(["ci"] if case == "ci" else []), "--integration base"]
 
 

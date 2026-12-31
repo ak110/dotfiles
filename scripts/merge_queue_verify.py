@@ -6,7 +6,8 @@
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
 `--lane`は、`atk lane submit`がブランチを渡す前に呼ぶ。変更がWindows・更新・導入に関わらず、マージキューがこのCIの結果を使えない見込みなら、
 それらのジョブを省いたCIで確かめる。
-`--precheck`は、`atk lane submit --check-only`が呼ぶ。短い時間で決まる前提だけを確かめ、検査もCIも動かさない。
+`--precheck`は、`atk lane submit`が手元の検査の前に（`--check-only`でも）呼ぶ。
+リリースを含むかと、前の候補のCIで後から落ちた試験だけを確かめ、検査もCIも動かさない。
 `--carry`は、`atk lane land`が検証の前後に呼び、今の`develop`へ候補を入れられるかを返す。
 """
 
@@ -27,7 +28,6 @@ from agent_toolkit import wait_ci
 from agent_toolkit._atk import lane_merge_queue, lane_records, managed_temp
 from agent_toolkit._common import short_pytest
 from agent_toolkit._git import command as git
-from pyfltr.config import config as pyfltr_config
 
 PASSED, FAILED, UNKNOWN, REBUILD, PENDING = 0, 1, 3, 4, 75
 _PREFIX = "ci-candidate/"
@@ -69,14 +69,12 @@ pyfltr: allow-comment(判断の理由)
 
 
 def _tests_before_integration(root: pathlib.Path, changed: list[str]) -> tuple[str, ...]:
-    """統合時の検証（`scripts/pyfltr_precommit.py`）が直後に動かす試験を外す。
+    """`_CROSS_FILE_TESTS`は全部`pytest-always-targets`に入り、統合時の検証（`scripts/pyfltr_precommit.py`）が直後に動かす。
     ファイルを消しただけの候補では、統合時の検証は試験を動かさない。 pyfltr: allow-comment(連動先)
     """
     if not any((root / path).is_file() for path in changed):
         return _CROSS_FILE_TESTS
-    patterns = pyfltr_config.load_config(config_dir=root).values.get("pytest-always-targets", [])
-    always = {pathlib.Path(path).relative_to(root).as_posix() for path in pyfltr_precommit._always_tests(root, patterns)}
-    return tuple(test for test in _CROSS_FILE_TESTS if test not in always)
+    return ()
 
 
 def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> list[list[str]]:
@@ -178,6 +176,21 @@ def _lacks_release(candidate: str) -> bool:
     return True
 
 
+def _shows_previous_failures(candidate: str) -> bool:
+    """手元の検査の後で断ると、出し直しで同じ検査をもう一度待つ。 pyfltr: allow-comment(判断の理由)"""
+    if not ci_candidate.previous_failure_records():
+        return False
+    try:
+        # 続きを待てるCIがあれば、新しいCIを始めない。 pyfltr: allow-comment(判断の理由)
+        if _ci_usable(candidate) or _ci_usable(candidate, ci_candidate.LANE_PREFIX):
+            return False
+        return bool(ci_candidate._check_previous_failures(ci_candidate._repository(), candidate))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        detail = ci_candidate._error_detail(error)
+        print(f"merge-queue: 前の候補のCIを照会できないため、確認を省いて続ける: {detail}", flush=True)
+        return False
+
+
 def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
     """一時ブランチは、CIの結果が出るまで候補を指す。落ちたrunの残りのジョブを、待てるCIと取り違えない。
     pyfltr: allow-comment(判断の理由)
@@ -260,13 +273,17 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
         return UNKNOWN
     git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
     base = git.output(["merge-base", candidate, "origin/develop"], root)
-    if precheck:
-        return UNKNOWN if _lacks_release(candidate) else PASSED
     changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
     platform = ci_candidate.platform_reasons(root, changed)
+    needs_ci = bool(platform or ci_candidate.required_reasons(changed))
+    if precheck:
+        lacks_release = _lacks_release(candidate)
+        # 片方だけを示すと、直した後の提出がもう片方で断られる。 pyfltr: allow-comment(判断の理由)
+        if needs_ci and _shows_previous_failures(candidate):
+            return FAILED
+        return UNKNOWN if lacks_release else PASSED
     if platform:
         print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(platform)}", flush=True)
-    needs_ci = bool(platform or ci_candidate.required_reasons(changed))
     reduced = (
         lane
         and needs_ci
@@ -307,7 +324,9 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="レーンのブランチを渡す前の検証。変更がWindows・更新・導入に関わらず、マージキューが結果を使えない見込みなら、それらのCIのジョブを省く。",
     )
-    parser.add_argument("--precheck", action="store_true", help="短い時間で決まる前提だけを確かめる。")
+    parser.add_argument(
+        "--precheck", action="store_true", help="リリースを含むかと、前の候補のCIで後から落ちた試験だけを確かめる。"
+    )
     parser.add_argument(
         "--carry",
         nargs=2,

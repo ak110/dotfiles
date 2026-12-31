@@ -127,7 +127,7 @@ head-check = ["uv", "run", "--no-project", "python", "scripts/review_ready.py"]
 verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py"]
 # atk lane submitがブランチを渡す前は、上の代わりにこれを動かす。マージキューが結果を使えない見込みの時は、変更に関わらないジョブを候補のCIから省く。
 lane-verification = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--lane"]
-# atk lane submitが、何も変える前に（--check-onlyでも）、同じ前提のうち短い時間で決まる分だけを確かめる。
+# atk lane submitが、何も変える前に（--check-onlyでも）、リリースを含むかと、前の候補のCIで後から落ちた試験を確かめる。
 precheck = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--precheck"]
 # atk lane landが、検証の前とプッシュの直前に、今の統合先へ候補を入れられるかを確かめる。末尾に、候補を作った時の統合先と候補の完全OIDが付く。
 carry = ["uv", "run", "--frozen", "python", "scripts/merge_queue_verify.py", "--carry"]
@@ -302,6 +302,8 @@ pytest-always-targets = [
     "agent-toolkit/agent_toolkit/atk_help_test.py",
     "agent-toolkit/agent_toolkit/hook_budget_test.py",
     "agent-toolkit/agent_toolkit/_hooks/output_budget_test.py",
+    "agent-toolkit/agent_toolkit/_atk/serve/assets_style_tokens_test.py",
+    "agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py",
 ]
 
 [tool.pyfltr.custom-commands.sync-generated-files]

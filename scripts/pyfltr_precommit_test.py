@@ -654,6 +654,8 @@ def test_repository_always_targets_include_invariants_result_kinds_and_hook_budg
         toolkit / "atk_help_test.py",
         toolkit / "hook_budget_test.py",
         toolkit / "_hooks" / "output_budget_test.py",
+        toolkit / "_atk" / "serve" / "assets_style_tokens_test.py",
+        toolkit / "_atk" / "serve" / "assets_layout_guard_test.py",
     }
     tracked = [root / name for name in run_git(root, "ls-files", "*_test.py").stdout.split()]
     matched = filter_by_globs([path.relative_to(root) for path in tracked], patterns)
