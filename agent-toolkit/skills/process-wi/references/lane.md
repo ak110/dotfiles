@@ -25,7 +25,7 @@
 | 画面・通知を書く・直す前 | `agent-basics:ui-ux-standards/SKILL.md` |
 | テストコードを書く・直す前か、検証方法を選ぶ前 | `agent-basics:testing-standards/SKILL.md` |
 | コード・スクリプト・CI設定を書く・直す前 | `agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は同スキルの表に当たる時だけ） |
-| 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
+| 画面・通知か、ユーザーが読む文章をエージェントに書かせる指示・載せ先を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行する処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た、指定された手段を替えたくなった、ユーザーが了承した案を変えるか補う | `agent-toolkit:confirm-with-user/SKILL.md`（了承の重みは「承認源と適用範囲」） |
