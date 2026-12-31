@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_layout_support import measure
 from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
     _hold_route,
+    _pause_clock,
     assert_screen_layout,
     expect_saved,
 )
@@ -57,7 +58,7 @@ async def test_consecutive_temporary_removals_show_each_result(
             await route.continue_()
 
     await page.route("**/api/settings", save)
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(screen_harness.base_url + "/settings?group=temporary")
     item = page.locator('[data-temporary-host=""]')
     await _open_setting(item)

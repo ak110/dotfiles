@@ -12,6 +12,7 @@ from agent_toolkit._testing.screen_order import UPDATE_FIRST, stale_screen
 from agent_toolkit._testing.serve_browser_support import (
     _BrowserHarness,
     _observe_screen_requests,
+    _pause_clock,
     _wait_connected,
     _wait_screen_requests_consumed,
 )
@@ -180,7 +181,7 @@ async def test_failure_remains_until_closed_when_another_operation_ends_later(
     browser_harness: _BrowserHarness, second_fails: bool
 ) -> None:
     page = browser_harness.page
-    await page.clock.install()
+    await _pause_clock(page)
     detail, first, second = await _answer_then_hold_next(browser_harness, _REJECTED, _REJECTED if second_fails else None)
     if second_fails:
         await detail.locator("#detail-close-button").click()

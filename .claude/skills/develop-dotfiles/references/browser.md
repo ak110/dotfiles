@@ -115,6 +115,7 @@ CIの画面試験（`browser-e2e`）の失敗は、認可済みの使い捨てVM
 よくある理由の印は`agent_toolkit/_testing/screen_order.py`にある。
 付ける前に画面のコードを追い、描き直しが使う人の操作を妨げるなら画面を、待つ合図が足りないなら試験を直す。
 待つ合図は`serve_browser_support.py`にあり、WIの画面で操作を始める前は`_wait_connected`、隠れた画面の内容を見る前は`_UnansweredReads`の`wait_followed`を使う。
+自動消去・自動再送・短い期限より前の表示を確かめる試験は、画面を開く前に`_pause_clock`で時計を止め、応答の保留には`_hold_route`を使う。
 
 1つの入力を3通りで確かめるには、順序を含めずに`'ファイル::試験[True]'`のように指定する。
 `'ファイル::試験[update-first-True]'`のように順序まで指定すると、その順序だけを再現する。

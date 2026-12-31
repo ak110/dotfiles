@@ -408,7 +408,7 @@ async def test_add_wi_start_fills_a_missing_destination_from_the_working_directo
             response = await agent_operations.start(str(tmp_path), role="add-wi", params={"投入する要求": request(written)})
             messages = [item["message"] for item in response.get("warnings", []) if item["scope"] == "startup-input"]
             assert [message.endswith(target) for message in messages] == [True] * filled
-            assert (f"投入先: {target}" in backend.prompts[-1].splitlines()) == filled
+            assert (f"投入先が書かれていない要求の既定の投入先: {target}" in backend.prompts[-1].splitlines()) == filled
 
 
 @pytest.mark.asyncio
@@ -423,10 +423,39 @@ async def test_add_wi_destination_is_filled_unless_every_request_has_one(
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
         await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
+        assert f"投入先が書かれていない要求の既定の投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = f"共通入力: `{common}`\n\n{text}"
         await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
+        assert f"投入先が書かれていない要求の既定の投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requirements", "filled"),
+    [
+        (["要求R1 投入先: AWI github.com/example/one", "要求R2 投入先: AWI github.com/example/two"], False),
+        (["要求R1 投入先: AWI github.com/example/one", "要求R2"], True),
+        (["要求1\n- 投入先: github.com/example/one", "要求（2）\n- 投入先: github.com/example/two"], False),
+        (["要求1\n- 投入先: github.com/example/one", "要求（2）\n- 種別: AWI"], True),
+        (["要求1: 投入先: の補完を直す"], True),
+        (["R1 投入先: AWI github.com/example/one", "R2 投入先: UWI `github.com/example/two`"], False),
+        (["R1 投入先: AWI github.com/example/one", "R2"], True),
+        (["R1\n- 投入先: github.com/example/one", "R2\n- 種別: AWI"], True),
+    ],
+)
+async def test_add_wi_destination_in_numbered_headings_is_not_overridden(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, requirements: list[str], filled: bool
+) -> None:
+    requested = tmp_path / "request.md"
+    requested.write_text("# 依頼\n\n" + "".join(f"## {text}\n\n本文\n\n" for text in requirements), encoding="utf-8")
+    params = {"投入する要求": str(requested), "引き継ぎ記録先": str(tmp_path / "handoff.md")}
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        manager_conversation.use(monkeypatch, manager)
+        await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
+        lines = backend.prompts[-1].splitlines()
+        assert not [line for line in lines if line.startswith("投入先:")]
+        assert (f"投入先が書かれていない要求の既定の投入先: {tmp_path}" in lines) == filled
 
 
 @pytest.mark.asyncio
@@ -449,10 +478,10 @@ async def test_add_wi_destination_ignores_requirements_and_destinations_in_examp
         text = "## 要求 本文\n- 種別: AWI\n\n" + example
         params = {"投入する要求": text, "引き継ぎ記録先": str(tmp_path / "handoff.md")}
         await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
+        assert f"投入先が書かれていない要求の既定の投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = text.replace("- 種別:", "- 投入先: github.com/example/repository\n- 種別:")
         await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
+        assert f"投入先が書かれていない要求の既定の投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 
 @pytest.mark.asyncio
@@ -465,10 +494,10 @@ async def test_add_wi_destination_is_read_only_from_an_unfenced_compact_input(
         manager_conversation.use(monkeypatch, manager)
         params = {"投入する要求": f"```text\n{compact}\n```", "引き継ぎ記録先": str(tmp_path / "handoff.md")}
         await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert f"投入先: {tmp_path}" in backend.prompts[-1].splitlines()
+        assert f"投入先が書かれていない要求の既定の投入先: {tmp_path}" in backend.prompts[-1].splitlines()
         params["投入する要求"] = compact + "\n発話: 依頼の原文"
         await agent_operations.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
-        assert f"投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
+        assert f"投入先が書かれていない要求の既定の投入先: {tmp_path}" not in backend.prompts[-1].splitlines()
 
 
 @pytest.mark.parametrize(

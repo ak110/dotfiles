@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (
     _hold_event_subscription,
     _hold_route,
     _observe_screen_requests,
+    _pause_clock,
     _wait_async_condition,
     _wait_connected,
     _wait_read_retry,
@@ -449,7 +450,7 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
         else:
             await route.fallback()
 
-    await page.clock.install()
+    await _pause_clock(page)
     await page.route("**/*", connect)
     async with page.expect_response(lambda response: response.url.endswith("/api/updates")):
         await page.goto(screen_harness.base_url + path)

@@ -5,7 +5,13 @@ import pytest
 
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _at_viewport, _BrowserHarness, retry_pressed, watch_retry_presses
+from agent_toolkit._testing.serve_browser_support import (
+    _at_viewport,
+    _BrowserHarness,
+    _pause_clock,
+    retry_pressed,
+    watch_retry_presses,
+)
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -97,7 +103,7 @@ async def test_reference_retry_above_footer(browser_harness: _BrowserHarness) ->
 @pytest.mark.parametrize("batch", [False, True])
 async def test_work_item_creation_notice_links_only_registered_names(browser_harness: _BrowserHarness, batch: bool) -> None:
     page = browser_harness.page
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(browser_harness.base_url + "/")
     expect = playwright.async_api.expect
     await page.get_by_role("button", name="新規追加").click()
