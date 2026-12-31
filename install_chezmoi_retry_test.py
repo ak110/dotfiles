@@ -18,8 +18,17 @@ INSTALL_SCRIPT = REPO_ROOT / "install.sh"
 
 def _action_script() -> str:
     action = yaml.safe_load(INSTALL_ACTION.read_text(encoding="utf-8"))
-    (step,) = action["runs"]["steps"]
-    return step["run"]
+    resolve, restore, install, save = action["runs"]["steps"]
+    assert restore["uses"].startswith("actions/cache/restore@")
+    assert save["uses"].startswith("actions/cache/save@")
+    outputs = "\n".join(
+        f"{name}=$(sed -n 's/^{output}=//p' \"$GITHUB_OUTPUT\")"
+        for name, value in install["env"].items()
+        if (output := value.removeprefix("${{ steps.release.outputs.").removesuffix(" }}")) != value
+        and "steps.release.outputs." in value
+    )
+    names = " ".join(line.partition("=")[0] for line in outputs.splitlines())
+    return f"(\n{resolve['run']}\n) || exit\n{outputs}\nexport {names}\n{install['run']}"
 
 
 def _action_script_with_fixture_digest(archive: Path) -> str:
@@ -78,7 +87,7 @@ def test_ci_action_stops_before_publishing_path(
 
 
 @pytest.mark.parametrize(
-    ("status", "expected_statuses"), [(302, [302]), (404, [404]), (429, [429]), (503, [503, 503, 503]), (504, [504, 200])]
+    ("status", "expected_statuses"), [(302, [302]), (404, [404]), (429, [429]), (503, [503] * 5), (502, [502, 502, 502, 200])]
 )
 def test_ci_action_bounds_release_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, expected_statuses: list[int]
@@ -90,7 +99,7 @@ def test_ci_action_bounds_release_retries(
 
     class ReleaseHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            response = 200 if status == 504 and received else status
+            response = 200 if status == 502 and len(received) == 3 else status
             received.append(response)
             self.send_response(response)
             if response in {429, 503}:
@@ -121,9 +130,9 @@ def test_ci_action_bounds_release_retries(
             thread.join()
 
     assert received == expected_statuses
-    assert slept.read_text(encoding="utf-8").split() == ["2"] * (len(expected_statuses) - 1)
+    assert slept.read_text(encoding="utf-8").split() == ["2", "4", "8", "16"][: len(expected_statuses) - 1]
     assert not list(tmp_path.glob("chezmoi.*"))
-    if status == 504:
+    if status == 502:
         assert result.returncode == 0, result.stderr
         assert github_path.read_text(encoding="utf-8") == f"{bin_dir}\n"
         installed = subprocess.run([bin_dir / "chezmoi"], capture_output=True, text=True, check=True)
@@ -139,7 +148,7 @@ def test_ci_action_bounds_release_retries(
 
 @pytest.mark.parametrize(
     ("curl_exit", "http_status", "failures", "attempts"),
-    [(6, "000", 1, 2), (6, "000", 9, 3), (7, "000", 1, 2), (35, "000", 1, 2), (56, "200", 1, 2), (22, "404", 9, 1)],
+    [(6, "000", 1, 2), (6, "000", 9, 5), (7, "000", 1, 2), (35, "000", 1, 2), (56, "200", 1, 2), (22, "404", 9, 1)],
     ids=["dns-recovers", "dns-keeps-failing", "refused", "tls", "cut-off", "not-found"],
 )
 def test_ci_action_retries_broken_connections(
@@ -160,6 +169,32 @@ def test_ci_action_retries_broken_connections(
         assert result.returncode != 0
         assert f"curl {curl_exit}" in result.stderr
         assert not github_path.exists()
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_ci_action_reuses_only_a_verified_cached_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, damaged: bool
+) -> None:
+    archive = tmp_path / "official.tar.gz"
+    _write_release_archive(archive)
+    script = _action_script_with_fixture_digest(archive)
+    result, bin_dir, _ = _run_ci_action(tmp_path, monkeypatch, script, 200)
+    assert result.returncode == 0, result.stderr
+    (cached,) = (tmp_path / "chezmoi-archive").iterdir()
+    assert cached.read_bytes() == archive.read_bytes()
+    if damaged:
+        cached.write_bytes(b"damaged")
+    (bin_dir / "chezmoi").unlink()
+    (tmp_path / "curl_args").unlink()
+    (tmp_path / "github_output").unlink()
+
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "curl_args").exists() == damaged
+    assert cached.read_bytes() == archive.read_bytes()
+    installed = subprocess.run([bin_dir / "chezmoi"], capture_output=True, text=True, check=True)
+    assert installed.stdout == "chezmoi fixture\n"
 
 
 def _write_release_archive(archive: Path) -> None:
@@ -229,6 +264,7 @@ def _set_ci_environment(root: Path, monkeypatch: pytest.MonkeyPatch, arch: str) 
         "SSL_REVOKE_BEST_EFFORT": "false",
         "BIN_DIR": str(bin_dir),
         "GITHUB_PATH": str(github_path),
+        "GITHUB_OUTPUT": str(root / "github_output"),
     }.items():
         monkeypatch.setenv(key, value)
     return bin_dir, github_path

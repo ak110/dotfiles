@@ -267,6 +267,41 @@ jobs:
           NAME: ${{ matrix.name }}
         run: uv run --frozen python scripts/interleaving_checks.py run --full "$NAME"
 
+  chezmoi-cache:
+    # CIのジョブは、同じブランチか既定ブランチのキャッシュしか使えない。
+    # 候補のブランチは毎回新しく、masterのCIはchezmoiを導入しないため、ここで保存した分を候補のCIが使う。
+    # 使われないキャッシュは7日で消えるため、毎日復元して残す。
+    if: ${{ !inputs.interleaving_full_only }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # キャッシュは保存先のパスとOSで分かれる。コンテナーは、実行機とパスが違う。
+        include:
+          - os: ubuntu-latest
+            image: ""
+          - os: ubuntu-latest
+            image: ghcr.io/ak110/pyfltr:latest
+          - os: windows-latest
+            image: ""
+    runs-on: ${{ matrix.os }}
+    # 取得の取り直し（最大5分）と、chezmoiの取得の上限（5分30秒）を順に行う。
+    timeout-minutes: 12
+    container:
+      image: ${{ matrix.image }}
+      options: --user root
+    permissions:
+      contents: read
+    steps:
+      - *checkout-first
+      - *stop-first-checkout
+      - *checkout-retry
+      - *stop-second-checkout
+      - *checkout-final
+
+      - uses: ./.github/actions/install-chezmoi
+        with:
+          ssl-revoke-best-effort: ${{ runner.os == 'Windows' && 'true' || 'false' }}
+
   rust-audit:
     # cargo-auditは、mise.lockがバージョンとチェックサムを固定した配布バイナリを、mise-actionが導入してキャッシュする。
     # Rustはpyfltrイメージに含まれないため、ci-rust-lintと同じく、ホストのランナーでmiseのRustを使う。
