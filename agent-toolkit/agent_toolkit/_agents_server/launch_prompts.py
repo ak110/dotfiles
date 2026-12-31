@@ -43,6 +43,8 @@ CLAUDE_AGENT_NOTICE_HEADING = "Claude CodeのAgentツールで委譲された場
 SERVER_NOTICE_HEADING = "agents_serverで委譲された場合"
 ROLES_HEADING = "起動の種類ごとの役割"
 AUTO_RESUME_HEADING = "自動再開"
+LONG_CACHE_WAIT_HEADING = "キャッシュの保持が1時間の担当の待ち方"
+SHORT_CACHE_WAIT_HEADING = "キャッシュの保持が5分の担当の待ち方"
 CODEX_BUILTIN_HEADING = "Codexの組み込みの委譲で始めた場合"
 ROLE_HEADINGS: dict[LaunchKind, str] = {"delegate": "通常の委譲", "explore": "探索", "shell": "実行", "write": "書込"}
 RESULT_CONTRACT_START = "<!-- subagent-result-contract:start -->"
@@ -218,8 +220,9 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False, auto_resume
     return _normative("\n\n".join(sections), kind=kind)
 
 
-def auto_resume_notice() -> str:
-    return _normative(_role_body(AUTO_RESUME_HEADING), kind="auto-resume")
+def auto_resume_notice(*, short_cache: bool = False) -> str:
+    waiting = _role_body(SHORT_CACHE_WAIT_HEADING if short_cache else LONG_CACHE_WAIT_HEADING)
+    return _normative(f"{_role_body(AUTO_RESUME_HEADING)}\n{waiting}", kind="auto-resume")
 
 
 ADVICE_REQUEST_NOTICE = _normative(
