@@ -28,8 +28,8 @@ CODEX_WAITING = (
     "`exec_command`は約10秒（指定しても最長30秒）で`session_id`だけを返すので、"
     f"`store`に置く補助関数も次の形にする: `{CODEX_RUN_TO_END}`。"
     f"30秒を超えうるコマンドのセルは、1行目に`{CODEX_LONG_CELL}`を置く（ないと約30秒で戻る）。"
-    "`functions.wait`にも、完了の見込みより長い`yield_time_ms`（ミリ秒）を渡す"
-    "（省略と`1`〜`1000`のような短い値は、結果のない応答を増やす）。"
+    "`// @exec`と`functions.wait`の`yield_time_ms`（ミリ秒）は、完了の見込みより長くする"
+    "（`1`〜`1000`のような短い値と、`functions.wait`での省略は、結果のない応答を増やす）。"
 )
 
 

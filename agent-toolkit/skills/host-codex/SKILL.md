@@ -84,7 +84,7 @@ async cmd=>{let r=await tools.exec_command({cmd,yield_time_ms:30000,max_output_t
 ```
 
 - 外側のセルは、指定しなければ約30秒で戻る。
-  30秒を超えうるコマンドでは、1行目に`// @exec: {"yield_time_ms":4510000,"max_output_tokens":20000}`を置く。
+  30秒を超えうるコマンドか、長い出力が見込まれる時は、1行目に`// @exec: {"yield_time_ms":4510000,"max_output_tokens":20000}`を置く。
 - `yield_time_ms`の単位はミリ秒で、`1`〜`1000`のような短い値では、結果のない応答と確認のターンが繰り返される。
 - 追送などで`cell_id`だけが返ったら、届いた内容を処理してから、`functions.wait`に、完了の見込みより長い`yield_time_ms`を省略せずに渡して同じセルの続きを待つ。
 
@@ -99,7 +99,7 @@ async cmd=>{let r=await tools.exec_command({cmd,yield_time_ms:30000,max_output_t
 - 同じバージョンの本文が会話に残っていれば使い、確かめ直す箇所と変更分だけを読む。
   省略や圧縮で欠けた本文は取り直し、全文確認を求める手順では全文を読む。
 - 1セルの目安は短い資料・コマンド出力を計2〜3件、長い資料は1区間とする。
-  複数をまとめる時だけ、内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`を両方とも20,000にする（既定は10,000トークン）。
+  複数をまとめる時と、長い出力が見込まれる時は、内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`を両方とも20,000にする（既定は10,000トークン）。
   外側はセルの1行目に`// @exec: {"max_output_tokens":20000}`と書く。
   20,000も超える時は、行の範囲かセルを分ける。
 - ツール出力が上限で省略された場合、状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめる。
