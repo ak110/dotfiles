@@ -405,10 +405,10 @@ ASSEMBLY: dict[str, str] = {
     "`atk run-script session-review-state -- prepare-analysis` を実行してください。",
     "NO_MISSING_BATCH_ANALYSIS_ITEMS": "なし",
     "BATCH_ANALYSIS_RECORD_BODY_2": "バッチの分析記録: `{path}`。未完了の対象: {missing}。",
-    "SESSION_TEMP_BODY": "このセッションのmanaged-temp: {path}\n一時ファイルは直下へ置いてください。`/tmp`は使わないでくださ"
+    "SESSION_TEMP_BODY": "このセッションのmanaged-temp: {path}\n一時ファイルは直下へ置いてください。終了後に自動で消えるので、使い捨てのファイルは`rm`で消さず、消す時は変数を使わずに具体的なパスを書いてください。`/tmp`は使わないでくださ"
     "い。テスト・ツールは`TMPDIR`などの一時領域の環境変数を変えずに実行してください。委譲先のmanaged-temp・専用一時領域の通知"
     "を優先してください。未通知ならこの領域を指定してください。指定の入出力ファイルは読み書きしてよい。",
-    "SUBAGENT_TEMP_BODY": "このサブエージェント専用の一時領域: {path}\n一時ファイルはこの領域の直下へ置いてください。`/tmp`は"
+    "SUBAGENT_TEMP_BODY": "このサブエージェント専用の一時領域: {path}\n一時ファイルはこの領域の直下へ置いてください。終了後に自動で消えるので、使い捨てのファイルは`rm`で消さず、消す時は変数を使わずに具体的なパスを書いてください。`/tmp`は"
     "使わないでください。テスト・ツールは`TMPDIR`などの一時領域の環境変数を変えずに実行してください。親のセッションのmanaged-"
     "temp: {session_path}\n親の領域は、委譲元が個別に指定した入力や出力のファイルの読み書きに使ってよい。",
     "CLAUDE_CODE_MODE_SYNCED_BODY": '共有設定`claude_code_mode`に合わせて`{path}`の`env.{variable}`を`"{value}"`へ書き換えた'
