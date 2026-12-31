@@ -632,14 +632,14 @@
 @layer components {
   @media (forced-colors: active) {
     .ui-tabs > :is(a, [role="tab"][aria-selected="false"]),
-    .ui-segmented label:not(:has(:checked)) { border-block-end-color: Canvas; }
+    .ui-segmented label:not(:has(:checked)) { border-block-end-color: var(--color-forced-ground); }
     :is(.app-nav a[aria-current="page"], .pane-item[aria-current="true"], .entry-row:has([aria-current="true"])) {
       position: relative;
     }
     :is(.app-nav a[aria-current="page"], .pane-item[aria-current="true"], .entry-row:has([aria-current="true"]))::after {
       position: absolute;
       inset: auto 0 0;
-      border-block-end: var(--tab-indicator-width) solid Highlight;
+      border-block-end: var(--tab-indicator-width) solid var(--color-forced-current);
       pointer-events: none;
       content: "";
     }
