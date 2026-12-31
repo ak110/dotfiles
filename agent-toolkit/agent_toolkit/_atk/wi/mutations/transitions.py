@@ -306,6 +306,7 @@ def transition_paths(
     review_unavailable_reason: str | None = None,
     unassigned: bool = False,
     handoff: dict[str, tuple[str, str]] | None = None,
+    initial_reject_states: dict[pathlib.Path, str] | None = None,
 ) -> list[str]:
     private_notes = mutation.private_notes
     _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
@@ -361,6 +362,18 @@ def transition_paths(
         else {path: None for path in paths}
     )
     states = {path: _wi_entries.entry_state_of(path) for path in paths}
+    if initial_reject_states is not None:
+        if initial_reject_states and states != initial_reject_states:
+            names = sorted(
+                path.name
+                for path in states.keys() | initial_reject_states.keys()
+                if states.get(path) != initial_reject_states.get(path)
+            )
+            raise WebInputError(
+                Check.DATA.explain(f"送信をやり直す間に不採用の対象の状態が変わった: {', '.join(names)}"),
+                next_action="atk wi showで現在の状態を確認し、不採用にするWIを選び直す",
+            )
+        initial_reject_states.update(states)
     if inbox_with_commit is not None:
         inbox_with_commit.extend(_inbox_names_with_commit(states, commit_values))
     attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
@@ -475,19 +488,6 @@ def transition_entries(
             missing_is_conflict=missing_is_conflict,
             actor_is_agent=actor_is_agent,
         )
-        if initial_reject_states is not None:
-            states = {path: _wi_entries.entry_state_of(path) for path in paths}
-            if initial_reject_states and states != initial_reject_states:
-                names = sorted(
-                    path.name
-                    for path in states.keys() | initial_reject_states.keys()
-                    if states.get(path) != initial_reject_states.get(path)
-                )
-                raise WebInputError(
-                    Check.DATA.explain(f"送信をやり直す間に不採用の対象の状態が変わった: {', '.join(names)}"),
-                    next_action="atk wi showで現在の状態を確認し、不採用にするWIを選び直す",
-                )
-            initial_reject_states.update(states)
         return transition_paths(
             mutation,
             restoration,
@@ -514,4 +514,5 @@ def transition_entries(
             review_unavailable_reason=review_unavailable_reason,
             unassigned=unassigned,
             handoff=handoff,
+            initial_reject_states=initial_reject_states,
         )
