@@ -43,7 +43,7 @@ def merge_release(
         raise ValueError(Check.MISTAKE.explain("--accepted-headは--upstream-headと一緒に指定する"))
     with lane_records.target_locked({"common_dir": lane_records.common(target)}, branch):
         if upstream is not None:
-            lane_integration_input.assert_quiescent_tree(target, branch)
+            lane_integration_input.assert_quiescent_tree(target, branch, untracked=False)
             head = lane_records.git(target, "rev-parse", "HEAD")
             accepted_ahead = head == accepted and lane_records.is_ancestor(target, upstream, head)
             if not accepted_ahead:
@@ -54,10 +54,12 @@ def merge_release(
                             "（含めてよい取り込みを載せたHEADなら--accepted-headにその完全OIDを渡す）"
                         )
                     )
+                lane_integration_input.assert_target_untracked_clear(target, upstream)
                 lane_records.git(target, "merge", "--ff-only", upstream)
         if lane_records.is_ancestor(target, release, "HEAD"):
             return {"merged_head": lane_records.git(target, "rev-parse", "HEAD"), "already_merged": True}
-        lane_integration_input.assert_quiescent_tree(target, branch)
+        lane_integration_input.assert_quiescent_tree(target, branch, untracked=False)
+        lane_integration_input.assert_target_untracked_clear(target, release)
         message = f"Merge release {release[:12]} into {branch}"
         merged = git_command.run(
             ["merge", "--no-ff", "--no-edit", "-m", message, release], target, capture_output=True, text=True, check=False
