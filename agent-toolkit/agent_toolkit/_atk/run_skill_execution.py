@@ -101,7 +101,7 @@ def build_goal(skill: str, skill_args: str | None) -> str:
     return f"このセッションが担当するスキル`{scope}`の工程を完遂する（起動元が終了後に行う検収と確定は含まない）。{start}"
 
 
-RESUME_GUIDE_LEAD = "報告用UWIには、このセッションを対話で再開する手順として"
+RESUME_GUIDE_LEAD = "報告用UWIの末尾に、このセッションを対話で再開する方法を"
 _CONVERSATION_ENVS = {"codex": "CODEX_THREAD_ID", "agy": "ANTIGRAVITY_CONVERSATION_ID"}
 
 
@@ -120,15 +120,13 @@ def resume_guide(
         if opus_available is None:
             opus_available = shutil.which("opus") is not None
         command = f"cd {directory} && {'opus' if opus_available else 'claude'} --resume {session_id}"
-        how = f"再開コマンド`{command}`"
+        how = ""
     else:
         name = _CONVERSATION_ENVS.get(engine, "CODEX_THREAD_ID")
         resume = "agy --conversation" if engine == "agy" else "codex resume"
-        how = (
-            f"再開コマンド`cd {directory} && {resume} <セッションID>`"
-            f"（`<セッションID>`はシェルで読んだ環境変数`{name}`の値に置き換える）"
-        )
-    return f"{RESUME_GUIDE_LEAD}、実行したホスト`{host}`、作業ディレクトリ`{work_dir}`、{how}を書く。"
+        command = f"cd {directory} && {resume} <セッションID>"
+        how = f"（`<セッションID>`はシェルで読んだ環境変数`{name}`の値に置き換える）"
+    return f"{RESUME_GUIDE_LEAD}「会話の再開（{host}）: `{command}`」の1行{how}だけで書く。"
 
 
 def _predecessor_notice(engine: str, session_id: str | None) -> str:
@@ -255,7 +253,7 @@ def run_locked(
         session_id = session_id or str(uuid.uuid4())
     goal = _automated_prompt.wrap(
         build_goal(args.skill, args.args)
-        + resume_guide(orchestrator, session_id, repo_root)
+        + (resume_guide(orchestrator, session_id, repo_root) if skill_modes.entry_work(args.skill) == "intervene" else "")
         + getattr(args, "predecessor", ""),
         source=_automated_prompt.SOURCE_RUN_SKILL,
         kind=_automated_prompt.KIND_GOAL,

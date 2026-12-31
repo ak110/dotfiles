@@ -371,13 +371,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             },
         )
 
-    @app.get("/api/wi-origins")
-    async def origin_requests() -> quart.Response:
-        from agent_toolkit._atk.serve import wi_origins
-
-        names = quart.request.args.getlist("parent")
-        return quart.jsonify(await workers.run(wi_origins.read, ops.private_notes, names))
-
     @app.get("/api/entries/<state_name>/<filename>")
     async def detail(state_name: str, filename: str) -> quart.Response:
         entry = await workers.run(_detail_with_attachments, ops, state_name, filename)

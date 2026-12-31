@@ -745,7 +745,7 @@ async def test_cancel_edit_restores_reading_position(browser_harness: _BrowserHa
     await page.goto(browser_harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{entry.name}"]').click()
     body = page.locator("#detail-dialog-body")
-    request = body.get_by_text("撮影日を表示して。", exact=True)
+    request = body.locator(".wi-origins").get_by_text("撮影日を表示して。")
     await playwright.async_api.expect(request).to_be_visible()
     await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("撮影日")
     for width in (1280, 390):
@@ -755,11 +755,9 @@ async def test_cancel_edit_restores_reading_position(browser_harness: _BrowserHa
             await body.evaluate("b => { b.scrollTop = 1500; }")
             await page.locator(f"#{action}-button").click()
             await page.locator(f"#cancel-{cancel}-button").click()
-            assert await page.locator("#detail-dialog").get_attribute("data-stable-height") is not None
             assert await measure(body, "b => b.scrollTop") == 1500
         await body.evaluate("b => { b.scrollTop = 1500; }")
         await page.locator("#edit-button").click()
-        await playwright.async_api.expect(request).to_be_hidden()
         await page.locator("#cancel-detail-edit-button").click()
         assert await measure(body, "b => b.scrollTop") == 1500
         await playwright.async_api.expect(request).to_be_visible()

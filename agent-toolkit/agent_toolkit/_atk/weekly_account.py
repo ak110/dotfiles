@@ -6,9 +6,8 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome, place
-from agent_toolkit._atk.wi import add, layout, notices
-from agent_toolkit._atk.wi.constants import NOTICE_ACTION, QUESTION_TYPE_REPORT, WI_TYPE_UWI
-from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
+from agent_toolkit._atk.wi import add, layout
+from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_TYPE_UWI
 from agent_toolkit._common import plugin_manifest, private_notes, process_tree, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import for_error
@@ -67,9 +66,8 @@ def skip(reason: str) -> None:
             return
         since = datetime.datetime.fromtimestamp(record["since"]).astimezone()
         notes = private_notes.default_private_notes()
-        written = [*layout.iter_entry_paths(notes), *(notes / notices.DIRECTORY).glob("*.md")]
         marker = f"<!-- weekly-skip:{place.current()}:{int(record['since'])} -->"
-        if not any(marker in item.read_text(encoding="utf-8", errors="replace") for item in written):
+        if not any(marker in item.read_text(encoding="utf-8", errors="replace") for item in layout.iter_entry_paths(notes)):
             repo = plugin_manifest.required_text(_PLUGIN_ROOT, "repository")
             now_utc = datetime.datetime.now(datetime.UTC)
             message = (
@@ -82,18 +80,15 @@ def skip(reason: str) -> None:
                 "（例: `atk config set weekly_meta_auto_start false`）。\n\n"
                 f"同じ見送りが続く間は、この報告を1回だけ出します。\n\n{marker}\n"
             )
-            if not notices.held_here() or not notices.hold(
-                notes, [(resolve_repo_id_or_raise(repo), message)], kind=NOTICE_ACTION, now=now_utc
-            ):
-                add.add_entries(
-                    notes,
-                    messages=[message],
-                    target_repo=repo,
-                    source="weekly",
-                    entry_type=WI_TYPE_UWI,
-                    question_type=QUESTION_TYPE_REPORT,
-                    now=now_utc,
-                )
+            add.add_entries(
+                notes,
+                messages=[message],
+                target_repo=repo,
+                source="weekly",
+                entry_type=WI_TYPE_UWI,
+                question_type=QUESTION_TYPE_REPORT,
+                now=now_utc,
+            )
         session_review.write(path, {**record, "reported": True})
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         outcome.report_warning(

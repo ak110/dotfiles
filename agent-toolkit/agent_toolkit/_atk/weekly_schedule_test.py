@@ -24,7 +24,7 @@ from agent_toolkit._atk import (
     weekly_schedule,
 )
 from agent_toolkit._atk.config_sharing_test import _Hosts
-from agent_toolkit._atk.wi import notices
+from agent_toolkit._atk.wi import layout, notices
 from agent_toolkit._common import (
     private_notes,
     session_activity,
@@ -812,18 +812,11 @@ def test_skip_report_is_retried_without_duplicates(monkeypatch, capsys, written)
     assert "見送りを報告できない" in capsys.readouterr().err
 
 
-def test_held_skip_report_is_not_held_twice(monkeypatch):
-    attempts = []
-
-    def hold(notes, items, **_kwargs):
-        attempts.append(True)
-        (notes / notices.DIRECTORY).mkdir(parents=True)
-        (notes / notices.DIRECTORY / "held.md").write_text(items[0][1], encoding="utf-8")
-        raise OSError("送れない")
-
+def test_skip_report_is_delivered_at_once_where_the_loop_runs(monkeypatch):
     monkeypatch.setattr(notices, "held_here", lambda: True)
-    monkeypatch.setattr(notices, "hold", hold)
+    notes = git_repository.init_repository(private_notes.default_private_notes())
     for seconds in (0, 900, _DAY, _DAY + 900):
         _clock(monkeypatch, 1_800_000_000 + seconds)
         weekly_account.skip("合成の見送り")
-    assert len(attempts) == 1
+    assert len(list(layout.iter_entry_paths(notes))) == 1
+    assert not list((notes / notices.DIRECTORY).glob("*.md"))

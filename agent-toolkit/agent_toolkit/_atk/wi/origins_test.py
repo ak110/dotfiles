@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk.wi import batch, entries, frontmatter, origins
+from agent_toolkit._atk.wi import batch, entries, frontmatter, origin_list, origins
 from agent_toolkit._atk.wi.web_input import WebInputError
 
 _FIRST = "20261228-123456-001.md"
@@ -69,3 +69,21 @@ def test_numbered_answers_and_standalone_questions(tmp_path, monkeypatch):
     assert history == request_thread.read(tmp_path, _CHILD)
     assert len(history) == 3
     assert "エージェントの番" in history[0][0]
+
+
+def test_request_made_from_a_reply_to_a_daily_notice_is_its_own_origin(tmp_path):
+    _write(tmp_path, _OTHER, type="uwi", question_type="report", source="daily-notice")
+    _write(tmp_path, _CHILD, proposal_id=f"answer/{_OTHER}/1")
+    assert origins.resolve(tmp_path, [_CHILD]) == [_CHILD]
+    assert origin_list.read(tmp_path, [_CHILD]) == [{"filename": _CHILD, "title": "依頼"}]
+    with pytest.raises(WebInputError, match="元のAWIがない"):
+        origins.resolve(tmp_path, [_CHILD, _OTHER])
+
+
+def test_shared_origin_is_listed_once(tmp_path):
+    middle = "20261228-123456-004.md"
+    _write(tmp_path, _FIRST)
+    _write(tmp_path, _OTHER, origin_awi=[_FIRST])
+    _write(tmp_path, middle, origin_awi=[_FIRST])
+    _write(tmp_path, _CHILD, type="uwi", origin_awi=[_OTHER, middle])
+    assert origins.resolve(tmp_path, [_CHILD]) == [_FIRST]
