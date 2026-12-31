@@ -23,6 +23,7 @@ lazy import interleaving_checks
 lazy import verification_records
 lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree, short_pytest
 lazy from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._git import commit_format
 lazy from agent_toolkit._testing import pytest_timeout_floor
 lazy from pyfltr.command import execution_slot, targets
 lazy from pyfltr.config.config import Config, load_config
@@ -56,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         "--review-static",
         metavar="BASE",
         help=(
-            "着手時のコミットからHEADまでに.pyで撤去・改名したPythonの定義名への残った参照の検査"
+            "着手時のコミットからHEADまでの未公開のコミットの本文の書式と、.pyで撤去・改名したPythonの定義名への残った参照の検査"
             "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
             "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
             "リポジトリ全体の型検査、変わった試験と横断の不変条件の試験を初回実行レビューの前に実行する。"
@@ -259,6 +260,13 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         selected = selection.importing_tests(root, commit)
         lint_paths = [*paths, *(path for path in selected if path not in paths)]
     else:
+        try:
+            commit_format.require_candidate_format(
+                root, "HEAD", f"着手時の{commit[:10]}", commit, *verification_records.integration_refs(root)
+            )
+        except ValueError as error:
+            print(error)
+            return summary.failed(root, label, "コミットの本文の書式の検査", str(error))
         import removed_names_check  # noqa: PLC0415
 
         removed = removed_names_check.check(root, commit)

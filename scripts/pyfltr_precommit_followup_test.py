@@ -267,6 +267,42 @@ def test_a_short_run_that_did_not_finish_every_test_keeps_the_previous_failure(
     assert _targets(repo, launched[-1]) == ["scan_invariant_test.py"]
 
 
+@pytest.mark.parametrize("case", ["fixed", "disabled", "upstream", "no-agent"])
+def test_commit_message_format_is_checked_before_the_slow_checks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    repo, base = _reviewed_lane(tmp_path, monkeypatch)
+    trailers = "Co-Authored-By: Claude <noreply@anthropic.com>"
+    message = "fix: 直す\n\n20260101-000000-001.mdの再発を防ぐ。\n"
+    if case != "no-agent":
+        message += f"\nWI: 20260101-000000-002.md\n{trailers}\n"
+    if case == "upstream":
+        run_git(repo, "checkout", "--quiet", "develop")
+    (repo / "src" / "a.py").write_text("x = 1\n\n", encoding="utf-8")
+    run_git(repo, "commit", "--quiet", "--all", "-m", message)
+    if case == "upstream":
+        run_git(repo, "checkout", "--quiet", "lane")
+        run_git(repo, "merge", "--quiet", "--no-edit", "-X", "ours", "develop")
+    if case == "disabled":
+        run_git(repo, "config", "agent-toolkit.pushFormatCheck", "false")
+    launched = _record_pyfltr(monkeypatch)
+    capsys.readouterr()
+
+    code = pyfltr_precommit.main(["--review-static", base])
+
+    if case != "fixed":
+        assert code == 0
+        return
+    assert code == 1
+    assert not launched
+    out = capsys.readouterr().out
+    assert git_output(repo, "rev-parse", "HEAD")[:12] in out
+    assert "20260101-000000-001.md" in out and "git commit --amend" in out
+    fixed = f"fix: 直す\n\n再発を防ぐ。\n\nWI: 20260101-000000-002.md\n{trailers}\n"
+    run_git(repo, "commit", "--quiet", "--amend", "-m", fixed)
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+
+
 @pytest.mark.parametrize("name", ["a.md", "a.py", "a_test.py"])
 def test_no_check_of_a_fixed_document_or_module_waits_for_the_shared_slot(name: str) -> None:
     config = load_config(config_dir=pathlib.Path(__file__).parents[1])
