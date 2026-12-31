@@ -17,7 +17,6 @@ from agent_toolkit._testing.run_skill_support import (
     _run,
     _startup_input,
     set_orchestrate_environment,
-    without_resume_guide,
 )
 
 __all__ = ["_engine_env"]
@@ -82,7 +81,7 @@ def test_batch_uses_existing_runner_and_report_receipt(
     assert len(manifests) == 1
     value = session_review.read(manifests[0])
     assert value["status"] == "completed" and len(value["prepared"]) == 2
-    assert without_resume_guide(records[0]["argv"][-1]) == (
+    assert records[0]["argv"][-1] == (
         f'<atk-auto source="run-skill" kind="goal" batch-run="{manifests[0].stem}">\n'
         "このセッションが担当するスキル`agent-toolkit:review-session batch`の工程を完遂する"
         "（起動元が終了後に行う検収と確定は含まない）。"
@@ -196,7 +195,7 @@ def test_final_goal_is_only_skill_completion(engine_env, monkeypatch, capsys, en
         "（起動元が終了後に行う検収と確定は含まない）。"
         "スキル`my-skill`を起動して始める（起動入力の`free_text`が空でなければ引数として渡す）。\n</atk-auto>"
     )
-    assert without_resume_guide(_records(engine_env, "session")[0]["argv"][-1]) == expected
+    assert _records(engine_env, "session")[0]["argv"][-1] == expected
     data = _startup_input(_records(engine_env, "session")[0], monkeypatch, capsys)
     assert data["arguments"] == data["free_text"] == arguments
     assert data["accepted_scopes"] == ["my-skill"]
@@ -248,7 +247,7 @@ def test_process_modes_reach_public_runner_with_original_arguments(
         f"スキル`agent-toolkit:atk-mode`を作業`{expected_work}`で起動して始める"
         "（起動入力の`free_text`が空でなければ引数の後ろへ続ける）。\n</atk-auto>"
     )
-    assert without_resume_guide(record["argv"][-1]) == expected
+    assert record["argv"][-1] == expected
 
 
 @pytest.mark.parametrize("resume_form", ["entry", "entry-with-work", "qualified", "omitted"])

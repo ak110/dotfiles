@@ -18,7 +18,7 @@ import psutil
 import pytest
 
 from agent_toolkit import atk, hook
-from agent_toolkit._atk import run_skill, run_skill_execution
+from agent_toolkit._atk import run_skill
 from agent_toolkit._common import process_identity, process_tree, session_activity, session_review, session_review_analysis
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
@@ -40,12 +40,6 @@ PROJECT_SKILLS = (
     "switch-skill",
     "timed-skill",
 )
-
-
-def without_resume_guide(goal: str) -> str:
-    pattern = re.escape(run_skill_execution.RESUME_GUIDE_LEAD) + r".*?を書く。"
-    assert len(re.findall(pattern, goal)) == 1, goal
-    return re.sub(pattern, "", goal)
 
 
 def record_completed_batch_analysis(manifest: str | pathlib.Path) -> None:
