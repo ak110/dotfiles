@@ -9,7 +9,7 @@ lazy from collections.abc import Iterable, Iterator, Sequence
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import storage_locations
-lazy from agent_toolkit._common.bash_invocations import BashInvocation, extract_bash_effects
+lazy from agent_toolkit._common.bash_invocations import BashInvocation, extract_bash_effects, is_upstream
 lazy from agent_toolkit._hooks.notice_text import HOME_SCANNED, RECORDS_SCANNED
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _first_for_actor
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import _SEARCH_VALUE_OPTIONS, _bundled_search_value_option
@@ -32,6 +32,11 @@ _RECORD_ROOTS = frozenset(
     }
 )
 _FIND_NAME_TESTS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex"})
+_FIND_RUNS_COMMAND = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_NAMES_TO_ARGUMENTS_RE = re.compile(r"\b(?:xargs|parallel)\b", re.ASCII)
+_NAMES_TO_VARIABLES = frozenset({"read", "mapfile", "readarray"})
+_SUMMARIES = frozenset({"wc", "awk"})
+_PYTHON_READS_RE = re.compile(r"\bopen\(|\.read_(?:text|bytes)\(", re.ASCII)
 _FIND_TIME_TEST_RE = re.compile(r"-(?:[amcB](?:time|min)|newer\w*|used)")
 _GLOB_OPTIONS = frozenset({"-g", "--glob", "--iglob", "--include"})
 _HOME = "~"
@@ -78,12 +83,31 @@ def _is_whole_name(pattern: str) -> bool:
     return all(_WHOLE_NAME_RE.fullmatch(part) for part in pattern.split("/") if part)
 
 
-def _scanned_by_shell(item: BashInvocation, base: _Parts | None) -> Iterator[bool]:
+def _find_feeds_reader(item: BashInvocation, invocations: Sequence[BashInvocation], command: str) -> bool:
+    """名前や大きさだけを集める`find`は、全部の記録でも1秒以内に終わる（euryaleの約1万6千件で0.27秒、2026年12月）。
+    見つけた名前を`$(…)`で別のコマンドへ渡す時は、集計した結果でなければ、読むために渡すとみなす。 pyfltr: allow-comment(判断の理由)
+    """
+    if not _FIND_RUNS_COMMAND.isdisjoint(item.displayed_tokens):
+        return True
+    following = [other for other in invocations if other.variable_tokens and is_upstream(item, other)]
+    names = {pathlib.PurePosixPath(other.displayed_tokens[0]).name for other in following}
+    # 解析の結果は`xargs grep`を`grep`として返すため、元のコマンドの綴りで見る。 pyfltr: allow-comment(外部制約)
+    if following and _NAMES_TO_ARGUMENTS_RE.search(command) or not _NAMES_TO_VARIABLES.isdisjoint(names):
+        return True
+    if any(_PYTHON_READS_RE.search(_python_source(other) or "") for other in following):
+        return True
+    return any(other.captured for other in (item, *following)) and _SUMMARIES.isdisjoint(names)
+
+
+def _scanned_by_shell(
+    item: BashInvocation, base: _Parts | None, invocations: Sequence[BashInvocation], command: str
+) -> Iterator[bool]:
     """見つけた対象ごとに、ホーム全体なら真、会話の記録の全体なら偽を返す。 pyfltr: allow-comment(判断の理由)"""
     name, *arguments = item.displayed_tokens
     name = pathlib.PurePosixPath(name).name
     if name == "find":
         paths, limit, narrowed = _find_targets(arguments)
+        narrowed = narrowed or not _find_feeds_reader(item, invocations, command)
         recursive = limit is None or limit > 2
         whole_home = limit is None or limit > _SHORT_HOME_FIND_DEPTH
     elif name == "rg" or name in _GREPS:
@@ -290,7 +314,8 @@ def _scans_whole_home(command: str) -> bool | None:
         command = _HOME_VARIABLE_RE.sub(_HOME, command)
     found: list[bool] = []
     directories: dict[tuple[object, ...], _Parts | None] = {(): None}
-    for item in extract_bash_effects(command):
+    invocations = list(extract_bash_effects(command))
+    for item in invocations:
         scope = item.cwd_scope
         for length in range(1, len(scope) + 1):
             directories.setdefault(scope[:length], directories[scope[: length - 1]])
@@ -301,7 +326,9 @@ def _scans_whole_home(command: str) -> bool | None:
             directories[scope] = _changed_directory(item.displayed_tokens, base)
             continue
         source = _python_source(item)
-        found.extend(_scanned_by_shell(item, base) if source is None else _scanned_by_python(source, base))
+        found.extend(
+            _scanned_by_shell(item, base, invocations, command) if source is None else _scanned_by_python(source, base)
+        )
     return any(found) if found else None
 
 
