@@ -8,7 +8,7 @@ from agent_toolkit._atk import config_usage
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _serve
+from agent_toolkit._testing.serve_browser_support import _pause_clock, _serve
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
@@ -42,7 +42,7 @@ async def test_every_operation_shows_its_result_alike(
             await route.fulfill(json={"message": "2件を渡した"})
 
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.clock.install()
+        await _pause_clock(page)
         await page.route("**/api/**", respond)
         await page.route("**/api/glatasks/status", lambda route: route.fulfill(json=glatasks))
         notice = page.locator("#operation-notice")

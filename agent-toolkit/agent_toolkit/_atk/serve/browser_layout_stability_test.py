@@ -27,6 +27,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import _show_all_even
 from agent_toolkit._testing.serve_browser_support import (
     _at_viewport,
     _CountedRoute,
+    _hold_route,
     _pause_clock,
     _step_read_retry,
     assert_screen_layout,
@@ -126,25 +127,12 @@ async def _assert_wi_search_loading_keeps_in_place(
     page = search.page
     indicator = page.locator("#loading-indicator")
     before = await element_boxes(fixed)
-    held = asyncio.Event()
-    release = asyncio.Event()
-
-    async def hold_entries(route: playwright.async_api.Route) -> None:
-        held.set()
-        await release.wait()
-        with contextlib.suppress(playwright.async_api.Error):
-            await route.continue_()
-
-    await page.route("**/api/entries?*", hold_entries)
-    try:
+    async with _hold_route(page, "**/api/entries?*") as (held, _):
         await search.press_sequentially(text, delay=30)
         await held.wait()
         await playwright.async_api.expect(indicator).to_be_visible()
         await playwright.async_api.expect(page.locator("#wi-state-counts")).to_be_hidden()
         assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の読み込み中")
-    finally:
-        release.set()
-    await page.unroute("**/api/entries?*", hold_entries)
     await playwright.async_api.expect(indicator).to_be_hidden()
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の読み込みの完了後")
     await search.fill("")

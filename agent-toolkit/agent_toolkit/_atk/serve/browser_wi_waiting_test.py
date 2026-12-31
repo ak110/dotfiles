@@ -223,6 +223,7 @@ async def test_waiting_view_has_no_repository_select_and_shows_short_names(
     copy = page.locator(f'.entry-copy[data-copy-key="entry:{filename}"]')
     await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
     await copy.click()
+    await expect(page.locator("#result-status")).to_have_text(f"{filename}をコピーしました。")
     assert (await page.evaluate("navigator.clipboard.readText()")) == filename
 
 

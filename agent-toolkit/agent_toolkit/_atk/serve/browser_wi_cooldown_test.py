@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._atk.wi import readiness
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _open_filters, _wait_connected
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _open_filters, _pause_clock, _wait_connected
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _state_text
 
 pytestmark = [
@@ -152,7 +152,7 @@ async def test_answered_badge_replaces_inbox_for_answered_uwi(browser_harness: _
 async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
-    await page.clock.install(time=datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC))
+    await _pause_clock(page, at=datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC))
     deadline = "2099-01-02T00:00:10+00:00"
     kinds = {"verify.md": "awi\nobserves: plain.md", "plain.md": "awi", "question.md": "uwi"}
     for filename, kind in kinds.items():
@@ -254,7 +254,7 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
 
         return fixed
 
-    await page.clock.install(time=now)
+    await _pause_clock(page, at=now)
     monkeypatch.setattr(readiness, "calculate_readiness", at(now))
     prefix = "---\nstate: inbox\ntarget_repo: github.com/example/repo\n"
     _entry_path(harness.root, "prerequisite.md").write_text(prefix + "type: awi\n---\n\n前提\n", encoding="utf-8")

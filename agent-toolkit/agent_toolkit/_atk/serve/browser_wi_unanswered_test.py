@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._testing.screen_order import stale_screen
 from agent_toolkit._testing.serve_browser_layout_support import measure
-from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _wait_connected, looped_case
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _pause_clock, _wait_connected, looped_case
 from agent_toolkit._testing.serve_browser_transport import SEND_ATTEMPTS, lose_answers, routed_responses, wait_out_resends
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
@@ -179,7 +179,7 @@ async def test_unanswered_delete_shows_its_result_when_its_own_change_arrives(
     await harness.current_state.start_async(asyncio.get_running_loop())
     request.addfinalizer(harness.current_state.stop)
     path = _write(harness, "target.md", _AGENT_AWI)
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(harness.base_url + "/?filename=target.md")
     await _expect(page.locator("#detail-dialog")).to_be_visible()
     await _wait_connected(page)

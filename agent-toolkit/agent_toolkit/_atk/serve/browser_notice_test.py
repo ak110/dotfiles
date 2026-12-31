@@ -249,7 +249,7 @@ async def test_link_and_failures_stay_until_each_is_closed(browser_harness: _Bro
     harness, page = browser_harness, browser_harness.page
     for name in ("first.md", "second.md", "third.md"):
         _write(harness, name, _AGENT_AWI)
-    await page.clock.install()
+    await _pause_clock(page)
     await page.goto(harness.base_url + "/")
     await _wait_connected(page)
     notice, detail = page.locator("#operation-notice"), page.locator("#detail-dialog")
