@@ -706,9 +706,9 @@ agents_serverがSDKで開始するセッションには、`share/claude_settings
 | 通常起動の種類 | 本体の保持期間 |
 | --- | --- |
 | 役割文書のない担当（調査、比較の試行、点検など） | 5分 |
-| `claude_options.py`の`_SHORT_CACHE_ROLES`の役割（`process-loop-audit`・`wi-draft-review`） | 5分 |
+| `claude_options.py`の`_SHORT_CACHE_ROLES`の役割（`process-loop-audit`・`wi-draft-review`・`defect-investigation`・`copilot-review-audit`） | 5分 |
 | オーケストレーター（役割文書はなく、`model_type`が`orchestrate`） | 指定せず、ユーザー設定に従う（配布する値は1時間） |
-| そのほかの役割（`exec`・`exec-review`・`ui-ux-review`・`user-reply`・`add-wi`など） | 指定せず、ユーザー設定に従う（配布する値は1時間） |
+| そのほかの役割（`exec`・`exec-review`・`ui-ux-review`・`publication`・`user-reply`・`add-wi`など） | 指定せず、ユーザー設定に従う（配布する値は1時間） |
 
 2026年12月24〜30日のcirceとeuryaleの記録から、出力を除く費用を公開単価で計算した（5分を超えて空いた後は全部を書き直すとする）。
 役割文書のない担当の費用は2,188会話で約3,491ドルで、5分にすると約391ドル（11パーセント）減る。
@@ -718,7 +718,9 @@ agents_serverがSDKで開始するセッションには、`share/claude_settings
 2026年12月20〜25日の両ホストの記録では、前の要求から5分を超えて空いたのは、`process-loop-audit`が147会話で7回、`wi-draft-review`が224会話で36回だった。
 5分に替えた計算では、費用がそれぞれ19パーセントと15パーセント下がる。
 `add-wi`は70会話で22回空き、12月23日以降に限ると下がる額が4パーセント以下のため、1時間のままにする。
-`user-reply`など、ここに額か割合を挙げていない役割は比べておらず、前からの値を保つ。
+2026年12月23〜31日のeuryaleの記録を同じ方法で計算すると、5分にした時の費用は、`defect-investigation`が12会話で43.13ドルから10.66ドル、`copilot-review-audit`が9会話で2.18ドルから0.71ドル下がり、高くなる会話はなかった。
+euryaleの30日以内の記録では、`user-reply`が37会話で1.88ドル、`publication`が310会話で13.85ドル増えるため、1時間のままにする。
+ここに額か割合を挙げていない役割は、前からの値を保つ。
 本体の値は会話ごとに決めるため、呼び出し元の環境変数と`--settings`からは引き継がない。
 引き継ぐと、5分の担当が起動した`exec-review`なども5分になる（2026年12月31日のcirceの記録で、呼び出し元の5分を受け取った起動が17件あった）。
 キャッシュ効率で委譲構造を見直す時は`~/.claude/projects`のセッション記録の`message.usage.cache_creation`の`ephemeral_1h_input_tokens`・`ephemeral_5m_input_tokens`を担当ごとに集計した値を根拠にする。
