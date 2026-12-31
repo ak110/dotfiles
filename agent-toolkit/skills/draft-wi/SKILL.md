@@ -32,7 +32,8 @@ UWIは、答えを求める「質問UWI」、結果を報告する「報告用UW
   本文を取得できなければ、例や見出しだけで判断せず、残る記録と別の取得手段（取得を拒否された時を除く）で補う。
   それでも足りない時は、資料が要る作業を止め、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」に従う。
 - ユーザーに示す方針の案は、変える案でも足す案でも、`agent-toolkit:delegate/references/neutral-investigation.md`の`要求の全文`の集め方で、同じ話題の過去の発話と了承に照らす。
-  食い違いがあれば、どれをどう変えるかを案に書く。
+  ユーザーの目的・要件・選好・認可か、使う人に見える動作に食い違いがあれば、どれをどう変えるかを案に書く。
+  エージェントが決める事項は、過去の了承に縛られず、比べて決める。
 - `方針確認`の対象のAWI（本書「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
   未合意なら、同じ話題の元のUWIで聞き直し、なければ方針確認UWIを作る（`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」）。
   `agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、判断に関わる前提を示し、尋ねたUWIをAWIの`depends_on`へ加える。
