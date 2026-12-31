@@ -6,7 +6,8 @@
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
 `--lane`は、`atk lane submit`がブランチを渡す前に呼ぶ。変更がWindows・更新・導入に関わらず、マージキューがこのCIの結果を使えない見込みなら、
 それらのジョブを省いたCIで確かめる。
-`--precheck`は、`atk lane submit --check-only`が呼ぶ。短い時間で決まる前提だけを確かめ、検査もCIも動かさない。
+`--precheck`は、`atk lane submit`が手元の検査の前に（`--check-only`でも）呼ぶ。
+リリースを含むかと、前の候補のCIで後から落ちた試験だけを確かめ、検査もCIも動かさない。
 `--carry`は、`atk lane land`が検証の前後に呼び、今の`develop`へ候補を入れられるかを返す。
 """
 
@@ -175,6 +176,21 @@ def _lacks_release(candidate: str) -> bool:
     return True
 
 
+def _shows_previous_failures(candidate: str) -> bool:
+    """手元の検査の後で断ると、出し直しで同じ検査をもう一度待つ。 pyfltr: allow-comment(判断の理由)"""
+    if not ci_candidate.previous_failure_records():
+        return False
+    try:
+        # 続きを待てるCIがあれば、新しいCIを始めない。 pyfltr: allow-comment(判断の理由)
+        if _ci_usable(candidate) or _ci_usable(candidate, ci_candidate.LANE_PREFIX):
+            return False
+        return bool(ci_candidate._check_previous_failures(ci_candidate._repository(), candidate))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        detail = ci_candidate._error_detail(error)
+        print(f"merge-queue: 前の候補のCIを照会できないため、確認を省いて続ける: {detail}", flush=True)
+        return False
+
+
 def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
     """一時ブランチは、CIの結果が出るまで候補を指す。落ちたrunの残りのジョブを、待てるCIと取り違えない。
     pyfltr: allow-comment(判断の理由)
@@ -257,13 +273,17 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
         return UNKNOWN
     git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
     base = git.output(["merge-base", candidate, "origin/develop"], root)
-    if precheck:
-        return UNKNOWN if _lacks_release(candidate) else PASSED
     changed = git.output(["diff", "--name-only", "--no-renames", "-z", base, candidate], root).split("\0")[:-1]
     platform = ci_candidate.platform_reasons(root, changed)
+    needs_ci = bool(platform or ci_candidate.required_reasons(changed))
+    if precheck:
+        lacks_release = _lacks_release(candidate)
+        # 片方だけを示すと、直した後の提出がもう片方で断られる。 pyfltr: allow-comment(判断の理由)
+        if needs_ci and _shows_previous_failures(candidate):
+            return FAILED
+        return UNKNOWN if lacks_release else PASSED
     if platform:
         print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(platform)}", flush=True)
-    needs_ci = bool(platform or ci_candidate.required_reasons(changed))
     reduced = (
         lane
         and needs_ci
@@ -304,7 +324,9 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="レーンのブランチを渡す前の検証。変更がWindows・更新・導入に関わらず、マージキューが結果を使えない見込みなら、それらのCIのジョブを省く。",
     )
-    parser.add_argument("--precheck", action="store_true", help="短い時間で決まる前提だけを確かめる。")
+    parser.add_argument(
+        "--precheck", action="store_true", help="リリースを含むかと、前の候補のCIで後から落ちた試験だけを確かめる。"
+    )
     parser.add_argument(
         "--carry",
         nargs=2,

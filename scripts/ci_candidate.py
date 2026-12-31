@@ -201,9 +201,12 @@ def _show_failed_jobs(repository: str, prefix: str, candidate: str, jobs: list[d
             print(line, flush=True)
 
 
+def previous_failure_records() -> list[pathlib.Path]:
+    return list((state_dir() / "ci-candidate").glob(f"*/{_last_failure_path().name}"))
+
+
 def _check_previous_failures(repository: str, candidate: str) -> int:
-    paths = (state_dir() / "ci-candidate").glob(f"*/{_last_failure_path().name}")
-    return max((_check_previous_run(repository, candidate, path) for path in paths), default=0)
+    return max((_check_previous_run(repository, candidate, path) for path in previous_failure_records()), default=0)
 
 
 def _check_previous_run(repository: str, candidate: str, path: pathlib.Path) -> int:
@@ -263,7 +266,7 @@ def _check_previous_run(repository: str, candidate: str, path: pathlib.Path) -> 
         return 0
     url = run.get("url") or record.get("url", "")
     print(
-        f"ci-candidate: 前の候補 {prev_candidate} のCI（{url}）で、前回の終了後に次のジョブが落ちていたため、新しいCIを始めなかった。",
+        f"ci-candidate: 前の候補 {prev_candidate} のCI（{url}）で、前回の終了後に次のジョブが落ちていたため、新しいCIを始める前に止めた。",
         flush=True,
     )
     _show_failed_jobs(repository, prev_prefix, prev_candidate, unseen)
@@ -272,7 +275,7 @@ def _check_previous_run(repository: str, candidate: str, path: pathlib.Path) -> 
         if path.exists() and path.read_bytes() == original:
             atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False))
     print(
-        "次の操作: 上の失敗を確認・修正したうえで、もう一度同じ提出を実行する（確認済みのため次は新しいCIへ進む）。",
+        "次の操作: 上の失敗が直っているかを確かめ、残っていれば直してから、同じコマンドを再実行する（示した失敗では、次から止めない）。",
         flush=True,
     )
     return wait_ci.EXIT_CI_FAILED

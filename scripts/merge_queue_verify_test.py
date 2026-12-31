@@ -301,6 +301,69 @@ def test_precheck_runs_neither_local_checks_nor_ci(calls: list[str]) -> None:
     assert not calls
 
 
+@pytest.fixture(name="late_jobs")
+def _late_jobs(calls: list[str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    monkeypatch.chdir(init_repository(tmp_path / "repo", commit_message="候補"))
+    jobs: list[dict[str, object]] = [{"databaseId": 101, "name": "late-job", "conclusion": "failure"}]
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+    monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{"databaseId": 7, "url": "https://example.org/runs/7"}])
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda *_args: {"jobs": jobs})
+    log = b"FAILED tests/late_test.py::test_late - assert False\n"
+    monkeypatch.setattr(ci_candidate.wait_ci_failed_tests, "fetch_with_gh", lambda *_args: log)
+
+    def ci(_base: object, **kwargs: object) -> int:
+        if kwargs["check_previous_failures"] and (code := ci_candidate._check_previous_failures("example/dotfiles", "head")):
+            return code
+        calls.append("ci")
+        return 0
+
+    monkeypatch.setattr(ci_candidate, "verify", ci)
+    ci_candidate._record_pending_run(ci_candidate.LANE_PREFIX, "a" * 40)
+    return jobs
+
+
+def test_precheck_shows_late_failures_once_and_the_submission_still_checks_newer_ones(
+    calls: list[str], late_jobs: list[dict[str, object]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert verify.main(["--precheck", "head"]) == verify.FAILED
+    shown = capsys.readouterr().out
+    log = ci_candidate._baseline(ci_candidate.LANE_PREFIX, "a" * 40).with_suffix(".json.logs") / "job-101.log"
+    assert "tests/late_test.py::test_late" in shown and str(log) in shown
+    assert verify.main(["--precheck", "head"]) == verify.PASSED
+    assert not calls
+
+    late_jobs.append({"databaseId": 102, "name": "later-job", "conclusion": "failure"})
+    assert verify.main(["--lane", "head"]) == verify.FAILED
+    shown = capsys.readouterr().out
+    assert "later-job" in shown and "late-job" not in shown
+    assert "ci" not in calls
+    assert verify.main(["--lane", "head"]) == verify.PASSED
+    assert "ci" in calls
+
+
+@pytest.mark.parametrize("case", ["release", "resumed", "no-ci", "unreachable"])
+@pytest.mark.usefixtures("late_jobs")
+def test_precheck_stops_only_for_failures_that_would_stop_a_new_ci(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    if case == "release":
+        monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: "released")
+    if case == "resumed":
+        monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, prefix="": prefix == ci_candidate.LANE_PREFIX)
+    if case == "no-ci":
+        monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: [])
+    if case == "unreachable":
+
+        def unreachable() -> str:
+            raise subprocess.CalledProcessError(1, "gh", stderr="接続できない")
+
+        monkeypatch.setattr(ci_candidate, "_repository", unreachable)
+    assert verify.main(["--precheck", "head"]) == (verify.FAILED if case == "release" else verify.PASSED)
+    shown = capsys.readouterr().out
+    assert ("late-job" in shown) is (case == "release")
+    assert ("origin/master" in shown) is (case == "release")
+
+
 def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(verify, "_failed_local_check", lambda *_args: True)
     assert verify.main(["head"]) == verify.FAILED
