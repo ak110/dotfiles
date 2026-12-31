@@ -76,10 +76,10 @@ def _history_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, str] | 
     return matched if matched.keys() == oids else None
 
 
-def read_history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> History | None:
+def read_history(notes: pathlib.Path, now: float) -> History | None:
     args = ["log", f"--since=@{int(now - WINDOW)}", "--no-renames", "--diff-filter=AM"]
     args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
-    raw = _git_read(notes, [*args, revision, "--"])
+    raw = _git_read(notes, [*args, "HEAD", "--"])
     if raw is None or len(raw) > 512 * 1024:
         return None
     added: dict[str, int] = {}

@@ -768,6 +768,23 @@ MUTANTS = Mutants(
             ),
             detail="コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
         ),
+        Mutant(
+            "command-deferral-delivered",
+            "見送った定期の仕事を、渡すものがある結果として扱う。",
+            supervisor_explorer_support.COMMAND_RESULT,
+            (
+                Swap(
+                    sv.Supervisor,
+                    "_finish_command",
+                    lambda real: (
+                        lambda supervisor, key, result: real(
+                            supervisor, key, CommandResult(result.handoff or result.deferred, result.text)
+                        )
+                    ),
+                ),
+            ),
+            detail="コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
+        ),
     ),
     judged_in=(supervisor_explorer_support,),
 )

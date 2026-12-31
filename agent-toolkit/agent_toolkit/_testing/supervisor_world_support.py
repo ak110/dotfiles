@@ -390,7 +390,7 @@ class World(LaunchStops):
             raise OSError("起動できない")
 
     def command_result(self, ident: str) -> CommandResult | CommandState:
-        end = self._pick("command-result", "nothing", "handoff", "running", "lost")
+        end = self._pick("command-result", "nothing", "handoff", "deferred", "running", "lost")
         if end == "running":
             return CommandState.RUNNING
         if end == "lost":
@@ -398,7 +398,7 @@ class World(LaunchStops):
             self.commands[ident] = "lost-twice" if earlier and earlier[-1] == "lost" else "lost"
             return CommandState.LOST
         self.commands[ident] = end
-        return CommandResult(end == "handoff", "コマンドの出力")
+        return CommandResult(end == "handoff", "コマンドの出力", deferred=end == "deferred")
 
     def stop_command(self, ident: str) -> None:
         self.commands[ident] = "stopped"

@@ -370,13 +370,12 @@ def _same_target(row: Mapping[str, Any]) -> dict[str, Any]:
     return {key: _without_numbers(str(value)) if key in _MEASURED_TEXTS else value for key, value in kept.items()}
 
 
-def _count_adoptions(context: Context, counts: dict[str, int | None], *, revision: str = "HEAD") -> int | None:
-    window = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
+def _count_adoptions(context: Context, counts: dict[str, int | None]) -> None:
+    window = snapshot.regular_adoptions(context.notes, context.now)
     counts["処理量"] = None if window is None else window["adopted_regular"]
     if window is not None:
         counts.update(window["kinds"] or {})
         counts["観測時刻"] = int(context.now)
-    return counts["処理量"]
 
 
 def _queue(context: Context) -> CommandResult:
@@ -389,11 +388,14 @@ def _queue(context: Context) -> CommandResult:
         subject["reconcile"] = _without_numbers(report.reasons[-1])
     args = ["status", "--pull", "--json"]
     status = _atk(context, args)
-    local_reference = None
     if status.returncode:
         _queue_status_failure(report, args, status)
     else:
         observed = children.json_output(status)
+        freshness = observed.get("freshness") or {}
+        if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
+            lock = json.dumps(freshness.get("wi_queue_lock"), ensure_ascii=False)
+            return CommandResult(False, f"共有ロックの使用中のため見送った: {lock}", deferred=True)
         repositories = observed.get("repositories", [])
         for row in repositories:
             suffix = f":{row['target']}" if len(repositories) > 1 else ""
@@ -408,17 +410,6 @@ def _queue(context: Context) -> CommandResult:
             for label in listing_candidates.BESIDES:
                 if waiting := divisions.get(label):
                     counts[label + suffix] = waiting
-        freshness = observed.get("freshness") or {}
-        if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
-            local_reference = {
-                "wi_queue_revision": freshness.get("wi_queue_revision"),
-                "wi_fetch_at": freshness.get("wi_fetch_at"),
-                "wi_queue_lock": freshness.get("wi_queue_lock"),
-                "repositories": [
-                    {"target": row["target"], "local_ready_inbox": row.get("local_ready_inbox", [])}
-                    for row in observed["repositories"]
-                ],
-            }
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
         counts["要対応"] = len(attention)
         unconfirmed = [row for row in observed["unconfirmed"] if row.get("source") != "sessions"]
@@ -427,15 +418,6 @@ def _queue(context: Context) -> CommandResult:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
                 subject[label] = sorted(json.dumps(_same_target(row), ensure_ascii=False, sort_keys=True) for row in rows)
-    if local_reference is not None:
-        revision = local_reference["wi_queue_revision"]
-        actual = counts["処理量"] = None
-        if isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
-            actual = _count_adoptions(context, counts, revision=revision)
-        shown = "未確認" if actual is None else f"{actual}件"
-        report.outputs.append(f"3時間の採用 {shown}")
-        report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
-        return dataclasses.replace(report.result(), queue_counts=counts)
     entries = snapshot.scan_entries(context.notes)
     ready: set[str] = set()
     queue = snapshot.scan_queue(context.notes, context.now, entries, actionable=ready)

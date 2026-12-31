@@ -221,6 +221,7 @@ class CommandResult:
     queue_counts: dict[str, int | None] | None = None
     subject: str | None = None
     expiring: list[Expiring] | None = None
+    deferred: bool = False
 
 
 @dataclasses.dataclass(frozen=True)

@@ -138,10 +138,10 @@ class Snapshot(Summary):
     recent_integrated_lanes: list[LaneRow] | None
 
 
-def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> throughput.History | None:
+def history(notes: pathlib.Path, now: float) -> throughput.History | None:
     if not (notes / ".git").exists():
         return None
-    return throughput.read_history(notes, now, revision=revision)  # noqa: SLF001
+    return throughput.read_history(notes, now)
 
 
 def _adoptions(now: float, history: throughput.History | None) -> dict[str, throughput.ThroughputWindow] | None:
@@ -542,8 +542,8 @@ def queue_lines(
     return lines if efficiency is None else [*lines, efficiency]
 
 
-def regular_adoptions(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> throughput.ThroughputWindow | None:
-    adoptions = _adoptions(now, history(notes, now, revision=revision))
+def regular_adoptions(notes: pathlib.Path, now: float) -> throughput.ThroughputWindow | None:
+    adoptions = _adoptions(now, history(notes, now))
     return None if adoptions is None else adoptions["3h"]
 
 
