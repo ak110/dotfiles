@@ -2,7 +2,7 @@
 
 [設計コンセプト集](concepts.md)
 
-本節は、process-loopでユーザーが決めた目的と制約を持つ。
+process-loopの運用と改修で守る方針を、理由とともに示す。
 process-loopを改修する担当は`.claude/skills/agent-toolkit-edit/SKILL.md`の作業表から読み、判断とコードの分担は[process-loopの設計記録](design-process-loop.md#判断とコードの分担)に従う。
 
 ## 起動時に伝える役割
