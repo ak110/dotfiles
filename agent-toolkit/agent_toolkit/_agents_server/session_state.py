@@ -55,7 +55,6 @@ class SessionState:
     startup_profile: startup_features.StartupProfile | None = dataclasses.field(default_factory=startup_features.requested)
     launch_preference: dict[str, Any] | None = None
     last_model_response_at: str | None = None
-    handoff_predecessor: str | None = None
     preferred_codex_quota: dict[str, Any] | None = None
     reply_start_pending: bool = False
     label: str = ""

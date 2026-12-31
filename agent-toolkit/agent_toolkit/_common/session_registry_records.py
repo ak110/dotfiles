@@ -103,7 +103,6 @@ class LaunchInfo:
     effort_levels: tuple[str, ...] = ()
     launch_preference: dict[str, Any] | None = None
     last_model_response_at: str | None = None
-    handoff_predecessor: str | None = None
     preferred_codex_quota: dict[str, Any] | None = None
     model_output_observed: bool = False
 

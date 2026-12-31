@@ -25,7 +25,6 @@
   --color-primary-hover: #1558bc;
   --color-primary-quiet: #e9f2fe;
   --color-on-primary: #ffffff;
-  --color-normal: var(--color-surface);
   --color-normal-hover: #f0f1f2;
   --color-button: color-mix(in srgb, var(--color-text) 7%, transparent);
   --color-button-hover: color-mix(in srgb, var(--color-text) 12%, transparent);

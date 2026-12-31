@@ -6,8 +6,7 @@ import dataclasses
 import pathlib
 import subprocess
 import sys
-import threading
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
@@ -84,26 +83,3 @@ async def retained_executor(
             finally:
                 responder.cancel()
                 await asyncio.gather(responder, return_exceptions=True)
-
-
-@contextlib.contextmanager
-def held_registry_lock(session_id: str, *, state_root: pathlib.Path | None = None) -> Generator[None]:
-    acquired = threading.Event()
-    finished = threading.Event()
-    expired = threading.Event()
-
-    def hold() -> None:
-        with session_registry.registry_lock(session_id, state_root=state_root):
-            acquired.set()
-            if not finished.wait(timeout=15):
-                expired.set()
-
-    holder = threading.Thread(target=hold, daemon=True)
-    holder.start()
-    try:
-        assert acquired.wait()
-        yield
-    finally:
-        finished.set()
-        holder.join()
-    assert not expired.is_set(), "ブロックが15秒以内に終わらず、登録簿ロックの解放を待った"

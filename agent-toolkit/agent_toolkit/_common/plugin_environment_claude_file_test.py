@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit._common import plugin_environment as subject
+from agent_toolkit._testing import git_bash
 from agent_toolkit._testing.plugin_environment_support import user_data as _user_data
 from agent_toolkit._testing.plugin_environment_support import write_plugin_root as _root
 
@@ -274,4 +275,4 @@ def test_delegated_claude_grep_answers_patterns_rejected_as_too_complex(
         env={**os.environ, "LC_ALL": "C.UTF-8"},
         check=False,
     )
-    assert (observed.stdout, observed.stderr, observed.returncode) == (expected, "", status)
+    assert (observed.stdout, git_bash.own_stderr(observed.stderr), observed.returncode) == (expected, "", status)
