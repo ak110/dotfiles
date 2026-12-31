@@ -1,6 +1,8 @@
 import hashlib
 import pathlib
 
+from agent_toolkit._plan import bundle_kinds
+
 THEME_COLOR = "#1868db"
 FAVICON_SVG = """\
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
@@ -32,6 +34,7 @@ HTML = (
     .removesuffix("\n")
     .replace("__APP_NAV__", _read_static_text("app_nav.html").removesuffix("\n"))
     .replace("__ICON_SPRITE__", _read_static_text("icons.svg").removesuffix("\n"))
+    .replace("__ATTACHMENT_SUFFIXES__", " ".join(kind.suffix for kind in bundle_kinds.LINKED_ATTACHMENTS))
 )
 
 LOGIN_HTML = _read_static_text("login.html")
