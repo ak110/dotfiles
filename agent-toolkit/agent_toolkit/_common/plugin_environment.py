@@ -403,7 +403,10 @@ pyfltr: allow-comment(外部制約)
 
 
 def claude_exports(scripts: str, data: str) -> str:
-    return f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
+    """ヒアドキュメントか`< ファイル`を含むコマンドでは、Claude CodeのBashの標準入力が閉じないソケットのまま残り、入力を
+    渡し忘れた`cat`などが時間の上限まで止まるため、先に空にする。 pyfltr: allow-comment(外部制約)
+    """
+    return f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\nexec </dev/null\n'
 
 
 def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> None:

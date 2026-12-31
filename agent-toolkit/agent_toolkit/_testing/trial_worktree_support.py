@@ -74,6 +74,7 @@ def assert_overlong_shell_body(body: str) -> None:
 
 CLAUDE_BASH_HEAD = """source {snapshot} 2>/dev/null || true && export PATH={scripts}:"$PATH"
 export AGENT_TOOLKIT_RUNTIME_DATA={data}
+exec </dev/null
 export AGENT_TOOLKIT_COMMIT_HOOKS={hooks}
 export AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT={root}
 export AGENT_TOOLKIT_COMMIT_CLAUDE_UV={uv}
