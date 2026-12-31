@@ -55,6 +55,7 @@ lazy from agent_toolkit._hooks.notice_text import (
     AFTER_CONTEXT_COMPACTION,
     ANSWERED_UWIS_FIX,
     BACKGROUND_TASKS_DISABLED_NOTICE,
+    CAPACITY_NOTICE_AFTER_COMPACTION,
     CODEX_ENTRY_READ_NOTICE,
     ENTRY_COMPACT_NOTICE,
     ENTRY_START_NOTICE,
@@ -411,6 +412,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                     notices = "\n".join(part for part in (compact_text, wait_notice) if part)
                     if notices:
                         recovery = _llm_notice(notices)
+                if host == "claude":
+                    recovery = f"{recovery}\n{_llm_notice(CAPACITY_NOTICE_AFTER_COMPACTION)}"
                 if not delegated and subject == MAIN_AGENT_ID and (analysis_notice := _batch_analysis_notice()):
                     recovery = f"{recovery}\n{_llm_notice(analysis_notice)}"
                 if not delegated and subject == MAIN_AGENT_ID:
