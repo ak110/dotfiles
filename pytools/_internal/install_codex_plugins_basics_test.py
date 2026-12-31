@@ -2,6 +2,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tomllib
 from typing import Any
 
 import pytest
@@ -120,6 +121,35 @@ def test_run_registers_before_install_and_preserves_both_caches(
         assert (codex_fixture / "codex/plugins/cache/ak110-dotfiles" / name / "0.9.0/marker").read_text() == "旧バージョン"
     if basics_only:
         assert not (codex_fixture / "bin").exists()
+
+
+def test_account_copies_of_installed_plugins_are_disabled_on_this_host(codex_fixture: pathlib.Path) -> None:
+    home = codex_fixture / "codex"
+    cache = home / "plugins/cache"
+    for name in (
+        "created-by-me-remote/agent-basics",
+        "created-by-me-remote/agent-toolkit",
+        "workspace-remote/agent-basics",
+        "workspace-remote/unrelated",
+    ):
+        (cache / name / "0.8.0").mkdir(parents=True)
+        (cache / name / ".codex-remote-plugin-install.json").write_text("{}", encoding="utf-8")
+    (cache / "other-local/agent-basics/0.8.0").mkdir(parents=True)
+    config = home / "config.toml"
+    config.write_text('[plugins."agent-basics@workspace-remote"]\nenabled = true # 自分で選んだ\n', encoding="utf-8")
+
+    assert install_codex_plugins.run().changed
+
+    text = config.read_text(encoding="utf-8")
+    assert "自分で選んだ" in text
+    assert tomllib.loads(text)["plugins"] == {
+        "agent-basics@workspace-remote": {"enabled": True},
+        "agent-basics@created-by-me-remote": {"enabled": False},
+        "agent-toolkit@created-by-me-remote": {"enabled": False},
+    }
+    assert (cache / "created-by-me-remote/agent-basics/0.8.0").is_dir()
+    assert not install_codex_plugins.run().changed
+    assert config.read_text(encoding="utf-8") == text
 
 
 @pytest.mark.parametrize("candidates", [None, 0, 1, 2])
