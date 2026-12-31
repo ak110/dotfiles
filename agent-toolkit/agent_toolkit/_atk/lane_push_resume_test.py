@@ -156,6 +156,53 @@ def test_work_without_commits_ends_while_the_previous_branch_waits(
     assert code == 0 and deleted["removed"] == ["lane-01"], deleted
 
 
+def test_merge_naming_a_wi_is_handed_over_only_after_the_previous_branch_lands(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second, third = (_add_awi(flow, title) for title in ("first", "second", "third"))
+    record = _create_lane(flow, "lane-01", first, second, third)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    handed = json.loads(flow.ok(*_submit(flow, _implement(flow, record, first), "--continue", second, "--continue", third)))
+    tree, path = pathlib.Path(record["worktree"]), pathlib.Path(record["record_path"])
+    _advance_base(flow, bare, "elsewhere", message="feat: 別のレーン\n\nWI: 20261001-000000-009.md")
+    git_repository.git_output(tree, "fetch", "--quiet", str(bare), "main")
+    git_repository.git_output(tree, "merge", "--quiet", "--no-ff", "-m", f"Merge develop\n\nWI: {second}", "FETCH_HEAD")
+    saved = path.read_text(encoding="utf-8")
+
+    merged = _submit(flow, git_repository.git_output(tree, "rev-parse", "HEAD"), "--adopt", second, "--continue", third)
+    code, _, err = flow.atk(*merged)
+
+    assert code == 2 and "まだ取り込まれていない" in err, err
+    assert _states(flow, [first, second, third]) == ["inbox", "processing", "processing"]
+    assert path.read_text(encoding="utf-8") == saved
+    assert (
+        git_repository.git_output(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads/handoff") == handed["branch"]
+    )
+
+
+@pytest.mark.parametrize("gone", ["unassigned", "rejected"])
+def test_ended_lane_does_not_continue_a_wi_that_left_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch, gone: str) -> None:
+    first, second, third = (_add_awi(flow, title) for title in ("first", "second", "third"))
+    record = _create_lane(flow, "lane-01", first, second, third)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, first)
+    flow.ok(*_submit(flow, head, "--continue", second, "--continue", third))
+    if gone == "unassigned":
+        _create_lane(flow, "lane-01", first, second)
+    else:
+        flow.ok("wi", "reject", third, "--note", "不要になった", "--target-repo", str(flow.repo))
+    states = _states(flow, [third])
+
+    args = _submit(flow, head, "--reject", f"{second}=不要になった")
+    result = json.loads(flow.ok(*args))
+
+    assert third not in result["next_action"] and "取り込み待ち" in result["next_action"]
+    assert json.loads(flow.ok(*args)) == result
+    assert _states(flow, [third]) == states == ["inbox" if gone == "unassigned" else "rejected"]
+
+
 def test_previous_branch_that_lands_before_the_rerun_of_a_stopped_submission_stays_recorded(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:

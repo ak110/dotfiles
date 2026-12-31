@@ -445,11 +445,12 @@ def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any],
     judgment = lane_judgment.judge(
         dataclasses.replace(subject, previous_waits=True, range_base=range_base, published=(subject.target_head,))
     )
-    # 渡すコミットがなければ、前のブランチと重ならない。 pyfltr: allow-comment(判断の理由)
+    # 渡すコミットもWIもなければ、前のブランチと重ならない。`WI:`の行は、統合先のマージにも付く。
+    # pyfltr: allow-comment(判断の理由)
     carries = lane_records.git(
         subject.tree, "rev-list", "-n1", "--no-merges", subject.head, f"^{range_base}", f"^{subject.target_head}"
     )
-    settles = not carries and any(row["treatment"] != "continue" for row in judgment.rows)
+    settles = not (carries or judgment.finished) and any(row["treatment"] != "continue" for row in judgment.rows)
     if judgment.problems:
         waits = [] if settles else [ActionableError(waiting.reason, next_action="取り込まれるまで待つ")]
         lane_judgment.require([*judgment.problems, *waits])
@@ -541,8 +542,10 @@ def _merged(kept: dict[str, typing.Any], pending: dict[str, typing.Any]) -> dict
     """取り込み待ちのブランチの記録を失うと、回収と着手し直しの判定が、渡した変更を見つけられない。
     pyfltr: allow-comment(判断の理由)
     """
-    chosen = {row["name"]: row for row in (*kept.get("chosen", ()), *pending["chosen"])}
     continued = set(lane_treatments.of(pending["rows"], {"continue"}))
+    # 割当から外したか外で終わったWIを続けるWIに数えると、終えたレーンに実装を案内する。 pyfltr: allow-comment(判断の理由)
+    carried = [row for row in kept.get("chosen", ()) if row["treatment"] != "continue" or row["name"] in continued]
+    chosen = {row["name"]: row for row in (*carried, *pending["chosen"])}
     return {
         **{key: kept[key] for key in ("head", "merge_branch", "finished")},
         "unfinished": sorted({*kept["unfinished"], *pending["unfinished"]} - continued),
