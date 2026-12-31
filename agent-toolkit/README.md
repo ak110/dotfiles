@@ -4,10 +4,11 @@
 スキル、行動規範、フック、委譲用の`agents_server` MCP、作業要求を管理する`atk` CLIを提供する。
 後で自動処理する作業要求をAWI、ユーザーの回答・判断・操作待ちと結果報告をUWIと呼び、ユーザーの手元のキュー（private-notesリポジトリ）で管理する。
 
-品質判断には[agent-basics](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)を使う。
-agent-toolkitは認可・WI・委譲・セッション管理・完了報告を担当し、agent-basicsはコード・設計・テスト・レビュー・文章の品質基準を担当する。
-Claude Codeでは同じマーケットプレイスのagent-basicsが依存として導入される。
-Codexでは両プラグインを明示的に導入・更新する。
+品質判断には[agent-basics](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)を使い、次のように分担する。
+
+- agent-toolkit: 認可・WI・委譲・セッション管理・完了報告
+- agent-basics: コード・設計・テスト・レビュー・文章の品質基準
+
 agent-toolkitはローカルではdotfilesと一緒に使う。
 品質基準だけが必要な場合はagent-basicsを単独で利用でき、dotfilesを入れない端末でもagent-basicsの[導入スクリプト](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)で導入できる。
 
@@ -41,17 +42,20 @@ Claude Code・Codex・Antigravity CLI・OpenCodeを使うには、既定の`full
 
 ローカルでは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
 `update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
-最初に起動するスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
 Codexの既存`~/.codex/AGENTS.md`は保持する。
-Codexの起動・API接続・更新の反映は[Codexの利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md)を参照。
-
-Antigravity CLIの初回認証とOpenCodeの接続先は[ホスト別の設定](https://github.com/ak110/dotfiles/blob/master/docs/guide/dotfiles-options.md#antigravity-cli)を参照。
 `~/.local/bin`がPATHに含まれないという警告が出た場合は、そのディレクトリをPATHへ追加して新しいターミナルを開く。
-Claude Codeクラウド、claude.ai、Coworkへの導入は[導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md)を参照。
+
+環境ごとの手順は次を参照。
+
+- Codexの起動・API接続・更新の反映: [Codexの利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md)
+- Antigravity CLIの初回認証とOpenCodeの接続先: [ホスト別の設定](https://github.com/ak110/dotfiles/blob/master/docs/guide/dotfiles-options.md#antigravity-cli)
+- Claude Codeクラウド、claude.ai、Coworkへの導入: [導入と更新](https://github.com/ak110/dotfiles/blob/master/docs/guide/installation.md)
+
+最初に起動するスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
 
 ## 導入確認
 
-Claude CodeとCodexでは、新しいターミナルで次を実行し、両プラグインの導入状態と`atk`の起動を確認する。
+Claude CodeとCodexでは、新しいターミナルで次を実行する。
 
 ```bash
 claude plugin list
@@ -59,11 +63,17 @@ codex plugin list
 atk --help
 ```
 
-一覧で`agent-toolkit`と`agent-basics`が導入・有効化されていることを確認する。
-新しい会話のスキル一覧で`agent-toolkit:atk-mode`の作業`process-wi`などを確認し、MCPの接続状態も確認する。
-PCの再起動直後などにClaude CodeでMCPサーバーが接続時間切れ（`CONNECT_TIMEOUT`）になった場合は、`/mcp`で再接続できる。
-時間切れを繰り返す場合は、`~/.claude/settings.json`の`env`へ`MCP_TIMEOUT`（ミリ秒。例: `"120000"`）を設定すると、接続を待つ上限を延ばせる。
-Codexのフックが未信頼・変更済みの場合は、[信頼の操作](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#フックが未信頼と出る)を済ませて新しいセッションを開始する。
+続けて、次の順に確認する。
+
+1. 一覧で`agent-toolkit`と`agent-basics`が導入・有効化され、`atk`が起動することを確認する。
+2. 新しい会話のスキル一覧に、`agent-toolkit:atk-mode`の作業`process-wi`などがあることを確認する。
+3. MCPの接続状態を確認する。
+
+確認できない時は、次のとおり対処する。
+
+- PCの再起動直後などに、Claude CodeでMCPサーバーが接続時間切れ（`CONNECT_TIMEOUT`）になった場合は、`/mcp`で再接続できる。
+  繰り返す場合は、`~/.claude/settings.json`の`env`へ`MCP_TIMEOUT`（ミリ秒。例: `"120000"`）を設定すると、接続を待つ上限を延ばせる。
+- Codexのフックが未信頼・変更済みの場合は、[信頼の操作](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex.md#フックが未信頼と出る)を済ませて新しいセッションを開始する。
 
 ## 最初の操作
 

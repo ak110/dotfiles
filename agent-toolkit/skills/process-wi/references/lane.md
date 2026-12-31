@@ -25,7 +25,7 @@
 | 画面・通知を書く・直す前 | `agent-basics:ui-ux-standards/SKILL.md` |
 | テストコードを書く・直す前か、検証方法を選ぶ前 | `agent-basics:testing-standards/SKILL.md` |
 | コード・スクリプト・CI設定を書く・直す前 | `agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は同スキルの表に当たる時だけ） |
-| 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
+| 画面・通知か、ユーザーが読む文章をエージェントに書かせる指示・載せ先を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 並行する処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た、指定された手段を替えたくなった、ユーザーが了承した案を変えるか補う | `agent-toolkit:confirm-with-user/SKILL.md`（了承の重みは「承認源と適用範囲」） |
@@ -115,7 +115,13 @@ atk agents send-message '<レビュー担当>' --instruction 再レビューせ�
 ```sh
 atk lane submit
 # --check-only の route が「ブランチで渡す」なら --result <実装・検証・レビューの結果のファイル> を付ける
+# 「直接取り込む」なら --verification-record <下で作った記録> を付ける（複数なら繰り返す）
 ```
+
+その場で取り込む時は、公開担当が同じ検証を省けるよう、レビュー指摘の修正もコミットした、提出する先端で記録を作る。
+未コミットの変更がない状態で`atk run-script verify-command -- --timeout <秒> -- <プロジェクトの検証コマンド>`を実行し、出力の`record_path`を渡す。
+使える記録は出力の`verification_records`に出る。
+渡した記録がなければ、先端が違うか未コミットの変更があった（統合先を取り込んで先端が変わった時は、`--run-verification`が作る記録が代わりに出る）。
 
 数分から45分かかり、途中で切れると検証からやり直しになるので、Codex以外か、並行して進める仕事がある時はバックグラウンドで実行する（`timeout`は`4500000`）。
 待つ間に出力ファイルを読み直さず、進める仕事がなければターンを終えて完了の通知で再開する。
