@@ -211,14 +211,14 @@ def test_status_reports_the_same_next_assignment_as_the_table(
     [
         (surplus.TARGET - 1, None, True, True),
         (surplus.TARGET, None, True, False),
-        (0, "assignment", False, False),
+        (0, "assignment", True, False),
         (0, "draining", False, False),
         (0, "low", True, True),
         (0, "low_and_full", True, True),
-        (0, "normal_and_full", False, False),
+        (0, "normal_and_full", True, False),
     ],
 )
-def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assignable(
+def test_surplus_quota_is_shown_with_its_condition_but_wakes_only_when_no_ordinary_wi_remains(
     running: int,
     blocked: str | None,
     shown: bool,
@@ -243,8 +243,10 @@ def test_surplus_quota_asks_for_improvement_work_only_when_nothing_else_is_assig
     if blocked == "draining":
         monkeypatch.setattr(drain, "read", lambda _directory: drain.Drain(time.time()))
 
-    table = run("candidates")
-    assert ("約86%の見込み" in table) == shown
+    for text in (run("candidates"), run("status", "--local")):
+        lines = [line for line in text.splitlines() if "約86%の見込み" in line]
+        assert len(lines) == shown
+        assert all(f"担当は{running}人" in line and "通常のWI（`low`を除く）を全部割り当てた後" in line for line in lines)
 
     with pytest.raises(SystemExit):
         atk.main(["status", "--json"], home=tmp_path)
@@ -279,7 +281,9 @@ def test_codex_improvements_run_alongside_ordinary_wis_even_with_a_low_reset_pro
 
     table = run("candidates")
     assert ("6人になるまで" in table) != draining
-    assert ("残り89%" in run("status", "--local")) != draining
+    status = run("status", "--local")
+    assert ("残り89%" in status) != draining
+    assert "全部割り当てた後" not in table + status, "Codexは通常のWIの有無によらず始める"
     assert ("--subscription-only codex" in table) != draining
     if ordinary and not draining:
         assert table.index("## 次の割り当て") < table.index("残り89%")
@@ -344,6 +348,7 @@ def test_gemini_recent_slowdown_shows_in_table_and_status_without_surplus_idle(
     assert "直近の速さだと" in table and "--subscription-only agy" in table
     status = run("status", "--local")
     assert "直近の速さだと" in status and "余る見込みの枠: なし" not in status
+    assert "全部割り当てた後" in table and "全部割り当てた後" in status
     with pytest.raises(SystemExit):
         atk.main(["status", "--json"], home=tmp_path)
     found = [row["engine"] for row in json.loads(capsys.readouterr().out)["attention"] if row["kind"] == "surplus_idle"]
