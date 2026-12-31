@@ -885,20 +885,36 @@ async def test_tab_keeps_work_item_controls_in_view(browser_harness: _BrowserHar
 async def test_many_labels_do_not_push_columns_out_of_view(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     path = _entry_path(browser_harness.root, f"{datetime.datetime.now(datetime.UTC):%Y%m%d}-215450-201.md")
-    for extra in ("", "priority: high\n", "priority: low\ntarget_branch: release-candidate-branch\n"):
+    (first := _entry_path(browser_harness.root, "20260101-000000-001.md")).write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/warehouse-inventory-synchronizer\n---\n\n# 先行の項目\n",
+        encoding="utf-8",
+    )
+    for extra, labels in (
+        ("state: processing\n", ["processing", "取り込み待ち"]),
+        ("state: processing\npriority: high\n", ["processing", "取り込み待ち", "high"]),
+        (f"state: inbox\npriority: low\ndepends_on:\n- {first.name}\n", ["inbox", "取り込み待ち", "一括着手可", "low"]),
+        (
+            "state: processing\npriority: low\ntarget_branch: release-candidate-branch\n",
+            ["processing", "取り込み待ち", "release-candidate-branch", "low"],
+        ),
+    ):
         path.write_text(
-            f"---\ntype: awi\nstate: processing\nmerge_branch: handoff/lane\n{extra}"
+            f"---\ntype: awi\nmerge_branch: handoff/lane\n{extra}"
             "target_repo: github.com/example/warehouse-inventory-synchronizer\n---\n\n# 取り込み待ちの長い題名の項目\n",
             encoding="utf-8",
         )
         await page.goto(browser_harness.base_url + "/")
         row = page.locator(".entry-row").filter(has=page.get_by_text(path.name, exact=True))
-        await playwright.async_api.expect(row.locator(".merge-pending-badge")).to_be_visible()
-        await playwright.async_api.expect(row.locator(".branch-badge")).to_have_count(int("target_branch" in extra))
+        await playwright.async_api.expect(row.locator(".status-chip")).to_have_text(labels)
         for width in (769, 800, 850, 961, 1280):
             async with _at_viewport(page, width, 800):
                 hidden = await measure(page.locator(".wi-table-scroll"), "table => table.scrollWidth - table.clientWidth")
                 assert hidden <= 0, (extra, width, hidden)
+                if width == 1280 and "target_branch" not in extra:
+                    tops = await measure_all(
+                        row.locator(".status-chip"), "chips => chips.map(chip => chip.getBoundingClientRect().top)"
+                    )
+                    assert len(set(tops)) == 1, (labels, tops)
 
 
 @pytest.mark.asyncio(loop_scope="session")
