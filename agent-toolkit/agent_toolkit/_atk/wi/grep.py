@@ -14,7 +14,8 @@ from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
+from agent_toolkit._atk.wi import user_text as _wi_user_text
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._atk.wi.sections import SummaryRecord, summary_record
 from agent_toolkit._common import next_action as _next_action
@@ -80,7 +81,8 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     literal = args.fixed_strings and not args.ignore_case
     per_pattern = args.summary_only and len(set(patterns)) > 1
     lines_only = not (args.count or args.files_with_matches or args.summary_only)
-    default_lines = _DefaultLines() if lines_only and args.status is None and not args.all_states else None
+    user_text = args.user_text
+    default_lines = _DefaultLines() if lines_only and not user_text and args.status is None and not args.all_states else None
     omitted = ("all",) if args.all_states else (WI_STATE_ADOPTED, WI_STATE_REJECTED) if ranged else ("active",)
     status = args.status or omitted
     matched_files = 0
@@ -102,12 +104,23 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
             continue
         if ranged and not _wi_filters.closed_matches(text, state, entry_type, closed_since, closed_until):
             continue
-        present = [(p, regex) for p, regex in zip(patterns, compiled, strict=True) if not literal or p in text]
+        # `uwi_thread.py`の`marker`が問いの文字をエスケープするため、UWIの発話は本文の一致で先に絞れない。
+        # pyfltr: allow-comment(連動先)
+        narrowed = literal and not (user_text and entry_type == WI_TYPE_UWI)
+        present = [(p, regex) for p, regex in zip(patterns, compiled, strict=True) if not narrowed or p in text]
         if not present:
             continue
         match_count = 0
         hits: set[str] = set()
-        for line_no, line in enumerate(text.splitlines(), start=1):
+        if user_text:
+            for utterance in _wi_user_text.extract(text, entry_type):
+                lines = utterance.text.splitlines()
+                found = [pattern for pattern, regex in present if any(regex.search(line) for line in lines)]
+                hits.update(found)
+                match_count += bool(found)
+                if found and lines_only:
+                    print(utterance.render(path.name, state))
+        for line_no, line in enumerate(() if user_text else text.splitlines(), start=1):
             if per_pattern:
                 line_hits = [pattern for pattern, regex in present if regex.search(line)]
                 hits.update(line_hits)
@@ -141,7 +154,7 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
             else:
                 print(_json_text(record))
     if matched_files == 0:
-        _outcome.report_no_match("検索条件に一致する行は無い。検索は正常に完了した")
+        _outcome.report_no_match(f"検索条件に一致する{'発話' if user_text else '行'}は無い。検索は正常に完了した")
         return 0
     if default_lines is not None:
         default_lines.write(matched_files, matched_lines, omitted)
