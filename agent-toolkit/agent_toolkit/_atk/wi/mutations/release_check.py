@@ -112,7 +112,7 @@ def split(
     inbox = private_notes / WI_STATE_INBOX
     filenames.validate_filenames_only([name], inbox)
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(private_notes, push_pending=True) as mutation:
-        (path,) = resolve_active_targets([name], inbox, inbox)
+        (path,) = resolve_active_targets([name], inbox)
         parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         data, body = parsed if parsed is not None else ({}, "")
         if data.get("type") != WI_TYPE_AWI:

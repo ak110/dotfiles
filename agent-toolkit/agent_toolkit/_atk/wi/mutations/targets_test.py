@@ -10,7 +10,6 @@ from agent_toolkit._atk import cli_support
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import background_sync, entries, repo
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as mutation_targets
 from agent_toolkit._atk.wi.mutations import transition_preflight
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
@@ -611,22 +610,6 @@ class TestStartProcessingFailureBoundaries:
         cli_support.report_git_failure(exc_info.value, notes)
         err = capsys.readouterr().err
         assert "今回の状態の変更を取り消した" in err and "その項目は選び直す" in err
-
-
-def test_git_head_rejects_non_oid_with_status_guidance(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda cmd, *_args, **_kwargs: subprocess.CompletedProcess(cmd, 0, "not-an-oid\n", ""),
-    )
-
-    with pytest.raises(_wi_web_input.WebInputError) as exc_info:
-        mutation_targets._git_head(tmp_path)
-
-    assert f"git -C {tmp_path} status" in exc_info.value.next_action
 
 
 @pytest.mark.parametrize(

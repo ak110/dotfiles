@@ -28,7 +28,7 @@ from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
@@ -42,7 +42,6 @@ def _resolve_state_targets(
     private_notes: pathlib.Path,
     states: tuple[str, ...],
     *,
-    missing_is_conflict: bool,
     also: typing.Callable[[pathlib.Path], bool] = lambda _path: False,
 ) -> list[pathlib.Path]:
     names = [_wi_filenames.validate_filename(name, private_notes).name for name in filenames]
@@ -58,8 +57,6 @@ def _resolve_state_targets(
         }
     missing = [name for name in names if name not in candidates]
     if missing:
-        if missing_is_conflict:
-            raise RuntimeError("編集中に他プロセスが対象を変更しました")
         for name in missing:
             _outcome.report_failure(
                 f"{'・'.join(states)}のいずれにも存在しない: {name}",
@@ -265,14 +262,11 @@ def commit_entries(private_notes: pathlib.Path) -> CommitEntriesResult:
 def resolve_editable_targets(
     filenames: list[str],
     private_notes: pathlib.Path,
-    *,
-    missing_is_conflict: bool = False,
 ) -> list[pathlib.Path]:
     return _resolve_state_targets(
         filenames,
         private_notes,
         WI_EDITABLE_STATES,
-        missing_is_conflict=missing_is_conflict,
         also=lambda path: entry_state_of(path) == WI_STATE_ADOPTED and _uwi_scan.is_report(path.read_text(encoding="utf-8")),
     )
 
@@ -280,32 +274,8 @@ def resolve_editable_targets(
 def resolve_active_targets(
     filenames: list[str],
     inbox_dir: pathlib.Path,
-    processing_dir: pathlib.Path,
-    *,
-    missing_is_conflict: bool = False,
-    states: tuple[str, ...] | None = None,
 ) -> list[pathlib.Path]:
-    state_names = states or (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD)
-    del processing_dir
-    return _resolve_state_targets(filenames, inbox_dir.parent, state_names, missing_is_conflict=missing_is_conflict)
-
-
-def _git_head(private_notes: pathlib.Path) -> str:
-    result = _git_command.run(
-        ["rev-parse", "--verify", "HEAD^{commit}"], private_notes, capture_output=True, text=True, check=True
-    )
-    commit = result.stdout.strip()
-    if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit) is None:
-        raise WebInputError(
-            Check.MISTAKE.explain(f"管理リポジトリのHEADが40桁または64桁OIDではありません: {commit!r}"),
-            next_action=recover_from_failure(
-                component="GitのHEAD",
-                evidence="Gitの診断と元の出力",
-                first_step=f"`git -C {private_notes} status`で管理リポジトリの状態を確認する",
-                retry="有効なOIDを確認してから未反映の処理を再試行する",
-            ),
-        )
-    return commit
+    return _resolve_state_targets(filenames, inbox_dir.parent, (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD))
 
 
 def cmd_commit(private_notes: pathlib.Path) -> None:
