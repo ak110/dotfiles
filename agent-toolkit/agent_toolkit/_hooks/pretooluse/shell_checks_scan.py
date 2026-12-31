@@ -9,7 +9,7 @@ lazy from collections.abc import Iterable, Iterator, Sequence
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import storage_locations
-lazy from agent_toolkit._common.bash_invocations import BashInvocation, extract_bash_effects, is_upstream
+lazy from agent_toolkit._common.bash_invocations import BashInvocation, SubstitutionScope, extract_bash_effects, is_upstream
 lazy from agent_toolkit._hooks.notice_text import HOME_SCANNED, RECORDS_SCANNED
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _first_for_actor
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import _SEARCH_VALUE_OPTIONS, _bundled_search_value_option
@@ -114,8 +114,10 @@ def _find_feeds_reader(item: BashInvocation, invocations: Sequence[BashInvocatio
     if formats and {"-print", "-print0", "-ls"}.isdisjoint(arguments) and not any(map(_PRINTED_NAME_RE.search, formats)):
         return False
     others = [other for other in invocations if other.variable_tokens and other is not item]
+    # `grep w $(find …) | head`の`head`は、`find`の名前でなく`grep`の結果を受け取る。 pyfltr: allow-comment(判断の理由)
+    substitution = [scope for scope in item.cwd_scope if isinstance(scope, SubstitutionScope)][-1:]
     last = item
-    for last in (other for other in others if is_upstream(item, other)):
+    for last in (other for other in others if is_upstream(item, other) and set(substitution) <= set(other.cwd_scope)):
         if not _only_filters_text(last):
             return True
         if _command_name(last) in _NARROWING and not any(word.startswith("+") for word in last.displayed_tokens[1:]):
