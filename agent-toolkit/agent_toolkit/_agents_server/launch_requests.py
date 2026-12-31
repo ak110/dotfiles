@@ -410,19 +410,28 @@ def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
     )
 
 
-def current_role_model(session: SessionState | SessionResumeState, *, include_explicit: bool = False) -> str | None:
-    if not session.model_type or (not include_explicit and role_model_was_explicit(session)):
-        return None
+def current_role_declaration(
+    session: SessionState | SessionResumeState,
+) -> tuple[pathlib.Path | None, task_documents.TaskDocumentDeclaration | None]:
     original = task_documents.launched_task_document(session.prompt)
     if original is None:
-        return None
+        return None, None
     current = (
         _publication_for_legacy_document(original)
         or task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, original.name)
         or original
     )
     declaration = task_documents.read_declaration(current)
-    return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
+    if not isinstance(declaration, task_documents.TaskDocumentDeclaration):
+        return None, None
+    return current, declaration
+
+
+def current_role_model(session: SessionState | SessionResumeState, *, include_explicit: bool = False) -> str | None:
+    if not session.model_type or (not include_explicit and role_model_was_explicit(session)):
+        return None
+    declaration = current_role_declaration(session)[1]
+    return None if declaration is None else declaration.model_type
 
 
 async def reject_stale_role_reply(session: SessionState | SessionResumeState) -> None:
