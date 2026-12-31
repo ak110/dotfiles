@@ -39,9 +39,13 @@ async function restoreTransport() {
 }
 
 // アプリの手前で断られた応答には、アプリが全部の応答に付ける`X-Atk-Assets`がない。 pyfltr: allow-comment(外部制約)
-function refusedByTransport(response) {
-  return response.status === 403 && !response.headers.has("X-Atk-Assets")
-    && Boolean(response.headers.get("Content-Type")?.startsWith("text/plain"));
+// 断る応答の本文は、暗号化を始めるためのページか、`text/plain`の短い文である。中継サーバーなどのHTMLの403とは、ページが登録する
+// Service Workerの場所で見分ける。 pyfltr: allow-comment(外部制約)
+async function refusedByTransport(response) {
+  if (response.status !== 403 || response.headers.has("X-Atk-Assets")) return false;
+  const type = response.headers.get("Content-Type") ?? "";
+  if (type.startsWith("text/plain")) return true;
+  return type.startsWith("text/html") && (await response.clone().text()).includes(`${BASE_PATH}/__transport/sw.js`);
 }
 
 // 外れたまま送ると、内容が暗号化されずに出てから断られるため、送る前に戻す。 pyfltr: allow-comment(判断の理由)
@@ -53,7 +57,7 @@ export async function throughTransport(send) {
   }
   if (controlled()) {
     const response = await send();
-    transportLost = refusedByTransport(response);
+    transportLost = await refusedByTransport(response);
     if (!transportLost) return response;
     record("transport-refused", navigator.serviceWorker.controller?.state);
   }
