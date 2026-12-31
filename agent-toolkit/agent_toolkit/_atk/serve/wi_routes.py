@@ -215,7 +215,7 @@ def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, fi
     return _with_attachments(ops, ops.detail(state_name, filename))
 
 
-def _answered_detail(
+def _saved_detail(
     ops: _wi_operations.Operations, state_name: str, filename: str, saved: uwi_mutations.SavedAnswer
 ) -> _DetailWithAttachments:
     # 保存の後にGitの受信などで一時的に読めなくても、保存を失敗と返さない。 pyfltr: allow-comment(判断の理由)
@@ -645,7 +645,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             saved=answered,
         )
         saved = await runtime.read_workers.run(
-            _answered_detail, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"], answered
+            _saved_detail, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"], answered
         )
         return quart.jsonify(changed=changed, state=saved["state"], entry=saved, **_shell_routes.saved_fields())
 
@@ -665,8 +665,9 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         assert filename is not None
         if rating not in (*wi_rating.RATINGS, None):
             raise _wi_operations.WebApiInputError("ratingはgood、bad、nullのどれかで指定してください")
-        changed = await workers.run(ops.rate, filename, rating)
-        saved = await runtime.read_workers.run(_detail_with_attachments, ops, wi_constants.WI_STATE_INBOX, filename)
+        rated = uwi_mutations.SavedAnswer()
+        changed = await workers.run(ops.rate, filename, rating, rated)
+        saved = await runtime.read_workers.run(_saved_detail, ops, wi_constants.WI_STATE_INBOX, filename, rated)
         return quart.jsonify(changed=changed, entry=saved)
 
     transition_specs = {

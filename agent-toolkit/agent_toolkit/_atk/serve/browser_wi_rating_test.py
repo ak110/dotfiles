@@ -92,8 +92,9 @@ async def test_next_waiting_item_opens_right_after_rating(browser_harness: _Brow
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     detail = await _open(page, names[0])
     bad = detail.get_by_role("button", name="bad", exact=True)
-    await bad.click()
-    await detail.locator("#waiting-next-button").click()
+    async with page.expect_response("**/api/entries/rate"):
+        await bad.click()
+        await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).to_have_text(names[1])
     await _expect(bad).to_have_attribute("aria-pressed", "false")
     assert "user_rating: bad " in _entry_path(root, names[0]).read_text(encoding="utf-8")

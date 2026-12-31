@@ -600,8 +600,8 @@ class Operations:
             self.private_notes, filename=filename, expected_content=expected_content, storage=self._storage
         )
 
-    def rate(self, filename: str, rating: str | None) -> bool:
-        return wi_rating.rate(self.private_notes, filename, rating, storage=self._storage)
+    def rate(self, filename: str, rating: str | None, saved: uwi_mutations.SavedAnswer) -> bool:
+        return wi_rating.rate(self.private_notes, filename, rating, storage=self._storage, saved=saved)
 
     def transition(
         self,
