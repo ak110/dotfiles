@@ -26,8 +26,10 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     named_input_lines,
     path_lines_to_json,
     resolve_input_contracts,
+    role_document_start,
     with_launcher_record,
     with_startup_documents,
+    without_server_settings,
     wrap_delivery_body,
 )
 from agent_toolkit._agents_server.launch_requests_materials import (
@@ -66,7 +68,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.agents_server_tools import LIGHT_ROLES, StartMode
 from agent_toolkit._common.markdown_headings import parse_headings
-from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
+from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import plugin_root
@@ -79,6 +81,7 @@ __all__ = [
     "continuation_prompt",
     "with_launcher_record",
     "with_startup_documents",
+    "without_server_settings",
     "wrap_delivery_body",
 ]
 
@@ -383,9 +386,6 @@ def _task_document_declaration(
     return declaration
 
 
-_FRONTMATTER_START = "---\n"
-
-
 def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
     if session.explicit_role_model is not None:
         return session.explicit_role_model
@@ -396,13 +396,10 @@ def role_model_was_explicit(session: SessionState | SessionResumeState) -> bool:
     original = task_documents.launched_task_document(session.prompt)
     if original is None:
         return False
-    _, _, document = session.prompt.partition(task_documents.TASK_PROMPT_REFERENCES)
-    if not document.startswith(_FRONTMATTER_START):
-        # `with_startup_documents`と`with_launcher_record`は、役割文書の前へ自動挿入の要素を並べる。
-        # pyfltr: allow-comment(連動先)
-        inserted_end = f"\n</{AUTO_INSERTED_ELEMENT}>\n\n{_FRONTMATTER_START}"
-        document = _FRONTMATTER_START + document.partition(inserted_end)[2]
-    declared = task_documents.read_declaration_unchecked(original, document)
+    start = role_document_start(session.prompt)
+    if start is None:
+        return False
+    declared = task_documents.read_declaration_unchecked(original, session.prompt[start:])
     return (
         isinstance(declared, task_documents.TaskDocumentDeclaration)
         and declared.model_type is not None

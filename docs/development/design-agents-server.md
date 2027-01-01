@@ -380,6 +380,8 @@
 - Codexの初読区間: Codexの通常の委譲では、最初の配布元案内に限り、`agent-toolkit`と`agent-basics`の長い`skills/*/SKILL.md`の名前と区間の末尾行を添える。
   効果不足だった`f0152da296`の省略後の回復手順だけでは、複数資料の合算による取り直しが残ったためである。
   役割が要る資料と節を決め、サーバーは取得前に見積もりにくい区切りだけを`SKILL.md`から求める（値と記憶の理由は`launch_prompts.py`の`_READING_BYTES`と`_reading_ranges`）。
+  案内では、表に載る条件が長さだけであることを先に示す。
+  仕事に要らない資料まで表の順にまとめて読み、出力が省略された会話があったためである。
 - 読む範囲を限定する文: 記録と文書を読む5つの役割（`launch_prompts.py`の`FOCUSED_READING_ROLES`）をClaudeで起動する時だけ、依頼の先頭の配布元の案内に、出力を小さくし要る所だけを読むよう求める文を置く。
   `reader-fit-review`と`wi-draft-review`は、過去のレビューのやり直しで、採用された指摘を見つけられない件数を増やさずにコストが下がったためである。
   観測は[audit-records-agents-server.md](audit-records-agents-server.md)「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日」にある。

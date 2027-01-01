@@ -347,7 +347,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         initial_documents = await run_file_operation(
                             self._startup_documents, startup_document, startup_inputs, engine, cwd
                         )
-                        initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
+                        initial_body = launch_requests.with_startup_documents(
+                            launch_requests.without_server_settings(prompt), initial_documents
+                        )
                         result_guidance = result_contract.initial_result_guidance(
                             launch_kind, role_document or task_role, engine
                         )
