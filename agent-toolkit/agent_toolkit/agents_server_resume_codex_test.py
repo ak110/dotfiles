@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import codex_protocol, shared_layout, shared_roots, state, wait_targets
+from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing import agents_wait_support, legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
@@ -151,10 +152,7 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
             "AGENT_TOOLKIT_DELEGATED_SESSION",
             "AGENT_TOOLKIT_STATUS_HOST_SESSION",
             "CODEX_THREAD_ID",
-            "AI_AGENT",
-            "CODEX_CI",
-            "CLAUDECODE",
-            "CURSOR_AGENT",
+            *AGENT_ENVIRONMENT_VARIABLES,
         ):
             environment.pop(name, None)
         environment.update(

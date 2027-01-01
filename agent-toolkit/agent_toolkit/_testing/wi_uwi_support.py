@@ -6,16 +6,14 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
 from agent_toolkit.atk_test import _FIXED_DT
-
-_AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
 
 
 @pytest.fixture(autouse=True)
 def _clear_agent_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
 
 
 def _body_file_args(tmp_path: pathlib.Path, body: str) -> list[str]:

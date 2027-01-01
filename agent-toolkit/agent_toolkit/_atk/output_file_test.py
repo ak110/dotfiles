@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit import atk, wait_ci
 from agent_toolkit._atk import outcome, output_file
 from agent_toolkit._common import next_action
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 
 
 def test_progress_is_visible_before_auto_save_finishes(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -212,8 +213,7 @@ def test_large_saved_warning_does_not_gain_failure_preview(tmp_path: pathlib.Pat
 def test_long_agents_logs_failure_keeps_full_body_and_action(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], agent: bool
 ) -> None:
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     if agent:
         monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
@@ -246,8 +246,7 @@ def test_run_script_long_diagnostics_keep_reason_and_full_stderr(
     argv = [str(target)]
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     before = target.read_bytes()
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     args = ["run-script", check, "--", *argv]
     code, stdout, ordinary = run_atk(args, capsys)
     assert (code, stdout) == (1, "")
@@ -268,8 +267,7 @@ def test_run_script_long_diagnostics_keep_reason_and_full_stderr(
 def test_wait_ci_usage_error_keeps_action_after_saving_stderr(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], option: str
 ) -> None:
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     unknown = f"{option}=" + "x" * output_file.AUTO_SAVE_THRESHOLD_BYTES
     args = ["run-script", "wait-ci", "--", "--baseline", str(tmp_path / "never-read.json")]

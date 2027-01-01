@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Generator, Mapping
 
+from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing import wi_entry_files, work_probe
 
 SIZES = (10, 100, 300)
@@ -19,10 +20,8 @@ SIZES = (10, 100, 300)
 SCENARIOS = pathlib.Path(__file__).with_name("work_scenarios.py")
 SESSION_ID = "00000000-0000-4000-8000-ffffffffffff"
 _AGENT_VARIABLES = (
-    "AI_AGENT",
-    "CODEX_CI",
+    *AGENT_ENVIRONMENT_VARIABLES,
     "CODEX_THREAD_ID",
-    "CLAUDECODE",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_PLUGIN_ROOT",
     "AGENT_TOOLKIT_OWNER_SESSION",

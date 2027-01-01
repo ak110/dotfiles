@@ -5,6 +5,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add_reports
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_add_support import (
     _cmd_add_args,
     _patch_cmd_add_operations,
@@ -467,8 +468,7 @@ def test_append_reports_only_new_candidates(
     existing = "- 手順は計画で決める。"
     added = "- 反映先は計画で決める。"
     path = _write_awi_file(notes, "sample.md", body=f"# AWI\n\n## 完成条件\n\n{existing}")
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     if agent_environment:
         monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))

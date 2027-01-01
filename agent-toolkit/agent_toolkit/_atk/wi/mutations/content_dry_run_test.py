@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._testing import isolation
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import (
@@ -191,8 +192,7 @@ _APPEND_DRAFT = "## 追加の完成条件\n\n- 手順は計画で決める。\n"
 def _setup_append_queue(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path]:
     notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     _write_awi_file(notes, "append.md", body=_APPEND_BODY, source="test")
     _write_uwi_entry(notes, "question.md")
     _git_output(notes, "add", ".")

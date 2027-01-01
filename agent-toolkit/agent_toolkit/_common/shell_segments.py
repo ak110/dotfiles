@@ -4,11 +4,7 @@ import dataclasses
 import re
 from collections.abc import Sequence
 
-from agent_toolkit._common.uv_arguments import (
-    is_agent_toolkit_script_invocation,
-    is_python_token,
-    resolve_uv_execution_index,
-)
+from agent_toolkit._common.uv_arguments import is_python_token, resolve_uv_execution_index
 
 ENV_ASSIGN_PATTERN = re.compile(r"^[A-Za-z_]\w*=")
 
@@ -101,7 +97,6 @@ pyfltr: allow-comment(判断の理由)
 class ExecutionSegment:
     tokens: tuple[str, ...]
     resolved: bool
-    is_agent_toolkit_script: bool = False
 
 
 def shell_c_argument(tokens: Sequence[str]) -> str | None:
@@ -161,7 +156,6 @@ def shell_execution_target_index(tokens: Sequence[str]) -> tuple[str, int] | Non
 
 def resolve_execution_segment(tokens: list[str]) -> ExecutionSegment:
     index = skip_env_assignments(tokens, 0)
-    is_agent_toolkit_script = False
     while index < len(tokens):
         token = tokens[index]
         if token in {"env", "sudo", "timeout"}:
@@ -187,7 +181,6 @@ def resolve_execution_segment(tokens: list[str]) -> ExecutionSegment:
                 return ExecutionSegment((), False)
             if uv_index == index:
                 break
-            is_agent_toolkit_script = is_agent_toolkit_script_invocation(tokens, index, uv_index)
             index = uv_index
             continue
         if is_python_token(token) and index + 1 < len(tokens) and tokens[index + 1] == "-m":
@@ -196,7 +189,7 @@ def resolve_execution_segment(tokens: list[str]) -> ExecutionSegment:
         break
     if index >= len(tokens) or tokens[index].startswith("-"):
         return ExecutionSegment((), False)
-    return ExecutionSegment(tuple(tokens[index:]), True, is_agent_toolkit_script)
+    return ExecutionSegment(tuple(tokens[index:]), True)
 
 
 def _skip_prefix_options(tokens: list[str], start: int, options: _PrefixOptions) -> int | None:
