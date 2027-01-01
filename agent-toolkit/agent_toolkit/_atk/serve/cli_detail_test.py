@@ -186,7 +186,7 @@ async def test_entries_api_paginates_at_one_hundred_entries(tmp_path: pathlib.Pa
 
 
 @pytest.mark.asyncio
-async def test_entries_api_filters_awi_plan_type_and_keeps_warnings_full_scan(tmp_path: pathlib.Path) -> None:
+async def test_entries_api_marks_awi_with_a_plan(tmp_path: pathlib.Path) -> None:
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     (inbox / "normal.md").write_text(
@@ -208,13 +208,12 @@ async def test_entries_api_filters_awi_plan_type_and_keeps_warnings_full_scan(tm
     )
     client = app.test_client()
 
-    normal = await client.get("/api/entries?status=inbox&type=awi&plan=normal&page=1")
-    planned = await client.get("/api/entries?status=inbox&type=all&plan=plan&page=1")
+    response = await client.get("/api/entries?status=inbox&type=awi&page=1")
 
-    assert [item["filename"] for item in (await normal.get_json())["entries"]] == ["normal.md"]
-    assert [item["filename"] for item in (await planned.get_json())["entries"]] == ["plan.md"]
-    assert (await normal.get_json())["entries"][0]["plan"] is False
-    assert (await planned.get_json())["entries"][0]["plan"] is True
+    assert {item["filename"]: item["plan"] for item in (await response.get_json())["entries"]} == {
+        "normal.md": False,
+        "plan.md": True,
+    }
 
 
 def test_repository_readers_canonicalize_legacy_paths_once_per_operation(

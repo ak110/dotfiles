@@ -18,9 +18,7 @@ optional_inputs:
 - round
 - Git管理外の変更
 - 前回確認版
-- 担当モデル
 - rewrite_map
-- 受理済みの完成条件証拠
 - 検証結果のファイル
 writes_worktree: false
 continuations:

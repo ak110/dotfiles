@@ -1,14 +1,9 @@
-import json
 import pathlib
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import supervisor_lines
-from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _write_orchestrators
-from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness, _write_session_records
-from agent_toolkit._testing.serve_browser_layout_support import measured_box
 from agent_toolkit._testing.serve_browser_support import _browser_app, _serve
 from agent_toolkit._testing.serve_browser_wi_support import _restore_draft
 
@@ -96,36 +91,3 @@ async def test_agent_name_opens_the_session_without_reloading(
             await item.click(modifiers=["ControlOrMeta"])
         other = await opened.value
         await expect(other.locator("#screen-sessions").get_by_text("Claudeの発話", exact=True).first).to_be_visible()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_user_instructions_appear_as_user_utterances_in_the_log(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_orchestrators(tmp_path, monkeypatch, running=True)
-    record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
-    lines = [
-        supervisor_lines.item_line({"id": "msg-1", "text": "先に統合する\n  - lane-01の分\n  - lane-02の分", "said_at": 0.0}),
-        supervisor_lines.item_line({"id": "msg-2", "note": "エージェントの依頼"}),
-        supervisor_lines.item_line({"id": "msg-3", "text": "今夜は止める", "keep": True, "until": "明日"}),
-    ]
-    message = auto_message("[スーパーバイザーから 01:05]\n" + "\n".join(lines), source="agents-server", kind="delivery")
-    with record.open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps({"type": "user", "message": {"content": message}}, ensure_ascii=False) + "\n")
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        expect = playwright.async_api.expect
-        await page.goto(f"http://127.0.0.1:{port}/process-loop?tab=log")
-        events = page.locator("#process-loop-transcript > .event")
-        injected = events.filter(has_text="エージェントの依頼")
-        await expect(injected).to_have_count(1)
-        kinds = await events.evaluate_all("nodes => nodes.slice(-3).map(node => node.className)")
-        assert ["kind-user" in kinds[0], "kind-user" in kinds[1], "kind-injected" in kinds[2]] == [True] * 3, kinds
-        first, second = events.nth(-3), events.nth(-2)
-        await expect(first).to_contain_text("先に統合する")
-        await expect(first).to_contain_text("lane-02の分")
-        await expect(second).to_contain_text("今夜は止める")
-        upper, lower = await measured_box(first), await measured_box(second)
-        assert upper is not None and lower is not None and lower["y"] - (upper["y"] + upper["height"]) >= 8
-        for shown in (first, second):
-            await expect(shown).not_to_contain_text("受領時の操作")
-            await expect(shown).not_to_contain_text("続けて守る指示")

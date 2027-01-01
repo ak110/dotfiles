@@ -333,7 +333,7 @@ def test_understanding_post_exception_allows_once_per_user_turn_and_rejects_plai
     assert add_question_review.is_understanding_post(understanding)
     assert add_question_review.is_understanding_post(
         "# 報告: 設定の既定値の見直し\n\n2026-12-27 12:50の発話:\n\n> 既定値を変えたい\n\n"
-        "## 発話の理解\n\n- 既定値変更の提案と読んだ。\n\n発話の元: 伝言 msg-1\n"
+        "## 発話の理解\n\n- 既定値変更の提案と読んだ。\n\n発話の元: WI 20261227-125000-001.md\n"
     )
     for rejected in (
         "受け取りました。調べます。",
@@ -408,7 +408,9 @@ def test_report_title_can_be_edited_after_follow_up_posts_without_altering_bodie
     from agent_toolkit._atk.wi.mutations import entry_edit
     from agent_toolkit._atk.wi.web_input import WebInputError
 
-    thread = uwi_thread.new_report_thread("# 報告: 仮の主題\n\n## 発話の理解\n\n- 仮の理解。\n\n発話の元: 伝言 msg-1")
+    thread = uwi_thread.new_report_thread(
+        "# 報告: 仮の主題\n\n## 発話の理解\n\n- 仮の理解。\n\n発話の元: WI 20261227-125000-001.md"
+    )
     thread = thread.with_posts((*thread.posts, uwi_thread.user_post("主題は別の件です")))
     stored_body = thread.render()
     stored_data = {"type": "uwi", "question_type": "report"}

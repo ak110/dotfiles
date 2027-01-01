@@ -242,7 +242,7 @@ def test_extended_heading_reference_sources_exclude_tests_and_guides() -> None:
         pathlib.Path("docs/development/design-hosts.md"),
         pathlib.Path("docs/development/operations-update.md"),
         pathlib.Path("docs/development/concepts-codex-context.md"),
-        pathlib.Path("docs/development/audit-records-wi.md"),
+        pathlib.Path("docs/development/audit-records-codex.md"),
     ]
     excluded = [pathlib.Path(name) for name in ("src/sample_test.py", "src/policy.test.ts", "docs/guide/sample.md")]
 
