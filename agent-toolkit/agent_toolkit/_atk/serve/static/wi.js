@@ -15,7 +15,7 @@ import {
   byId, wiState
 } from "./wi_state.js";
 import {
-  refreshCooldownDisplays, restoreListFromUrl, setDisplayMode, writeListUrl
+  CONDITION_CONTROLS, refreshCooldownDisplays, restoreListFromUrl, setDisplayMode, writeListUrl
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, detailRead, reloadOpenDetailFromExternalChange,
@@ -306,16 +306,9 @@ function bindEvents() {
     byId('period-filter').value = 'all';
     handleFilterChange();
   });
-  byId('kind-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('state-filter').addEventListener('change', () => { void handleFilterChange({reloadRepos: true}); });
-  byId('period-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('answer-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('target-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('target-branch-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('source-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('priority-filter').addEventListener('change', () => { void handleFilterChange(); });
+  for (const [name, id] of Object.entries(CONDITION_CONTROLS)) {
+    byId(id).addEventListener('change', () => { void handleFilterChange({reloadRepos: name === 'status'}); });
+  }
   byId('priority-select').addEventListener('change', chooseSetting);
   byId('destination-select').addEventListener('change', chooseSetting);
   byId('confirm-plan-input').addEventListener('change', chooseSetting);
