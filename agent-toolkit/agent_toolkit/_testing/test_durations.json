@@ -371,7 +371,6 @@
     "agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions_property_test.py": 2.5,
     "agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions_user_fields_test.py": 7.5,
     "agent-toolkit/agent_toolkit/_atk/wi/notices_test.py": 7.1,
-    "agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py": 3.0,
     "agent-toolkit/agent_toolkit/_atk/wi/public_layout_test.py": 2.1,
     "agent-toolkit/agent_toolkit/_atk/wi/restore_test.py": 6.3,
     "agent-toolkit/agent_toolkit/_atk/wi/run_skill_scope_invariant_test.py": 5.6,

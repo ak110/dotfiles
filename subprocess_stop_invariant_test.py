@@ -562,14 +562,6 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "_github_workflows",
     ): "None（確認不能）として、検証済みとは扱わない",
     (
-        "agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py",
-        "_call",
-    ): "操作の対象を確かめられない拒否を、承認の候補にしない",
-    (
-        "agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py",
-        "permission_status",
-    ): "`complete`の偽で、照会が終わっていないことを伝える",
-    (
         "agent-toolkit/agent_toolkit/_atk/wi/process_loop_alerts.py",
         "cmd_check_alerts",
     ): "作業ツリーを確認できないと、対象ごとに失敗を示す",

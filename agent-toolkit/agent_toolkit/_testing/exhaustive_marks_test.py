@@ -20,11 +20,6 @@ def _parameters(module_name: str, function_name: str) -> list:
     ("module_name", "function_name", "heavy"),
     [
         (
-            "agent_toolkit._atk.wi.operation_permissions_interleaving_test",
-            "test_every_interleaving_keeps_approval_contract",
-            lambda parameter: parameter.values[0].revoke,
-        ),
-        (
             "agent_toolkit._atk.lane_allocation_interleaving_test",
             "test_every_interleaving_keeps_lane_allocation_contract",
             lambda _parameter: True,
