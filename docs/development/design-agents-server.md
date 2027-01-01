@@ -373,6 +373,7 @@
 - ベース指示: ClaudeとCodexのバックエンドは、委譲先の実行主体へ自身が委譲先であることを示すベース指示を起動時に渡す。
   ベース指示は委譲元への返却、担当範囲、実装と調査の品質を定め、人間との対話やworktree・PRの作成を既定動作にする組み込みのメイン用指示は委譲先の役割に合わないため置き換える。
   ベース指示とは別に、`agent-toolkit:delegate/references/subagent.md`「判断の原則」を全起動区分へ届ける。
+  役割分担の原則は、要約だと「言われたことだけをして終えない」などが抜けて担当とレビューに届かないため、`agent-basics`の本文を`scripts/sync_generated_files.py`で写す。
   Codexの公開スキーマの確認は[audit-records-agents-server.md](audit-records-agents-server.md)「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日」にある。
   委譲プロンプトへ役割の明示を義務付ける規範だけを置く案は、委譲元が書き忘れると成り立たず、役割を明示しない単発の委譲で自己申告の誤りを観測したため採らない。
   委譲先セッションの環境変数の印を実行主体へ読ませる案は、環境変数を観測する工程が新たに要り、指示本文で同じ結果を得られるため採らない。
