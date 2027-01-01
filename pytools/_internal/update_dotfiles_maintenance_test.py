@@ -32,7 +32,6 @@ def _mise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[st
     monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: binary)
     monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
     monkeypatch.setattr(setup_mise_binary, "_is_direct_updatable_unix_binary", lambda _path: False)
-    monkeypatch.setattr(setup_mise.setup_desktop_commander_mcp, "needs_shared_tools", lambda: False)
     calls: list[list[str]] = []
     responses: dict[str, Any] = {}
     responses["environment"] = []
@@ -258,22 +257,6 @@ def test_mise_reuses_only_unchanged_success(mise, change: str) -> None:
     assert [call for call in calls if call[1] == "install"]
     assert [call for call in calls if call[1] == "prune"]
     assert [call for call in calls if call[1] == "reshim"]
-
-
-def test_windows_shared_tools_skip_only_prune(mise, monkeypatch):
-    calls, responses, _config = mise
-    monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
-    monkeypatch.setattr(setup_mise.setup_desktop_commander_mcp, "needs_shared_tools", lambda: True)
-    responses["reshim --force"] = subprocess.CompletedProcess([], 1, "", "locked")
-    setup_mise.update()
-    del responses["reshim --force"]
-    setup_mise.update()
-    setup_mise.update()
-    assert len([call for call in calls if call[1:] == ["reshim", "--force"]]) == 2
-    assert not any(call[1] == "prune" for call in calls)
-    monkeypatch.setattr(setup_mise.setup_desktop_commander_mcp, "needs_shared_tools", lambda: False)
-    setup_mise.update()
-    assert any(call[1] == "prune" for call in calls)
 
 
 def test_warmup_always_checks_startup_after_dependencies(tmp_path: Path, monkeypatch) -> None:

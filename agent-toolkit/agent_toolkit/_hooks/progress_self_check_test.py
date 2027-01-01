@@ -11,7 +11,6 @@ import pytest
 
 from agent_toolkit._atk import lane_cleanup
 from agent_toolkit._atk.wi import listing
-from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._common import session_state
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import notice as notice_module
@@ -337,14 +336,14 @@ def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatc
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     session_state.update_state(sid, lambda state: {**state, session_state.PROCESS_WI_STATE_KEY: True})
-    names = [f"20261123-145959-{index:03}.md" for index in range(1, 9)]
-    rows = tuple(NewWorkItem(name, "process-wi", False, answered_inbox=True) for name in names)
-    monkeypatch.setattr(listing, "progress_new_wis", lambda *_args: rows)
+    names = tuple(f"20261123-145959-{index:03}.md" for index in range(1, 9))
+    answered = names
+    monkeypatch.setattr(listing, "newly_answered_uwis", lambda *_args: answered)
     payload = {"session_id": sid}
     assert progress_self_check.claim_notice(payload, now=1) is None
     for now in (1801, 3601):
         notice = progress_self_check.claim_notice(payload, now=now)
         assert notice is not None and all(name in notice for name in names)
         notice_module.record_delivery(notice)
-    rows = (NewWorkItem(names[0], "process-wi", False),)
+    answered = ()
     assert progress_self_check.claim_notice(payload, now=5401) is None

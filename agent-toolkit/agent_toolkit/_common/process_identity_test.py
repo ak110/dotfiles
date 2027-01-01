@@ -188,7 +188,9 @@ def test_nearest_linux_ancestor_matches_psutil() -> None:
         except PermissionError:
             assert process_identity.nearest_linux_ancestor(lambda _names: None) is None
             break
-        names = {expected.name(), pathlib.Path(expected.exe()).name, pathlib.Path(expected.cmdline()[0]).name}
+        # `/proc`の名前は15バイトで切れるが、psutilはコマンドラインから補う。 pyfltr: allow-comment(外部制約)
+        name = os.fsdecode(os.fsencode(expected.name())[:15])
+        names = {name, pathlib.Path(expected.exe()).name, pathlib.Path(expected.cmdline()[0]).name}
         seen.clear()
 
         def match(candidate: set[str], limit: int = depth) -> str | None:
@@ -196,4 +198,4 @@ def test_nearest_linux_ancestor_matches_psutil() -> None:
             return "found" if len(seen) > limit else None
 
         assert process_identity.nearest_linux_ancestor(match) == ("found", process_identity.ProcessIdentity.capture(expected))
-        assert seen[-1] == {name.lower() for name in names}
+        assert seen[-1] == {found.lower() for found in names}

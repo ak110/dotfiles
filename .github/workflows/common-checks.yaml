@@ -46,7 +46,7 @@ jobs:
     if: inputs.platform != 'false'
     name: test-linux
     runs-on: ubuntu-latest
-    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、コンテナーで動かせない試験（上限5分）を順に実行する。
+    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、glabの導入（上限1分）、pytestのジョブで動かせない試験（上限5分）を順に実行する。
     timeout-minutes: 26
     steps:
       - &checkout-dotfiles-full-first
@@ -314,12 +314,6 @@ jobs:
     name: pytest-toolkit (3.15, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 28
-    container:
-      image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
-    defaults:
-      run:
-        shell: bash
     env:
       PYTHONDEVMODE: '1'
       UV_FROZEN: '1'
@@ -331,11 +325,15 @@ jobs:
       - *checkout-retry
       - *stop-second-checkout
       - *checkout-final
-      - name: 直下の仮想環境をメモリーに置く
-        run: ln -s /opt/pytest-env .venv
-      - uses: ./.github/actions/prepare-python-check
+      - name: 一般ユーザーの名前空間を許可
+        # Ubuntu 24.04のAppArmorは、一般ユーザーが作った名前空間の中でのマウントを断る。被験のBashの隔離の試験が使う。
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          native: 'false'
+          enable-cache: 'false'
+          cache-local-path: ${{ runner.temp }}/setup-uv-cache
+      - name: Install dependencies
+        run: uv sync --all-groups --all-extras
       - name: Python 3.15 pytest toolkit
         id: pytest
         env:
@@ -344,7 +342,6 @@ jobs:
           set -euo pipefail
           # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
           # ジョブの準備と終了処理はActionsのステップ時刻で別に観測する。
-          # コンテナージョブではrunner.tempがコンテナー内のパスと異なるため、保存先をステップ出力で後続へ渡す。
           shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
           junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"
           code=0

@@ -26,7 +26,6 @@ from pytools._internal import (
     post_apply_cache,
     post_apply_outcome,
     setup_cli_common,
-    setup_desktop_commander_mcp,
     setup_mise,
     setup_mise_tools,
     update_log,
@@ -410,9 +409,6 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
         )
     changed = False
     try:
-        if sys.platform == "win32" and setup_desktop_commander_mcp.needs_shared_tools():
-            logger.info("Desktop Commander MCPが共有環境を使う間は導入物の整理を延期します")
-            return post_apply_outcome.PostApplyOutcome(changed=False)
         minimal = dotfiles_mode.is_minimal()
         excluded = excluded_tools(root, minimal=True) if minimal else frozenset()
         paths = (*removal_paths(), root / "agent-toolkit-codex", root / "agent-toolkit/.venv") if minimal else ()

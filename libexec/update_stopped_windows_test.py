@@ -17,7 +17,7 @@ pytestmark = [
 _DESKTOP_COMMANDER_STUB = (
     "function Invoke-DesktopCommanderMcpStart {\n"
     "    Add-Content -LiteralPath $env:CALLS -Value 'start'\n"
-    "    Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'dotfiles\\update-stopped\\desktop-commander-mcp')\n"
+    "    Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'dotfiles\\update-stopped\\DesktopCommanderBridge')\n"
     "    @('DesktopCommanderBridge')\n}\n"
 )
 
@@ -72,7 +72,7 @@ def _calls(tmp_path: pathlib.Path) -> list[str]:
 
 
 def test_resume_starts_stopped_and_keeps_unknown_markers(tmp_path: pathlib.Path) -> None:
-    environment = _environment(tmp_path, "desktop-commander-mcp", "future-service")
+    environment = _environment(tmp_path, "DesktopCommanderBridge", "future-service")
     result = _resume(_libexec(tmp_path), environment)
     assert result.returncode == 0, result.stderr
     assert _calls(tmp_path) == ["start"]
@@ -114,7 +114,7 @@ def test_launcher_resumes_on_exit_paths(tmp_path: pathlib.Path, route: str, stop
     if route != "bootstrap":
         bootstrap = "param($UvPath, [switch]$PrepareOnly, [switch]$PrintPython, [switch]$ReportOnly)\n" + bootstrap
     launcher = _launcher(tmp_path, bootstrap)
-    environment = _environment(tmp_path, *(["desktop-commander-mcp"] if stopped else []))
+    environment = _environment(tmp_path, *(["DesktopCommanderBridge"] if stopped else []))
     environment.pop("CODEX_THREAD_ID", None)
     environment.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
     if route == "job-bootstrap":
@@ -240,7 +240,11 @@ import sys
 import time
 
 kernel = c.windll.kernel32
+kernel.GetConsoleWindow.restype = c.c_void_p
+
 def check_console(*expected):
+    if c.windll.user32.IsWindowVisible(c.c_void_p(kernel.GetConsoleWindow())):
+        raise RuntimeError("visible console")
     pids = (c.c_ulong * 4)()
     count = kernel.GetConsoleProcessList(pids, len(pids))
     if count != len(expected) or set(pids[:count]) != set(expected):
@@ -329,6 +333,7 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
         result = subprocess.run(
             [str(pathlib.Path(sys.base_exec_prefix) / "python.exe"), "-I", "-c", _CONSOLE_DRIVER, str(launcher)],
             creationflags=subprocess.CREATE_NEW_CONSOLE,
+            startupinfo=subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE),
             capture_output=True,
             env=environment,
             timeout=75,

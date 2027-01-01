@@ -24,6 +24,12 @@ CODEX_BOUNDARY_TOKENS = 230_000
 CODEX_ROTATION_CEILING_TOKENS = 255_000
 CODEX_FALLBACK_TOKENS = 265_000
 
+ANTIGRAVITY_FALLBACK_TOKENS = 400_000
+"""Antigravityには区切りの通知がなく、自動圧縮だけで会話の大きさを抑えるため、共通の安全網より小さくする。
+pyfltr: allow-comment(判断の理由)
+"""
+ANTIGRAVITY_ROTATION_CEILING_TOKENS = ANTIGRAVITY_FALLBACK_TOKENS * 9 // 10
+
 
 def boundary_tokens(engine: str | None = None) -> int:
     return CODEX_BOUNDARY_TOKENS if engine == "codex" else BOUNDARY_TOKENS
@@ -42,5 +48,6 @@ def orchestrator_boundary_due(tokens: int | float | None, engine: str | None = N
 
 
 def rotation_ceiling(context_window: int | float | None, engine: str | None = None) -> float:
-    ceiling = CODEX_ROTATION_CEILING_TOKENS if engine == "codex" else ROTATION_CEILING_TOKENS
+    ceilings = {"codex": CODEX_ROTATION_CEILING_TOKENS, "agy": ANTIGRAVITY_ROTATION_CEILING_TOKENS}
+    ceiling = ceilings.get(engine or "", ROTATION_CEILING_TOKENS)
     return min(ceiling, context_window * 0.9) if context_window else ceiling

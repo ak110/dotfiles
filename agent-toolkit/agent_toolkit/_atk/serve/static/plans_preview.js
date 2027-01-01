@@ -26,22 +26,13 @@ export function createPlanPreview({
     onBusy: ({reading}) => setPreviewLoading(reading),
   });
 
-  function rootEntries(host) {
-    const value = getRootDirs()[host];
-    if (!value) return {};
-    if (value.root || value.portable_root || value.source_id) {
-      return {[value.source_id || ""]: value};
-    }
-    return value;
-  }
-
   function rootInfo(host, source) {
-    return rootEntries(host)[source || ""] || null;
+    return getRootDirs()[host]?.[source || ""] || null;
   }
 
   function planTarget(host = selection.host, source = selection.source, path = selection.path) {
     const info = rootInfo(host, source);
-    const root = info?.portable_root || info?.root || "";
+    const root = info?.portable_root || "";
     return path && root ? `${root}/${path}` : path || root;
   }
 

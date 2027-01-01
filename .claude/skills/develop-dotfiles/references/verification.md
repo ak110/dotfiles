@@ -27,7 +27,8 @@
   どちらの形態のテストも、`common-checks.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <ランタイム名> -- <pytest引数>`で確かめる。
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
-- コンテナーのCIに無いコマンド（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限（名前空間の作成を含む）が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
+- pytestのジョブに無いコマンド（`pwsh`・`make`・`vim`・`tmux`・`glab`など）か一般ユーザーの権限（名前空間の作成を含む）が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
+  pytestのジョブは、直下の試験をコンテナー、`agent-toolkit/`の試験をUbuntuランナーで動かす。
   付けた試験は`test-linux`が動かし、どのジョブでも動かない試験は`skip-check`が失敗にする。
   `skip-check`は同じ名前の試験の結果をジョブの間で比べるため、OSで値が変わるパラメーターには同じ`ids`を付ける。
 - `scripts/`配下はテストから直接インポートできる。

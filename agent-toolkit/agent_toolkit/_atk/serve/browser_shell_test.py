@@ -84,6 +84,7 @@ async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harnes
         await second.goto(base + "/?filename=awi.md")
         await expect(second.locator("#detail-filename")).to_have_text("awi.md")
         await _wait_connected(second)
+        assert len(screen_harness.plans_state.subscribers) == 1
     finally:
         await second.close()
 

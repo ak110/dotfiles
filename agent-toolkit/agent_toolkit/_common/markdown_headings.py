@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from html.parser import HTMLParser
+from typing import NamedTuple
 
 import markdown_it
 from markdown_it.rules_inline import backtick, escape, image, link
@@ -153,6 +154,34 @@ def parse_headings(text: str, level: int) -> list[tuple[Token, str]]:
 def top_level_atx_headings(text: str, level: int) -> list[tuple[Token, str]]:
     return [
         (token, content) for token, content in parse_headings(text, level) if token.level == 0 and token.markup == "#" * level
+    ]
+
+
+class AtxSection(NamedTuple):
+    level: int
+    name: str
+    start: int
+    content: int
+    end: int
+
+
+def atx_sections(text: str) -> list[AtxSection]:
+    tokens = _MARKDOWN.parse(text)
+    headings = [
+        (int(token.tag[1:]), tokens[index + 1].content.strip(), *token.map)
+        for index, token in enumerate(tokens)
+        if token.type == "heading_open" and token.level == 0 and token.markup.startswith("#") and token.map is not None
+    ]
+    last = len(text.split("\n"))
+    return [
+        AtxSection(
+            level,
+            name,
+            start,
+            content,
+            next((later[2] for later in headings[index + 1 :] if later[0] <= level), last),
+        )
+        for index, (level, name, start, content) in enumerate(headings)
     ]
 
 

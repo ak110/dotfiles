@@ -115,6 +115,8 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
         return [f"差分ファイル: {root / 'word-diff.txt'}（120行）"]
     if task_name == "defect-investigation.subagent.md":
         return ["対象の不良: 委譲プロンプトの必須入力検査が見出しを誤認する（agents_server_mcp.py）", handoff]
+    if task_name == "improvement-survey.subagent.md":
+        return ["調査範囲: 最近1週間に変わった規範の重複", f"記録先: {root / 'survey.md'}"]
     if task_name == "user-reply.subagent.md":
         return ["発話: UWI 20261228-130931-554.md", handoff]
     raise ValueError(f"未対応の`<役割名>.subagent.md`: {task_name}")

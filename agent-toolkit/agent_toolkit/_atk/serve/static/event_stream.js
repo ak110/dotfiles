@@ -189,10 +189,6 @@ function receive({data: packet}) {
     if (name === "probe") for (const kind of subscribed) broadcast("available", kind);
     else if (name === "retry") restart();
   }
-  else if (name === "unsupported" && shared) {
-    close();
-    startSource();
-  }
   else if (name === "available") {
     if (KINDS.includes(data) && !subscribed.has(data)) deliver(`${data}.subscribed`, new MessageEvent("subscribed"));
   }
@@ -230,7 +226,8 @@ function start() {
 }
 
 function startWorker() {
-  if (typeof SharedWorker !== "function") return false;
+  // 二重暗号化の時のワーカーの要求は、中継のService Workerを通る保証がない。 pyfltr: allow-comment(外部制約)
+  if (ENCRYPTED_TRANSPORT || typeof SharedWorker !== "function") return false;
   try {
     const worker = new SharedWorker(`${BASE_PATH}/static/updates_worker.js`);
     const channel = worker.port;
@@ -245,7 +242,7 @@ function startWorker() {
     }, {once: true});
     channel.addEventListener("message", receive);
     channel.start();
-    channel.postMessage(["subscribe", EVENT_NAMES, limit, ENCRYPTED_TRANSPORT]);
+    channel.postMessage(["subscribe", EVENT_NAMES, limit]);
     return true;
   } catch {
     return false;

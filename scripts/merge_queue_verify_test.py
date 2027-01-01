@@ -9,11 +9,14 @@ import check_function_hooks_types
 import ci_candidate
 import merge_queue_verify as verify
 import pytest
+import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._common import short_pytest
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
+from pyfltr.config.config import load_config
 
 _GIT_RUN = verify.git.run
+_FAILED_LOCAL_CHECK = verify._failed_local_check
 
 
 @pytest.fixture(name="calls")
@@ -28,7 +31,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
     monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, _prefix="": False)
     monkeypatch.setattr(verify, "_passed_as_lane", lambda _candidate, _base: False)
-    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base, _tests: bool(calls.append(f"local {base}")))
+    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base, *_args: bool(calls.append(f"local {base}")))
     monkeypatch.setattr(
         ci_candidate, "verify", lambda _base, **kw: calls.append("review-static" if kw.get("local_check", True) else "ci") or 0
     )
@@ -300,6 +303,69 @@ def test_precheck_runs_neither_local_checks_nor_ci(calls: list[str]) -> None:
     assert not calls
 
 
+@pytest.fixture(name="late_jobs")
+def _late_jobs(calls: list[str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    monkeypatch.chdir(init_repository(tmp_path / "repo", commit_message="候補"))
+    jobs: list[dict[str, object]] = [{"databaseId": 101, "name": "late-job", "conclusion": "failure"}]
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+    monkeypatch.setattr(ci_candidate, "_runs", lambda *_args: [{"databaseId": 7, "url": "https://example.org/runs/7"}])
+    monkeypatch.setattr(ci_candidate, "_fetch_run_jobs", lambda *_args: {"jobs": jobs})
+    log = b"FAILED tests/late_test.py::test_late - assert False\n"
+    monkeypatch.setattr(ci_candidate.ci_failure_details.wait_ci_failed_tests, "fetch_with_gh", lambda *_args: log)
+
+    def ci(_base: object, **kwargs: object) -> int:
+        if kwargs["check_previous_failures"] and (code := ci_candidate._check_previous_failures("example/dotfiles", "head")):
+            return code
+        calls.append("ci")
+        return 0
+
+    monkeypatch.setattr(ci_candidate, "verify", ci)
+    ci_candidate._record_pending_run(ci_candidate.LANE_PREFIX, "a" * 40)
+    return jobs
+
+
+def test_precheck_shows_late_failures_once_and_the_submission_still_checks_newer_ones(
+    calls: list[str], late_jobs: list[dict[str, object]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert verify.main(["--precheck", "head"]) == verify.FAILED
+    shown = capsys.readouterr().out
+    log = ci_candidate._baseline(ci_candidate.LANE_PREFIX, "a" * 40).with_suffix(".json.logs") / "job-101.log"
+    assert "tests/late_test.py::test_late" in shown and str(log) in shown
+    assert verify.main(["--precheck", "head"]) == verify.PASSED
+    assert not calls
+
+    late_jobs.append({"databaseId": 102, "name": "later-job", "conclusion": "failure"})
+    assert verify.main(["--lane", "head"]) == verify.FAILED
+    shown = capsys.readouterr().out
+    assert "later-job" in shown and "late-job" not in shown
+    assert "ci" not in calls
+    assert verify.main(["--lane", "head"]) == verify.PASSED
+    assert "ci" in calls
+
+
+@pytest.mark.parametrize("case", ["release", "resumed", "no-ci", "unreachable"])
+@pytest.mark.usefixtures("late_jobs")
+def test_precheck_stops_only_for_failures_that_would_stop_a_new_ci(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    if case == "release":
+        monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: "released")
+    if case == "resumed":
+        monkeypatch.setattr(verify, "_ci_usable", lambda _candidate, prefix="": prefix == ci_candidate.LANE_PREFIX)
+    if case == "no-ci":
+        monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: [])
+    if case == "unreachable":
+
+        def unreachable() -> str:
+            raise subprocess.CalledProcessError(1, "gh", stderr="接続できない")
+
+        monkeypatch.setattr(ci_candidate, "_repository", unreachable)
+    assert verify.main(["--precheck", "head"]) == (verify.FAILED if case == "release" else verify.PASSED)
+    shown = capsys.readouterr().out
+    assert ("late-job" in shown) is (case == "release")
+    assert ("origin/master" in shown) is (case == "release")
+
+
 def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(verify, "_failed_local_check", lambda *_args: True)
     assert verify.main(["head"]) == verify.FAILED
@@ -308,7 +374,7 @@ def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytes
 
 def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
     root = pathlib.Path(verify.__file__).parents[1]
-    checks = verify._local_checks(root, "base", verify._CROSS_FILE_TESTS)
+    checks = verify._local_checks(root, "base", verify._CROSS_FILE_TESTS, ["scripts/merge_queue_verify.py"])
     assert ["claude", "plugin", "test", "agent-toolkit"] in checks
     assert not [argv for argv in checks if any(pathlib.PurePath(part).name.startswith("pyfltr") for part in argv)]
     tests = [arguments for argv in checks if (arguments := short_pytest.pytest_arguments(argv)) is not None]
@@ -334,16 +400,91 @@ def test_cross_file_tests_run_once_without_ci(calls: list[str], monkeypatch: pyt
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"] if case == "ci" else [])
     monkeypatch.setattr(verify.git, "run", lambda argv, *a, **kw: _GIT_RUN(argv, *a, **kw) if argv[0] == "ls-files" else None)
     first: list[str] = []
-    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base, tests: bool(first.extend(tests)))
+    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base, tests, _files: bool(first.extend(tests)))
 
     assert verify.main(["head"]) == verify.PASSED
 
-    integration = {path.name for path in root.rglob("*_invariant_test.py")}
-    repeated = [test for test in verify._CROSS_FILE_TESTS if pathlib.PurePosixPath(test).name in integration]
-    only_here = [test for test in verify._CROSS_FILE_TESTS if test not in repeated]
-    assert repeated and only_here
-    assert first == (only_here if case == "no-ci" else list(verify._CROSS_FILE_TESTS))
+    patterns = load_config(config_dir=root).values["pytest-always-targets"]
+    always = {pathlib.Path(path) for path in verify.pyfltr_precommit._always_tests(root, patterns)}
+    assert {root / test for test in verify._CROSS_FILE_TESTS} <= always
+    assert first == ([] if case == "no-ci" else list(verify._CROSS_FILE_TESTS))
     assert calls == [*(["ci"] if case == "ci" else []), "--integration base"]
+
+
+@pytest.fixture(name="lane")
+def _lane(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> tuple[pathlib.Path, str]:
+    """`excluded.py`と`bad.py`にruffの違反があり、前者だけをpyfltrが除外するレーン。 pyfltr: allow-comment(判断の理由)"""
+    repository = init_repository(tmp_path / "repo", commit_message="統合先")
+    (repository / "pyproject.toml").write_text('[tool.pyfltr]\nextend-exclude = ["excluded.py"]\n', encoding="utf-8")
+    (repository / "deleted.py").write_text("x = 1\n", encoding="utf-8")
+    base = commit_all(repository, "設定")
+    run_git(repository, "branch", "-M", "develop")
+    run_git(repository, "checkout", "--quiet", "-b", "lane")
+    (repository / "deleted.py").unlink()
+    for name in ("bad.py", "excluded.py"):
+        (repository / name).write_text("import os\n", encoding="utf-8")
+    commit_all(repository, "レーンの変更")
+    monkeypatch.chdir(repository)
+    outputs = {"merge-base": base, "diff": "bad.py\0deleted.py\0excluded.py\0"}
+    head = git_output(repository, "rev-parse", "HEAD")
+    monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs.get(argv[0], head))
+    calls.clear()
+    return repository, base
+
+
+@pytest.mark.parametrize(
+    ("record", "argv", "repeats"),
+    [
+        ("all", ["--lane"], False),
+        ("all", [], True),
+        ("narrowed", ["--lane"], True),
+        ("unmarked", ["--lane"], True),
+        ("other-head", ["--lane"], True),
+        ("none", ["--lane"], True),
+    ],
+)
+def test_only_a_lane_that_passed_every_cross_file_test_skips_them(
+    lane: tuple[pathlib.Path, str],
+    calls: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    record: str,
+    argv: list[str],
+    repeats: bool,
+) -> None:
+    repository, base = lane
+    head = git_output(repository, "rev-parse", "HEAD")
+    if record != "none":
+        recorded = git_output(repository, "rev-parse", "HEAD^") if record == "other-head" else head
+        path = verification_records.record_review_static_success(
+            repository, recorded, base, all_cross_file_tests=record != "narrowed"
+        )
+        assert path is not None
+        if record == "unmarked":
+            records = json.loads(path.read_text(encoding="utf-8"))
+            del records["records"][0]["all_cross_file_tests"]
+            path.write_text(json.dumps(records), encoding="utf-8")
+    checked: list[object] = []
+    monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base, tests, files: bool(checked.extend([tests, files])))
+
+    assert verify.main([head, *argv]) == verify.PASSED
+
+    assert checked == ([verify._CROSS_FILE_TESTS, ["bad.py"]] if repeats else [(), []])
+    assert calls == ["ci", f"--integration {base}"]
+
+
+def test_ruff_violation_stops_before_ci(
+    lane: tuple[pathlib.Path, str], calls: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository, _base = lane
+    local_checks = verify._local_checks
+    monkeypatch.setattr(verify, "_failed_local_check", _FAILED_LOCAL_CHECK)
+    monkeypatch.setattr(verify, "_local_checks", lambda *args: [argv for argv in local_checks(*args) if "ruff" in argv])
+
+    assert verify.main([git_output(repository, "rev-parse", "HEAD"), "--lane"]) == verify.FAILED
+
+    shown = capsys.readouterr().out
+    assert "F401" in shown and "bad.py:1" in shown and "excluded.py" not in shown
+    assert not calls
 
 
 @pytest.mark.parametrize("reason", ["other-head", "release", "error"])
@@ -397,7 +538,7 @@ def test_only_failed_local_check_shows_its_output(
     checks = [check("passed", 0), check("last", int(fails))]
     monkeypatch.setattr(verify, "_local_checks", lambda *_args: checks)
 
-    assert verify._failed_local_check(tmp_path, "base", ()) is fails
+    assert verify._failed_local_check(tmp_path, "base", (), []) is fails
 
     shown = capfd.readouterr()
     assert "passed-" not in (shown.out + shown.err).partition("merge-queue:")[0]
@@ -419,7 +560,7 @@ def test_failed_plugin_check_ends_with_its_reasons(
     monkeypatch.setattr(verify.subprocess, "run", run)
     monkeypatch.setattr(verify, "_local_checks", lambda *_args: [["bash", verify._PLUGIN_CHECK, "a/plugin.json"]])
 
-    assert verify._failed_local_check(tmp_path, "base", ())
+    assert verify._failed_local_check(tmp_path, "base", (), [])
 
     shown = capfd.readouterr().out[-3000:]
     reasons = (

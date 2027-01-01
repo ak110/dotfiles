@@ -57,19 +57,16 @@ _FAKE_PUSH = f"""(() => {{
 }})();"""
 
 
-_OBSERVE_SHARED_WORKER = """(() => {
+_WITHOUT_LOCKS = """(() => {
   Object.defineProperty(Navigator.prototype, 'locks', {get: () => undefined});
-  window.__workerSubscribed = {};
-  window.__workerUnsupported = false;
-  const NativeSharedWorker = window.SharedWorker;
-  window.SharedWorker = class extends NativeSharedWorker {
+  window.__subscribed = {};
+  const NativeEventSource = window.EventSource;
+  window.EventSource = class extends NativeEventSource {
     constructor(...args) {
       super(...args);
-      this.port.addEventListener('message', ({data}) => {
-        if (data?.[0] === 'unsupported') window.__workerUnsupported = true;
-        const kind = data?.[0] === 'available' ? data[1] : /^(\\w+)\\.subscribed$/.exec(data?.[0])?.[1];
-        if (kind) window.__workerSubscribed[kind] = (window.__workerSubscribed[kind] || 0) + 1;
-      });
+      for (const kind of ['wi', 'plans', 'sessions']) {
+        this.addEventListener(`${kind}.subscribed`, () => { window.__subscribed[kind] = true; });
+      }
     }
   };
 })();"""
@@ -245,18 +242,17 @@ async def test_encrypted_screens_and_updates_hide_contents(
                     await _wait_screen_requests_consumed(page, (kind,))
 
                 await page.close()
-                shared = await context.new_page()
-                await _observe_screen_requests(shared)
-                await shared.add_init_script(_OBSERVE_SHARED_WORKER)
+                alone = await context.new_page()
+                await _observe_screen_requests(alone)
+                await alone.add_init_script(_WITHOUT_LOCKS)
                 for screen, kind in (("/plans", "plans"), ("/sessions", "sessions"), ("/", "wi")):
-                    await shared.goto(base + screen)
-                    await _wait_controlled_by(shared, _TRANSPORT_WORKER)
-                    await shared.wait_for_function("kind => window.__workerSubscribed[kind] > 0", arg=kind)
-                    assert await shared.evaluate("window.__workerUnsupported") is False
-                await _wait_marker(shared)
+                    await alone.goto(base + screen)
+                    await _wait_controlled_by(alone, _TRANSPORT_WORKER)
+                    await alone.wait_for_function("kind => window.__subscribed[kind]", arg=kind)
+                await _wait_marker(alone)
                 wi_entry_files.write_uwi(tmp_path, "20261211-000000-002.md", state="inbox")
                 app.config["SERVE_STATE"].publish()
-                await expect(shared.locator('.entry-select[data-key="20261211-000000-002.md"]')).to_be_visible()
+                await expect(alone.locator('.entry-select[data-key="20261211-000000-002.md"]')).to_be_visible()
             finally:
                 await context.close()
         _assert_marker_hidden(recorder)

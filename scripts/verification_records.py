@@ -93,13 +93,14 @@ def has_impact_success(repo_root: pathlib.Path, head: str) -> bool:
 
 
 def record_review_static_success(
-    repo_root: pathlib.Path, head: str, base: str, *, now: float | None = None
+    repo_root: pathlib.Path, head: str, base: str, *, all_cross_file_tests: bool = False, now: float | None = None
 ) -> pathlib.Path | None:
     directory = records_dir(repo_root)
     if directory is None:
         return None
     path = directory / _REVIEW_STATIC_FILE
-    _record_success(path, {"head": head, "base": base, "branch": _branch(repo_root)}, now)
+    record = {"head": head, "base": base, "branch": _branch(repo_root), "all_cross_file_tests": all_cross_file_tests}
+    _record_success(path, record, now)
     (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).unlink(missing_ok=True)
     return path
 
@@ -200,12 +201,14 @@ def review_static_unfinished(repo_root: pathlib.Path, head: str) -> bool:
     return directory is not None and (directory / _REVIEW_STATIC_UNFINISHED_DIR / head).exists()
 
 
-def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str]:
+def matching_review_static_bases(repo_root: pathlib.Path, head: str, *, all_cross_file_tests: bool = False) -> list[str]:
     directory = records_dir(repo_root)
     if directory is None:
         return []
     seen: list[str] = []
     for item in _read_records(directory / _REVIEW_STATIC_FILE):
+        if all_cross_file_tests and item.get("all_cross_file_tests") is not True:
+            continue
         if item.get("head") == head and isinstance(base := item.get("base"), str) and base and base not in seen:
             seen.append(base)
     return seen
@@ -224,9 +227,19 @@ def needs_review_static(repo_root: pathlib.Path, head: str) -> bool:
     refs = integration_refs(repo_root)
     if any(_is_ancestor(repo_root, head, ref) for ref in refs):
         return False
-    return not any(
+    return not _any_valid_base(repo_root, head, refs, matching_review_static_bases(repo_root, head))
+
+
+def passed_all_cross_file_tests(repo_root: pathlib.Path, head: str) -> bool:
+    """試験だけが失敗した後の、絞り込んだ再実行の成功は含まない。 pyfltr: allow-comment(判断の理由)"""
+    bases = matching_review_static_bases(repo_root, head, all_cross_file_tests=True)
+    return _any_valid_base(repo_root, head, integration_refs(repo_root), bases)
+
+
+def _any_valid_base(repo_root: pathlib.Path, head: str, refs: list[str], bases: list[str]) -> bool:
+    return any(
         base != head and _is_ancestor(repo_root, base, head) and any(_is_ancestor(repo_root, base, ref) for ref in refs)
-        for base in matching_review_static_bases(repo_root, head)
+        for base in bases
     )
 
 
@@ -338,7 +351,7 @@ def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -
     return 1
 
 
-def record_review_static_for_head(repo_root: pathlib.Path, base_commit: str) -> None:
+def record_review_static_for_head(repo_root: pathlib.Path, base_commit: str, *, all_cross_file_tests: bool) -> None:
     head_proc = _git(repo_root, "rev-parse", "--verify", "HEAD")
     if head_proc.returncode == 0 and (head := head_proc.stdout.strip()):
-        record_review_static_success(repo_root, head, base_commit)
+        record_review_static_success(repo_root, head, base_commit, all_cross_file_tests=all_cross_file_tests)

@@ -30,6 +30,18 @@ from agent_toolkit._testing.serve_browser_transport import routed_responses
 pytestmark = [pytest.mark.browser]
 
 
+def _refresh_result(failure: str | None = None) -> dict[str, object]:
+    return {
+        "refresh_context": usage_settings.context_id(),
+        "last_refresh_at": time.time(),
+        "refresh_failures": [] if failure is None else [failure],
+    }
+
+
+def _successful_refresh(*, force: bool = False, **_kwargs: object) -> dict[str, object]:
+    return {**_refresh_result(), "force": force}
+
+
 @pytest.mark.cpu_limit(
     0.7,
     reason="実ブラウザーで取得障害の前後に、キーボードで利用枠へ移動して観測値を保てるか確かめる",
@@ -63,11 +75,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
             started.set()
             if not release.wait():
                 raise TimeoutError
-        return {
-            "refresh_context": usage_settings.context_id(),
-            "last_refresh_at": time.time(),
-            "refresh_failures": ["Codex: 接続できない"] if started.is_set() else [],
-        }
+        return _refresh_result("Codex: 接続できない" if started.is_set() else None)
 
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
@@ -216,15 +224,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
 async def test_usage_is_prepared_before_the_first_screen_switch(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refresh_for_display(*, force: bool = False, **_kwargs):
-        return {
-            "refresh_context": usage_settings.context_id(),
-            "last_refresh_at": time.time(),
-            "refresh_failures": [],
-            "force": force,
-        }
-
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", _successful_refresh)
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
@@ -391,11 +391,7 @@ async def test_usage_recovers_without_showing_first_failure(
     def refresh_for_display(**_kwargs):
         nonlocal attempts
         attempts += 1
-        return {
-            "refresh_context": usage_settings.context_id(),
-            "last_refresh_at": time.time(),
-            "refresh_failures": ["Codex: 接続できない"] if attempts == 1 else [],
-        }
+        return _refresh_result("Codex: 接続できない" if attempts == 1 else None)
 
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
@@ -422,11 +418,7 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     def refresh_for_display(**_kwargs):
         nonlocal attempts
         attempts += 1
-        return {
-            "refresh_context": usage_settings.context_id(),
-            "last_refresh_at": time.time(),
-            "refresh_failures": ["Codex: 一時失敗"] if attempts <= 2 else [],
-        }
+        return _refresh_result("Codex: 一時失敗" if attempts <= 2 else None)
 
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
@@ -610,16 +602,8 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
             }
         ]
 
-    def refresh_for_display(*, force: bool = False, **_kwargs):
-        return {
-            "refresh_context": usage_settings.context_id(),
-            "last_refresh_at": time.time(),
-            "refresh_failures": [],
-            "force": force,
-        }
-
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", antigravity)
-    monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", _successful_refresh)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     expect = playwright.async_api.expect
@@ -682,11 +666,7 @@ async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
     def refresh_for_display(**_kwargs):
         nonlocal attempts
         attempts += 1
-        return {
-            "refresh_context": usage_settings.context_id(),
-            "last_refresh_at": time.time(),
-            "refresh_failures": [] if recovered else ["Codex: ValueError: 時間内に応答しませんでした"],
-        }
+        return _refresh_result(None if recovered else "Codex: ValueError: 時間内に応答しませんでした")
 
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page

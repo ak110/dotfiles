@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 import threading
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 import filelock
 import psutil
@@ -151,24 +151,6 @@ def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Pat
         if stage != destination:
             stage.rename(destination)
     return destination / "pythonw.exe", destination / "node.exe", launch[0], launch[1]
-
-
-def uses_shared_tools() -> bool:
-    if sys.platform != "win32":
-        return False
-    root = runtime_root()
-    for proc in psutil.process_iter(["name", "exe"]):
-        if str(proc.info["name"]).lower() not in ("pythonw.exe", "node.exe"):
-            continue
-        try:
-            args = proc.cmdline()
-        except psutil.NoSuchProcess, psutil.AccessDenied:
-            continue
-        if PureWindowsPath(proc.info["exe"] or "").is_relative_to(PureWindowsPath(root)):
-            continue
-        if any("pytools.desktop_commander_mcp" in arg or "supergateway" in arg or "run_bridge.pyw" in arg for arg in args):
-            return True
-    return False
 
 
 def collect(pythonw: Path | None) -> None:

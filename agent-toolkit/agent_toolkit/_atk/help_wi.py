@@ -175,6 +175,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "目的: 対象範囲のキュー項目の本文全体をPythonの正規表現か固定文字列で検索し、該当行、または一致した項目の件数・ファイル名・要約を列挙する。\n"
             "利用場面: 同じ主題の既存項目を探すとき。"
             "特定の識別子を含む項目を洗い出すとき。"
+            "ユーザーの過去の発話を集めるとき（`--user-text`）。"
             "キュー全体から候補を探すときは`--summary-only`で候補と表題を先に得て、本文は`atk wi show`で読む。\n"
             "対象と出力: private-notesを読み取り、標準出力へ書く。"
             "出力形式を指定しない場合は該当行ごとの`<ファイル名>:<行番号>:<該当行>`の形式である。"
@@ -185,6 +186,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             "`--summary-only`は一致した項目ごとに`atk wi list --summary-only`と同じ`filename`・`summary`（採用・不採用なら`outcome`も）へ一致行数の`match_count`と状態の`state`を加えた1件1行のJSON Linesを書く。"
             "`--summary-only`で複数の語を渡すと、各項目へ当たった語の一覧`patterns`を加えて該当の少ない語の項目から並べ、標準エラーへ`語ごとの該当WI数: `で始まる行（0件の語も含む）を書く。"
             "3つの形式は併用できない。"
+            "`--user-text`は、該当行の代わりに、一致した発話ごとの出所（ファイル名・状態・種類、分かる時は投稿の日時とID）、答えた問い、全文を書く。"
             "エージェント環境の長い出力は生成側が全量を保存して保存先と行数を返す。"
             "`--summary-only`では保存時に未終了の件数と表示上限に収まるファイル名・状態・表題も示す（複数の語では当たった語を添え、該当の少ない語では終了済みも示し、省いた件数を語ごとに書く）。"
             "該当が0件のときも終了コード0で、標準エラーへ`該当0件: `で始まる行を書く。"
@@ -208,6 +210,7 @@ WI_HELP: dict[str, dict[str, str]] = {
             '  atk wi grep --summary-only -F -e "worktree-stash" -e "stash-pop" --state=all\n'
             '  atk wi grep -F "text[1] 文字" --state=all\n'
             '  atk wi grep "worktree-stash|stash-pop" --state=active\n'
+            '  atk wi grep --user-text -F "確認ダイアログ" --state=all --target-repo=all\n'
             '  atk wi grep -F -e "worktree-stash" -e "stash-pop" --state=active'
         ),
     },

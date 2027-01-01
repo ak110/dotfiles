@@ -1,3 +1,4 @@
+import contextlib
 import os
 import socket
 import subprocess
@@ -215,7 +216,8 @@ def test_stop_and_restart_task_trees(tmp_path: Path, *, missing_time: bool) -> N
         assert sorted(_powershell(tmp_path, names, _PRODUCT + stop)) == sorted(stopped)
         for name in stopped:
             for pid, created in before[name]:
-                assert not psutil.pid_exists(pid) or psutil.Process(pid).create_time() != created
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    assert psutil.Process(pid).create_time() != created
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", ports[name]))
         for name in set(names) - set(stopped):
@@ -236,7 +238,8 @@ def test_first_start_retries_only_unconfirmed_listener(tmp_path: Path) -> None:
         first, second, control = names
         before = _probe(control, ports[control])
         markers.mkdir(parents=True)
-        (markers / "desktop-commander-mcp").touch()
+        for name in (first, second):
+            (markers / name).touch()
         assert _powershell(tmp_path, names, _PRODUCT + _PARTIAL_START) == [second]
         assert {path.name for path in markers.iterdir()} == {first}
         running = {name: _probe(name, ports[name]) for name in names}

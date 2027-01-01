@@ -14,6 +14,7 @@ import typing
 import uuid
 from collections.abc import Generator
 
+import ci_failure_details
 import ci_scope
 import ci_skipped_tests
 import pyfltr_precommit
@@ -25,7 +26,6 @@ from agent_toolkit._atk import (
     commit_ci,
     lane_merge_queue,
     lane_records,
-    wait_ci_failed_tests,
     wait_ci_records,
 )
 from agent_toolkit._common import atomic_file, ci_cache, process_tree, unused_locks
@@ -121,19 +121,18 @@ def _baseline(prefix: str, candidate: str) -> pathlib.Path:
     return _prefix_dir(prefix) / f"{candidate}.json"
 
 
-def _recorded_shown_job_ids(prefix: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> list[int]:
-    logs_dir = _baseline(prefix, candidate).with_suffix(".json.logs")
+def _logs_dir(prefix: str, candidate: str) -> pathlib.Path:
+    return _baseline(prefix, candidate).with_suffix(".json.logs")
+
+
+def _recorded_shown_job_ids(prefix: str, candidate: str) -> list[int]:
+    logs_dir = _logs_dir(prefix, candidate)
     shown: set[int] = set()
     if logs_dir.is_dir():
         for log_file in logs_dir.glob("job-*.log"):
             digits = log_file.stem.removeprefix("job-")
             if digits.isdigit():
                 shown.add(int(digits))
-    if not shown:
-        for job in jobs:
-            job_id = job.get("databaseId")
-            if job.get("conclusion") in {"failure", "timed_out"} and isinstance(job_id, int):
-                shown.add(job_id)
     return sorted(shown)
 
 
@@ -177,7 +176,6 @@ def _record_last_failure(repository: str, prefix: str, candidate: str) -> None:
         run = _fetch_run_jobs(repository, run_id)
     except OSError, ValueError, KeyError, subprocess.SubprocessError:
         return
-    jobs = run.get("jobs") or []
     _write_last_failure(
         {
             "branch": _current_branch(),
@@ -185,25 +183,38 @@ def _record_last_failure(repository: str, prefix: str, candidate: str) -> None:
             "prefix": prefix,
             "run_id": run_id,
             "url": run.get("url") or runs[0].get("url", ""),
-            "shown_job_ids": _recorded_shown_job_ids(prefix, candidate, jobs),
+            "shown_job_ids": _recorded_shown_job_ids(prefix, candidate),
         }
     )
 
 
-def _show_failed_jobs(repository: str, prefix: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> None:
-    logs_dir = _baseline(prefix, candidate).with_suffix(".json.logs")
-    with wait_ci_failed_tests.enabled(repository, lambda: logs_dir):
-        details = wait_ci_failed_tests.describe_failures([(job, "job") for job in jobs], "github")
+def _show_failed_jobs(repository: str, prefix: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> set[int]:
+    return ci_failure_details.show_and_list_described(repository, _logs_dir(prefix, candidate), jobs)
+
+
+def _print_unshown(repository: str, prefix: str, candidate: str, jobs: list[dict[str, typing.Any]]) -> None:
+    """中身を示せないジョブで毎回止まり続けないよう、担当が確かめた内容をログの代わりに読む。
+    pyfltr: allow-comment(判断の理由)
+    """
+    print("落ちた内容を示せなかったジョブがある。同じコマンドを再実行すると、内容を取り直して示す。", flush=True)
+    print(
+        "再実行しても示せない時は、次のコマンドかrunのURLで落ちた内容を調べ、要点をファイルに書いてから再実行する"
+        "（書いた内容を一度示した後は、止めない）。",
+        flush=True,
+    )
     for job in jobs:
         job_id = job["databaseId"]
-        print(f"- ジョブ: {job.get('name', job_id)}（{job.get('conclusion')}）", flush=True)
-        for line in details.lines.get(job_id, ()):
-            print(line, flush=True)
+        path = _logs_dir(prefix, candidate) / f"job-{job_id}.log"
+        command = ci_failure_details.log_command(repository, job_id)
+        print(f"- {job.get('name', job_id)}: 調べるコマンドは`{command}`、書くファイルは`{path}`", flush=True)
+
+
+def previous_failure_records() -> list[pathlib.Path]:
+    return list((state_dir() / "ci-candidate").glob(f"*/{_last_failure_path().name}"))
 
 
 def _check_previous_failures(repository: str, candidate: str) -> int:
-    paths = (state_dir() / "ci-candidate").glob(f"*/{_last_failure_path().name}")
-    return max((_check_previous_run(repository, candidate, path) for path in paths), default=0)
+    return max((_check_previous_run(repository, candidate, path) for path in previous_failure_records()), default=0)
 
 
 def _check_previous_run(repository: str, candidate: str, path: pathlib.Path) -> int:
@@ -263,18 +274,20 @@ def _check_previous_run(repository: str, candidate: str, path: pathlib.Path) -> 
         return 0
     url = run.get("url") or record.get("url", "")
     print(
-        f"ci-candidate: 前の候補 {prev_candidate} のCI（{url}）で、前回の終了後に次のジョブが落ちていたため、新しいCIを始めなかった。",
+        f"ci-candidate: 前の候補 {prev_candidate} のCI（{url}）で、前回の終了後に次のジョブが落ちていたため、新しいCIを始める前に止めた。",
         flush=True,
     )
-    _show_failed_jobs(repository, prev_prefix, prev_candidate, unseen)
-    record["shown_job_ids"] = sorted(shown | {job["databaseId"] for job in unseen})
+    described = _show_failed_jobs(repository, prev_prefix, prev_candidate, unseen)
+    record["shown_job_ids"] = sorted(shown | described)
     with _failure_lock(path):
         if path.exists() and path.read_bytes() == original:
             atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False))
     print(
-        "次の操作: 上の失敗を確認・修正したうえで、もう一度同じ提出を実行する（確認済みのため次は新しいCIへ進む）。",
+        "次の操作: 上の失敗が直っているかを確かめ、残っていれば直してから、同じコマンドを再実行する（内容を示した失敗では、次から止めない）。",
         flush=True,
     )
+    if unshown := [job for job in unseen if job["databaseId"] not in described]:
+        _print_unshown(repository, prev_prefix, prev_candidate, unshown)
     return wait_ci.EXIT_CI_FAILED
 
 
@@ -451,7 +464,7 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, 
         return None
     failed = [job for job in run["jobs"] if job["conclusion"] in {"failure", "timed_out"}]
     print(f"ci-candidate: 候補 {candidate} は、動かし直しても次のジョブが落ちた: {run['url']}", flush=True)
-    _show_failed_jobs(repository, prefix, candidate, failed)
+    described = _show_failed_jobs(repository, prefix, candidate, failed)
     if record_failure:
         _write_last_failure(
             {
@@ -460,7 +473,7 @@ def _rerun_failed(repository: str, prefix: str, candidate: str, timeout: float, 
                 "prefix": prefix,
                 "run_id": number,
                 "url": run["url"],
-                "shown_job_ids": [job["databaseId"] for job in failed],
+                "shown_job_ids": sorted(described),
             }
         )
     return wait_ci.EXIT_CI_FAILED

@@ -490,7 +490,7 @@ def test_public_job_preserves_service_with_closed_output(project: tuple[pathlib.
             try:
                 service.wait(timeout=1)
             except psutil.TimeoutExpired:
-                assert service.status() == psutil.STATUS_ZOMBIE
+                assert process_state.stopped(service.pid)
 
 
 @pytest.mark.parametrize(

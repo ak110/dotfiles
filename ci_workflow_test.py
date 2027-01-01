@@ -348,7 +348,16 @@ def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dic
         found.add(name)
         assert "--tmpfs /opt/pytest-env:exec,size=3g" in str(workflow_mapping(job["container"])["options"]), name
         assert "ln -s /opt/pytest-env .venv" in [step.get("run") for step in steps[:sync]], name
-    assert found == {"pytest-root", "pytest-toolkit", "python-lint-other"}
+    assert found == {"pytest-root", "python-lint-other"}
+
+
+def test_toolkit_pytest_allows_user_namespaces_on_the_runner(workflow_data: dict[str, object]) -> None:
+    job = workflow_mapping(workflow_jobs(workflow_data)["pytest-toolkit"])
+    assert job["runs-on"] == "ubuntu-latest" and "container" not in job
+    names = [step.get("name") for step in workflow_steps(job)]
+    allow = names.index("一般ユーザーの名前空間を許可")
+    assert allow < names.index("Python 3.15 pytest toolkit")
+    assert "kernel.apparmor_restrict_unprivileged_userns=0" in str(workflow_steps(job)[allow]["run"])
 
 
 def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
@@ -429,7 +438,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert "ref" not in workflow_mapping(checkout["with"])
     steps = expanded_workflow_steps(job)
     names = [str(step.get("name", "")) for step in steps]
-    placement, upgrade, install, verify, lint, vm_tests = (
+    placement, upgrade, install, verify, lint, glab, vm_tests = (
         names.index(name)
         for name in (
             "検証の準備",
@@ -437,10 +446,11 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
             "install.sh 実行",
             "主要ファイルの存在確認",
             "PowerShellスクリプトの静的検査",
-            "コンテナーで動かせない試験",
+            "glabの導入",
+            "pytestのジョブで動かせない試験",
         )
     )
-    assert placement < upgrade < install < verify < lint < vm_tests
+    assert placement < upgrade < install < verify < lint < glab < vm_tests
     assert 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in str(steps[placement]["run"])
     assert "continue-on-error" not in steps[upgrade]
     assert steps[install]["id"] == "install"
@@ -450,13 +460,14 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert ["ci_linux_phase.sh upgrade 6m" in limits[0], "ci_linux_phase.sh install 4m" in limits[1]] == [True, True]
     assert "ci_linux_phase.sh verify-install 45s" in limits[2]
     assert "ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh" in str(steps[lint]["run"])
-    assert steps[vm_tests]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
+    assert "ci_linux_phase.sh glab 1m bash scripts/ci_install_glab.sh" in str(steps[glab]["run"])
+    assert steps[glab]["if"] == steps[vm_tests]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
     assert "ci_linux_phase.sh vm-tests 5m" in str(steps[vm_tests]["run"])
     command = str(steps[vm_tests]["run"])
     assert command.index("--junitxml=") < command.index('[[ -f "$junit" ]]') < command.index('echo "junit=$junit"')
     for step in steps[vm_tests + 1 : vm_tests + 3]:
         assert "steps.vm-tests.outputs.junit != ''" in str(step["if"])
-    assert int(str(job["timeout-minutes"])) * 60 >= 5 * 60 + 6 * 60 + 4 * 60 + 45 + 2 * 60 + 5 * 60 + 120
+    assert int(str(job["timeout-minutes"])) * 60 >= 5 * 60 + 6 * 60 + 4 * 60 + 45 + 2 * 60 + 60 + 5 * 60 + 120
 
 
 def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:

@@ -40,15 +40,14 @@ def _number(value: object) -> float | None:
 
 
 def answered_wi_notice(session_id: str) -> str:
-    from agent_toolkit._atk.wi.listing import progress_new_wis
+    from agent_toolkit._atk.wi.listing import newly_answered_uwis
 
     if not read_state(session_id).get(PROCESS_WI_STATE_KEY):
         return ""
     try:
-        rows = progress_new_wis(session_id)
+        answered = newly_answered_uwis(session_id)
     except (Exception, SystemExit) as error:  # noqa: BLE001  # 確認できない旨を本文に示して返す
         return notice_render.answered_uwis_unknown(error=type(error).__name__)
-    answered = [row.filename for row in rows or () if row.answered_inbox]
     return notice_render.answered_uwis(names=answered) if answered else ""
 
 

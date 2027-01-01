@@ -348,7 +348,8 @@ def test_ci_scope_runs_real_workflow_selection(
     )
 
 
-def test_ci_scope_knows_every_file_rust_reads_outside_its_directory() -> None:
+def test_ci_scope_knows_every_file_rust_reads_outside_its_directory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
     included = {
         os.path.relpath((source.parent / name).resolve(), REPO_ROOT).replace(os.sep, "/")
         for source in (REPO_ROOT / "rust").glob("*/[st]*/**/*.rs")
