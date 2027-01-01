@@ -28,7 +28,6 @@ def test_agent_operations_are_offered_only_by_the_cli(capsys: pytest.CaptureFixt
     }
     cli = {name.removeprefix("atk agents ") for name, _, _ in _walk_commands() if name.startswith("atk agents ")}
     assert registered == {
-        "permissions",
         "send_to_user",
         "compact_conversation",
         "apply_runtime_changes",

@@ -134,7 +134,7 @@ def _claude_subscription_applies(model_type: str, *, try_credits: bool) -> bool:
         return False
     if limit is None and claude_connection.managed():
         available = claude_connection.candidates(role).connections
-        if role == "delegate" and available and available[0].kind == "credits":
+        if available and available[0].kind == "credits":
             if not try_credits:
                 return not api_credits.claude_confirmed(available[0].api_env_file)
             available = api_credits.order(

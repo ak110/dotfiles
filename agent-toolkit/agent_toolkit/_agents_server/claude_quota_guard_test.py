@@ -49,14 +49,17 @@ def _record_claude_weekly(
     )
 
 
-def test_claude_weekly_quota_guard_allows_credits_and_safe_or_unobserved_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    launch_admission.check_claude_quota("execute", new_work=True)
+@pytest.mark.parametrize("model_type", ["execute", "orchestrate"])
+def test_claude_weekly_quota_guard_allows_credits_and_safe_or_unobserved_windows(
+    monkeypatch: pytest.MonkeyPatch, model_type: str
+) -> None:
+    launch_admission.check_claude_quota(model_type, new_work=True)
     _record_claude_weekly(monkeypatch, percent=20.0, remaining_seconds=2 * 86400)
-    launch_admission.check_claude_quota("execute", new_work=True)
+    launch_admission.check_claude_quota(model_type, new_work=True)
 
     _record_claude_weekly(monkeypatch, percent=95.0, remaining_seconds=4 * 86400)
     atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
-    launch_admission.check_claude_quota("execute", new_work=True)
+    launch_admission.check_claude_quota(model_type, new_work=True)
 
 
 def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:

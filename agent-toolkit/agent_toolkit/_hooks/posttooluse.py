@@ -13,7 +13,6 @@ from agent_toolkit._hooks.notice import (
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import secret_values
-lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import config_confirmations, env_values, function_hook_requests, output_policy, sent_warnings
 lazy from agent_toolkit._common.bash_invocations import bash_commands
 lazy from agent_toolkit._common.json_lines import split_lines
@@ -175,11 +174,6 @@ def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] 
         config_confirmations.discard(session_id, resolve_hook_agent_id(payload), str(payload.get("tool_use_id") or ""))
     if event_name == "PermissionDenied":
         permission_denial_notice.record(payload, session_id, tool_name)
-        operation_permissions.observe_denial(payload)
-    elif event_name in {"PostToolUse", "PostToolUseFailure"}:
-        if event_name == "PostToolUse" and tool_name == _ASK_USER_QUESTION_TOOL:
-            operation_permissions.observe_answer(payload)
-        operation_permissions.observe_result(payload)
     if event_name == "PermissionDenied" or (event_name == "PostToolUseFailure" and tool_name not in ATK_SHELL_TOOLS):
         return None
     cwd_raw = payload.get("cwd", "")

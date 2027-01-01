@@ -208,8 +208,7 @@
         "agent-toolkit/agent_toolkit/_atk/wi/restore_test.py"
       ],
       "formal_verification": [
-        "git-sync-interleavings",
-        "operation-approval-interleavings"
+        "git-sync-interleavings"
       ]
     },
     "agents-delegation": {

@@ -91,7 +91,7 @@ def test_write_failure_only_finishes_draft_when_settings_are_exhausted(monkeypat
 
     candidates = "codex:sol/medium" + (",agy:fixture/high" if remaining else "")
     monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *_a, **_kw: (candidates, origin))
-    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_: candidates)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_args, **_kwargs: candidates)
     result = {
         "session_id": "predecessor",
         "engine": "codex",

@@ -322,7 +322,7 @@ class Supervisor(Commands, Drains):
         if info.status not in ("completed", None):
             info = self._judged(now, info)
             if info.quota is not None:
-                return self._quota_failed(now, distribution, info.quota)
+                return self._quota_failed(now, distribution, info, info.quota)
             reason = f"オーケストレーターが止まった（状態: {info.status or '不明'}）"
             if info.error:
                 reason += f"。エラー: {info.error}"
@@ -358,9 +358,15 @@ class Supervisor(Commands, Drains):
         authentication_failed = info.authentication_failed or quota_failure.is_authentication(seen)
         return dataclasses.replace(info, quota=quota, authentication_failed=authentication_failed)
 
-    def _quota_failed(self, now: float, distribution: str, quota: quota_failure.Failure) -> Outcome:
+    def _quota_failed(self, now: float, distribution: str, info: SessionInfo, quota: quota_failure.Failure) -> Outcome:
         until = _retry_at(now, quota)
         label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
+        if info.connection == "credits" and not quota.connections:
+            # サブスクリプションは断られていないため外さない。クレジットでの失敗が続く時は、停止の回数で休ませる。
+            # pyfltr: allow-comment(判断の理由)
+            reason = f"オーケストレーターがクレジットを使い切った（{quota.engine}）"
+            print(f"{reason}。後任を起動する", flush=True)
+            return self._begin_handoff(now, distribution, reason, failure=True, info=info)
         if quota.engine in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
             print(f"オーケストレーターが{label}で止まった（{quota.engine}の一部のモデル）。後任を起動する", flush=True)
             return self._begin_handoff(

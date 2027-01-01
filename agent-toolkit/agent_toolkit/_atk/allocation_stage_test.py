@@ -93,7 +93,7 @@ def test_commit_drops_only_candidates_outside_the_stage(tmp_path: Path, monkeypa
 
 
 def test_decision_keeps_default_families_after_its_order(monkeypatch):
-    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind, **_kwargs: value)
     decisions = {
         "orchestrate": "claude:opus[1m]/medium",
         "review": "agy:claude-sonnet-5-5/low,claude:sonnet[1m]/high,codex:gpt-6.3-astra/low,agy:gemini-helium/medium",
@@ -109,21 +109,21 @@ def test_unpermitted_defaults_are_not_completed(monkeypatch):
     monkeypatch.setattr(
         config_resolution,
         "usable_user_candidates",
-        lambda _stage, value, _kind: ",".join(raw for raw in value.split(",") if not raw.startswith("codex:")),
+        lambda _stage, value, _kind, **_kwargs: ",".join(raw for raw in value.split(",") if not raw.startswith("codex:")),
     )
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus[1m]/medium")
     assert config_resolution.stage_model_candidates("orchestrate") == ("claude:opus[1m]/medium", "decision")
 
 
 def test_user_candidates_are_not_completed(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind, **_kwargs: value)
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus[1m]/medium")
     _write_config(tmp_path, {"orchestrate_models": "claude:opus[1m]/medium"})
     assert config_resolution.stage_model_candidates("orchestrate") == ("claude:opus[1m]/medium", "user")
 
 
 def test_initial_candidates_keep_default_families(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind, **_kwargs: value)
     store = usage_control.local_store()
     previous = "codex:gpt-6.3-astra/low,claude:sonnet[1m]/medium"
     completed = previous + ",agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium"
@@ -139,7 +139,7 @@ def test_initial_candidates_keep_default_families(tmp_path: Path, monkeypatch):
 @pytest.mark.parametrize("stage", ["review", "review_fast", "chores_fast", "write"])
 @pytest.mark.parametrize("origin", ["decision", "initial"])
 def test_saved_hydrogen_is_replaced_in_place(monkeypatch, stage: str, origin: str):
-    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind, **_kwargs: value)
     saved = "agy:gemini-4-hydrogen/high,claude:sonnet[1m]/low"
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: saved if origin == "decision" else None)
     monkeypatch.setattr(config_resolution, "initial_stage_candidates", lambda *_: saved)
@@ -150,7 +150,7 @@ def test_saved_hydrogen_is_replaced_in_place(monkeypatch, stage: str, origin: st
 
 
 def test_replacement_keeps_order_and_leaves_other_stages_and_explicit_values(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind, **_kwargs: value)
     both = "agy:gemini-4-hydrogen/low,codex:gpt-6.3-astra/low,agy:gemini-helium/high"
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: both)
     review, _ = config_resolution.stage_model_candidates("review")
@@ -164,7 +164,7 @@ def test_unavailable_helium_does_not_bring_hydrogen_back(monkeypatch):
     monkeypatch.setattr(
         config_resolution,
         "usable_user_candidates",
-        lambda _stage, value, _kind: ",".join(raw for raw in value.split(",") if "helium" not in raw),
+        lambda _stage, value, _kind, **_kwargs: ",".join(raw for raw in value.split(",") if "helium" not in raw),
     )
     monkeypatch.setattr(
         config_resolution, "_allocated_stage_candidates", lambda *_: "agy:gemini-4-hydrogen/medium,codex:gpt-6.3-astra/low"

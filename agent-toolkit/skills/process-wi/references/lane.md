@@ -147,6 +147,11 @@ atk lane submit
 `--continue`を付けたWIがなければ、`phase`が`integrated`なら`取り込み完了`、`submitted`なら`取り込み待ち`を1行目に書き、2行目に`報告: <出力のreport>`を書いて終える。
 
 ユーザーだけが決める事項は、`agent-toolkit:confirm-with-user/SKILL.md`で確認の要否を決める。
-尋ねる時は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従い、同じ話題なら元のUWIで尋ね、回答が要るWIだけを依存で待たせて残りを進める。
+作業を進めるのにユーザーの操作（動作確認は除く）が要る時も、操作の依頼をUWIで自分から出す。
+尋ねる時と頼む時は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」（操作の依頼は「ユーザーへ操作を依頼する場合」も）に従い、同じ話題なら元のUWIで尋ねる。
+別のWIのために同じ操作を頼んでいるUWIが`atk wi list --type=uwi --target-repo=all`にあれば、登録せずにそれを待つ。
+保存の成功を確かめたら、回答や操作が要る作業だけを`agent-toolkit:handle-permission-denial/SKILL.md`「自律モードで承認を待つWI」の2の分け方で待たせ、残りを進める。
+待たせるWIの本文には、対象ホスト、頼んだ操作か尋ねたこと、済んだことの確かめ方、再開位置を書く。
+WI全体を待たせて手放す時は、`atk wi set-dependencies <WI> --add <UWI>`の後に`atk wi return-to-inbox <WI>`を実行する（ほかのWIを渡す時なら、`atk lane submit`に`--return <WI>=<UWI>`を足すだけでよい）。
+UWIの名前は返却に書く。
 自分で直せない失敗と、割り当て全体に関わり自分で決められない事項がある時は、依存しない作業を進めてから、共通の`続行できない区分`と理由の2行で終える。
-作業を進めるのに要るユーザーの操作待ち（動作確認は除く）は`external_wait`とし、`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を理由に書く。
