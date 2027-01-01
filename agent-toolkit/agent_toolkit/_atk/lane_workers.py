@@ -165,7 +165,10 @@ def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]
     delivery_id = f"lane-{uuid.uuid4().hex}"
     check = f"`atk agents show {target} --delivery-id {delivery_id}`で受領を確かめ、未配送と分かるまで送り直さない"
     unconfirmed = {"status": "判定不能", "session_id": target, "next_action": check}
-    prompt = f"このレーンで今回着手したWI: {'、'.join(started)}。所有登録を確かめ、atk wi start-processingで引き継ぐ。"
+    prompt = (
+        f"このレーンに割り当てたWI: {'、'.join(started)}。"
+        "どの組で渡すかを決め、その組に取りかかる直前に、所有登録を読み直してatk wi start-processingで引き継ぐ。"
+    )
     try:
         reply = send(session_id=target, prompt=prompt, delivery_id=delivery_id, timeout=20)
     except (asyncio.CancelledError, OSError, ValueError, RuntimeError, sqlite3.Error) as error:
