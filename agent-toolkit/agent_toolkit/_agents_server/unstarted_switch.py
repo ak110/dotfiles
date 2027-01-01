@@ -34,22 +34,7 @@ def unstarted_connection_failed(session: SessionState) -> bool:
 
 
 def _unstarted(session: SessionState) -> bool:
-    if not session.has_started_work:
-        return True
-    if not unstarted_connection_failed(session):
-        return False
-    return not (
-        session.model_output_observed
-        or session.turn_seq > 1
-        or session.diff_changed
-        or session.plan
-        or session.followup_prompts
-        or session.live_tasks
-        or session.children.working
-        or session.children.ended
-        or session.pending_tool_uses
-        or session.codex_subagent_thread_ids
-    )
+    return not session.has_work_beyond_message and (not session.agent_message or unstarted_connection_failed(session))
 
 
 def applies(session: SessionState) -> bool:
