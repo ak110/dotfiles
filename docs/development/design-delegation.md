@@ -304,7 +304,7 @@
 
 ### 結果待機
 
-- 待ち方: 子だけを待つ委譲先とprocess-loopのオーケストレーターは、待たずにターンを終え、再開の伝言で結果を受ける。
+- 待ち方: 自動再開の案内を受けて自分の子だけを待つ委譲先と、process-loopのオーケストレーターは、待たずにターンを終え、再開の伝言で結果を受ける。
   ほかの会話は`atk agents wait`（Claude Codeの前景では`--foreground`を付ける）で、最初に届く結果・通知を1回で受ける。
   MCPへ待機ツールを残す案は、同じ結果を回収する手段が2つになるため採らない。
 - 上限の決め方は[design-agents-server.md](design-agents-server.md)「`atk agents wait`の待機上限」にある。

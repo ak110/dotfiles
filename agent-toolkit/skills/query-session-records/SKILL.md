@@ -111,7 +111,8 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 
 ## 集計値の典拠
 
-期間の費用は`atk run-script wi-stage-costs -- period --since <開始> --until <終了> --table`で調べる。
+process-loopの期間の費用は`atk run-script wi-stage-costs -- period --since <時差つきの開始日時> --until <時差つきの終了日時> --table`で調べる。
+これに入らない対話などの会話も含む1台分の費用は、`atk run-script cost-metrics -- --since <開始日> --until <終了日>`で調べる（週はローカルの月曜0時起点）。
 process-loopが2か所以上で動く時は、別の場所で同じ期間を`period --summary`で集計したJSONを`--remote`に渡して合計する（1か所だけの値を全体の値として答えない）。
 個別のトークンと所要時間は`atk run-script session-review-evidence -- --transcript <記録の絶対パス> --stats`で調べる。
 実支払額とAPI単価換算の見積額は分ける。
