@@ -113,7 +113,8 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 
-巨大なJSONLは件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
+`--grep`で一致した件数だけを調べる時は`--summary-only`を付ける。
+本文を数件読む時は`--grep`で検索し、`保存先:`が示されたらそのファイルから必要な行だけを読む。
 
 ## 集計値の典拠
 
