@@ -8,6 +8,8 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
+import sys
 import typing
 from types import SimpleNamespace
 
@@ -74,6 +76,49 @@ def test_pressure_reclaims_finished_plugin_copy_before_expiry(tmp_path: pathlib.
     assert result.pressure is not None and result.pressure.free_before == 50
     assert not finished.exists()
     assert (live / "agent-toolkit/data").is_file() and incomplete.is_dir()
+
+
+_RESTARTING = """
+import pathlib, sys
+from agent_toolkit._common import plugin_root_leases, published_distribution
+plugin_root_leases.register_plugin_root_use(pathlib.Path(sys.argv[1]))
+plugin_root_leases.register_plugin_root_use(pathlib.Path(sys.argv[2]))
+print("registered", flush=True)
+sys.stdin.readline()
+published_distribution.restart(pathlib.Path(sys.argv[3]), [])
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsのexecvは新しいプロセスを起こし、前のプロセスが終わる")
+def test_a_restarted_process_no_longer_keeps_the_copies_it_used_before(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
+    marker = json.dumps({"source": str(tmp_path / "source"), "version": "1", "root_name": "agent-toolkit"})
+    files = {plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER: marker, "agent-toolkit/data": "payload"}
+    prefix = plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX
+    former, shared = (_area(f"{prefix}-{name}", days=2, files=files) for name in ("former", "shared"))
+    published = tmp_path / "published"
+    (published / "scripts").mkdir(parents=True)
+    (published / "scripts" / "launch.py").write_text(
+        "import os, sys\nprint(os.getpid(), flush=True)\nsys.stdin.readline()\n", encoding="utf-8"
+    )
+    with plugin_root_leases.plugin_root_lock(shared):
+        plugin_root_leases.register_plugin_root_use(shared)
+    command = [sys.executable, "-c", _RESTARTING, str(former), str(shared), str(published)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+        assert process.stdin is not None and process.stdout is not None
+        assert process.stdout.readline() == "registered\n"
+        _age(former, 2)
+        _age(shared, 2)
+        assert not managed_temp.sweep_managed_temp(now=_NOW, force=True).deleted
+        process.stdin.write("\n")
+        process.stdin.flush()
+        assert process.stdout.readline() == f"{process.pid}\n"
+
+        assert managed_temp.sweep_managed_temp(now=_NOW, force=True).deleted == [former]
+        assert (shared / "agent-toolkit/data").is_file()
+        process.stdin.write("\n")
 
 
 def test_daily_rechecks_plugin_copy_when_new_use_wins_lock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

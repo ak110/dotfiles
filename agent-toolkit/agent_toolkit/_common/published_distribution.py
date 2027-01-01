@@ -156,6 +156,7 @@ def restart(plugin_root: pathlib.Path, arguments: list[str]) -> NoReturn:
     """
     argv = restart_argv(plugin_root, arguments)
     release_inherited_locks()
+    plugin_root_leases.release_own_uses()
     os.execv(argv[0], [subprocess.list2cmdline([value]) for value in argv] if os.name == "nt" else argv)
 
 
@@ -169,6 +170,7 @@ def restart_in_foreground(plugin_root: pathlib.Path, arguments: list[str]) -> in
     if os.name != "nt":
         restart(plugin_root, arguments)
     with subprocess.Popen(restart_argv(plugin_root, arguments)) as process:
+        plugin_root_leases.release_own_uses()
         while True:
             try:
                 return process.wait()

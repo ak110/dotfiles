@@ -10,9 +10,10 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._common import registry_index, session_layout, session_registry
+from agent_toolkit._common import agents_db, registry_index, session_layout, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing.launch_records_support import add_agent
 
 _SETTLED = time.time() - 3600
 
@@ -187,3 +188,23 @@ def test_unreadable_and_corrupt_index_are_handled(tmp_path: pathlib.Path) -> Non
     saved["entries"]["broken"] = [*saved["entries"]["broken"][:3], "too-short"]
     index.write_text(json.dumps(saved), encoding="utf-8")
     assert registry_index.entries(tmp_path)["broken"].launcher == "parent"
+
+
+def test_a_working_agent_keeps_only_conversations_still_in_use(tmp_path: pathlib.Path) -> None:
+    def day(hour: int) -> str:
+        return f"2026-10-06T{hour:02}:00:00+09:00"
+
+    orchestrator = [f"z-orchestrator@{day(1)}", *(f"orchestrator-{hour}@{day(hour)}" for hour in (3, 5, 7, 9))]
+    add_agent(tmp_path, "a2-orchestrator", day(1), *orchestrator, launcher="supervisor")
+    add_agent(tmp_path, "a2-lane", day(4), "lane-1", launcher="supervisor", rerun_caller="a2-orchestrator")
+    add_agent(tmp_path, "a2-ended", day(6), "ended-1", launcher="supervisor", rerun_caller="a2-orchestrator")
+    with agents_db.connect(tmp_path) as connection:
+        connection.execute("UPDATE agents SET state='active' WHERE id<>'a2-ended'")
+        connection.execute("UPDATE agents SET state='closed' WHERE id='a2-ended'")
+
+    used = {"orchestrator-9", "orchestrator-7"}
+    assert registry_index.pending_conversations(tmp_path) == {*used, "orchestrator-3", "lane-1", "supervisor"}
+
+    with agents_db.connect(tmp_path) as connection:
+        connection.execute("UPDATE agents SET state='closed' WHERE id='a2-lane'")
+    assert registry_index.pending_conversations(tmp_path) == {*used, "supervisor"}

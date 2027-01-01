@@ -336,7 +336,6 @@ def test_deferred_python_does_not_mask_update_result(
 ) -> None:
     calls = _fake_commands(monkeypatch)
     monkeypatch.setattr(update_dotfiles_runtime, "_WINDOWS", True)
-    monkeypatch.setattr(update_dotfiles_runtime, "chezmoi_executable", lambda: "chezmoi")
     state = update_dotfiles_runtime.LOG_PATH.with_name("python-upgrade-deferred.txt")
     state.parent.mkdir(exist_ok=True)
     state.write_text(content, encoding="utf-8-sig")

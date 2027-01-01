@@ -40,7 +40,7 @@ class LaunchTree:
             replaced = tuple(opened for _conversation, opened in place.conversations[1:] if opened)
             starts = (place.created_at, *replaced)
             self._children[parent].append(LaunchedAgent(place.agent_id, place.created_at, own, starts))
-            self._parents.update(dict.fromkeys(own, parent))
+            self._parents.update(dict.fromkeys((place.agent_id, *own), parent))
 
     def decides(self, identifier: str) -> bool:
         """記録に出るIDの親がDBから決まるか。引き取られた担当は、元の起動元の記録にもIDが残る。
@@ -48,8 +48,8 @@ class LaunchTree:
         """
         return identifier in self._agents or identifier in self._parents
 
-    def parent(self, conversation: str) -> str | None:
-        return self._parents.get(conversation)
+    def parent(self, identifier: str) -> str | None:
+        return self._parents.get(identifier)
 
     def children(self, conversation: str) -> Sequence[LaunchedAgent]:
         return self._children.get(conversation, ())

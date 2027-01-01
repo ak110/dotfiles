@@ -184,7 +184,10 @@ def _add_wi_add_parser(sub: Any) -> None:
     add.add_argument(
         "--start-processing",
         action="store_true",
-        help=("保存と同時に着手し、所有を自分のセッションにする。続けないなら`atk wi return-to-inbox`で戻す。"),
+        help=(
+            "保存と同時に着手し、所有を自分のセッションにする（AWIと、`--question-type=report --notice=now`のUWI）。"
+            "続けないなら`atk wi return-to-inbox`で戻す。"
+        ),
     )
     add.add_argument(
         "--hold",

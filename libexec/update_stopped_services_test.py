@@ -41,22 +41,20 @@ def _resume_calls(calls: list[list[str]]) -> list[list[str]]:
     return [call for call in calls if call[0] == "powershell" and call[-1].endswith(_RESUME_SCRIPT)]
 
 
-@pytest.mark.parametrize(
-    ("failed", "expected"),
-    [({"git": 1}, 1), ({"init": 1}, 1), ({"apply": 1}, 1)],
-    ids=["Git更新の失敗", "chezmoi initの失敗", "chezmoi applyの失敗"],
-)
+@pytest.mark.windows
+@pytest.mark.parametrize("stage", ["git", "init", "apply"], ids=["Git更新の失敗", "chezmoi initの失敗", "chezmoi applyの失敗"])
 @pytest.mark.usefixtures("stopped_marker")
-def test_abort_stage_failure_resumes_before_exit(
-    monkeypatch: pytest.MonkeyPatch, failed: dict[str, int], expected: int
-) -> None:
+def test_abort_stage_failure_resumes_before_exit(monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
     calls: list[list[str]] = []
+    failed = {stage: 1}
     monkeypatch.setattr(subprocess, "Popen", _fake_popen(failed, calls))
     monkeypatch.setattr(subprocess, "run", _fake_run(failed, calls))
-    assert update_dotfiles.main([]) == expected
+    assert update_dotfiles.main([]) == 1
+    assert [call[1] for call in calls if call[0] == "chezmoi"][-1] == stage
     assert len(_resume_calls(calls)) == 1
 
 
+@pytest.mark.windows
 @pytest.mark.usefixtures("stopped_marker")
 def test_ctrl_c_during_update_resumes_before_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
@@ -87,6 +85,7 @@ def test_lock_failure_resumes_before_exit(monkeypatch: pytest.MonkeyPatch) -> No
     assert len(_resume_calls(calls)) == 1
 
 
+@pytest.mark.windows
 @pytest.mark.parametrize("post_apply_resumed", [True, False], ids=["post-applyが再開済み", "目印が残る"])
 def test_success_resumes_only_what_remains(
     monkeypatch: pytest.MonkeyPatch, stopped_marker: pathlib.Path, post_apply_resumed: bool

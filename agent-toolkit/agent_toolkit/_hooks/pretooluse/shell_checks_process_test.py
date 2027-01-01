@@ -10,10 +10,10 @@ from agent_toolkit._hooks.pretooluse.shell_checks_process import (
     _check_bash_process_kill_by_pattern,
     _check_bash_self_matching_pgrep,
 )
+from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
-from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
 
 class TestBashProcessKillByPattern:

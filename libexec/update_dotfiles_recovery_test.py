@@ -42,7 +42,9 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 
 globals().update(UPDATE_FIXTURES)
 
-pytestmark = pytest.mark.usefixtures("own_process_tree")
+pytestmark = [pytest.mark.usefixtures("own_process_tree")]
+if sys.platform == "win32":
+    pytestmark.append(pytest.mark.timeout(30))
 
 
 def _edit_both_ends(local: pathlib.Path, seed: pathlib.Path) -> None:
@@ -441,11 +443,10 @@ class TestStashLifecycle:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str
     ) -> None:
         local, seed, _remote = _create_git_pair(tmp_path)
-        _push_upstream_change(local, seed)
         if origin == "conflict":
+            _push_upstream_change(local, seed)
             (local / "tracked.txt").write_text("unsaved\n", encoding="utf-8")
         else:
-            _git(local, "merge", "--quiet", "--ff-only", "@{upstream}")
             _edit_both_ends(local, seed)
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
         created = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=8)
