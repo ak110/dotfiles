@@ -16,7 +16,7 @@ from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
-lazy from agent_toolkit._atk import lane_integration_checks, publisher_gate
+lazy from agent_toolkit._atk import publisher_gate
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -283,7 +283,6 @@ def _checked(
     result |= {
         "target_contained": not judged.merging,
         "project_verification": project,
-        "project_verification_checks": lane_integration_checks.describe(worktree, target_head, head, project),
         "publication_commit_format": judged.publication,
         "next_action": f"指定の検査に合格した。{action}",
     }

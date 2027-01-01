@@ -116,10 +116,6 @@ verification = [
     "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--verification-manages-slot", "--integration",
 ]
 
-[tool.agent-toolkit.lane-integration-checks]
-# その場で取り込む時のatk lane submit --check-onlyが末尾に統合先OIDを渡し、上のverificationが選ぶ検査の名前を、実行せずに取得する。
-list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--list-checks", "--integration"]
-
 [tool.agent-toolkit.exec-review]
 # 実行レビューの起動と再レビューの前に、末尾へ対象HEADの完全OIDを付けて動く。終了1なら、標準出力を理由にして頼まずに止まる。
 head-check = ["uv", "run", "--no-project", "python", "scripts/review_ready.py"]
