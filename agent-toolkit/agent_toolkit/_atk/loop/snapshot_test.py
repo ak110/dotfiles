@@ -535,11 +535,9 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     now = origin + standalone + 300
     summary = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001
     assert summary["oldest_pending_age_seconds"] is None
+    late = [job.key for job in periodic.JOBS if job.interval == interval and job.key not in {"alerts", "queue"}]
     assert summary["overdue_periodic"] == [
-        {"job": "dotfiles-update", "overdue_seconds": 300, "delivered_unperformed": False},
-        {"job": "publication", "overdue_seconds": 300, "delivered_unperformed": False},
-        {"job": "report", "overdue_seconds": 300, "delivered_unperformed": False},
-        {"job": "notices", "overdue_seconds": 300, "delivered_unperformed": False},
+        {"job": key, "overdue_seconds": 300, "delivered_unperformed": False} for key in late
     ], "実施を記録した仕事と、届け済みで再通知の間隔内の仕事は含めない"
     assert summary["periodic_in_flight"] == []
     renotify = snapshot._supervisor_summary(tmp_path, state, origin + interval + standalone + 60)  # noqa: SLF001
@@ -550,7 +548,7 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
 
     before = snapshot._supervisor_summary(tmp_path, state, origin + standalone - 1)  # noqa: SLF001
     assert before["overdue_periodic"] == []
-    pending = {"dotfiles-update": None, "publication": None, "report": None, "notices": None}
+    pending = dict.fromkeys(late)
     for advancing in (
         {"periodic_runs": dict.fromkeys(pending, {})},
         {"pending": [{"id": f"periodic-{key}-1", "periodic": key, "queued_at": now} for key in pending]},
