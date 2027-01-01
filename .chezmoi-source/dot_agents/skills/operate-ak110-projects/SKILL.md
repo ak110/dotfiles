@@ -34,16 +34,16 @@ description: >
 巡回対象の姉妹以外には巡回が適用AWIを起こし、巡回外やWI未対応の対象（および明示起動時）には`apply-followup-ledger`を使う。
 他プロジェクトの作業中に`agent-toolkit`や`agent-basics`の問題を見つけたら、配布先のファイルではなくdotfilesの`agent-toolkit/`・`agent-basics/`を直す。
 
-| プロジェクト | 一括更新コマンド | リリース運用の対象 |
-| --- | --- | --- |
-| `ak110/.github` | 対象外 | 対象外 |
-| `ak110/dotfiles` | `make update` | 対象外（リリースワークフローなし。`develop`から`master`へのマージは`release-dotfiles`が扱う） |
-| `ak110/pyfltr` | `make update` | 対象 |
-| `ak110/pytilpack` | `make update` | 対象 |
-| `ak110/smpr` | `make update` | 対象外（リリースワークフローなし） |
-| `ak110/glatasks` | `make update` | 対象 |
-| `ak110/gv` | `mise run update` | 対象 |
-| `ak110/lc` | `mise run update` | 対象 |
+| プロジェクト | 一括更新コマンド | 手元への反映コマンド | リリース運用の対象 |
+| --- | --- | --- | --- |
+| `ak110/.github` | 対象外 | なし | 対象外 |
+| `ak110/dotfiles` | `make update` | なし | 対象外（リリースワークフローなし。`develop`から`master`へのマージは`release-dotfiles`が扱う） |
+| `ak110/pyfltr` | `make update` | なし | 対象 |
+| `ak110/pytilpack` | `make update` | なし | 対象 |
+| `ak110/smpr` | `make update` | なし | 対象外（リリースワークフローなし） |
+| `ak110/glatasks` | `make update` | `make restart-app healthcheck` | 対象 |
+| `ak110/gv` | `mise run update` | なし | 対象 |
+| `ak110/lc` | `mise run update` | なし | 対象 |
 
 ## 判定手順
 
@@ -103,6 +103,7 @@ lint違反は根本修正か必要行除外を基本とし、誤検出反復時�
 
 process-loopの定期の仕事`dependency-update`が、処理するAWIのある対象プロジェクトで、前の更新から1日たつと「前提」の表の一括更新コマンドを動かす。
 差分があればCIの合格を確かめて取り込むため、オーケストレーターは更新の要否を判断しない。
+取り込んだ後は、同じ表の「手元への反映コマンド」を主作業ツリーで動かし、稼働中の開発環境へ反映する。
 この仕事はロックファイルの日付を見ない（一括更新で変わらないロックファイルは、日付が古いままになる）。
 
 担当が更新するのは、この仕事が続けて失敗した時に登録するAWIと、次の更新を急ぐ時である。
@@ -114,7 +115,8 @@ process-loopの定期の仕事`dependency-update`が、処理するAWIのある�
    一括更新の実体は`Makefile`の`update`か、`mise.toml`の`[tasks.update]`にある。
 2. 生成差分の全体を確かめて検証し、同じコミットへ含める。
 3. 更新後の検証が失敗したら、コードを直す前に`agent-basics:coding-standards/references/dependencies.md`「外部依存のバージョン追従」を読み、直すか巻き戻すかを決める。
-4. 巻き戻しや据え置きに変えたら、WIの該当行を今の結論に直し、理由を1文で残す。
+4. 巻き戻しや据え置きに変えたら、その依存を一括更新の対象から外す設定を理由とともに入れ、WIの該当行を今の結論に直す。
+   設定で外さないと、次の一括更新がまた上げて失敗する。
 
 ## 同期の手順
 

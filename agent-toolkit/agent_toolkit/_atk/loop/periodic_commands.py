@@ -744,14 +744,13 @@ def _dependency_update(context: Context) -> CommandResult:
     targets = dependency_update.with_work(targets, entries, ready)
     if not targets:
         return CommandResult(False)
-    outcome = dependency_update.run(
+    return dependency_update.run(
         context.directory,
         context.notes,
         targets[0],
         context.at,
         lambda args, timeout: _atk(context, args, timeout),
     )
-    return CommandResult(False, outcome)
 
 
 def _session_review(_context: Context) -> CommandResult:

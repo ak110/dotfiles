@@ -19,6 +19,7 @@ import typing
 from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import config_repositories, lane_merge_queue, lane_records, managed_temp, trial_worktree
+from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -35,12 +36,18 @@ FAILURE_LIMIT = 2
 """通信の失敗やほかの更新との重なりは次の回で直るため、続けて失敗した時だけ担当に渡す。 pyfltr: allow-comment(判断の理由)"""
 CI_BRANCH = "ci/dependency-update"
 HANDOFF_PREFIX = "handoff/dependency-update-"
+_HOLD = (
+    "上げない依存は、更新コマンドの対象から外す設定を理由とともに入れる（WIに書くだけでは、次の一括更新がまた上げて失敗する）。"
+    "このWIが終わるまで、このリポジトリの一括更新は始まらない。上流の対応を待つ時も、外す設定を先に取り込んでこのWIを終える。"
+)
 _FILE = "dependency-updates.json"
 _SKILL = ".agents/skills/operate-ak110-projects/SKILL.md"
 _COLUMN = "一括更新コマンド"
-_ROW = re.compile(r"^\| `([\w.-]+/[\w.-]+)` \| `([^`|]+)` \|", re.MULTILINE)
+_REFLECT_COLUMN = "手元への反映コマンド"
+_ROW = re.compile(r"^\| `([\w.-]+/[\w.-]+)` \| `([^`|]+)` \| (?:`([^`|]+)`)?", re.MULTILINE)
 _UPDATE_SECONDS = 3600.0
 _CI_SECONDS = 2700
+_REFLECT_SECONDS = 600.0
 _ACTIVE = frozenset({wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_PROCESSING})
 
 type State = dict[str, dict[str, float]]
@@ -58,25 +65,31 @@ class MovedError(Exception):
 
 
 @dataclasses.dataclass(frozen=True)
+class Commands:
+    update: str
+    reflect: str | None
+
+
+@dataclasses.dataclass(frozen=True)
 class Target:
     repo: str
     item: config_repositories.RepositoryEntry
     command: str
+    reflect: str | None
 
 
-def read_commands() -> dict[str, str]:
+def read_commands() -> dict[str, Commands]:
     path = storage_locations.home() / _SKILL
     if not path.exists():
         return {}
     return parse_commands(path)
 
 
-def parse_commands(path: pathlib.Path) -> dict[str, str]:
+def parse_commands(path: pathlib.Path) -> dict[str, Commands]:
     text = path.read_text(encoding="utf-8")
-    commands = {f"github.com/{name}": command for name, command in _ROW.findall(text)} if _COLUMN in text else {}
-    if not commands:
-        raise ValueError(f"{path}の「{_COLUMN}」の表を読めない")
-    return commands
+    if f"| {_COLUMN} | {_REFLECT_COLUMN} |" not in text or not (rows := _ROW.findall(text)):
+        raise ValueError(f"{path}の「{_COLUMN}」と「{_REFLECT_COLUMN}」の表を読めない")
+    return {f"github.com/{name}": Commands(update, reflect or None) for name, update, reflect in rows}
 
 
 def read_state(directory: pathlib.Path) -> State:
@@ -86,10 +99,16 @@ def read_state(directory: pathlib.Path) -> State:
         return {}
 
 
-def _record(directory: pathlib.Path, repo: str, *, at: float | None = None, failures: int = 0) -> None:
+def _record(
+    directory: pathlib.Path, repo: str, *, at: float | None = None, tried: float | None = None, failures: int = 0
+) -> None:
     state = read_state(directory)
-    kept = state.get(repo, {}).get("at", 0.0)
-    state[repo] = {"at": kept if at is None else at, "failures": failures}
+    kept = state.get(repo, {})
+    state[repo] = {
+        "at": kept.get("at", 0.0) if at is None else at,
+        "tried": kept.get("tried", 0.0) if tried is None else tried,
+        "failures": failures,
+    }
     atomic_write(directory / _FILE, json.dumps(state, ensure_ascii=False, indent=2))
 
 
@@ -99,7 +118,7 @@ def _own(row: entry_index.IndexedEntry) -> bool:
 
 def due(
     directory: pathlib.Path,
-    commands: Mapping[str, str],
+    commands: Mapping[str, Commands],
     entries: Iterable[entry_index.IndexedEntry],
     now: float,
 ) -> list[Target]:
@@ -111,7 +130,7 @@ def due(
         _record(directory, repo, at=now)
     state = read_state(directory)
     found = [
-        Target(repo, item, commands[repo])
+        Target(repo, item, commands[repo].update, commands[repo].reflect)
         for repo, item in publication_scope.repositories().items()
         if repo in commands
         and repo not in unfinished
@@ -119,7 +138,9 @@ def due(
         and now - state.get(repo, {}).get("at", 0.0) >= INTERVAL_SECONDS
         and publication_scope.responsible(repo)
     ]
-    return sorted(found, key=lambda target: state.get(target.repo, {}).get("at", 0.0))
+    # 1回に1件だけ更新するため、見送りや失敗の続く1件が先頭に残ると、ほかの更新が始まらない。
+    # pyfltr: allow-comment(判断の理由)
+    return sorted(found, key=lambda target: state.get(target.repo, {}).get("tried", 0.0))
 
 
 def with_work(targets: Iterable[Target], entries: Iterable[entry_index.IndexedEntry], ready: set[str]) -> list[Target]:
@@ -133,7 +154,7 @@ def with_work(targets: Iterable[Target], entries: Iterable[entry_index.IndexedEn
     return [target for target in targets if target.repo in working]
 
 
-def run(directory: pathlib.Path, notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk) -> str:
+def run(directory: pathlib.Path, notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk) -> CommandResult:
     repo = target.repo
     failures = int(read_state(directory).get(repo, {}).get("failures", 0))
     logs, name = directory / "commands", f"dependency-update-{repo.rpartition('/')[2]}"
@@ -145,27 +166,27 @@ def run(directory: pathlib.Path, notes: pathlib.Path, target: Target, at: dateti
         failed, log = UpdateError("途中で打ち切られた更新が続いた（時限か、常駐の停止）"), previous or log
     else:
         # 打ち切られると後の記録が残らないため、始める前に失敗として数える。 pyfltr: allow-comment(判断の理由)
-        _record(directory, repo, failures=failures + 1)
+        _record(directory, repo, tried=at.timestamp(), failures=failures + 1)
         try:
             result = _update(notes, target, at, atk, log)
         except MovedError as error:
             _record(directory, repo, failures=failures)
-            return f"{repo}: 次の回に見送った（{error}）"
+            return CommandResult(False, f"{repo}: 次の回に見送った（{error}）")
         except UpdateError as error:
             failed = error
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             failed = UpdateError(f"{type(error).__name__}: {error}")
         else:
             _record(directory, repo, at=at.timestamp())
-            return f"{repo}: {result}"
+            return CommandResult(result.handoff, f"{repo}: {result.text}")
     if failures + 1 < FAILURE_LIMIT:
-        return f"{repo}: 失敗した。次の回にもう一度試す（{failed}）"
+        return CommandResult(False, f"{repo}: 失敗した。次の回にもう一度試す（{failed}）")
     _add(notes, target, at, _failure_body(target, failed, log))
     _record(directory, repo, at=at.timestamp())
-    return f"{repo}: 失敗が続いたため、AWIを登録した（{failed}）"
+    return CommandResult(False, f"{repo}: 失敗が続いたため、AWIを登録した（{failed}）")
 
 
-def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk, log: pathlib.Path) -> str:
+def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk, log: pathlib.Path) -> CommandResult:
     source = pathlib.Path(target.item["path"])
     branch = publication_scope.merge_target(target.repo)
     if branch is None:
@@ -179,10 +200,10 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
             raise MovedError(f"公開前の変更が手元に{ahead}件ある")
     _delete_leftovers(source)
     with _tree(source, target.repo, base) as tree:
-        _run_command(tree, target.command, log)
+        _run_command(tree, target.command, log, _UPDATE_SECONDS)
         lane_records.git(tree, "add", "--all")
         if not lane_records.git(tree, "diff", "--cached", "--name-only"):
-            return "差分なし"
+            return CommandResult(False, "差分なし")
         # 検証は、下で待つCIが全部のOSで行う。 pyfltr: allow-comment(判断の理由)
         message = f"chore(deps): 依存をまとめて更新する\n\nprocess-loopの定期の仕事が`{target.command}`で更新した。"
         lane_records.git(tree, "commit", "--no-verify", "--quiet", "-m", message)
@@ -190,11 +211,22 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
         lane_records.git(tree, "push", "--no-verify", "--force", "origin", f"{commit}:refs/heads/{CI_BRANCH}")
         _wait_ci(target.repo, commit, atk, log)
         if queued:
-            return _hand_off(notes, target, at, tree, base, commit)
+            return CommandResult(False, _hand_off(notes, target, at, tree, base, commit))
         _land(tree, branch, base, commit)
     _delete(source, CI_BRANCH)
-    warning = lane_merge_queue.advance_checkout(source, branch)
-    return f"{branch}へ取り込んだ（{commit[:10]}）" + (f"。{warning}" if warning else "")
+    problem = lane_merge_queue.advance_checkout(source, branch) or _reflect(source, target.reflect, log)
+    return CommandResult(problem is not None, f"{branch}へ取り込んだ（{commit[:10]}）" + (f"。{problem}" if problem else ""))
+
+
+def _reflect(source: pathlib.Path, command: str | None, log: pathlib.Path) -> str | None:
+    """取り込みは済んでいるため、失敗しても更新をやり直さず、反映だけを担当に渡す。 pyfltr: allow-comment(判断の理由)"""
+    if command is None:
+        return None
+    try:
+        _run_command(source, command, log, _REFLECT_SECONDS)
+    except (UpdateError, OSError, subprocess.SubprocessError) as error:
+        return f"{source}で動いている開発環境へ反映できない（出力は{log}）: {error}"
+    return None
 
 
 def _fetch(source: pathlib.Path, branch: str) -> str:
@@ -231,12 +263,12 @@ def _tree(source: pathlib.Path, repo: str, base: str) -> typing.Generator[pathli
                 parent.rmdir()
 
 
-def _run_command(tree: pathlib.Path, command: str, log: pathlib.Path) -> None:
+def _run_command(tree: pathlib.Path, command: str, log: pathlib.Path, timeout: float) -> None:
     environment = os.environ.copy()
     inherited_venv.strip_inherited_venv(environment)
     inherited_venv.strip_distribution_pythonpath(environment, keep_under=tree)
     environment["MISE_TRUSTED_CONFIG_PATHS"] = str(tree)
-    with log.open("w", encoding="utf-8") as stream:
+    with log.open("a", encoding="utf-8") as stream:
         code = process_tree.run_with_timeout(
             shlex.split(command),
             cwd=tree,
@@ -244,7 +276,7 @@ def _run_command(tree: pathlib.Path, command: str, log: pathlib.Path) -> None:
             stdin=subprocess.DEVNULL,
             stdout=stream,
             stderr=subprocess.STDOUT,
-            timeout=_UPDATE_SECONDS,
+            timeout=timeout,
             check=False,
         ).returncode
     if code:
@@ -283,10 +315,10 @@ def _hand_off(notes: pathlib.Path, target: Target, at: datetime.datetime, tree: 
         "日々の一括更新を、検証に合格した形で統合先へ入れる。\n\n"
         "## 反映内容と反映先\n\n"
         f"`{target.command}`で更新した次のファイルを、マージキューから統合先へ入れる。\n\n{listed}\n\n"
-        "マージキューから戻された時は、失敗の原因を直すか、上げない依存を決めて理由を残す。\n\n"
+        f"マージキューから戻された時は、失敗の原因を直すか、上げない依存を決める。{_HOLD}\n\n"
         "## 調査結果と判断根拠\n\n"
         "process-loopの定期の仕事`dependency-update`が更新した。コードの変更はなく、更新したコミットのCIは合格した。\n\n"
-        "## 完成条件\n\n更新が統合先に入るか、据え置く依存と理由がこのWIに残っている。\n\n"
+        "## 完成条件\n\n更新が統合先に入るか、上げない依存を更新の対象から外す設定が統合先に入っている。\n\n"
         f"## 実装と検証の結果\n\n先端: {commit}\nCI: 合格（`{CI_BRANCH}`）\n"
     )
     _add(notes, target, at, body, merge_branch=branch)
@@ -305,11 +337,11 @@ def _failure_body(target: Target, failed: UpdateError, log: pathlib.Path) -> str
         "## 反映内容と反映先\n\n"
         f"`{target.command}`を作業ツリーで実行して失敗を再現し、"
         "`~/.agents/skills/operate-ak110-projects/SKILL.md`「依存の一括更新」に従って、原因を直すか、上げない依存を決める。"
-        "更新できた分は同じ変更で取り込む。\n\n"
+        f"{_HOLD}更新できた分は同じ変更で取り込む。\n\n"
         "## 調査結果と判断根拠\n\n"
         f"process-loopの定期の仕事`dependency-update`が{FAILURE_LIMIT}回続けて失敗した。最後の理由: {failed}\n\n"
         f"{kept}最後の出力の末尾（全文は`{log}`、7日で消える）:\n\n```text\n{output}\n```\n\n"
-        "## 完成条件\n\n一括更新が終了0で終わって検証に合格するか、据え置く依存と理由がこのWIに残っている。\n"
+        "## 完成条件\n\n一括更新が終了0で終わって検証に合格する（上げない依存があれば、更新の対象から外す設定を入れた後の結果で確かめる）。\n"
     )
 
 

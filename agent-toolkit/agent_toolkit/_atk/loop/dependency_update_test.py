@@ -33,11 +33,12 @@ class _Loop:
         self.context, self.atk, self.worktree, self.home = context, atk, worktree, home
         self.origin = worktree.parent / "remote.git"
 
-    def register(self, command: str, name: str = "example/app") -> None:
+    def register(self, command: str, name: str = "example/app", *, reflect: str = "なし") -> None:
         skill = self.home / ".agents/skills/operate-ak110-projects/SKILL.md"
         skill.parent.mkdir(parents=True, exist_ok=True)
-        head = "| プロジェクト | 一括更新コマンド | リリース |\n| --- | --- | --- |\n"
-        skill.write_text(f"{head}| `example/none` | 対象外 | 対象外 |\n| `{name}` | `{command}` | 対象 |\n", encoding="utf-8")
+        head = "| プロジェクト | 一括更新コマンド | 手元への反映コマンド | リリース |\n| --- | --- | --- | --- |\n"
+        rows = f"| `example/none` | 対象外 | なし | 対象外 |\n| `{name}` | `{command}` | {reflect} | 対象 |\n"
+        skill.write_text(head + rows, encoding="utf-8")
 
     def work(self, *, state: str = "processing") -> None:
         path = self.context.notes / "2026/12/20261201-000000-001.md"
@@ -108,6 +109,20 @@ def test_a_passing_update_lands_once_a_day(loop: _Loop) -> None:
     assert not loop.filed()
 
 
+def test_a_landed_update_reaches_the_running_environment(loop: _Loop) -> None:
+    loop.register(_CHANGES, reflect="`git config --local example.reflected 1`")
+    assert "developへ取り込んだ" in loop.run()
+    assert git_repository.git_output(loop.worktree, "config", "--local", "example.reflected") == "1"
+
+
+def test_a_failed_reflection_is_handed_over_without_repeating_the_update(loop: _Loop) -> None:
+    loop.register(_CHANGES, reflect=f"`{_BREAKS}`")
+    result = periodic_commands.execute("dependency-update", loop.context)
+    assert result.handoff and "反映できない" in result.text and str(loop.worktree) in result.text
+    assert loop.version() == "2" and not loop.filed()
+    assert loop.run(NOW + 1800) == ""
+
+
 def test_an_update_without_changes_also_restarts_the_day(loop: _Loop) -> None:
     loop.register(_NO_CHANGE)
     assert "差分なし" in loop.run()
@@ -161,7 +176,9 @@ def test_an_unreadable_list_is_handed_over(loop: _Loop) -> None:
 def test_the_distributed_list_names_the_projects_and_commands() -> None:
     source = pathlib.Path(__file__).parents[4] / ".chezmoi-source/dot_agents/skills/operate-ak110-projects/SKILL.md"
     commands = dependency_update.parse_commands(source)
-    assert commands["github.com/ak110/dotfiles"] == "make update" and commands["github.com/ak110/gv"] == "mise run update"
+    assert commands["github.com/ak110/dotfiles"] == dependency_update.Commands("make update", None)
+    assert commands["github.com/ak110/gv"] == dependency_update.Commands("mise run update", None)
+    assert commands["github.com/ak110/glatasks"].reflect == "make restart-app healthcheck"
     assert "github.com/ak110/.github" not in commands, "一括更新の対象外と書いた行は読まない"
 
 
@@ -233,6 +250,21 @@ def test_unpublished_commits_wait_for_their_publication(loop: _Loop) -> None:
     git(loop.worktree, "commit", "--allow-empty", "-m", "公開前の変更")
     before = loop.branches()
     assert "公開前の変更" in loop.run() and loop.branches() == before
+
+
+def test_a_repository_that_keeps_waiting_lets_the_others_go_first(loop: _Loop, monkeypatch: pytest.MonkeyPatch) -> None:
+    git(loop.worktree, "commit", "--allow-empty", "-m", "公開前の変更")
+    other = "github.com/example/other"
+    item = dependency_update.publication_scope.repositories()[REPO]
+    monkeypatch.setattr(dependency_update.publication_scope, "repositories", lambda: {REPO: item, other: item})
+    commands = dict.fromkeys((REPO, other), dependency_update.Commands(_CHANGES, None))
+
+    def order(now: float) -> list[str]:
+        return [target.repo for target in dependency_update.due(loop.context.directory, commands, [], now)]
+
+    assert order(NOW) == [REPO, other]
+    assert "見送った" in loop.run()
+    assert order(NOW + 1800) == [other, REPO]
 
 
 def test_a_repository_with_a_merge_queue_receives_a_branch(loop: _Loop) -> None:
