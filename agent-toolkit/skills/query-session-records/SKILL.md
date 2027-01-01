@@ -76,7 +76,9 @@ WHERE julianday(a.created_at) >= julianday(:開始)
   AND julianday(a.created_at) < julianday(:終了);
 ```
 
-`conversations`の列は`conv_id`・`agent_id`・`opening_id`だけで、日時の列は`agents`の`created_at`・`updated_at`を使う。
+両表にある`conv_id`は、担当の現在の会話なら`a.conv_id`、交代前も含む登録済みの各会話なら`c.conv_id`を使う。
+会話未登録の担当も`LEFT JOIN`で残り、`c.conv_id`は`NULL`になる。
+`conversations`の列は`conv_id`・`agent_id`・`opening_id`だけなので、日時には`a.created_at`・`a.updated_at`を使う。
 
 候補の依頼を`atk agents show <担当のID>`で確かめる。
 担当の登録と会話の記録のどちらかが欠けた時は、調べたホスト・期間と、特定できた担当・本文まで読めた会話を分けて示す。
@@ -113,7 +115,8 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 
-巨大なJSONLは件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
+`--grep`で一致した件数だけを調べる時は`--summary-only`を付ける。
+本文を数件読む時は`--grep`で検索し、`保存先:`が示されたらそのファイルから必要な行だけを読む。
 
 ## 集計値の典拠
 

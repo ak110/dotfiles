@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+lazy from agent_toolkit._common.record_rows import is_sidechain
 lazy from agent_toolkit._hooks.background_tasks_constants import (
     _AGENT_ASYNC_LAUNCH_MARKER,
     _AGENT_ASYNC_LAUNCH_STATUS,
@@ -9,7 +10,6 @@ lazy from agent_toolkit._hooks.background_tasks_constants import (
     _TRAILING_PUNCTUATION,
 )
 lazy from agent_toolkit._hooks.transcript_scan import (
-    entry_in_scan_scope,
     extract_tool_result_id,
     iter_assistant_blocks,
     tool_result_text_blocks,
@@ -34,12 +34,12 @@ def _collect_agent_tool_use_ids(entries: list[dict], *, include_sidechain: bool 
 
 
 class _ToolUseIds:
-    def __init__(self, entries: list[dict], *, include_sidechain: bool) -> None:
+    def __init__(self, entries: list[dict]) -> None:
         self.sendmessage: set[str] = set()
         self.agent: set[str] = set()
         self.mcp: set[str] = set()
         self.monitor: set[str] = set()
-        for name, identifier in _tool_uses(entries, include_sidechain=include_sidechain):
+        for name, identifier in _tool_uses(entries, include_sidechain=False):
             if name in _AGENT_TOOLS:
                 self.agent.add(identifier)
             elif name == "SendMessage":
@@ -50,18 +50,10 @@ class _ToolUseIds:
                 self.mcp.add(identifier)
 
 
-def _collect_mcp_background_task_id_tool_use_ids(
-    entries: list[dict],
-    mcp_ids: set[str],
-    *,
-    include_sidechain: bool = False,
-) -> dict[str, set[str]]:
+def _collect_mcp_background_task_id_tool_use_ids(entries: list[dict], mcp_ids: set[str]) -> dict[str, set[str]]:
     result: dict[str, set[str]] = {}
     for entry in entries:
-        if entry.get("type") != "user" or not entry_in_scan_scope(
-            entry,
-            include_sidechain=include_sidechain,
-        ):
+        if entry.get("type") != "user" or is_sidechain(entry):
             continue
         message = entry.get("message")
         if not isinstance(message, dict):
@@ -105,9 +97,9 @@ def background_task_id_from_notice(value: object) -> str | None:
     return None
 
 
-def _tool_results(entries: list[dict], id_key: str, *, include_sidechain: bool) -> Iterator[tuple[str, str | None]]:
+def _tool_results(entries: list[dict], id_key: str) -> Iterator[tuple[str, str | None]]:
     for entry in entries:
-        if entry.get("type") != "user" or not entry_in_scan_scope(entry, include_sidechain=include_sidechain):
+        if entry.get("type") != "user" or is_sidechain(entry):
             continue
         tool_use_result = entry.get("toolUseResult")
         message = entry.get("message")
@@ -118,29 +110,23 @@ def _tool_results(entries: list[dict], id_key: str, *, include_sidechain: bool) 
             yield identifier, extract_tool_result_id(message)
 
 
-def _tool_use_ids_by(entries: list[dict], id_key: str, *, include_sidechain: bool) -> dict[str, set[str]]:
+def _tool_use_ids_by(entries: list[dict], id_key: str) -> dict[str, set[str]]:
     result: dict[str, set[str]] = {}
-    for identifier, tool_use_id in _tool_results(entries, id_key, include_sidechain=include_sidechain):
+    for identifier, tool_use_id in _tool_results(entries, id_key):
         if tool_use_id is not None:
             result.setdefault(identifier, set()).add(tool_use_id)
     return result
 
 
-def _collect_task_id_tool_use_ids(entries: list[dict], *, include_sidechain: bool = False) -> dict[str, set[str]]:
-    return _tool_use_ids_by(entries, "agentId", include_sidechain=include_sidechain)
+def _collect_task_id_tool_use_ids(entries: list[dict]) -> dict[str, set[str]]:
+    return _tool_use_ids_by(entries, "agentId")
 
 
-def collect_background_task_id_tool_use_ids(
-    entries: list[dict],
-    *,
-    include_sidechain: bool = False,
-) -> dict[str, set[str]]:
-    return _tool_use_ids_by(entries, "backgroundTaskId", include_sidechain=include_sidechain)
+def collect_background_task_id_tool_use_ids(entries: list[dict]) -> dict[str, set[str]]:
+    return _tool_use_ids_by(entries, "backgroundTaskId")
 
 
-def _collect_monitor_task_ids(
-    entries: list[dict], monitor_tool_use_ids: set[str], *, include_sidechain: bool = False
-) -> set[str]:
+def _collect_monitor_task_ids(entries: list[dict], monitor_tool_use_ids: set[str]) -> set[str]:
     """`toolUseResult.taskId`キーは、Monitorに加えて他のツール（`success`・`updatedFields`・`statusChange`キーを伴う形で
     観測）も同じキー名で使う（実トランスクリプト調査で確認済み）。
     そのため`taskId`キーの存在だけでMonitor由来と判定せず、対応する`tool_use_id`（`extract_tool_result_id`で解決）が
@@ -149,7 +135,7 @@ def _collect_monitor_task_ids(
     """
     monitor_task_ids: set[str] = set()
     non_monitor_task_ids: set[str] = set()
-    for task_id, tool_use_id in _tool_results(entries, "taskId", include_sidechain=include_sidechain):
+    for task_id, tool_use_id in _tool_results(entries, "taskId"):
         (monitor_task_ids if tool_use_id in monitor_tool_use_ids else non_monitor_task_ids).add(task_id)
     return monitor_task_ids - non_monitor_task_ids
 

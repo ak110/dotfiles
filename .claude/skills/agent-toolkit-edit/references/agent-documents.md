@@ -36,7 +36,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 
 | 担当 | 起動時に届く規範 | 注意 |
 | --- | --- | --- |
-| レーン担当（`exec`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:process-wi/references/lane.md` | 2つの原則とその注意は、`agent-toolkit:process-wi/references/lane.md`冒頭に抜き出した決まりだけが届く |
+| レーン担当（`exec`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:process-wi/references/lane.md` | 役割分担の原則は全文が届き、QCDと原則の注意は、両方の文書に抜き出した決まりだけが届く |
 | 実装担当・レビュー修正担当・CI修正担当（`exec`） | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:delegate/references/exec-worker.md` | `agent-toolkit:process-wi/references/lane.md`は、`agent-toolkit:delegate/references/exec-worker.md`の読込表の指示で自分で開く |
 | 自由本文の委譲 | `agent-toolkit:delegate/references/subagent.md` | 品質基準は、依頼文が名指しした分だけが届く |
 | オーケストレーター（スーパーバイザーが起動） | `agent-toolkit:process-loop/SKILL.md`と起動の案内 | `atk-mode`は案内に名前が出るだけで、開かれないことが多い |

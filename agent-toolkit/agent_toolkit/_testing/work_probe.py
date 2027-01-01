@@ -195,7 +195,7 @@ def run(
 
 @contextlib.contextmanager
 def counting_queries() -> Generator[dict[str, int]]:
-    counts = {"sql": 0, "sql_rows": 0}
+    counts = {"sql": 0, "sql_rows": 0, "sql_search_bytes": 0}
 
     class Cursor(sqlite3.Cursor):
         def execute(self, *args: Any) -> Cursor:
@@ -223,14 +223,29 @@ def counting_queries() -> Generator[dict[str, int]]:
             counts["sql_rows"] += len(rows)
             return rows
 
+    def measured(sql: str, value: str | bytes | None, key: str) -> Any:
+        if isinstance(value, str):
+            counts["sql_search_bytes"] += len(value.encode())
+        elif isinstance(value, bytes):
+            counts["sql_search_bytes"] += len(value)
+        return native.execute(sql, (value, key)).fetchone()[0]
+
     class Connection(sqlite3.Connection):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.create_function("instr", 2, functools.partial(measured, "SELECT instr(?,?)"), deterministic=True)
+            self.create_function("json_extract", 2, functools.partial(measured, "SELECT json_extract(?,?)"), deterministic=True)
+
         def cursor(self, factory: Any = None) -> Any:
             return super().cursor(factory or Cursor)
 
         def execute(self, *args: Any) -> Any:
             return self.cursor().execute(*args)
 
-    with mock.patch.object(sqlite3, "connect", functools.partial(sqlite3.connect, factory=Connection)):
+    with (
+        contextlib.closing(sqlite3.connect(":memory:")) as native,
+        mock.patch.object(sqlite3, "connect", functools.partial(sqlite3.connect, factory=Connection)),
+    ):
         yield counts
 
 
@@ -252,7 +267,7 @@ def _slack(key: str, slack: int) -> float:
 
 
 def _judged(row: Mapping[str, float]) -> list[str]:
-    others = ("processes", "read_bytes", "write_bytes", "sql", "sql_rows")
+    others = ("processes", "read_bytes", "write_bytes", "sql", "sql_rows", "sql_search_bytes")
     return [key for key in row if key in COUNT_KEYS or key in others]
 
 
