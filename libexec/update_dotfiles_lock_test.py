@@ -35,6 +35,9 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 
 globals().update(UPDATE_FIXTURES)
 
+if sys.platform == "win32":
+    pytestmark = pytest.mark.timeout(30)
+
 
 @pytest.fixture(autouse=True)
 def _fast_polling(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -47,6 +50,7 @@ def _pace(monkeypatch: pytest.MonkeyPatch) -> _PacedTime:
     for module in (stale_lock, update_dotfiles_git, update_dotfiles_process):
         monkeypatch.setattr(module, "time", clock)
     monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.5)
+    monkeypatch.setattr(stale_lock, "POLL_MAX_SECONDS", 0.5)
     return clock
 
 

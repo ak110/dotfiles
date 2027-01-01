@@ -42,7 +42,9 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 
 globals().update(UPDATE_FIXTURES)
 
-pytestmark = pytest.mark.usefixtures("own_process_tree")
+pytestmark = [pytest.mark.usefixtures("own_process_tree")]
+if sys.platform == "win32":
+    pytestmark.append(pytest.mark.timeout(30))
 
 
 def _edit_both_ends(local: pathlib.Path, seed: pathlib.Path) -> None:
@@ -247,7 +249,6 @@ class TestGitConflictRecovery:
         1.0,
         reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.385秒。"),
     )
-    @pytest.mark.timeout(30)
     @pytest.mark.parametrize(
         "untracked_name",
         [
@@ -437,7 +438,6 @@ class TestStashLifecycle:
         assert f"git stash show -p --include-untracked {copied}" in capsys.readouterr().err
 
     @pytest.mark.windows
-    @pytest.mark.timeout(30)
     @pytest.mark.parametrize("origin", ["conflict", "drop-failure", "reclaim-failure"])
     def test_left_backup_is_announced_then_deleted_after_retention(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str

@@ -132,6 +132,12 @@ def _start_lockless_git(tmp_path: pathlib.Path, local: pathlib.Path, *, linger: 
     return process
 
 
+def _git_pids(process: subprocess.Popen[str]) -> set[int]:
+    root = psutil.Process(process.pid)
+    return {p.pid for p in [root, *root.children(recursive=True)] if p.name().lower() in {"git", "git.exe"}}
+
+
+@pytest.mark.windows
 def test_update_waits_for_lockless_git_to_exit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -141,13 +147,14 @@ def test_update_waits_for_lockless_git_to_exit(
     process = _start_lockless_git(tmp_path, local, linger=30)
     monkeypatch.setattr(update_dotfiles_git, "time", _PacedTime(_lockless_release(tmp_path).touch))
     try:
+        git_pids = _git_pids(process)
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
         assert process.poll() is not None
     finally:
         _finish_lockless_git(tmp_path, process)
     stderr = capsys.readouterr().err
     assert "ロックを持たない実行中のgitの終了を待っています" in stderr
-    assert f"PID {process.pid}" in stderr
+    assert any(f"PID {pid}）" in stderr for pid in git_pids)
     assert "未完了" not in stderr
     assert _git(local, "rev-parse", "HEAD") == upstream
 
@@ -180,6 +187,7 @@ def test_update_waits_again_for_git_started_before_lock(monkeypatch: pytest.Monk
     assert _git(local, "rev-parse", "HEAD") == upstream
 
 
+@pytest.mark.windows
 def test_update_skips_when_lockless_git_outlives_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -192,6 +200,7 @@ def test_update_skips_when_lockless_git_outlives_wait(
     paced = _PacedTime()
     monkeypatch.setattr(update_dotfiles_git, "time", paced)
     try:
+        git_pids = _git_pids(process)
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=1) == 1
         assert process.poll() is None
     finally:
@@ -199,7 +208,7 @@ def test_update_skips_when_lockless_git_outlives_wait(
     assert paced.offset >= 1
     stderr = capsys.readouterr().err
     assert "ロックを持たない実行中のgitの終了を待っています" in stderr
-    assert f"PID {process.pid}" in stderr
+    assert any(f"PID {pid}）" in stderr for pid in git_pids)
     assert update_dotfiles_git.skip_message("既存のGit操作が進行中", True, None) in stderr
     assert _git(local, "rev-parse", "HEAD") == head
 
