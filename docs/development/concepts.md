@@ -514,7 +514,6 @@
 - コミットとPR説明の帰属行はClaude Codeの既定のまま残し、レビューで混入として扱わない。
 - 未発見の類似欠陥を探す深さは重大度で変える。
 - 同じ原因の問題を探す範囲は`agent-basics:bugfix`だけが定め、根本原因が同じ不良を既存不良として切り離さない。
-- 確かめる担当には、項目の一覧でなく目的を渡す。
 
 ## [`review-session`](concepts-session-review.md#review-session)
 

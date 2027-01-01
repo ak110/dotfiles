@@ -32,7 +32,7 @@
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
 - `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と画面の尋ね方
-- `agent-toolkit/skills/draft-wi/references/review.md`「検収の問い」2の、要らないのに足されている画面要素と処理を確かめる文
+- `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
 - `agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`（「画面についての質問の判定」は`screen-look`、ほかは`question-judge`を使う）
 - `agent-toolkit/skills/draft-wi/SKILL.md`「作業中の不具合の登録区分」の、備えの案を見送る文（`question-judge`だけを使う）
 - `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」（`request-carryover`だけを使う）

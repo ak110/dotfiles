@@ -26,7 +26,7 @@
 | `実行レビュー`が不具合を見つける件数（手順とモデル） | 本書「後で直した変更での評価」の15件 |
 | 処理の順序だけによる失敗を見つける件数（`order-review`の役割文書とモデル） | 本書「順序レビューの評価」の2件 |
 | 画面の良否の判定（`ui-ux-review`と`agent-basics:ui-ux-standards`の検収の観点） | 本書「画面の判定の評価」の10件 |
-| 不具合の記録の`再発防止:`が、別の原因で起きる同じ害を止める変更になっているか（`agent-basics:bugfix`の書式と1問、それを当てる`投入前レビュー`の「検収の問い」1と`実行レビュー`の判定） | 本書「再発防止の記載の評価」の48件 |
+| 不具合の記録の`再発防止:`が、別の原因で起きる同じ害を止める変更になっているか（`agent-basics:bugfix`の書式と1問、それを当てる`投入前レビュー`の観点5と`実行レビュー`の判定） | 本書「再発防止の記載の評価」の48件 |
 | 大量の文章や複数の契約の組み合わせを探索する判断（走査の範囲、読者確認の分担など） | `correct-verification-table-scope`、`missed-known-consumer-tests` |
 
 ## 試行の結果の置き場所
@@ -232,7 +232,7 @@ uv run --frozen python scripts/review_eval.py changes --role order-review --mode
 
 - `agent-basics:bugfix/SKILL.md`「記録」の書式
 - `agent-basics:bugfix/SKILL.md`「`再発防止:`の行」
-- 上の行の1問を当てる手順（`agent-toolkit:draft-wi/references/review.md`「検収の問い」1、`agent-toolkit:exec-review/references/reviewer.md`「要求ごとの判定」）
+- 上の行の1問を当てる手順（`agent-toolkit:draft-wi/references/review.md`の観点5、`agent-toolkit:exec-review/references/reviewer.md`「要求ごとの判定」）
 
 対象を足す時は、`.claude/skills/agent-toolkit-edit/SKILL.md`「作業と資料」の表も合わせて直す。
 
