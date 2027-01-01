@@ -222,7 +222,8 @@ class _StepSpec:
 
 def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
     root = codex_plugin_manifests.repo_root()
-    setup = setup_atk_launcher.setup_atk_launcher(root)
+    with log_format.timed(logger, "atkのランチャーの確認"):
+        setup = setup_atk_launcher.setup_atk_launcher(root)
     projected = codex_plugin_manifests.sync_install(
         root, published_head=os.environ.get(codex_plugin_manifests.PUBLISHED_HEAD_ENV) or None
     )
