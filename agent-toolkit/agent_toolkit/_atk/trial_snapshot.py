@@ -90,13 +90,17 @@ def require_recorded(record: registry.Record, current: frozenset[str]) -> None:
         raise _changed(record)
 
 
-def _index_fingerprint(index: bytes) -> str:
-    return hashlib.sha256(b"\0index\0" + index).hexdigest()
+def _index_fingerprints(admin: pathlib.Path) -> frozenset[str]:
+    fingerprints = set()
+    for directory in (admin, *trial_git.submodule_directories(admin)):
+        index = trial_git.git(directory, "--git-dir=.", "--work-tree=.", "ls-files", "-v", "--stage", "-z").stdout
+        name = os.fsencode(directory.relative_to(admin))
+        fingerprints.add(hashlib.sha256(b"\0index\0" + name + b"\0" + index).hexdigest())
+    return frozenset(fingerprints)
 
 
-def require_recorded_index(record: registry.Record, admin: pathlib.Path) -> None:
-    index = trial_git.git(admin, "--git-dir=.", "--work-tree=.", "ls-files", "-v", "--stage", "-z").stdout
-    require_recorded(record, frozenset({_index_fingerprint(index)}))
+def require_recorded_indexes(record: registry.Record, admin: pathlib.Path) -> None:
+    require_recorded(record, _index_fingerprints(admin))
 
 
 def require_recorded_leftover(record: registry.Record) -> None:
@@ -310,7 +314,7 @@ def take(
         digest.update(sub_digest + b"\0")
     return Snapshot(
         (head, digest.hexdigest()),
-        _contents(path, ignored | submodule_ignored) | lost | {_index_fingerprint(index)},
+        _contents(path, ignored | submodule_ignored) | lost | _index_fingerprints(admin),
         bool(status) or submodule_dirty,
         changed or bool(untracked),
         bool(submodules),

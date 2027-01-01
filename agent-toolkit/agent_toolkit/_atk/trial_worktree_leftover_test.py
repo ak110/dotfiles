@@ -326,6 +326,39 @@ def test_retry_finishes_a_git_removal_stopped_before_unregistering(
     assert not trial_registry.files(paths.state_root())
 
 
+@pytest.mark.parametrize(
+    ("removed", "declared"),
+    [((), False), ((), True), ((".git", "tracked.txt"), False), ((".",), False)],
+    ids=["nothing", "nothing-declared", "git", "all"],
+)
+def test_explicit_discard_after_a_stopped_removal_returns_the_archive(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, removed: tuple[str, ...], declared: bool
+) -> None:
+    trial = trial_worktree.create(repo, target(), branch=True, discard=declared)
+    (trial.path / "tracked.txt").write_text("控え", encoding="utf-8")
+    _stop_git_removal(monkeypatch, trial, *removed, discard=not declared)
+    result = trial_worktree.finish(trial.id, discard=True)
+    assert result.removed and result.archive, result.reason
+    assert git_repository.git_output(repo, "show", f"{result.archive['ref']}:tracked.txt") == "控え"
+    assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("removed", ["tracked.txt", ".git"])
+def test_submodule_index_changed_after_a_stopped_removal_is_kept(
+    monkeypatch: pytest.MonkeyPatch, submodule_trial: trial_registry.Trial, removed: str, changed: bool
+) -> None:
+    trial = submodule_trial
+    _stop_git_removal(monkeypatch, trial, removed)
+    if changed:
+        item = trial.path / "sub" / "sub.txt"
+        original = item.read_bytes()
+        item.write_text("後発", encoding="utf-8")
+        git_repository.run_git(trial.path / "sub", "add", "sub.txt")
+        item.write_bytes(original)
+    assert one_retry().removed is not changed
+
+
 @pytest.mark.parametrize("change", ["staged", "commit", "locked"])
 def test_git_state_changed_after_a_stopped_removal_is_kept(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
