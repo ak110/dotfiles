@@ -1,7 +1,4 @@
-import uuid
 from types import SimpleNamespace
-
-import pytest
 
 from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle
 from agent_toolkit._common import session_registry
@@ -38,40 +35,3 @@ def test_freeform_assignment_does_not_hide_progress_counts(tmp_path, monkeypatch
     assert result.complete
     assert {name for name in (first, second, third) if result.for_wi("repo", name)} == {first, second, third}
     assert not (result.targets or result.receipts or result.lane_pending)
-
-
-def _session_id() -> str:
-    return str(uuid.uuid4())
-
-
-def test_progress_uses_prepared_registration_and_branch_settings_without_reloading(tmp_path, monkeypatch):
-    from agent_toolkit._atk import config, config_repositories
-    from agent_toolkit._atk.wi import listing
-    from agent_toolkit.atk_test import _setup_notes, _write_awi_file
-
-    sid = _session_id()
-    notes = _setup_notes(tmp_path)
-    from agent_toolkit._testing import git_repository
-
-    git_repository.init_repository(notes, commit_message="隔離したWIキュー")
-    name = "20261123-140000-001.md"
-    _write_awi_file(notes, name, source="implement")
-    git_repository.commit_all(notes, "WIを確定")
-    repo_id = "github.com/example/foo"
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    registered = tuple(
-        config.ConfiguredRepository(repo_id, tmp_path, tmp_path / ".git", branch, "develop") for branch in ("develop", "master")
-    )
-    registered_branches = {repo_id: config_repositories.BranchSettings(("develop", "master"), "develop", {})}
-
-    def unexpected():
-        pytest.fail("取得済みの設定を読み直した")
-
-    monkeypatch.setattr(config, "resolve_configured_repositories", unexpected)
-    monkeypatch.setattr(config, "repository_branch_settings", unexpected)
-    progress = listing.progress_wi_snapshot(
-        sid, include_current=True, registered=registered, branch_settings=registered_branches
-    )
-    assert progress is not None and progress.new_wis is None
-    assert progress.registered == registered
-    assert [tuple(row.readiness.ready) for row in progress.repositories] == [(name,), ()]

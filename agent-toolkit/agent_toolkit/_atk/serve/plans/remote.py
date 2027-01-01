@@ -23,7 +23,6 @@ from agent_toolkit._atk.serve.plans.roots import (
     FileEntry,
     LineSource,
     SshRunner,
-    deliver_host_info,
     deliver_host_status,
     deliver_refresh,
     deliver_root_info,
@@ -338,15 +337,12 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
 
     async def _handle_snapshot(self, event: typing.Mapping[str, typing.Any]) -> None:
         entries = [make_file_entry(self.host, item) for item in event.get("entries", [])]
-        host_info = event.get("host_info")
         has_root_info = "root_info" in event
         decoded_root_info = _decode_root_info(event.get("root_info"))
         has_root_status = "root_status" in event
         decoded_root_status = _decode_root_status(event.get("root_status"))
         async with self.state.lock:
             self.state.remote_files[self.host] = entries
-            if isinstance(host_info, dict):
-                self.state.host_info[self.host] = dict(host_info)
             if has_root_info:
                 self.state.root_info[self.host] = decoded_root_info
             else:
@@ -358,8 +354,6 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
         await self._set_status("connected")
         self._mark_connected()
         await deliver_refresh(self.state)
-        if isinstance(host_info, dict):
-            await deliver_host_info(self.state, self.host, dict(host_info))
         if has_root_info:
             await deliver_root_info(self.state, self.host, decoded_root_info)
         if has_root_status:
@@ -370,13 +364,11 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
             previous = self.state.host_status.get(self.host)
             self.state.host_status[self.host] = status
             if status == "disconnected":
-                self.state.host_info.pop(self.host, None)
                 self.state.root_info.pop(self.host, None)
                 self.state.root_status.pop(self.host, None)
         if previous != status:
             await deliver_host_status(self.state, self.host, status)
             if status == "disconnected":
-                await deliver_host_info(self.state, self.host, None)
                 await deliver_root_info(self.state, self.host, None)
                 await deliver_root_status(self.state, self.host, {})
 

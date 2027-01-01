@@ -23,77 +23,28 @@ function Get-DesktopCommanderMcpTaskFolder {
     return $service.GetFolder('\')
 }
 
-function Get-DesktopCommanderMcpDefinitionKind {
+function Test-DesktopCommanderMcpDefinition {
     param($Task, [string]$Name)
     if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
         $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-        if ($Task.Definition.Principal.UserId -notin @($identity.Name, $identity.User.Value, $env:USERNAME)) { return }
+        if ($Task.Definition.Principal.UserId -notin @($identity.Name, $identity.User.Value, $env:USERNAME)) { return $false }
     }
     $actions = @($Task.Definition.Actions)
-    if ($actions.Count -ne 1 -or $actions[0].Type -ne 0) { return }
+    if ($actions.Count -ne 1 -or $actions[0].Type -ne 0) { return $false }
     $action = $actions[0]
     $role = switch ($Name) {
         'DesktopCommanderBridge' { 'bridge' }
         'McpAuthProxy' { 'proxy' }
-        default { return }
+        default { return $false }
     }
     $privateRoot = [regex]::Escape($env:LOCALAPPDATA.TrimEnd('\', '/'))
-    if ($action.Path -match '\\pytools\\Scripts\\pythonw\.exe$' -or
-        $action.Path -match ("^" + $privateRoot + '[\\/]dotfiles[\\/]mcp[\\/][0-9a-f]{20}[\\/]pythonw\.exe$')) {
-        $prefix = "-m pytools.desktop_commander_mcp $role"
-        if ($role -eq 'proxy' -and $action.Arguments -ceq $prefix) { return 'managed' }
-        $path = '(?:"[^"]+"|[^\s"]+)'
-        if ($role -eq 'bridge' -and $action.Arguments -cmatch (
-            '^' + [regex]::Escape($prefix) + " --node $path --supergateway $path --desktop-commander $path$"
-        )) { return 'managed' }
-    }
-    $scriptPath = "$env:USERPROFILE\services\mcp-auth-proxy\run_$role.pyw"
-    if ($action.Path -eq 'C:\Python313\pythonw.exe' -and $action.Arguments -in $scriptPath, ('"' + $scriptPath + '"')) {
-        return 'legacy'
-    }
-}
-
-function Test-DesktopCommanderMcpDefinition {
-    param($Task, [string]$Name)
-    return (Get-DesktopCommanderMcpDefinitionKind $Task $Name) -in 'managed', 'legacy'
-}
-
-function Get-DesktopCommanderMcpPython {
-    param($Task)
-    Join-Path (Split-Path -Parent (@($Task.Definition.Actions)[0].Path)) 'python.exe'
-}
-
-function Assert-DesktopCommanderMcpMigration {
-    param($Task)
-    $legacy = Join-Path $env:USERPROFILE 'services\mcp-auth-proxy'
-    if (-not (Test-Path -LiteralPath $legacy -PathType Container) -and
-        (Get-DesktopCommanderMcpDefinitionKind $Task 'McpAuthProxy') -ne 'legacy') { return }
-    $conf = $env:MCP_PROXY_CONF
-    if (-not $conf) { $conf = '~/.config/mcp-auth-proxy' }
-    if ($conf -eq '~') { $conf = $env:USERPROFILE }
-    elseif ($conf -match '^~[\\/]') { $conf = Join-Path $env:USERPROFILE $conf.Substring(2) }
-    try {
-        $path = Join-Path $conf 'store.json'
-        # PowerShellのJSON処理はBOMや末尾のカンマを許すため、移行元と同じPythonで検査する。
-        # pyfltr: allow-comment(外部制約)
-        $python = Get-DesktopCommanderMcpPython $Task
-        $check = "import json, pathlib, sys; data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')); sys.exit(not isinstance(data, dict))"
-        # Windows PowerShell 5.1ではStopのまま標準エラーをリダイレクトすると最初の1行で止まるため、呼び出しの範囲だけContinueにする。
-        # pyfltr: allow-comment(外部制約)
-        & { $ErrorActionPreference = 'Continue'; & $python -I -S -c $check $path 2>$null }
-        if ($LASTEXITCODE -ne 0) { throw 'store.json' }
-    } catch {
-        throw '移行に必要な store.json を読み取れません。移行元かバックアップから復元し、update-dotfilesを再実行してください。'
-    }
-    foreach ($file in 'master_bearer', 'cookie_secret') {
-        try {
-            $value = Get-Content -LiteralPath (Join-Path $conf $file) -Encoding UTF8 -Raw -ErrorAction Stop
-            if (-not [string]::IsNullOrWhiteSpace($value)) { continue }
-        } catch {
-            throw "移行に必要な $file を読めません。既存のファイルを確認してください。"
-        }
-        throw "移行に必要な $file が空です。既存のファイルを復元してください。"
-    }
+    if ($action.Path -notmatch ("^" + $privateRoot + '[\\/]dotfiles[\\/]mcp[\\/][0-9a-f]{20}[\\/]pythonw\.exe$')) { return $false }
+    $prefix = "-m pytools.desktop_commander_mcp $role"
+    if ($role -eq 'proxy') { return $action.Arguments -ceq $prefix }
+    $path = '(?:"[^"]+"|[^\s"]+)'
+    return $action.Arguments -cmatch (
+        '^' + [regex]::Escape($prefix) + " --node $path --supergateway $path --desktop-commander $path$"
+    )
 }
 
 function Get-DesktopCommanderMcpRoot {
@@ -230,22 +181,6 @@ function Test-DesktopCommanderMcpListener {
     return $false
 }
 
-function Test-DesktopCommanderMcpReady {
-    $ErrorActionPreference = 'Stop'
-    try {
-        $folder = Get-DesktopCommanderMcpTaskFolder
-        if (-not $folder) { return $false }
-        foreach ($name in 'DesktopCommanderBridge', 'McpAuthProxy') {
-            $task = $folder.GetTask($name)
-            if ((Get-DesktopCommanderMcpDefinitionKind $task $name) -ne 'managed') { return $false }
-            if (-not (Test-DesktopCommanderMcpListener $task $DesktopCommanderMcpPorts[$name])) { return $false }
-        }
-        return $true
-    } catch {
-        return $false
-    }
-}
-
 function Start-DesktopCommanderMcpTask {
     [CmdletBinding(SupportsShouldProcess)]
     param($Task, [string]$Name)
@@ -272,15 +207,6 @@ function Invoke-DesktopCommanderMcpTask {
     try {
         $folder = Get-DesktopCommanderMcpTaskFolder
         if (-not $folder) { return }
-        if ($Resume) {
-            $legacy = Join-Path $env:LOCALAPPDATA 'dotfiles\update-stopped\desktop-commander-mcp'
-            if (Test-Path -LiteralPath $legacy) {
-                # 旧目印は両方の起動を要求していた。両方に引き継いでから旧目印を消す。
-                # pyfltr: allow-comment(判断の理由)
-                foreach ($name in $DesktopCommanderMcpTaskNames) { Set-DesktopCommanderMcpMarker $name }
-                Remove-Item -LiteralPath $legacy -Force
-            }
-        }
         foreach ($name in $DesktopCommanderMcpTaskNames) {
             try {
                 if ($Resume -and -not (Test-Path -LiteralPath (Get-DesktopCommanderMcpMarker $name))) { continue }
@@ -291,10 +217,6 @@ function Invoke-DesktopCommanderMcpTask {
                 }
                 if (-not (Test-DesktopCommanderMcpDefinition $task $name)) {
                     throw '同名の別のタスクを操作しないため、起動定義を確認してください。'
-                }
-                if ($name -eq 'McpAuthProxy') {
-                    $stage = '移行前の設定確認'
-                    Assert-DesktopCommanderMcpMigration $task
                 }
                 if ($Resume) {
                     $stage = '再開'

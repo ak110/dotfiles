@@ -3,7 +3,6 @@ import os
 import pathlib
 import shutil
 import subprocess
-import sys
 
 import pytest
 
@@ -14,7 +13,6 @@ _FIXTURE = r"""
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . '__HELPER__'
-function Get-DesktopCommanderMcpPython { $env:TEST_PYTHON }
 $DesktopCommanderMcpWaitSeconds = 0
 $script:bridgeOwner = 103
 $script:missingCreation = $false
@@ -28,7 +26,7 @@ function New-FakeTask([string]$Name, [int[]]$Engines, [bool]$Enabled) {
     } else { '-m pytools.desktop_commander_mcp proxy' }
     $action = [pscustomobject]@{
         Type = 0
-        Path = 'C:\tools\pytools\Scripts\pythonw.exe'
+        Path = "$env:LOCALAPPDATA\dotfiles\mcp\$('a' * 20)\pythonw.exe"
         Arguments = $arguments
     }
     $task = [pscustomobject]@{
@@ -118,9 +116,6 @@ def _run(tmp_path: pathlib.Path, command: str, *, proxy_enabled: bool = True) ->
         env={
             **os.environ,
             "LOCALAPPDATA": str(tmp_path),
-            "USERPROFILE": str(tmp_path),
-            "MCP_PROXY_CONF": str(tmp_path / "conf"),
-            "TEST_PYTHON": sys.executable,
             "PROXY_ENABLED": "1" if proxy_enabled else "0",
         },
         capture_output=True,
@@ -180,10 +175,10 @@ def test_stop_reports_one_failure_and_still_stops_proxy(tmp_path: pathlib.Path, 
 
 @pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
-def test_legacy_marker_migrates_and_foreign_listener_does_not_clear_marker(tmp_path: pathlib.Path) -> None:
-    legacy = _marker(tmp_path, "desktop-commander-mcp")
-    legacy.parent.mkdir(parents=True)
-    legacy.touch()
+def test_foreign_listener_does_not_clear_marker(tmp_path: pathlib.Path) -> None:
+    _marker(tmp_path).parent.mkdir(parents=True)
+    for name in ("DesktopCommanderBridge", "McpAuthProxy"):
+        _marker(tmp_path, name).touch()
     result, log = _run(
         tmp_path,
         "$script:bridgeOwner = 201; try { Invoke-DesktopCommanderMcpStart } "
@@ -193,7 +188,6 @@ def test_legacy_marker_migrates_and_foreign_listener_does_not_clear_marker(tmp_p
     assert log == ["run-task McpAuthProxy"]
     assert _marker(tmp_path).exists()
     assert not _marker(tmp_path, "McpAuthProxy").exists()
-    assert not legacy.exists()
     assert _run(tmp_path, "$script:bridgeOwner = 0; $DesktopCommanderMcpWaitSeconds = 5; Invoke-DesktopCommanderMcpStart") == (
         ["DesktopCommanderBridge"],
         [],
@@ -234,88 +228,6 @@ def test_unrelated_actions_are_never_stopped_or_started(tmp_path: pathlib.Path) 
 
 @pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
-def test_ready_requires_both_new_actions_and_their_own_listeners(tmp_path: pathlib.Path) -> None:
-    conf = tmp_path / "conf"
-    conf.mkdir()
-    (conf / "store.json").write_text('{"access": {}}', encoding="utf-8")
-    for name in ("master_bearer", "cookie_secret"):
-        (conf / name).write_text("fixture", encoding="utf-8")
-    result, log = _run(
-        tmp_path,
-        r"""
-        Test-DesktopCommanderMcpReady
-        $tasks.McpAuthProxy.Engines = @(201)
-        Test-DesktopCommanderMcpReady
-        $script:bridgeOwner = 201
-        Test-DesktopCommanderMcpReady
-        $script:bridgeOwner = 103
-        $proxy = $tasks.McpAuthProxy.Definition
-        $proxy.Actions += $proxy.Actions
-        Test-DesktopCommanderMcpReady
-        $proxy.Actions = @($proxy.Actions[0])
-        $proxy.Actions[0].Arguments = '-m pytools.desktop_commander_mcp bridge'
-        Test-DesktopCommanderMcpReady
-        $proxy.Actions[0].Path = 'C:\Python313\pythonw.exe'
-        $proxy.Actions[0].Arguments = '"' + $env:USERPROFILE + '\services\mcp-auth-proxy\run_proxy.pyw"'
-        Test-DesktopCommanderMcpReady
-        $DesktopCommanderMcpTaskNames = @('McpAuthProxy')
-        Invoke-DesktopCommanderMcpStop
-        Invoke-DesktopCommanderMcpStart
-        """,
-    )
-    assert result == [False, True, False, False, False, False, "McpAuthProxy", "McpAuthProxy"]
-    assert log == ["stop-task McpAuthProxy marker=True", "kill 201", "run-task McpAuthProxy"]
-
-
-@pytest.mark.linux_vm
-@pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
-@pytest.mark.parametrize("legacy_task", [True, False])
-@pytest.mark.parametrize("store", [None, "", "{", "[]", '\ufeff{"access": {}}', '{"access": {},}', "{}"])
-def test_missing_migration_credentials_block_only_proxy(tmp_path: pathlib.Path, legacy_task: bool, store: str | None) -> None:
-    marker = _marker(tmp_path, "McpAuthProxy")
-    marker.parent.mkdir(parents=True)
-    marker.touch()
-    if legacy_task:
-        setup = r"""
-        $action = $tasks.McpAuthProxy.Definition.Actions[0]
-        $action.Path = 'C:\Python313\pythonw.exe'
-        $action.Arguments = "$env:USERPROFILE\services\mcp-auth-proxy\run_proxy.pyw"
-        """
-        conf = tmp_path / "conf"
-        missing = "cookie_secret"
-    else:
-        setup = "Remove-Item Env:MCP_PROXY_CONF"
-        (tmp_path / "services" / "mcp-auth-proxy").mkdir(parents=True)
-        conf = tmp_path / ".config" / "mcp-auth-proxy"
-        missing = "master_bearer"
-    conf.mkdir(parents=True)
-    if store != "{}":
-        missing = "store.json"
-    if store is not None:
-        (conf / "store.json").write_text(store, encoding="utf-8")
-    for name in ("master_bearer", "cookie_secret"):
-        (conf / name).write_text("  " if name == missing else "fixture", encoding="utf-8")
-    result, log = _run(
-        tmp_path,
-        setup
-        + r"""
-        $tasks.McpAuthProxy.Engines = @(201)
-        $issues = [System.Collections.Generic.List[string]]::new()
-        Invoke-DesktopCommanderMcpStop -Errors $issues
-        $tasks.McpAuthProxy.Engines = @()
-        Invoke-DesktopCommanderMcpStart -Errors $issues
-        if ($issues.Count -ne 2 -or ($issues -notmatch 'McpAuthProxy') -or ($issues -match 'fixture')) { throw 'failure' }
-        """,
-    )
-    assert result == ["DesktopCommanderBridge", "DesktopCommanderBridge"]
-    saved = conf / "store.json"
-    assert (saved.read_text(encoding="utf-8") if saved.exists() else None) == store
-    assert all("McpAuthProxy" not in line and line != "kill 201" for line in log)
-    assert marker.exists()
-
-
-@pytest.mark.linux_vm
-@pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_private_runtime_is_managed_only_under_local_appdata(tmp_path: pathlib.Path) -> None:
     from pytools._internal import setup_desktop_commander_mcp as setup
 
@@ -329,8 +241,15 @@ def test_private_runtime_is_managed_only_under_local_appdata(tmp_path: pathlib.P
         [
             "Test-DesktopCommanderMcpDefinition $tasks.DesktopCommanderBridge DesktopCommanderBridge",
             "Test-DesktopCommanderMcpDefinition $tasks.McpAuthProxy McpAuthProxy",
-            "$tasks.McpAuthProxy.Definition.Actions[0].Path = 'elsewhere/pythonw.exe'",
+            "$proxy = $tasks.McpAuthProxy.Definition",
+            "$proxy.Actions += $proxy.Actions",
+            "Test-DesktopCommanderMcpDefinition $tasks.McpAuthProxy McpAuthProxy",
+            "$proxy.Actions = @($proxy.Actions[0])",
+            "$proxy.Actions[0].Arguments = '-m pytools.desktop_commander_mcp bridge'",
+            "Test-DesktopCommanderMcpDefinition $tasks.McpAuthProxy McpAuthProxy",
+            f"$proxy.Actions[0].Arguments = '{definitions[setup.PROXY_TASK]['Arguments']}'",
+            "$proxy.Actions[0].Path = 'C:\\tools\\pytools\\Scripts\\pythonw.exe'",
             "Test-DesktopCommanderMcpDefinition $tasks.McpAuthProxy McpAuthProxy",
         ]
     )
-    assert _run(tmp_path, "; ".join(script))[0] == [True, True, False]
+    assert _run(tmp_path, "; ".join(script))[0] == [True, True, False, False, False]

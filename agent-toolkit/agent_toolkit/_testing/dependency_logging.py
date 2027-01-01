@@ -10,7 +10,8 @@ import pytest
 
 
 def raise_dependency_logger_levels() -> None:
-    logging.getLogger("markdown_it").setLevel(logging.INFO)
+    for name in ("filelock", "markdown_it"):
+        logging.getLogger(name).setLevel(logging.INFO)
 
 
 @pytest.fixture(name="_quiet_dependency_loggers", scope="session", autouse=True)

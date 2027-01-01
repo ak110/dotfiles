@@ -346,13 +346,11 @@ function scheduleFullTextSearch() {
   searchTimer = setTimeout(run, SEARCH_DEBOUNCE_MS);
 }
 
-function createStateRead(key, show, fallback) {
+function createStateRead(key, show) {
   return createCurrentRead({
     screen: "plans", key, message: "レビューの記録の取得元を更新できません。", target: key,
     read: async (_target, {signal}) => {
-      const read = path => timedFetch("plans", BASE_PATH + "/api/review-records/" + path, {fresh: true, signal});
-      let response = await read(key);
-      if (response.status === 404 && fallback) response = await read(fallback);
+      const response = await timedFetch("plans", BASE_PATH + "/api/review-records/" + key, {fresh: true, signal});
       if (readFailure(response.status) === "temporary") throw responseFailure(response);
       return response.ok ? response.json() : null;
     },
@@ -372,7 +370,7 @@ const rootInfoRead = createStateRead("root-info", info => {
   Object.assign(ROOT_DIRS, info);
   if (planPreview.selection.host) planPreview.updateCopyPathButton(planPreview.selection.host, planPreview.selection.source);
   renderFiles();
-}, "host-info");
+});
 
 const rootStatusRead = createStateRead("root-status", info => {
   rootStatus = info;
@@ -410,7 +408,6 @@ const SSE_MESSAGE_HANDLERS = {
     updateHostState(payload.host, payload.status);
     renderFiles();
   },
-  host_info_update: applyRootInfoUpdate,
   root_info_update: applyRootInfoUpdate,
   "root-status": (payload) => {
     rootStatusRead.outdate();

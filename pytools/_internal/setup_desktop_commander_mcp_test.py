@@ -55,9 +55,7 @@ def _stheno(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.
     (conf / "store.json").write_text('{"access": {}}', encoding="utf-8")
     monkeypatch.setenv("MCP_PROXY_CONF", str(conf))
     monkeypatch.setattr(setup, "_prerequisites", lambda: _LAUNCH)
-    monkeypatch.setattr(
-        setup.desktop_commander_runtime, "prepare", lambda *args: (pathlib.Path("pytools/Scripts/pythonw.exe"), *args)
-    )
+    monkeypatch.setattr(setup.desktop_commander_runtime, "prepare", lambda *args: (_python(), *args))
     monkeypatch.setattr(setup.desktop_commander_runtime, "collect", lambda _path: None)
     return conf
 
@@ -68,8 +66,12 @@ def _mark(name: str) -> None:
     marker.touch()
 
 
+def _python() -> pathlib.Path:
+    return setup.desktop_commander_runtime.runtime_root() / ("a" * 20) / "pythonw.exe"
+
+
 def _desired() -> dict[str, dict[str, object]]:
-    return setup._desired_tasks(*_LAUNCH, pathlib.Path("pytools/Scripts/pythonw.exe"))
+    return setup._desired_tasks(*_LAUNCH, _python())
 
 
 def test_new_host_registers_both_tasks_and_leaves_start_to_common_resume(
@@ -182,58 +184,19 @@ def test_registration_failure_keeps_stop_marker_and_installs_other_task(monkeypa
         assert setup.marker_path(name).exists()
 
 
-@pytest.mark.usefixtures("stheno")
-def test_legacy_definitions_are_replaced_but_files_are_kept_for_common_resume(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    legacy_action: dict[str, object] = {
-        "Owned": True,
-        "Enabled": True,
-        "Actions": 1,
-        "Execute": r"C:\Python313\pythonw.exe",
-        "Arguments": r"C:\Users\ms\services\mcp-auth-proxy\run_bridge.pyw",
-    }
-    proxy_action = {**legacy_action, "Arguments": r"C:\Users\ms\services\mcp-auth-proxy\run_proxy.pyw"}
-    host = _Host(monkeypatch, {setup.BRIDGE_TASK: legacy_action, setup.PROXY_TASK: proxy_action})
-    monkeypatch.setattr(setup.pathlib.Path, "home", lambda: tmp_path)
-    legacy = tmp_path / "services" / "mcp-auth-proxy"
-    legacy.mkdir(parents=True)
-    (legacy / "server.py").write_text("", encoding="utf-8")
-    outcome = setup.run()
-    assert outcome.changed is True
-    assert host.operations == ["register DesktopCommanderBridge", "register McpAuthProxy"]
-    assert host.running == set(setup.TASK_NAMES)
-    assert host.tasks == _desired()
-    assert (legacy / "server.py").is_file()
-
-
-@pytest.mark.usefixtures("stheno")
-def test_legacy_files_are_kept_until_new_tasks_listen(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    _Host(monkeypatch, _desired())
-    monkeypatch.setattr(setup.pathlib.Path, "home", lambda: tmp_path)
-    legacy = tmp_path / "services" / "mcp-auth-proxy"
-    legacy.mkdir(parents=True)
-    setup.run()
-    assert legacy.is_dir()
-
-
 @pytest.mark.parametrize("missing", ["master_bearer", "cookie_secret"])
-@pytest.mark.parametrize("existing", ["task", "legacy", "store", "other_secret"])
-def test_migration_without_credentials_does_not_install_or_replace_secrets(
+@pytest.mark.parametrize("existing", ["store", "other_secret"])
+def test_incomplete_imported_credentials_do_not_install_or_replace_secrets(
     monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path, missing: str, existing: str
 ) -> None:
     (stheno / "store.json").unlink()
     (stheno / missing).unlink()
     if existing != "other_secret":
         (stheno / ("master_bearer" if missing == "cookie_secret" else "cookie_secret")).unlink()
-    if existing == "legacy":
-        (pathlib.Path.home() / "services" / "mcp-auth-proxy").mkdir(parents=True)
     if existing == "store":
         (stheno / "store.json").write_text("{}", encoding="utf-8")
     before = {path.name: path.read_bytes() for path in stheno.iterdir()}
-    legacy = _desired()[setup.PROXY_TASK]
-    legacy["Arguments"] = r"C:\Users\ms\services\mcp-auth-proxy\run_proxy.pyw"
-    host = _Host(monkeypatch, {setup.PROXY_TASK: legacy} if existing == "task" else {})
+    host = _Host(monkeypatch, {})
     outcome = setup.run()
     assert outcome.failure is None
     assert not outcome.changed
@@ -243,21 +206,16 @@ def test_migration_without_credentials_does_not_install_or_replace_secrets(
     assert {path.name: path.read_bytes() for path in stheno.iterdir()} == before
 
 
-@pytest.mark.parametrize("source", ["task", "legacy", "imported"])
 @pytest.mark.parametrize("content", [None, " ", "{", "[]", '\ufeff{"access": {}}', '{"access": {},}'])
-def test_unusable_store_blocks_migration(
-    monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path, source: str, content: str | None
+def test_unusable_imported_store_blocks_installation(
+    monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path, content: str | None
 ) -> None:
     store = stheno / "store.json"
     if content is None:
         store.unlink()
     else:
         store.write_text(content, encoding="utf-8")
-    if source == "legacy":
-        (pathlib.Path.home() / "services" / "mcp-auth-proxy").mkdir(parents=True)
-    legacy = _desired()[setup.PROXY_TASK]
-    legacy["Arguments"] = r"C:\Users\ms\services\mcp-auth-proxy\run_proxy.pyw"
-    host = _Host(monkeypatch, {setup.PROXY_TASK: legacy} if source == "task" else {})
+    host = _Host(monkeypatch, {})
     outcome = setup.run()
     assert not host.operations
     assert not outcome.changed
@@ -332,10 +290,8 @@ def test_other_host_without_tasks_does_nothing(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     host = _Host(monkeypatch, {})
     _mark(setup.PROXY_TASK)
-    _mark("desktop-commander-mcp")
     outcome = setup.run()
     assert not setup.marker_path(setup.PROXY_TASK).exists()
-    assert not setup.marker_path("desktop-commander-mcp").exists()
     assert outcome.changed is False
     assert host.operations == []
 
@@ -354,7 +310,8 @@ def test_registration_failure_is_reported_as_failure(monkeypatch: pytest.MonkeyP
     assert outcome.next_action is not None
 
 
-def test_read_tasks_compares_every_definition_field(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_read_tasks_compares_every_definition_field(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     scripts: list[str] = []
 
     def powershell(body: str, failure: str) -> str:
@@ -400,17 +357,12 @@ def test_arguments_are_quoted_for_windows_paths_with_spaces() -> None:
 
 
 @pytest.mark.usefixtures("stheno")
-def test_stopped_shared_bridge_keeps_mise_until_registration(monkeypatch: pytest.MonkeyPatch) -> None:
-    host = _Host(monkeypatch, _desired())
-    host.running.clear()
-    monkeypatch.setattr(setup.desktop_commander_runtime, "uses_shared_tools", lambda: False)
-    assert setup.needs_shared_tools()
-    python = setup.desktop_commander_runtime.runtime_root() / ("a" * 20) / "pythonw.exe"
-    host.tasks = setup._desired_tasks(*_LAUNCH, python)
-    assert not setup.needs_shared_tools()
-    assert all(setup._managed(name, item) for name, item in host.tasks.items())
-    host.tasks[setup.PROXY_TASK]["Execute"] = str(python.parent.parent / "other/pythonw.exe")
-    assert not setup._managed(setup.PROXY_TASK, host.tasks[setup.PROXY_TASK])
+def test_only_private_runtime_is_managed() -> None:
+    tasks = _desired()
+    assert all(setup._managed(name, item) for name, item in tasks.items())
+    proxy = tasks[setup.PROXY_TASK]
+    for execute in (_python().parent.parent / "other/pythonw.exe", pathlib.Path("pytools/Scripts/pythonw.exe")):
+        assert not setup._managed(setup.PROXY_TASK, {**proxy, "Execute": str(execute)})
 
 
 def test_other_user_is_not_managed(monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path) -> None:

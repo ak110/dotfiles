@@ -45,36 +45,9 @@ def test_shell_specific_options_are_not_assumed_for_posix_shells() -> None:
         assert shell_execution_target([name, "--rcfile", "data", "-c", "printf marker"]) is None
 
 
-@pytest.mark.parametrize(
-    ("argv", "kind", "tokens", "directories"),
-    [
-        (["uvx", "--from", "pyfltr", "pyfltr", "run"], "command", ("pyfltr", "run"), ()),
-        (["uv", "run", "-qm", "pyfltr", "run"], "module", ("pyfltr", "run"), ()),
-        (
-            ["uv", "--directory", "outer", "tool", "run", "--from=pyfltr", "python", "-I", "-mpyfltr", "run"],
-            "module",
-            ("pyfltr", "run"),
-            ("outer",),
-        ),
-        (["python", "-X", "pyfltr", "-m", "other", "pyfltr", "run"], "module", ("other", "pyfltr", "run"), ()),
-        (["uv", "run", "printf", "%s", "pyfltr", "run"], "command", ("printf", "%s", "pyfltr", "run"), ()),
-        (["python", "--", "-m", "pyfltr", "run"], "script", ("-m", "pyfltr", "run"), ()),
-    ],
-)
-def test_runtime_resolution_preserves_mode_and_argument_boundaries(
-    argv: list[str], kind: str, tokens: tuple[str, ...], directories: tuple[str, ...]
-) -> None:
-    result = resolve_execution_segment(argv, runtime_options=True)
-    assert result.resolved and result.tokens == tokens
-    assert result.invocation_kind == kind and result.directories == directories
-
-
-def test_runtime_resolution_keeps_advice_unknown_policy() -> None:
-    argv = ["uvx", "--from", "pyfltr", "pyfltr", "run"]
-    assert resolve_execution_segment(argv) == ExecutionSegment((), False)
-    assert resolve_execution_segment(argv, runtime_options=True).tokens == ("pyfltr", "run")
-    for runtime_options in (False, True):
-        assert not resolve_execution_segment(["uvx", "--unknown", "pyfltr", "run"], runtime_options=runtime_options).resolved
+def test_uvx_options_stay_unresolved() -> None:
+    for options in (["--from", "pyfltr"], ["--unknown"]):
+        assert resolve_execution_segment(["uvx", *options, "pyfltr", "run"]) == ExecutionSegment((), False)
 
 
 class TestBashExecutionPositions:
