@@ -6,7 +6,7 @@
 
 他作業ツリーへの干渉を防ぐため、起動元もレーン担当も共有Git設定（`core.hooksPath`、`commit.template`等）と既設フックを変えずに検証を始め、準備済みなら初期化を繰り返さない。
 pytilpack・pyfltr・smprではフック書き換えを防ぐため`make setup`は使わず、`make sync`で同期したPython環境から検証を始める。
-glatasksは同リポジトリの`AGENTS.md`のworktree手順、gv・lcは次節の専用worktreeの手順を使う。
+glatasksは同リポジトリの`AGENTS.md`のworktree手順、gv・lcは次節の手順を使う。
 
 ## gv / lc（Windows用プロジェクト）の特殊事情
 
@@ -18,14 +18,10 @@ glatasksは同リポジトリの`AGENTS.md`のworktree手順、gv・lcは次節�
   `dotnet-test`はWindows CIで確かめる。
 - 両リポジトリとも、Linuxからは`LOCALAPPDATA`を与えずにmiseを起動できる。
   `~/gv`の`mise.toml`はこの値を参照せず、`~/lc`の`mise.toml`はWindows用タスクの内側でだけ参照するためである。
-- 専用worktree（process-wiのレーンなど）では、既存の開発用Gitフックを変えずに検証を始められるよう、依存の導入と実在の確認だけにとどめる。
-  既設フックの上書きを防ぐためレーンからは`mise run setup-linux`と`prek install`を呼ばず、最初の検証を起動できることと既存フックが変わっていないことを確認する。
-  両リポジトリとも専用worktreeで`mise trust`し、`mise exec -- pnpm install --frozen-lockfile`で追跡済みのロックファイルから依存を入れる。
-  - lc: OS側の.NET実行用ライブラリを前提とし、`mise install`をpnpmの導入より先に行う。
-    `mise exec -- dotnet --list-sdks`と`mise exec -- pnpm exec markdownlint-cli2 --version`の成功で、対象SDKとworktreeのNode依存を使えることを確かめる。
-  - gv: ホストにclang・lld・llvm、対象のRustツールチェーンとWindows用ターゲット、cargo-xwinがあることを確かめる。
-    同じホストで検証済みの`.mise.local.toml`のクロスビルド設定をworktreeへ渡し、絶対パスのcargoのランナーをworktree自身の`scripts/cargo_runner_linux.sh`へ付け替えてから`mise trust`する。
-    設定が指す共有ツール・SDKとpnpm依存の実在を確かめ、ホスト環境の無断変更を防ぐため不足時は`sudo apt-get`等のホスト導入を起動せず不足項目を返す。
+- レーンの作業ツリーは、`atk lane create`が`scripts/lane-commands.json`で準備する。
+  既設フックの上書きを防ぐため、レーンからは`mise run setup-linux`と`prek install`を呼ばない。
+  gvの準備が主の作業ツリーの設定の不足で失敗したら、主の作業ツリーで`mise run setup-linux`を実行する。
+
 cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-deny`。
 ツール名をタグにする `taiki-e/install-action@cargo-deny` はSHA固定後に更新で参照できなくなる場合がある。
 
