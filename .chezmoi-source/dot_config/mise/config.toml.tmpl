@@ -62,6 +62,8 @@ ripgrep = "latest"
 [settings]
 idiomatic_version_file_enable_tools = ["node"]
 lockfile = true
+# ロックは全部の役割のツールを持つ。既定の自動削除は、このホストで使わないツールの項目を、導入の途中でロックから消す。
+lockfile_auto_prune = false
 minimum_release_age = "24h"
 
 # miseはglab CLIの設定ファイルからトークンを取得し、公開プロジェクトの取得へも付与する。
