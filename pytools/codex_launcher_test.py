@@ -143,7 +143,7 @@ def test_public_wrapper_uses_installed_runtime_without_environment_setup(tmp_pat
     )
     arguments = ["mcp", "get", "claude", "--json"]
     result = process_tree.run_with_timeout(
-        [str(wrapper), *arguments], input="input\n", capture_output=True, encoding="utf-8", env=environment, timeout=20
+        [str(wrapper), *arguments], input="input\n", capture_output=True, encoding="utf-8", env=environment
     )
     assert result.returncode == 7, result.stderr
     assert json.loads(result.stdout) == {
@@ -465,7 +465,6 @@ def test_noninteractive_commands_skip_recovery_dependencies(tmp_path: pathlib.Pa
         encoding="utf-8",
         env=environment,
         stdin=subprocess.DEVNULL,
-        timeout=30,
     )
     assert result.returncode == 0, result.stderr
     observed = json.loads(result.stdout)

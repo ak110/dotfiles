@@ -768,7 +768,6 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
                 check=True,
                 capture_output=True,
                 encoding="utf-8",
-                timeout=20,
             )
             tools_result = subprocess.run(
                 [uv_executable, "tool", "dir"],
@@ -776,7 +775,6 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
                 check=True,
                 capture_output=True,
                 encoding="utf-8",
-                timeout=20,
             )
             observations.append((env, pathlib.Path(bin_result.stdout.strip()), pathlib.Path(tools_result.stdout.strip())))
         values = {

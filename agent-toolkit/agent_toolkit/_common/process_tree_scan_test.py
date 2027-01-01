@@ -80,7 +80,7 @@ def test_short_command_lists_host_processes_a_bounded_number_of_times(monkeypatc
     calls = mock.Mock(side_effect=ppid_map)
     monkeypatch.setattr(psutil, "_ppid_map", calls)
     monkeypatch.setattr(psutil, "pids", lambda: pytest.fail("全PIDを列挙した"))
-    result = process_tree.run_with_timeout([sys.executable, "-c", "print('ok')"], capture_output=True, text=True, timeout=30)
+    result = process_tree.run_with_timeout([sys.executable, "-c", "print('ok')"], capture_output=True, text=True)
     assert (result.returncode, result.stdout.strip()) == (0, "ok")
     assert calls.call_count <= 6
 

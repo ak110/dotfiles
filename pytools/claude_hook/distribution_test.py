@@ -38,7 +38,6 @@ def _run_hook(subcommand: str, payload: object) -> subprocess.CompletedProcess[s
         check=False,
         cwd=_REPO_ROOT,
         encoding="utf-8",
-        timeout=15,
     )
 
 

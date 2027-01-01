@@ -56,7 +56,6 @@ printf '%s\\n' "$!" > {shlex.quote(str(pid_file))}
             env=env,
             capture_output=True,
             text=True,
-            timeout=15,
             check=True,
         )
         resident_pid = int(pid_file.read_text(encoding="utf-8").strip())

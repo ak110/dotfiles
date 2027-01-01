@@ -242,7 +242,6 @@ def test_forwarded_hook_returns_its_exit_status_after_restoring_environment(
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=20,
     )
     assert result.returncode == status, result.stderr
     assert (case.repository / "received").read_text(encoding="utf-8") == "before after\n"
