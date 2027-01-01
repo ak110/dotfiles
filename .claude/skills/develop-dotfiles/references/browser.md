@@ -76,7 +76,9 @@ uv run --frozen pytest -c pyproject.toml --rootdir . -o addopts='' -p no:cachepr
 レーンは本書「レーンのブラウザー受入」に従い、全量と取り込みの判定はCIの`browser-e2e`に任せる。
 
 - Linuxの実ブラウザー試験はCIと同じ固定のフォント（`agent_toolkit/_testing/browser_fonts.py`）だけで描き、取得できないときに試験が示す取得のコマンドを実行してから再実行する。
-- ホスト環境の無断変更を防ぐため、`make setup-browser`と`make setup-pwsh`は端末所有者の初期セットアップに任せ、エージェントは認可なしにシステム設定を変えない。
+- Chromium本体は、`-m browser`のpytestが始まる前に、共通プラグインがユーザー領域（`~/.cache/ms-playwright`など）へ導入する。
+  試験の外で使う時や、導入できずに試験が止まった時は、エージェントが`uv run --frozen playwright install chromium`を実行する（sudoもユーザーへの依頼も要らない）。
+- システム依存の導入（`playwright install --with-deps`、`make setup-browser`、`make setup-pwsh`）は、ホスト環境の無断変更を防ぐため端末所有者の初期セットアップに任せ、エージェントは認可なしにシステム設定を変えない。
   前提がなければ認可済みの使い捨て環境か、プッシュしたブランチのCI（`browser-e2e`）で確かめ、どちらもできないときだけ不足と未実施の検証を報告して導入を依頼する。
 - 手動描画は空の一時領域と空きポートで起動し、インポートの前にホームと状態を隔離する。
   WI・計画・セッション記録・キャッシュの実体が一時領域にあることを確かめ、領域外のパスや実リモートを拒否し（CLIの現行・旧形式の設定も同じ）、Web Pushとホストを操作する週次処理を起動しない。
@@ -105,7 +107,7 @@ CIの画面試験（`browser-e2e`）の失敗は、認可済みの使い捨てVM
 6件以上になるファイル全体は、CIの`browser-e2e`で確かめる。
 `ci-lane/*`で省かれる変更では、マージキューの候補で初めて動く（条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「CIで持つ検証」）。
 並んだ担当がまとめて動かすとホストのCPUを使い切るため、レーンでファイルかディレクトリを指定し、選ばれる試験が6件以上になると、共通プラグインが断る。
-ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
+全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
 レーンで動かすと、同じ試験を、操作の直前と操作の間に更新を届ける順序（`update-first`）と、読み取りの応答が遅い順序（`slow-reads`）でも動かす。
 手元で合格してCIでだけ不定期に失敗する試験は、多くがこの順序で再現する。
@@ -138,8 +140,8 @@ CIの画面試験（`browser-e2e`）の失敗は、認可済みの使い捨てVM
 | 製品の`atk serve`を合成データで隔離起動する | 空のディレクトリを先に作り、`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual cli <その空のディレクトリの絶対パス> --port <空きポート>`。`http://127.0.0.1:<空きポート>/`を開く。中身のあるディレクトリは拒否される |
 | 製品のCLIを通さず、画面の試験と同じ試験用アプリを合成データで起動する | 同コマンドの `cli` を `fixture` にした形式（空のディレクトリの要件と確認先は同じ）。2台目のホストは応答を合成し、`ssh`は記録して失敗する代わりに置き換えるため、起動ログに接続の失敗が出る |
 | 短い表示の観測（共有の実行枠を待たない） | 上の`fixture`の形式で起動し、`uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/<画面のパス> <保存先.png>`で撮る。操作を伴う観測は同じ起動先へPlaywrightのスクリプトから接続する。Linuxでは表の後の例の形にまとめる。必須の画面試験（`-m browser`）の代わりにはしない |
-| Chromiumとシステム依存、Ubuntu/Debian用PowerShell | `make setup-browser`、 `make setup-pwsh`（端末所有者向け） |
-| ブラウザーバイナリ | `~/.cache/ms-playwright` |
+| Chromiumのシステム依存、Ubuntu/Debian用PowerShell | `make setup-browser`、 `make setup-pwsh`（端末所有者向け） |
+| Chromium本体 | `uv run --frozen playwright install chromium`（導入先は`~/.cache/ms-playwright`、Windowsは`%LOCALAPPDATA%\ms-playwright`） |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
 
 同じ合成データでWIの処理候補を調べるには、別の端末を開き、`cli`を起動したときと同じ作業ツリーのルートに移動する。

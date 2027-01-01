@@ -1,12 +1,14 @@
 import os
 import pathlib
+import re
 import sys
 import types
 from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._testing import browser_evidence, browser_fonts, network_isolation, pytest_plugin
+from agent_toolkit._common import storage_locations
+from agent_toolkit._testing import browser_evidence, browser_fonts, browser_install, network_isolation, pytest_plugin
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 
 
@@ -46,23 +48,23 @@ def test_browser_run_sees_only_the_loopback(tmp_path: pathlib.Path, monkeypatch:
 
 
 @pytest.mark.parametrize(
-    ("changed", "prepares_fonts", "relaunched"),
+    ("changed", "prepares_fonts", "installs", "relaunched"),
     [
-        ({}, True, True),
-        ({"markexpr": "browser or perf_controls"}, True, True),
-        ({"markexpr": "not browser and not perf_controls"}, False, False),
-        ({"markexpr": ""}, False, False),
-        ({"collectonly": True}, False, False),
-        ({"workerinput": {}}, False, False),
-        ({"isolated": "1000"}, False, False),
-        ({"called_from_program": True}, False, False),
-        ({"prefix": []}, True, False),
-        ({"prefix": [], "numprocesses": 0}, False, False),
-        ({"prefix": [], "platform": "win32"}, False, False),
+        ({}, True, True, True),
+        ({"markexpr": "browser or perf_controls"}, True, True, True),
+        ({"markexpr": "not browser and not perf_controls"}, False, False, False),
+        ({"markexpr": ""}, False, False, False),
+        ({"collectonly": True}, False, False, False),
+        ({"workerinput": {}}, False, False, False),
+        ({"isolated": "1000"}, False, False, False),
+        ({"called_from_program": True}, False, False, False),
+        ({"prefix": []}, True, True, False),
+        ({"prefix": [], "numprocesses": 0}, False, True, False),
+        ({"prefix": [], "platform": "win32"}, False, True, False),
     ],
 )
 def test_only_the_outermost_browser_run_is_relaunched(
-    monkeypatch: pytest.MonkeyPatch, changed: dict[str, Any], prepares_fonts: bool, relaunched: bool
+    monkeypatch: pytest.MonkeyPatch, changed: dict[str, Any], prepares_fonts: bool, installs: bool, relaunched: bool
 ) -> None:
     arguments = ["-m", "browser", "sample_test.py"]
     monkeypatch.setattr(sys, "platform", changed.get("platform", "linux"))
@@ -73,6 +75,8 @@ def test_only_the_outermost_browser_run_is_relaunched(
     monkeypatch.setattr(browser_evidence, "fonts_root", pathlib.Path)
     prepared: list[pathlib.Path] = []
     monkeypatch.setattr(browser_fonts, "ensure", prepared.append)
+    installed: list[bool] = []
+    monkeypatch.setattr(browser_install, "ensure", lambda: installed.append(True))
     launched: list[tuple[str, list[str]]] = []
     monkeypatch.setattr(os, "execv", lambda path, argv: launched.append((path, argv)))
     config = types.SimpleNamespace(
@@ -92,6 +96,31 @@ def test_only_the_outermost_browser_run_is_relaunched(
     command = ["/usr/bin/unshare", "-rn", sys.executable, "-X", "dev", "/venv/bin/pytest", *arguments]
     assert launched == ([("/usr/bin/unshare", command)] if relaunched else [])
     assert prepared == ([pathlib.Path()] if prepares_fonts else [])
+    assert installed == ([True] if installs else [])
+
+
+@pytest.mark.parametrize(("markexpr", "others_run"), [("browser", False), ("browser or perf_controls", True)])
+def test_browser_run_explains_how_to_install_chromium_when_it_cannot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, markexpr: str, others_run: bool
+) -> None:
+    (tmp_path / "playwright.py").write_text("raise SystemExit('getaddrinfo ENOTFOUND cdn.playwright.dev')\n", encoding="utf-8")
+    (tmp_path / "screen_test.py").write_text(
+        "import pytest\n\n"
+        "@pytest.mark.browser\ndef test_screen():\n    pass\n\n"
+        "@pytest.mark.perf_controls\ndef test_other():\n    pass\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv(network_isolation.ISOLATED_ENV, raising=False)
+    monkeypatch.delenv(storage_locations.TEST_ISOLATION_ENV)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+
+    result = _run_child_pytest(tmp_path, "-m", markexpr, "screen_test.py")
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert re.search(r"ENOTFOUND.*-m playwright install chromium", output), output
+    assert ("1 passed" in output and "1 error" in output) is others_run, output
+    assert ("passed" in output) is others_run, output
 
 
 @pytest.mark.parametrize("prefix", [[], ["/usr/bin/unshare", "-rn"]])
