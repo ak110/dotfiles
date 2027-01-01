@@ -170,7 +170,7 @@
     "agent-toolkit/agent_toolkit/_atk/config_usage_test.py": 3.6,
     "agent-toolkit/agent_toolkit/_atk/config_usage_windows_test.py": 1.0,
     "agent-toolkit/agent_toolkit/_atk/git_environment_test.py": 1.2,
-    "agent-toolkit/agent_toolkit/_atk/git_sync_property_test.py": 2.9,
+    "agent-toolkit/agent_toolkit/_atk/git_sync_property_test.py": 2.4,
     "agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py": 1.3,
     "agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_test.py": 15.9,
     "agent-toolkit/agent_toolkit/_atk/git_sync_recovery_test.py": 12.9,
