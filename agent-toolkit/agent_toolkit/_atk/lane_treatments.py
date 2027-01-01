@@ -427,7 +427,24 @@ def of(rows: Iterable[Row], treatments: Collection[str]) -> list[str]:
     return [row["name"] for row in rows if row["treatment"] in treatments]
 
 
-def describe(row: Row, facts: Facts) -> str:
+def describe(rows: Iterable[Row], facts: Mapping[str, Facts] | None = None, *, commits: bool = False) -> list[str]:
+    lines = []
+    done = []
+    for row in rows:
+        name = row["name"]
+        if row["treatment"] == "done":
+            done.append(name)
+        elif facts is not None:
+            lines.append(_describe(row, facts[name]))
+        else:
+            detail = f"（コミット {row['commit']}）" if commits and "commit" in row else ""
+            lines.append(f"{name}: {LABELS[row['treatment']]}{detail}")
+    if done:
+        lines.append(f"{LABELS['done']}: {'、'.join(done)}")
+    return lines
+
+
+def _describe(row: Row, facts: Facts) -> str:
     if row.get("chosen"):
         basis = f"指定、`WI:`の行を持つコミット{facts.commits}件"
     else:
