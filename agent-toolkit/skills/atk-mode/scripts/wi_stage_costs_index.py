@@ -80,11 +80,13 @@ def _decode(values: list[Any], since: datetime.datetime) -> _Entry:
 
 def _encode(entry: _Entry, detailed_from: datetime.datetime | None) -> list[Any]:
     usage, valid_from, saved = entry
-    moments = [response.moment for response, _, _ in usage.responses]
+    moments = [response.moment for response, _, _, _ in usage.responses]
     # 時刻のない応答は、どの期間でも欠測として数えるため残す。 pyfltr: allow-comment(判断の理由)
     if detailed_from and len(moments) > 1 and all(moment is not None and moment < detailed_from for moment in moments):
-        response, nested, _ = usage.responses[0]
-        usage = dataclasses.replace(usage, responses=[(response, nested, {})], turns=[], points=[], rereads=[], tables=set())
+        response, nested, _, _ = usage.responses[0]
+        usage = dataclasses.replace(
+            usage, responses=[(response, nested, {}, {})], turns=[], points=[], rereads=[], tables=set()
+        )
         valid_from, saved = max(valid_from, detailed_from.timestamp()), None
     if saved is None:
         saved = base64.b64encode(zlib.compress(pickle.dumps(usage), 1)).decode("ascii")

@@ -23,7 +23,7 @@ from wi_stage_costs_records import (
     _Session,
     _Usage,
 )
-from wi_stage_costs_use import USES, split_document
+from wi_stage_costs_use import BASE, DOCUMENT, TOOL, USES, split_use
 
 WEEKLY_TARGET = 900
 """1週間に処理し続ける採用の目標（マージ用を含む）。週の枠で続けられる1件あたりの費用の分母。
@@ -160,6 +160,7 @@ def period_price(
     by_cell: dict[tuple[str, str, str], list[float]] = collections.defaultdict(lambda: [0.0, 0.0])
     by_use: dict[str, dict[str, float]] = {use: collections.defaultdict(float) for use in USES}
     by_document: dict[str, float] = collections.defaultdict(float)
+    read_items: dict[str, list[Any]] = {}
     conversations = {}
     wakes: dict[str, dict[str, Any]] = collections.defaultdict(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
@@ -191,7 +192,7 @@ def period_price(
         item = sessions.get(sid)
         usage = _cached(cache, sid, homes)
         if _outside(sid, sessions, anchors):
-            for response, _nested, _uses in usage.responses:
+            for response, _nested, _uses, _reads in usage.responses:
                 at, identity = response.moment, response.identity
                 key = identity if identity[0] == "response" else (sid, *identity)
                 if at is not None and since <= at < until and key not in outside_counted and response.usd is not None:
@@ -207,7 +208,7 @@ def period_price(
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)
         context = responses = 0
-        for response, nested, uses in usage.responses:
+        for response, nested, uses, reads in usage.responses:
             at, identity, tokens = response.moment, response.identity, response.tokens
             if at is None:
                 missing.add(sid)
@@ -258,10 +259,28 @@ def period_price(
                     cell[1] += 0.0 if model in models_seen else part
                 models_seen.add(model)
                 for use, part in uses.items():
-                    use_kind, document = split_document(use)
+                    use_kind, item_name = split_use(use)
                     by_use[use_kind][usage.runtime or "不明"] += part
-                    if document is not None:
-                        by_document[document] += part
+                    if item_name is not None:
+                        if use_kind == DOCUMENT:
+                            by_document[item_name] += part
+                        if use_kind in {TOOL, BASE, DOCUMENT}:
+                            entry = read_items.get(item_name)
+                            if entry is None:
+                                read_items[item_name] = [part, 0, 0, 0]
+                            else:
+                                entry[0] += part
+                for use, (cnt, total_c, max_c) in reads.items():
+                    use_kind, item_name = split_use(use)
+                    if item_name is not None and use_kind in {TOOL, BASE, DOCUMENT}:
+                        entry = read_items.get(item_name)
+                        if entry is None:
+                            read_items[item_name] = [0.0, cnt, total_c, max_c]
+                        else:
+                            entry[1] += cnt
+                            entry[2] += total_c
+                            if max_c > entry[3]:
+                                entry[3] = max_c
                 for method, part in shares.items():
                     methods[method] += response.usd * part
         if sid in lanes:
@@ -309,6 +328,7 @@ def period_price(
         "known_usd_by_role": roles,
         "known_usd_by_use": by_use,
         "known_usd_by_document": dict(sorted(by_document.items(), key=lambda item: -item[1])),
+        "read_items": dict(sorted(read_items.items(), key=lambda item: -item[1][0])),
         "methods": method_costs(methods, processed, adopted, has_wi_data, WEEKLY_TARGET, cost_gap=not complete),
         "orchestrator_wakes": _wake_costs(wakes),
         "lane_conversations": conversations,

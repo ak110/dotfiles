@@ -27,6 +27,11 @@ class OwnLane:
         return str(self.record.get("display_lane") or self.record["lane"])
 
     @property
+    def choice(self) -> str:
+        product = f"{self.record['subscription_only']}、" if self.subscription_only else ""
+        return f"{self.title}（{product}`--lane {self.record['lane']}`）"
+
+    @property
     def subscription_only(self) -> bool:
         return assignments.is_surplus(self.record)
 

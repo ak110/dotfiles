@@ -169,14 +169,19 @@ def _schema_version(connection: sqlite3.Connection) -> int:
 
 
 @contextlib.contextmanager
-def connect(state_root: pathlib.Path | None = None, *, create: bool = True) -> Generator[sqlite3.Connection]:
+def connect(
+    state_root: pathlib.Path | None = None, *, create: bool = True, wait_seconds: float | None = None
+) -> Generator[sqlite3.Connection]:
     path = database_path(state_root)
     if create:
         path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
         if not path.exists():
             _create_database(path)
     connection = sqlite3.connect(
-        path if create else f"{path.as_uri()}?mode=rw", uri=not create, timeout=WRITE_WAIT_SECONDS, isolation_level=None
+        path if create else f"{path.as_uri()}?mode=rw",
+        uri=not create,
+        timeout=WRITE_WAIT_SECONDS if wait_seconds is None else wait_seconds,
+        isolation_level=None,
     )
     try:
         connection.row_factory = sqlite3.Row

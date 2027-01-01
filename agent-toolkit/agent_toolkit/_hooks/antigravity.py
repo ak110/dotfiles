@@ -23,7 +23,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._hooks import notice
+from agent_toolkit._hooks import notice, runner_followups
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
 
 EVENTS = frozenset({"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"})
@@ -92,8 +92,12 @@ class EphemeralStep(TypedDict):
     ephemeralMessage: str
 
 
+class UserStep(TypedDict):
+    userMessage: str
+
+
 class InjectStepsResponse(TypedDict, total=False):
-    injectSteps: list[EphemeralStep]
+    injectSteps: list[EphemeralStep | UserStep]
 
 
 def normalize_payload(payload: dict[str, Any], event: str) -> NormalizedAgyPayload:
@@ -287,8 +291,10 @@ def _native_subagent_context(payload: dict[str, Any]) -> dict[str, Any] | None:
     return {key: value}
 
 
-def _injections(contexts: list[str]) -> InjectStepsResponse:
-    return {"injectSteps": [{"ephemeralMessage": text} for text in contexts]} if contexts else {}
+def _injections(contexts: list[str], followups: list[str]) -> InjectStepsResponse:
+    steps: list[EphemeralStep | UserStep] = [{"ephemeralMessage": text} for text in contexts]
+    steps += [{"userMessage": text} for text in followups]
+    return {"injectSteps": steps} if steps else {}
 
 
 def _native_children(payload: dict[str, Any], normalized: NormalizedAgyPayload) -> None:
@@ -367,7 +373,8 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
                     notice.record_delivery(text, immediate=True)
                 _enqueue(session_id, _invoke("user_prompt_submit", normalized).contexts())
                 session_activity.record_activity(normalized)
-        return _injections(_consume(session_id, recorded=recorded))
+        contexts = _consume(session_id, recorded=recorded)
+        return _injections(contexts, runner_followups.take(session_id) if event == "PreInvocation" else [])
     if event == "PreToolUse":
         response = _invoke("pretooluse", normalized)
         session_activity.record_activity(normalized)

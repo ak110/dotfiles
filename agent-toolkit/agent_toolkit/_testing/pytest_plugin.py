@@ -39,6 +39,7 @@ from agent_toolkit._common import (
 from agent_toolkit._testing import (
     browser_evidence,
     browser_fonts,
+    browser_install,
     cpu_accounting,
     file_shards,
     isolation,
@@ -93,8 +94,8 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, object, object
 
 @pytest.hookimpl(tryfirst=True, specname="pytest_runtest_setup")
 def pytest_deliver_timeout_before_setup(item: pytest.Item) -> None:
-    del item
     timeout_delivery.deliver()
+    browser_install.fail_browser_test(item)
 
 
 @pytest.hookimpl(tryfirst=True, specname="pytest_runtest_call")
@@ -307,6 +308,10 @@ def _isolate_browser_run(config: pytest.Config) -> None:
         or list(config.invocation_params.args) != sys.argv[1:]
     ):
         return
+    if config.option.markexpr == "browser":
+        browser_install.ensure()
+    else:
+        browser_install.ensure_or_remember()
     prefix = network_isolation.prefix()
     if (
         sys.platform.startswith("linux")

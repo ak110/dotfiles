@@ -403,6 +403,8 @@ class PendingItem(TypedDict, total=False):
     uwi_answered: str
     choice_only: bool
     held: bool
+    prev_host: str
+    prev_session: str
     target_repo: str
     text: str
     note: str
@@ -507,6 +509,7 @@ class State:
     messages_done: list[str] = dataclasses.field(default_factory=list)
     awis_seen: str | None = None
     user_policies: dict[str, list[Any]] | None = None
+    deferred_uwi_posts: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     recovered_failures: dict[str, str | None] = dataclasses.field(default_factory=dict)
     failure_streaks: dict[str, FailureStreak] = dataclasses.field(default_factory=dict)
     outages: int = 0

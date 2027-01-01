@@ -13,7 +13,6 @@ optional_inputs:
 - 公開対象のadopt済みAWI
 - 取り込みの報告
 - 確認済みのCI
-- 回収するレーン
 writes_worktree: false
 startup_documents:
 - document: agent-toolkit:publish-changes/SKILL.md
@@ -34,7 +33,7 @@ skills:
 # 公開担当タスク
 
 `cwd`のブランチや追跡設定を変えず、起動の本文に入っている`agent-toolkit:publish-changes/SKILL.md`とプロジェクト固有の公開手順に従い、プッシュ前の最終検証から公開後の操作と反映の確認までを終える。
-`回収するレーン`は、同書「公開後の片付け」で回収する。
+同書「公開後の片付け」は手順2から行う。
 
 引数か環境の誤りで止まったら、直して1回だけ再実行する。
 応答を失った送信のやり直しと、時間切れか途中で止まったCIの待機の続きは、この回数に数えない。
@@ -45,7 +44,7 @@ CI失敗のコード修正は行わず、即時通知と`CI修正待ち`の返�
 
 ## 渡された結果の使い回し
 
-- `取り込みの報告`（`atk lane submit`の`report`）に`verification_records`があれば、そのまま`publish-candidate --verification`へ渡す。
+- `取り込みの報告`（`atk lane submit`の`report`の写し）に`verification_records`があれば、そのまま`publish-candidate --verification`へ渡す。
   この時は、手元の再検証と、`agent-basics:check-execution`・`agent-basics:testing-standards`の読み直しを省く。
   公開する完全OIDの合格でなければコマンドが断るので、その時と、記録がない時に、手元で検証する。
   プロジェクトの手順かCIが覆わない範囲のために別の検証が要る時は、その分だけを足す。
@@ -89,6 +88,7 @@ CI失敗のコード修正は行わず、即時通知と`CI修正待ち`の返�
 
 ## 公開記録の完了
 
+取り込みの報告がある時は、返却のたびに各報告の所在・`lane_id`・取り込み先端を引き継ぎ記録に保ち、公開先の先端と検証・CIの結果を対応付ける。
 `公開完了`を返す前に次を行う。
 
 1. 他ホストへの反映の見送りなど残る作業が、AWIの本文など後続の担当が読む場所に書かれていることを確かめ、なければ書く。
@@ -123,7 +123,7 @@ CIで検証したcommit: <失敗したCIの対象コミットの完全OID>
 公開先: <リポジトリ識別子と宛先の完全ref>
 ベースbranchのHEAD: <今回プッシュしたコミットの完全OID>
 診断: <失敗したジョブ、失敗の内容と分かっている原因、CI記録の所在>
-残る工程: <残る監視、未回収のレーンの所有登録の絶対パス、残る片付けと公開後の操作>
+残る工程: <残る監視、残る片付けと公開後の操作>
 再開位置: agent-toolkit:publish-changes/SKILL.md「CI修正」
 ```
 

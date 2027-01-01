@@ -390,11 +390,7 @@ def _integrated(
     verified: typing.Sequence[pathlib.Path],
 ) -> dict[str, typing.Any]:
     head = state.get("new_head") or state["old_head"]
-    described = [
-        f"{row['name']}: {lane_treatments.LABELS[row['treatment']]}"
-        + (f"（コミット {row['commit']}）" if "commit" in row else "")
-        for row in state["input"]["wis"]
-    ]
+    described = lane_treatments.describe(state["input"]["wis"], commits=True)
     output = _output(
         record, "integrated", head, described, branch=record["base_branch"], integrated_head=state["integrated_head"]
     )

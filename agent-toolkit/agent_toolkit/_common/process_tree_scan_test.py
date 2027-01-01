@@ -38,7 +38,7 @@ def test_scan_queries_do_not_grow_with_host_processes(monkeypatch, unrelated, pl
     monkeypatch.setattr(process_scan.process_identity, "start_id", lambda _process: None)
     monkeypatch.setattr(psutil, "_ppid_map", snapshots)
     monkeypatch.setattr(psutil, "Process", constructed)
-    found = process_scan.scan_descendants([root], retain=lambda _process: True)
+    found = process_scan.scan_descendants([root], retain=lambda _process: True, unretained=mock.Mock())
     assert found == [child]
     if platform == "win32":
         assert snapshots.call_count == 2
@@ -69,7 +69,10 @@ def test_periodic_descendant_collection_does_not_list_host_processes(monkeypatch
             patched.setattr(psutil, "pids", lambda: pytest.fail("全PIDを列挙した"))
             patched.setattr(psutil, "process_iter", lambda *_args, **_kwargs: pytest.fail("全プロセスを列挙した"))
             collected = sorted(child.pid for child in process_tree.collect_descendants(process.pid))
-            scanned = sorted(child.pid for child in process_scan.scan_descendants([root], retain=lambda _process: True))
+            scanned = sorted(
+                child.pid
+                for child in process_scan.scan_descendants([root], retain=lambda _process: True, unretained=mock.Mock())
+            )
         assert collected == scanned == expected
         assert process.stdin is not None
         process.stdin.close()

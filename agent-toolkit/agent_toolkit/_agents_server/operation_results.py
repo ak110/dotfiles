@@ -41,7 +41,7 @@ def failure_result(error: BaseException) -> Result:
     """
     if isinstance(error, PermissionError) or isinstance(error.__cause__, PermissionError):
         return "authorization_denied"
-    if isinstance(error, CandidatesQuotaExhausted):
+    if isinstance(error, CandidatesQuotaExhausted) or (start_failure(error) or {}).get("kind") == "quota_exhausted":
         return "quota_exhausted"
     if (evidence := start_not_created_evidence(error)) is not None and evidence[0] == FULL_STAGE:
         return "full"

@@ -29,7 +29,7 @@ from wi_stage_costs_use import (
     _EXEC_CELL_COMMAND,
     _text_of,
     _tool_output,
-    response_uses,
+    response_uses_and_reads,
 )
 
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -249,8 +249,10 @@ class _Usage:
     mentions: set[str]
     rereads: list[tuple[datetime.datetime | None, int]]
     tables: set[str] = dataclasses.field(default_factory=set)
-    responses: list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]] = dataclasses.field(default_factory=list)
-    """応答の費用、内部のサブエージェントの応答か、使い道別の額。 pyfltr: allow-comment(判断の理由)"""
+    responses: list[tuple[session_cost.ResponsePrice, bool, dict[str, float], dict[str, tuple[int, int, int]]]] = (
+        dataclasses.field(default_factory=list)
+    )
+    """応答の費用、内部のサブエージェントの応答か、使い道別の額、その応答へ入った読取文字数統計。 pyfltr: allow-comment(判断の理由)"""
     compactions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     handoffs: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """ブランチで渡した変更。統合先に入ったかは、WIの採用の記録で決まる。 pyfltr: allow-comment(判断の理由)"""
@@ -581,11 +583,12 @@ def wake_kind(text: str) -> str | None:
 
 def _responses(
     runtime: str, records: list[_Record], *, nested: bool, since: datetime.datetime | None = None
-) -> list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]]:
+) -> list[tuple[session_cost.ResponsePrice, bool, dict[str, float], dict[str, tuple[int, int, int]]]]:
     prices = list(session_cost.response_prices(runtime, [record.entry for record in records]))
     if since is not None and all(price.moment and price.moment < since for price in prices):
-        return [(price, nested, {}) for price in prices]
-    return [(price, nested, uses) for price, uses in zip(prices, response_uses(runtime, records, prices), strict=True)]
+        return [(price, nested, {}, {}) for price in prices]
+    uses_list, reads_list = response_uses_and_reads(runtime, records, prices)
+    return [(price, nested, uses, reads) for price, uses, reads in zip(prices, uses_list, reads_list, strict=True)]
 
 
 def read_usage(session_id: str, homes: _RecordSources) -> _Usage:

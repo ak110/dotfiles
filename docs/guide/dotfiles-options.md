@@ -91,4 +91,4 @@ dotfilesの`plugins/<名前>/`に置く（Gitの管理から外れている）�
 ## 端末ごとの切り替え
 
 - SSHでログインした時にtmuxを自動で開くかは、`autotmux on`・`autotmux off`・`autotmux status`で切り替える
-- Windowsの高速スタートアップとUSBの省電力を無効にするには、`optimize-power-settings`を実行する（管理者の確認が出る）
+- Windowsの高速スタートアップ、休止状態、USBの省電力をまとめて無効にするには、`optimize-power-settings`を実行する（管理者の確認が出る）

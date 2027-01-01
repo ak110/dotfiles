@@ -616,6 +616,11 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     _lane_records.save(path, record)
 
 
+def belongs_to(record: dict[str, typing.Any], repo: pathlib.Path) -> bool:
+    registered = record.get("repo")
+    return isinstance(registered, str) and pathlib.Path(registered).resolve() == repo.resolve()
+
+
 def summarize_resources(
     callers: frozenset[str], *, repo: pathlib.Path | None = None
 ) -> tuple[list[dict[str, typing.Any]], bool]:
@@ -625,7 +630,6 @@ def summarize_resources(
     pyfltr: allow-comment(判断の理由)
     """
     listed = _lane_records.list_resources()
-    target_repo = None if repo is None else repo.resolve()
     entries: list[dict[str, typing.Any]] = []
     has_indeterminate = False
     results = registry_index.CollectedResults()
@@ -653,7 +657,7 @@ def summarize_resources(
         path = pathlib.Path(item["record_path"])
         raw = item["record"]
         rec_repo = raw.get("repo")
-        if target_repo is not None and (not isinstance(rec_repo, str) or pathlib.Path(rec_repo).resolve() != target_repo):
+        if repo is not None and not belongs_to(raw, repo):
             continue
         alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
         held = sorted(_lane_records.held_wis(raw)) if alloc else []

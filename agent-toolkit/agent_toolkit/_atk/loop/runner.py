@@ -32,6 +32,7 @@ from contextlib import AbstractContextManager
 from typing import Any, Literal, TypeGuard
 
 from filelock import FileLock, Timeout
+lazy import psutil
 
 from agent_toolkit._atk import (
     codex_connection,
@@ -116,6 +117,22 @@ def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) 
     return running
 
 
+def _inherited_children() -> set[int]:
+    """`execv`はPIDと子を引き継ぎ、`Popen`は失うため、起動し直す前の子は自分で回収しないと残り続ける。
+    Windowsでは新しいプロセスになり、子を引き継がない。 pyfltr: allow-comment(外部制約)
+    """
+    return set() if sys.platform == "win32" else {child.pid for child in psutil.Process().children()}
+
+
+def _unfinished(pid: int) -> bool:
+    if sys.platform == "win32":
+        return False
+    try:
+        return os.waitpid(pid, os.WNOHANG)[0] == 0
+    except ChildProcessError:
+        return False
+
+
 def _is_orchestrator(arguments: supervisor_records.LaunchArguments) -> TypeGuard[supervisor_records.OrchestratorArguments]:
     return arguments.get("step") == "orchestrate"
 
@@ -126,6 +143,7 @@ class AgentsOperations:
         self.supervisor_id = ""
         self._reported_usage_wait: tuple[str, str, str] | None = None
         self._commands: dict[str, subprocess.Popen[bytes]] = {}
+        self.inherited: set[int] = set()
         self._launch_policies: tuple[str, str | None] = ("", None)
 
     def start(
@@ -394,6 +412,10 @@ class AgentsOperations:
         if (identity := self._command_process(ident)) is not None:
             process_tree.stop_tree_by_pid(identity.pid)
 
+    def reap(self) -> None:
+        self._commands = {ident: process for ident, process in self._commands.items() if process.poll() is None}
+        self.inherited = {pid for pid in self.inherited if _unfinished(pid)}
+
     def audit_remotes(self) -> list[place_status.RemoteState]:
         return place_status.remote_states()
 
@@ -482,6 +504,7 @@ def run(*, launched_code: bool = False) -> int:
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(directory / "run.lock")
     restarted = os.environ.pop(RESTARTED_ENV, None) is not None
+    inherited = _inherited_children() if restarted else set()
     try:
         # 起動し直しでは、前のプロセスがロックを手放すまで待つ（Windowsのexecvは新旧が一瞬重なる）。
         # pyfltr: allow-comment(外部制約)
@@ -494,7 +517,9 @@ def run(*, launched_code: bool = False) -> int:
         if not restarted:
             (directory / "stop.json").unlink(missing_ok=True)
         loop = _Loop(directory, launched_code=launched_code)
-        if not restarted:
+        if restarted:
+            loop.ops.inherited = inherited
+        else:
             loop.supervisor.end_failure_pause("スーパーバイザーを起動し直した")
         code, target = loop.run()
     finally:
@@ -553,6 +578,7 @@ class _Loop:
                 woke = self._poll_waiter()
                 if woke or self._requested() or now - last_check >= _CHECK_SECONDS:
                     last_check = now
+                    self.ops.reap()
                     if self.supervisor.step(time.time(), current) == "stop":
                         print("スーパーバイザーを止める", flush=True)
                         return 0, None

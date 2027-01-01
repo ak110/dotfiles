@@ -9,6 +9,7 @@ import sys
 import time
 from typing import Any, cast
 
+import psutil
 import pytest
 
 from agent_toolkit._atk import lane_records
@@ -320,6 +321,42 @@ def test_periodic_command_result_reaches_a_restarted_supervisor(tmp_path: pathli
     finished = supervisor_records.CommandResult(False)
     assert operations.command_result("run-1") == finished
     assert runner.AgentsOperations(tmp_path).command_result("run-1") == finished
+
+
+def test_finished_periodic_commands_are_reaped_even_when_their_result_came_first(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = tmp_path / "release"
+    script = (
+        "import pathlib, sys, time; release, result = map(pathlib.Path, sys.argv[1:]); "
+        "part = result.with_suffix('.part'); part.write_text('{\"handoff\": false}'); part.replace(result)\n"
+        "while not release.exists(): time.sleep(0.01)"
+    )
+    monkeypatch.setattr(
+        runner.module_launch,
+        "command",
+        lambda _root, _target, *arguments: [sys.executable, "-c", script, str(release), arguments[-1]],
+    )
+    operations = runner.AgentsOperations(tmp_path)
+    try:
+        for ident in ("run-1", "run-2"):
+            operations.start_command(ident, "queue", NOW)
+        children = [psutil.Process(process.pid) for process in operations._commands.values()]  # noqa: SLF001
+        deadline = time.monotonic() + 30
+        for ident in ("run-1", "run-2"):
+            while (result := operations.command_result(ident)) is supervisor_records.CommandState.RUNNING:
+                assert time.monotonic() < deadline
+                time.sleep(0.01)
+            assert result == supervisor_records.CommandResult(False)
+        operations.reap()
+        assert all(child.is_running() for child in children), "結果を渡した後も動いている子を試験する"
+    finally:
+        release.touch()
+    while operations._commands:  # noqa: SLF001
+        assert time.monotonic() < deadline
+        operations.reap()
+        time.sleep(0.01)
+    assert not any(child.is_running() for child in children)
 
 
 def test_periodic_command_left_by_the_previous_supervisor_is_watched_and_stopped(tmp_path: pathlib.Path) -> None:

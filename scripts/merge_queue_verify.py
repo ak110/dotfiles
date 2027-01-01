@@ -1,7 +1,7 @@
 """マージキューの候補（HEAD）を、CI全体とCIが動かさない検査に通す。
 
 `atk lane land`と`atk lane submit`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
-終了コードは、0が合格、1が不合格、75がまだ終わっていない、4が候補の作り直し（検証の間にリリースが入った）、
+終了コードは、0が合格、1が不合格、75がまだ終わっていない、4が候補の作り直し（統合先が進んだ）、
 3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
 `--lane`は、`atk lane submit`がブランチを渡す前に呼ぶ。変更がWindows・更新・導入に関わらず、マージキューがこのCIの結果を使えない見込みなら、
@@ -219,18 +219,12 @@ def _ci_usable(candidate: str, prefix: str = _PREFIX) -> bool:
     return ci_candidate._succeeded(ci_candidate._repository(), prefix, candidate) is not None
 
 
-def _queue_can_reuse_lane_ci(root: pathlib.Path, base: str) -> bool:
-    """マージキューは、最新の`develop`を含むレーン1本だけの候補で、レーンのCI全体の成功を使う（`_passed_as_lane`）。
-    先に入るブランチがあるか、レーンが`develop`より遅れていれば、省けるジョブを動かしても使われない。
-    pyfltr: allow-comment(連動先)
-    """
-    if base != git.output(["rev-parse", "origin/develop"], root):
-        return False
+def _queue_is_empty() -> bool:
     try:
         return not lane_merge_queue.unfinished_branches(f"github.com/{ci_candidate._repository()}", "develop")
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = ci_candidate._error_detail(error)
-        print(f"merge-queue: マージキューの待ちを読めないため、省けるジョブを省いたCIで確かめる: {detail}", flush=True)
+        print(f"merge-queue: マージキューの待ちを読めないため、先に入る変更があるものとして続ける: {detail}", flush=True)
         return False
 
 
@@ -303,19 +297,24 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
         return UNKNOWN if lacks_release else PASSED
     if platform:
         print(f"merge-queue: 候補のCI全体を動かす変更がある: {'、'.join(platform)}", flush=True)
-    reduced = (
-        lane
-        and needs_ci
-        and not platform
-        and not _ci_usable(candidate)
-        # 時間切れの後の再実行では、始めたCIの続きを待つ。 pyfltr: allow-comment(判断の理由)
-        and (_ci_usable(candidate, ci_candidate.LANE_PREFIX) or not _queue_can_reuse_lane_ci(root, base))
-    )
-    prefix = ci_candidate.LANE_PREFIX if reduced else _PREFIX
+    prefix = _PREFIX
     lane_passed = needs_ci and not lane and _passed_as_lane(candidate, base)
     needs_new_ci = needs_ci and not lane_passed and not _ci_usable(candidate, prefix)
+    if needs_new_ci and lane and not platform and _ci_usable(candidate, ci_candidate.LANE_PREFIX):
+        needs_new_ci = False
+        prefix = ci_candidate.LANE_PREFIX
     if needs_new_ci and (missing := _missing_release_result(root, candidate, lane=lane)) is not None:
         return missing
+    if needs_new_ci and lane:
+        if _queue_is_empty():
+            if base != git.output(["rev-parse", "origin/develop"], root):
+                print(
+                    "merge-queue: 最新のdevelopを含めると、取り込み時にもこのCIの結果を使える見込みがある。"
+                    "次の操作: レーンで`git merge origin/develop`を実行し、渡し直す。"
+                )
+                return REBUILD
+        elif not platform:
+            prefix = ci_candidate.LANE_PREFIX
     tests, python_files = (), []
     if lane and verification_records.passed_all_cross_file_tests(root, candidate):
         print("merge-queue: レビュー前チェックが横断の試験の全部に合格済みのため、手元では繰り返さない。", flush=True)
