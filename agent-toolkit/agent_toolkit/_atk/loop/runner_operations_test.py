@@ -385,7 +385,7 @@ def test_a_successor_accepted_by_an_earlier_version_is_adopted_after_the_predece
         return subprocess.CompletedProcess(args, 0 if calls.count(args[1]) > 1 else 1, "", "")
 
     monkeypatch.setattr(runner.children, "atk", atk)
-    known = runner.launches.Launch("started", "a2-successor")
+    known = supervisor_records.Launch("started", "a2-successor")
     monkeypatch.setattr(runner.launches, "ensure", lambda *_args: known)
     arguments = _orchestrator_arguments(tmp_path)
     with pytest.raises(OSError, match="確かめられない"):
@@ -394,6 +394,6 @@ def test_a_successor_accepted_by_an_earlier_version_is_adopted_after_the_predece
     assert ops.start("orchestrator:1", arguments, predecessor).session_id == "a2-successor"
     transfers = [] if predecessor.startswith("a2-") else ["transfer-ownership"] * 2
     assert calls == ["busy", *transfers]
-    monkeypatch.setattr(runner.launches, "ensure", lambda *_args: runner.launches.Launch("started", predecessor))
+    monkeypatch.setattr(runner.launches, "ensure", lambda *_args: supervisor_records.Launch("started", predecessor))
     ops.start("orchestrator:2", arguments, predecessor)
     assert calls == ["busy", *transfers], "会話を替えた交代では、前任を破棄しない"

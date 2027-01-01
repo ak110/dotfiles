@@ -64,7 +64,7 @@ def _submissions(monkeypatch: pytest.MonkeyPatch) -> _Submissions:
     return _Submissions(monkeypatch)
 
 
-def _ensure(tmp_path: pathlib.Path) -> launches.Launch:
+def _ensure(tmp_path: pathlib.Path) -> supervisor_records.Launch:
     arguments = typing.cast("supervisor_records.LaunchArguments", {})
     return launches.ensure(_OWNER, _KEY, lambda _replaced: arguments, tmp_path / "launch")
 
@@ -79,7 +79,7 @@ def test_a_lost_reply_is_recovered_from_the_same_row(tmp_path: pathlib.Path, sub
         _ensure(tmp_path)
     assert _ensure(tmp_path).state == "pending"
     _answer({"session_id": _AGENT})
-    assert _ensure(tmp_path) == launches.Launch("started", _AGENT)
+    assert _ensure(tmp_path) == supervisor_records.Launch("started", _AGENT)
     assert submissions.count == 1
 
 
@@ -101,7 +101,7 @@ def test_a_launch_refused_while_full_starts_later_with_the_same_request(
     submissions.act, submissions.reply, submissions.returncode = _create, {"request_status": "pending"}, 0
     assert _ensure(tmp_path).state == "pending"
     _answer({"session_id": _AGENT})
-    assert _ensure(tmp_path) == launches.Launch("started", _AGENT)
+    assert _ensure(tmp_path) == supervisor_records.Launch("started", _AGENT)
 
 
 def test_a_submission_still_running_is_waited_for(tmp_path: pathlib.Path, submissions: _Submissions) -> None:
