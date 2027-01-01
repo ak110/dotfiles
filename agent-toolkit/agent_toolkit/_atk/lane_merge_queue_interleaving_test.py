@@ -174,7 +174,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
     )
     for name in ("_verify_merges", "_verify_wis"):
         monkeypatch.setattr(lane_merge_queue, name, lambda *_values: None)
-    for name in ("_delete_branch", "_advance_checkout"):
+    for name in ("_delete_branch", "advance_checkout"):
         monkeypatch.setattr(lane_merge_queue, name, lambda *_values: None)
     monkeypatch.setattr(publisher_gate, "require_publisher", lambda _repository: None)
     monkeypatch.setattr(entries, "entry_path", lambda _notes, _name: pathlib.Path(__file__))
