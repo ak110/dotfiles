@@ -146,7 +146,7 @@ def _developer_instructions(launch_kind: LaunchKind) -> str:
         else ""
     )
     return (
-        f"{launch_prompt(launch_kind, notice_in_base=True)}\n{auto_resume_notice()}{runtime}{web_tools}\n"
+        f"{launch_prompt(launch_kind, codex=True)}\n{auto_resume_notice()}{runtime}{web_tools}\n"
         f"{output_policy.CODEX_WAITING}\n"
         f"{cli_runtime_instructions(plugin_root)}\n\n"
         f"agent-toolkit plugin root: {plugin_root}\n"
