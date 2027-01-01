@@ -290,6 +290,7 @@ def test_pytest_runs_once_and_saves_results(
     (index,) = (i for i, step in enumerate(steps) if step.get("name") == f"Python 3.15 pytest {label}")
     test, annotate, upload = steps[index : index + 3]
     assert test["id"] == "pytest"
+    assert str(test["run"]).startswith("set -euo pipefail\n")
     env = workflow_mapping(test["env"])
     assert env["TEST_SHARD"] == "${{ matrix.shard }}"
     shards = workflow_mapping(workflow_mapping(job["strategy"])["matrix"])["shard"]
