@@ -51,8 +51,8 @@ MANY_TOOLS = "複数の結果"
 BASE_SYSTEM = "起動時の土台（システム等）"
 BASE_PROMPT = "起動時の依頼文"
 _FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])", re.ASCII)
-_ATK_AUTO_BLOCK = re.compile(r"<atk-auto\b([^>]*)>(.*?)</atk-auto>", re.DOTALL)
-_ATK_AUTO_KIND = re.compile(r'\bkind="([^"]+)"')
+_ATK_AUTO_BLOCK = re.compile(r"<atk-auto\b([^>]*)>(.*?)</atk-auto>", re.DOTALL | re.ASCII)
+_ATK_AUTO_KIND = re.compile(r'\bkind="([^"]+)"', re.ASCII)
 _STARTUP_DOC_PATH = re.compile(r"^資料:\s*(\S+)", re.MULTILINE)
 _SUBCOMMAND_WORD = re.compile(r"^[a-z][a-z0-9_-]{0,31}$", re.ASCII)
 _ID_PATTERNS = (
