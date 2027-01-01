@@ -119,3 +119,4 @@ continuations:
 
 必須入力が足りない時は、依頼本文があれば起動して応答の`warnings`で知らせ、本文もなければ起動前に断る。
 宣言していない名前の入力も担当へ届き、`warnings`で知らせる。
+frontmatterのキーのうち起動側だけが使うものは担当へ届かないので（`_agents_server/launch_requests_inputs.py`の`_SERVER_ONLY_KEYS`）、担当の判断に要る条件は本文にも書く。
