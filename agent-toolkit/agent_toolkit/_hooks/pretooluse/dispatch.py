@@ -371,8 +371,7 @@ def _decide_edit_tool(tool_name: str, tool_input: dict, cwd: str) -> Decision:
     operations = _hook_tool_input.parse_operations(tool_name, tool_input, cwd)
     if operations is None:
         return Decision()
-    images: dict[int, _hook_tool_input.MaterializedEdit | None] = {}
     warnings: list[str] = []
-    for index, operation in enumerate(operations):
-        warnings.extend(_collect_edit_operation_warnings(tool_name, operation, index, images))
+    for operation in operations:
+        warnings.extend(_collect_edit_operation_warnings(tool_name, operation))
     return Decision(notices=tuple(warnings))
