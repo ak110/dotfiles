@@ -19,6 +19,7 @@
   利用枠がない時と、人数の上限で断られてから空くまでは、割り当てない（担当のいないレーンがWIを抱えるため）。
   負荷だけで断られた間は`high`だけを続け、断られたレーンの担当は、空いた時に、仕上げと`high`の次に頼み直す。
 - 示されたWIを外すのは、待つ条件を付ける時（先行WI、決まった時刻、`atk wi edit <WI>`の、PyPIかnpmの新しいバージョンなら`--wait-release`、ほかは`--recheck`）、見送りで閉じる時、別の場所に1回だけ任せる時に限り、外したら候補を取り直す。
+  返事の調査結果を待つ作業は、報告用UWIができる前から`agent-toolkit:process-loop/SKILL.md`「ユーザーのAWIとコメント」に従って保留し、報告用UWIの作成後に候補を取り直す。
 - 次は列を待たずに処置する。
   - 回答済みのUWI: 自由記入があれば、先に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で、専用の担当に任せるかを決める。
     末尾に`GLATasks:`の行がある`source: process-loop`のUWIは、`agent-toolkit:process-loop/references/upkeep.md`「GLATasksの取り込み」で続ける。
