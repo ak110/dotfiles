@@ -16,38 +16,38 @@ lazy from agent_toolkit._hooks.transcript_scan import (
 )
 
 
-def _collect_sendmessage_tool_use_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
-    ids: set[str] = set()
-    for block in iter_assistant_blocks(entries, include_sidechain=include_sidechain):
-        if block.get("type") != "tool_use" or block.get("name") != "SendMessage":
-            continue
-        block_id = block.get("id")
-        if isinstance(block_id, str):
-            ids.add(block_id)
-    return ids
-
-
-def _collect_agent_tool_use_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
-    ids: set[str] = set()
-    for block in iter_assistant_blocks(entries, include_sidechain=include_sidechain):
-        if block.get("type") != "tool_use" or block.get("name") not in {"Agent", "Task"}:
-            continue
-        block_id = block.get("id")
-        if isinstance(block_id, str):
-            ids.add(block_id)
-    return ids
-
-
-def _collect_mcp_tool_use_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
-    ids: set[str] = set()
+def _tool_uses(entries: list[dict], *, include_sidechain: bool) -> Iterator[tuple[str, str]]:
     for block in iter_assistant_blocks(entries, include_sidechain=include_sidechain):
         if block.get("type") != "tool_use":
             continue
         name = block.get("name")
         block_id = block.get("id")
-        if isinstance(name, str) and name.startswith("mcp__") and isinstance(block_id, str):
-            ids.add(block_id)
-    return ids
+        if isinstance(name, str) and isinstance(block_id, str):
+            yield name, block_id
+
+
+_AGENT_TOOLS = {"Agent", "Task"}
+
+
+def _collect_agent_tool_use_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
+    return {identifier for name, identifier in _tool_uses(entries, include_sidechain=include_sidechain) if name in _AGENT_TOOLS}
+
+
+class _ToolUseIds:
+    def __init__(self, entries: list[dict], *, include_sidechain: bool) -> None:
+        self.sendmessage: set[str] = set()
+        self.agent: set[str] = set()
+        self.mcp: set[str] = set()
+        self.monitor: set[str] = set()
+        for name, identifier in _tool_uses(entries, include_sidechain=include_sidechain):
+            if name in _AGENT_TOOLS:
+                self.agent.add(identifier)
+            elif name == "SendMessage":
+                self.sendmessage.add(identifier)
+            elif name == "Monitor":
+                self.monitor.add(identifier)
+            elif name.startswith("mcp__"):
+                self.mcp.add(identifier)
 
 
 def _collect_mcp_background_task_id_tool_use_ids(
@@ -138,21 +138,15 @@ def collect_background_task_id_tool_use_ids(
     return _tool_use_ids_by(entries, "backgroundTaskId", include_sidechain=include_sidechain)
 
 
-def _collect_monitor_task_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
+def _collect_monitor_task_ids(
+    entries: list[dict], monitor_tool_use_ids: set[str], *, include_sidechain: bool = False
+) -> set[str]:
     """`toolUseResult.taskId`キーは、Monitorに加えて他のツール（`success`・`updatedFields`・`statusChange`キーを伴う形で
     観測）も同じキー名で使う（実トランスクリプト調査で確認済み）。
     そのため`taskId`キーの存在だけでMonitor由来と判定せず、対応する`tool_use_id`（`extract_tool_result_id`で解決）が
     assistant側`tool_use`ブロックの`name == "Monitor"`と一致する場合に限りMonitor由来として収集する。
     pyfltr: allow-comment(外部制約)
     """
-    monitor_tool_use_ids: set[str] = set()
-    for block in iter_assistant_blocks(entries, include_sidechain=include_sidechain):
-        if block.get("type") != "tool_use" or block.get("name") != "Monitor":
-            continue
-        block_id = block.get("id")
-        if isinstance(block_id, str):
-            monitor_tool_use_ids.add(block_id)
-
     monitor_task_ids: set[str] = set()
     non_monitor_task_ids: set[str] = set()
     for task_id, tool_use_id in _tool_results(entries, "taskId", include_sidechain=include_sidechain):

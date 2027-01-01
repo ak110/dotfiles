@@ -179,3 +179,12 @@ def test_waiter_polls_without_the_waiting_mode(tmp_path: pathlib.Path, monkeypat
     waiter.join()
     assert acquired.is_set()
     assert set(refusals) == {_file_lock.msvcrt.LK_NBLCK}
+
+
+def test_locked_releases_after_failure(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "state.lock"
+    with pytest.raises(ValueError, match="更新失敗"), _file_lock.locked(path):
+        raise ValueError("更新失敗")
+    with path.open("a+b") as handle:
+        _file_lock.acquire_lock(handle, blocking=False)
+        _file_lock.release_lock(handle)

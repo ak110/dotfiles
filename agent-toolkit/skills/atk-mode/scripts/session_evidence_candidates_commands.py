@@ -245,19 +245,18 @@ def _command_without_cd_prefix(command: str) -> str | None:
     return " ".join(token.value if token.operator else shlex.quote(token.value) for token in rest)
 
 
-def _single_read_predicate(command: str, exit_code: int) -> bool:
+def _is_negative_shell_result(command: str, exit_code: int) -> bool:
     tokens = _shell_command_tokens(command)
-    if (
-        exit_code != 1
-        or tokens is None
-        or any(
-            token.operator and any(char in token.value for char in ";|()\n") or token.operator and token.value in {"&&", "&"}
-            for token in tokens
-        )
-    ):
+    if tokens is None:
         return False
-    invocations = extract_bash_invocations(command)
-    return len(invocations) == 1 and invocations[0].arguments_known and is_read_predicate(invocations[0].segment.tokens)
+    if exit_code == 1 and not any(
+        token.operator and any(char in token.value for char in ";|()\n") or token.operator and token.value in {"&&", "&"}
+        for token in tokens
+    ):
+        invocations = extract_bash_invocations(command)
+        if len(invocations) == 1 and invocations[0].arguments_known and is_read_predicate(invocations[0].segment.tokens):
+            return True
+    return _is_negative_search_command(tokens, exit_code)
 
 
 class _ShellToken(NamedTuple):

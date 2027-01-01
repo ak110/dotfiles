@@ -7,6 +7,7 @@ import re
 import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -80,14 +81,7 @@ def bundle_hash(source: Path) -> str | None:
     return "sha256:" + digest.hexdigest()
 
 
-def approval_updates(
-    result: dict[str, Any] | None, plugin_id: str, cache: Path, expected_bundle: str
-) -> dict[str, dict[str, str]] | None:
-    data = result.get("data") if result is not None else None
-    if not isinstance(data, list):
-        return None
-    expected_path = (cache / _HOOKS).resolve()
-    updates: dict[str, dict[str, str]] = {}
+def _hooks_to_trust(data: list[Any], plugin_id: str) -> Iterator[dict[str, Any]]:
     for group in data:
         if not isinstance(group, dict) or not isinstance(hooks := group.get("hooks"), list):
             continue
@@ -101,18 +95,30 @@ def approval_updates(
                 or hook.get("trustStatus") not in ("untrusted", "modified")
             ):
                 continue
-            key, source, combined = (hook.get(name) for name in ("key", "sourcePath", "currentHash"))
-            if not isinstance(key, str) or not isinstance(source, str) or not isinstance(combined, str):
-                return None
-            if not key.startswith(f"{plugin_id}:hooks/hooks.codex.json:") or Path(source).resolve() != expected_path:
-                return None
-            declaration, _, content = combined.partition("/")
-            if not re.fullmatch(_HASH, declaration) or content != expected_bundle:
-                return None
-            approval = {"trusted_hash": declaration, "trusted_content_hash": content}
-            if key in updates and updates[key] != approval:
-                return None
-            updates[key] = approval
+            yield hook
+
+
+def approval_updates(
+    result: dict[str, Any] | None, plugin_id: str, cache: Path, expected_bundle: str
+) -> dict[str, dict[str, str]] | None:
+    data = result.get("data") if result is not None else None
+    if not isinstance(data, list):
+        return None
+    expected_path = (cache / _HOOKS).resolve()
+    updates: dict[str, dict[str, str]] = {}
+    for hook in _hooks_to_trust(data, plugin_id):
+        key, source, combined = (hook.get(name) for name in ("key", "sourcePath", "currentHash"))
+        if not isinstance(key, str) or not isinstance(source, str) or not isinstance(combined, str):
+            return None
+        if not key.startswith(f"{plugin_id}:hooks/hooks.codex.json:") or Path(source).resolve() != expected_path:
+            return None
+        declaration, _, content = combined.partition("/")
+        if not re.fullmatch(_HASH, declaration) or content != expected_bundle:
+            return None
+        approval = {"trusted_hash": declaration, "trusted_content_hash": content}
+        if key in updates and updates[key] != approval:
+            return None
+        updates[key] = approval
     return updates
 
 
@@ -223,23 +229,7 @@ def query_hooks(
 
 def notice_required(result: dict[str, Any], plugin_id: str) -> bool:
     data = result.get("data")
-    if not isinstance(data, list):
-        return False
-    for item in data:
-        if not isinstance(item, dict) or not isinstance(hooks := item.get("hooks"), list):
-            continue
-
-        if any(
-            isinstance(hook, dict)
-            and hook.get("pluginId") == plugin_id
-            and hook.get("source") == "plugin"
-            and hook.get("enabled") is True
-            and hook.get("isManaged") is False
-            and hook.get("trustStatus") in ("untrusted", "modified")
-            for hook in hooks
-        ):
-            return True
-    return False
+    return isinstance(data, list) and any(_hooks_to_trust(data, plugin_id))
 
 
 def installed_bundle(source: Path | None, cache: Path) -> str | None:

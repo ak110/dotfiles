@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import hashlib
 import json
 import pathlib
@@ -9,27 +8,15 @@ import sqlite3
 import subprocess
 import uuid
 from collections.abc import Callable, Generator
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any
 
 from agent_toolkit._atk.loop import children
+from agent_toolkit._atk.loop.supervisor_records import Launch, LaunchArguments
 from agent_toolkit._common import agents_db, agents_replies, delegated_session
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
-if TYPE_CHECKING:
-    from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
-
-State = Literal["pending", "full", "started", "failed"]
 _SUBMIT_SECONDS = agents_db.WRITE_WAIT_SECONDS + 60
 _NOT_SUBMITTED = "起動を受け付けた記録がない"
-
-
-@dataclasses.dataclass(frozen=True)
-class Launch:
-    state: State
-    session_id: str | None = None
-    conversation_id: str | None = None
-    detail: str = ""
-    failure: dict[str, Any] | None = None
 
 
 def request_id(supervisor_id: str, key: str) -> str:

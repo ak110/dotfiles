@@ -35,6 +35,7 @@ class _BashOutput(enum.Enum):
 
 
 type _OutputTarget = str | int | _BashOutput
+type _OutputPair = tuple[_OutputTarget, _OutputTarget]
 type _Conditions = frozenset[object]
 
 
@@ -66,11 +67,11 @@ class _StdinText:
 class BashInvocation:
     segment: ExecutionSegment
     arguments_known: bool
-    outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    outputs: _OutputPair = (1, 2)
     background: bool = False
     captured: bool = False
     static_tokens: tuple[str, ...] = ()
-    static_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    static_outputs: _OutputPair = (1, 2)
     cwd_scope: tuple[object, ...] = ()
     inline_input: bool = False
     execution_known: bool = True
@@ -78,10 +79,10 @@ class BashInvocation:
     environment_assignments: tuple[str, ...] = ()
 
     variable_tokens: tuple[str, ...] = ()
-    variable_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    variable_outputs: _OutputPair = (1, 2)
     assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
-    outputs_without_pipes: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    outputs_without_pipes: _OutputPair = (1, 2)
     stdin_text: str | None = None
 
     stdin_expands: bool = False
@@ -807,9 +808,7 @@ def _subshell(invocations: list[BashInvocation], scope: object | None = None) ->
     return _isolated_cwd_scope(_conditional(invocations, frozenset({object()})), scope)
 
 
-def _bash_output_targets(
-    redirects: Sequence[tuple[str, BashToken]], separator: str, *, coprocess: bool = False
-) -> tuple[_OutputTarget, _OutputTarget]:
+def _bash_output_targets(redirects: Sequence[tuple[str, BashToken]], separator: str, *, coprocess: bool = False) -> _OutputPair:
     outputs: dict[int, _OutputTarget] = {1: _BashOutput.PIPE if coprocess or separator in PIPE_SEPARATORS else 1, 2: 2}
     for raw, operand in redirects:
         operator = raw.lstrip("0123456789")
@@ -832,35 +831,29 @@ def _bash_output_targets(
 
 def _inherit_bash_outputs(
     invocation: BashInvocation,
-    outputs: tuple[_OutputTarget, _OutputTarget],
-    static_outputs: tuple[_OutputTarget, _OutputTarget],
-    variable_outputs: tuple[_OutputTarget, _OutputTarget],
-    outputs_without_pipes: tuple[_OutputTarget, _OutputTarget],
+    outputs: _OutputPair,
+    static_outputs: _OutputPair,
+    variable_outputs: _OutputPair,
+    outputs_without_pipes: _OutputPair,
     connection: StdoutConnection | None,
 ) -> BashInvocation:
+    def inherit(inner: _OutputPair, outer: _OutputPair) -> _OutputPair:
+        stdout, stderr = inner
+
+        def resolve(value: _OutputTarget) -> _OutputTarget:
+            if isinstance(value, int) and not (invocation.captured and value == 1):
+                return outer[value - 1]
+            return value
+
+        return resolve(stdout), resolve(stderr)
+
     inherits_stdout = invocation.variable_outputs[0] == 1 and not invocation.captured
-    inherited = tuple(
-        outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.outputs
-    )
-    static_inherited = tuple(
-        static_outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.static_outputs
-    )
-    variable_inherited = tuple(
-        variable_outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.variable_outputs
-    )
-    inherited_without_pipes = tuple(
-        outputs_without_pipes[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.outputs_without_pipes
-    )
     return dataclasses.replace(
         invocation,
-        outputs=(inherited[0], inherited[1]),
-        static_outputs=(static_inherited[0], static_inherited[1]),
-        variable_outputs=(variable_inherited[0], variable_inherited[1]),
-        outputs_without_pipes=(inherited_without_pipes[0], inherited_without_pipes[1]),
+        outputs=inherit(invocation.outputs, outputs),
+        static_outputs=inherit(invocation.static_outputs, static_outputs),
+        variable_outputs=inherit(invocation.variable_outputs, variable_outputs),
+        outputs_without_pipes=inherit(invocation.outputs_without_pipes, outputs_without_pipes),
         stdout_connection=connection if inherits_stdout else invocation.stdout_connection,
         stdout_conditions=frozenset() if inherits_stdout else invocation.stdout_conditions,
     )

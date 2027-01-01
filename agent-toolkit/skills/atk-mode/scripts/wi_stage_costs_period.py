@@ -63,6 +63,18 @@ def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _top_lane(session_id: str, sessions: dict[str, _Session]) -> str | None:
+    top: str | None = None
+    seen: set[str] = set()
+    item = sessions.get(session_id)
+    while item is not None and item.session_id not in seen:
+        seen.add(item.session_id)
+        if item.role == _LANE_ROLE:
+            top = item.session_id
+        item = sessions.get(item.launcher) if item.launcher else None
+    return top
+
+
 def _outside(session_id: str, sessions: dict[str, _Session], anchors: set[str]) -> bool:
     """起動元をたどって、スーパーバイザーの配下でない会話（process-loopの外の対話など）に着くか。
 
@@ -188,8 +200,9 @@ def period_price(
                     outside_sessions.add(sid)
             continue
         role = "オーケストレーター" if sid in roots else item.role if item else None
-        shares = method_shares(sid, sessions, merge_shares)
-        kinds = kind_shares(sid, sessions, surplus)
+        top = _top_lane(sid, sessions)
+        shares = method_shares(top, merge_shares)
+        kinds = kind_shares(top, surplus)
         models_seen: set[str] = set()
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)

@@ -262,26 +262,20 @@ def _inspect() -> list[_Result]:
     root = state_paths.state_dir()
     root.mkdir(parents=True, exist_ok=True)
     sources = config_settings.parse_ops_sources(config_settings.load_config_strict().get("ops_sources", "[]"))
-    with (root / "operations.lock").open("a+b") as handle:
-        file_lock.acquire_lock(handle)
+    with file_lock.locked(root / "operations.lock"):
+        results = check(root, sources, round(time.time(), 6))
         try:
-            results = check(root, sources, round(time.time(), 6))
-            try:
-                issues = usage_review.outstanding()
-            except (OSError, ValueError, sqlite3.Error) as error:
-                results.append(
-                    {"name": "利用枠の配分", "repo": _REPO, "status": "失敗", "candidates": [], "error": _reason(error)}
-                )
-            else:
-                if issues:
-                    candidates: list[_Candidate] = [
-                        {"kind": "error", "cause": message, "count": 1, "first": _iso(at), "last": _iso(at)}
-                        for at, message in issues
-                    ]
-                    results.insert(0, {"name": "利用枠の配分", "repo": _REPO, "status": "ok", "candidates": candidates})
-            return results
-        finally:
-            file_lock.release_lock(handle)
+            issues = usage_review.outstanding()
+        except (OSError, ValueError, sqlite3.Error) as error:
+            results.append({"name": "利用枠の配分", "repo": _REPO, "status": "失敗", "candidates": [], "error": _reason(error)})
+        else:
+            if issues:
+                candidates: list[_Candidate] = [
+                    {"kind": "error", "cause": message, "count": 1, "first": _iso(at), "last": _iso(at)}
+                    for at, message in issues
+                ]
+                results.insert(0, {"name": "利用枠の配分", "repo": _REPO, "status": "ok", "candidates": candidates})
+        return results
 
 
 def dispatch() -> int:
