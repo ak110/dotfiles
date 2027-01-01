@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import time
 from collections import defaultdict
 from typing import NotRequired, TypedDict
 
-lazy from agent_toolkit._common import session_record_paths, session_state
+lazy from agent_toolkit._common import session_ids, session_record_paths, session_state
 lazy from agent_toolkit._common.file_lock import locked_rotate_and_append
 
 
@@ -70,7 +69,7 @@ class _Rejection(TypedDict):
 
 
 def remember_rejection(session_id: str, check: str, message: str, location: str) -> bool:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+    if not session_ids.valid_session_id(session_id):
         return False
     key = _body_key(message)
 
@@ -91,7 +90,7 @@ def remember_rejection(session_id: str, check: str, message: str, location: str)
 
 
 def rejection_sources(session_id: str, checks: set[str], message: object) -> dict[str, str]:
-    if not checks or not isinstance(message, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+    if not checks or not isinstance(message, str) or not session_ids.valid_session_id(session_id):
         return {}
     entry = session_state.read_state(session_id).get(_REJECTIONS, {}).get(_body_key(message), {})
     if entry.get("status") != "pending":
@@ -104,7 +103,7 @@ class RejectionStateError(RuntimeError):
 
 
 def take_rejections(session_id: str, checks: set[str], message: str, reservation_id: str) -> dict[str, str] | None:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+    if not session_ids.valid_session_id(session_id):
         return None if checks else {}
     key = _body_key(message)
     current = session_state.read_state(session_id).get(_REJECTIONS, {}).get(key)
@@ -144,7 +143,7 @@ def finish_rejection(session_id: str, message: str, reservation_id: str, *, fail
 
 
 def record(session_id: str, claims: list[Claim], delivery_id: str | None, *, sources: dict[str, str] | None = None) -> bool:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+    if not session_ids.valid_session_id(session_id):
         return False
     timestamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
     for item in claims:
@@ -165,7 +164,7 @@ def record(session_id: str, claims: list[Claim], delivery_id: str | None, *, sou
 
 
 def summary(session_id: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+    if not session_ids.valid_session_id(session_id):
         return ""
     active = session_record_paths.stop_log_path(session_id)
     grouped: dict[str, list[dict]] = defaultdict(list)

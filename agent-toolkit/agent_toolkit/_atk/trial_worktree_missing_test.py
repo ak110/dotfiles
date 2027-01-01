@@ -13,6 +13,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.trial_worktree_support import assert_removed, one_retry, retry, target, wait_gone
 from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture
 from agent_toolkit._testing.trial_worktree_support import scan_processes_fixture as scan_processes_fixture
+from agent_toolkit._testing.trial_worktree_support import template_fixture as template_fixture
 
 pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
 

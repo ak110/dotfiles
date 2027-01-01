@@ -250,7 +250,7 @@ jobs:
   atk-launcher-build:
     name: atk-launcher-build (${{ matrix.os }})
     needs: common-ci-owner
-    # 条件と権限はstatusline-buildと同じ。検証はrust-lintとtest-windows (codex, atk-launcher)が持つ。
+    # 条件と権限はstatusline-buildと同じ。検証はtest-linuxとtest-windows (codex, atk-launcher)が持つ。
     if: needs.common-ci-owner.outputs.launcher_release == 'true'
     strategy:
       fail-fast: false

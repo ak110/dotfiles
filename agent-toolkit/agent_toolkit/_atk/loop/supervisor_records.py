@@ -8,9 +8,9 @@ import pathlib
 import sys
 import time
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
+from typing import Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions, launch_admission_port
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
@@ -18,9 +18,6 @@ from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
 from agent_toolkit._atk.loop_state import place_status, state_file
 from agent_toolkit._common import claude_quota_guard, quota_failure, stop_reasons
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
-
-if TYPE_CHECKING:
-    from agent_toolkit._atk.loop import launches
 
 LANE_REASON_HEADING = "## この場所の段取り"
 
@@ -34,7 +31,7 @@ ACTIVE_STATUSES = frozenset({"pending", "starting", "running"})
 
 @dataclasses.dataclass(frozen=True)
 class Launch:
-    state: launches.State
+    state: Literal["pending", "full", "started", "failed"]
     session_id: str | None = None
     conversation_id: str | None = None
     detail: str = ""
@@ -286,6 +283,9 @@ class Operations(Protocol):
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
     def close_failure(self, proposal: str, name: str | None) -> bool: ...
+    def apply_budget(
+        self, budget: Mapping[str, Any], before_apply: Callable[[], None]
+    ) -> Literal["applied", "declined", "outdated"] | None: ...
     def registered_lanes(self) -> set[str] | None:
         pass
 

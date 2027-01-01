@@ -86,16 +86,18 @@ def publish(
     files = {path: item for path, item in outputs.items() if path not in _LOCAL_CATALOGS}
     # Antigravityの出力に公開先の絶対パスが入るため、IDの部分だけ同じ長さの固定値にして計算する。
     # pyfltr: allow-comment(判断の理由)
-    normalized = project(local / LOCAL_RELEASES / ("0" * _ID_LENGTH), files) if project else {}
-    release_id = _release_id(files | normalized)
-    release = local / LOCAL_RELEASES / release_id
-    if project:
-        files.update(project(release, files))
+    with log_format.timed(logger, "配布物の組み立て"):
+        normalized = project(local / LOCAL_RELEASES / ("0" * _ID_LENGTH), files) if project else {}
+        release_id = _release_id(files | normalized)
+        release = local / LOCAL_RELEASES / release_id
+        if project:
+            files.update(project(release, files))
     previous = local_release(root)
     changed = False
-    if not _release_is_complete(release, files):
-        _stage_release(release, files, previous=previous)
-        changed = True
+    with log_format.timed(logger, "配布物の照合と書き出し"):
+        if not _release_is_complete(release, files):
+            _stage_release(release, files, previous=previous)
+            changed = True
     claude_plugin_references.mark_current(release)
     # local_marketplace()はClaude Code向けの存在を完成とみなすため、Claude Code向けを後に置く。
     # pyfltr: allow-comment(判断の理由)
@@ -114,7 +116,8 @@ def publish(
         content = (json.dumps({"commit": source_commit}, ensure_ascii=False, indent=2) + "\n").encode()
         if not common.atomic_write_bytes(local / _PUBLISHED_SOURCE, content, mode=0o644, tag="local plugin source"):
             raise OSError(f"配布物の元コミットの記録の書き込みに失敗: {local / _PUBLISHED_SOURCE}")
-    _remove_unused_releases(local, release)
+    with log_format.timed(logger, "使わない配布物の片付け"):
+        _remove_unused_releases(local, release)
     return changed
 
 

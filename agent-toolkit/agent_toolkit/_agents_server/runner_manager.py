@@ -175,7 +175,7 @@ class RunnerManager(AgentsServerManager):
             and not session.children.ended
             and not has_pending_auto_resume_targets(session)
             and not session.codex_terminal_subagent_thread_ids
-            and not (session.codex_self_message_observed and not session.codex_self_message_repair_consumed)
+            and not session.needs_codex_self_message_repair
             and not result_contract.is_session_wait_statement(session, hold.result.get("agent_message"))
         )
 

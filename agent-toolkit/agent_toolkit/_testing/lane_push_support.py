@@ -38,6 +38,14 @@ def _bare_origin(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     return bare
 
 
+def _queued_lane_with_two_wis(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str, dict[str, Any], pathlib.Path]:
+    first, second = (_add_awi(flow, title) for title in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    return first, second, record, bare
+
+
 def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
     wi = _add_awi(flow, "first")
     record = _create_lane(flow, "lane-01", wi)

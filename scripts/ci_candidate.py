@@ -519,9 +519,7 @@ def _needs_platform_job(root: pathlib.Path, path: str) -> bool:
     if "_test" not in path.rsplit("/", 1)[-1] or not path.endswith(".py") or not (root / path).is_file():
         return False
     text = (root / path).read_text(encoding="utf-8")
-    return any(name in text for name in ("linux_vm", "installer_runners")) or (
-        "mark.windows" in text and _WINDOWS_ONLY.search(text) is not None
-    )
+    return "mark.windows" in text and _WINDOWS_ONLY.search(text) is not None
 
 
 def _remote_heads(pattern: str) -> dict[str, str]:

@@ -42,6 +42,7 @@ def _copy_update_sources(checkout: pathlib.Path) -> None:
     files = [
         package / "__init__.py",
         package / "_atk/__init__.py",
+        package / "_atk/status_resources.py",
         package / "_atk/wi/__init__.py",
         package / "_atk/wi/constants.py",
         pathlib.Path("pytools/__init__.py"),

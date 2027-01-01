@@ -6,9 +6,6 @@ on:
       needs:
         type: string
         required: true
-      rust:
-        type: string
-        required: true
       browser:
         type: string
         required: true
@@ -53,7 +50,6 @@ jobs:
       - name: 必須checkの全実行結果確認
         env:
           NEEDS: ${{ inputs.needs }}
-          RUST: ${{ inputs.rust }}
           BROWSER: ${{ inputs.browser }}
           INTERLEAVINGS: ${{ inputs.interleavings }}
           SCOPE_REASON: ${{ inputs.scope_reason }}

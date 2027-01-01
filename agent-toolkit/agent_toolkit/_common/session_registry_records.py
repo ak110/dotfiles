@@ -4,7 +4,7 @@ import dataclasses
 import re
 from typing import Any, Literal, Protocol, TypedDict
 
-from agent_toolkit._common import reclaim_records
+from agent_toolkit._common import reclaim_records, session_ids
 from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
 from agent_toolkit._common.session_registry_state import (
     ACTIVE_PHASES,
@@ -16,7 +16,7 @@ from agent_toolkit._common.session_registry_state import (
 )
 from agent_toolkit._common.startup_features import StartupProfile
 
-SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
+_SERVER_INSTANCE_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
 
 
 STATUSES = frozenset({"starting", "running", "completed", "failed", "interrupted"})
@@ -432,12 +432,12 @@ def payload_server_instances(payload: dict[str, Any]) -> set[str]:
 
 def recorded_owner_root(payload: dict[str, Any]) -> str | None:
     value = payload.get("owner_root_session_id")
-    return value if isinstance(value, str) and SESSION_ID_PATTERN.fullmatch(value) else None
+    return value if isinstance(value, str) and session_ids.valid_session_id(value) else None
 
 
 def recorded_server_instance(payload: dict[str, Any]) -> str | None:
     value = payload.get("server_instance")
-    return value if isinstance(value, str) and SESSION_ID_PATTERN.fullmatch(value) else None
+    return value if isinstance(value, str) and _SERVER_INSTANCE_PATTERN.fullmatch(value) else None
 
 
 def recorded_interrupted_turns(payload: dict[str, Any]) -> tuple[InterruptedTurn, ...]:
@@ -456,7 +456,7 @@ def recorded_interrupted_turns(payload: dict[str, Any]) -> tuple[InterruptedTurn
             isinstance(turn_seq, int)
             and not isinstance(turn_seq, bool)
             and reason in INTERRUPTION_MESSAGES
-            and (instance is None or isinstance(instance, str) and SESSION_ID_PATTERN.fullmatch(instance))
+            and (instance is None or isinstance(instance, str) and _SERVER_INSTANCE_PATTERN.fullmatch(instance))
             and isinstance(at, str)
         ):
             turns.append(InterruptedTurn(turn_seq, reason, instance, at))
@@ -558,5 +558,5 @@ def parse_resume_info(payload: dict[str, Any]) -> ResumeInfo | None:
 
 
 def validate_session_id(session_id: str) -> None:
-    if not isinstance(session_id, str) or not SESSION_ID_PATTERN.fullmatch(session_id):
+    if not isinstance(session_id, str) or not session_ids.valid_session_id(session_id):
         raise ValueError(f"invalid session_id: {session_id}")

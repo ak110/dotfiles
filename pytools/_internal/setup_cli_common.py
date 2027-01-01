@@ -187,6 +187,7 @@ def warn_about_npm_launchers(
         )
     shown = {launcher for launchers in left.values() for launcher in launchers}
     packages: dict[Path, _NpmPackage | _UnreadableNpmPackage] = {}
+    confirmed_by_npm: dict[Path, _NpmPackage] = {}
     without_npm: dict[Path, list[Path]] = {}
     launched: set[Path] = set()
     for launcher in _iter_noncanonical_launchers(
@@ -203,7 +204,7 @@ def warn_about_npm_launchers(
             without_npm.setdefault(launcher.parent, []).append(launcher)
             continue
         try:
-            package = _find_npm_package(npm, package_name)
+            package = confirmed_by_npm.get(npm) or _find_npm_package(npm, package_name)
         except _NpmQueryError as error:
             logger.warning(
                 log_format.format_status(
@@ -220,7 +221,10 @@ def warn_about_npm_launchers(
             )
             continue
         packages[package.directory] = package
-        if isinstance(package, _UnreadableNpmPackage) or location in package.unconfirmed:
+        if isinstance(package, _UnreadableNpmPackage):
+            continue
+        confirmed_by_npm[npm] = package
+        if location in package.unconfirmed:
             continue
         if location in package.generated or _launcher_belongs_to_package(launcher, package, package_name):
             launched.add(package.directory)

@@ -16,7 +16,7 @@ lazy import asyncio
 if __package__ in {None, ""}:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
-from agent_toolkit._common import host_homes
+from agent_toolkit._common import host_homes, session_ids
 from agent_toolkit._common.atomic_file import atomic_write
 
 type RequestKind = Literal["ui-request", "ui-response"]
@@ -38,7 +38,7 @@ class _Receipt(TypedDict):
 
 
 def state_path(session_id: str, kind: RequestKind) -> pathlib.Path:
-    if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         raise ValueError("会話IDが不正")
     if kind not in {"ui-request", "ui-response"}:
         raise ValueError("リクエスト種別が不正")
@@ -81,7 +81,7 @@ def _read_packet(path: pathlib.Path) -> tuple[dict[str, Any], float]:
 
 
 def cleanup(session_id: str) -> bool:
-    if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         return True
     complete = True
     base = state_path(session_id, "ui-request")

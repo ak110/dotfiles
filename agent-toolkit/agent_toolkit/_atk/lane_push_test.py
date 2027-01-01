@@ -25,6 +25,7 @@ from agent_toolkit._testing.lane_push_support import (
     _bare_origin,
     _delete,
     _finished,
+    _queued_lane_with_two_wis,
     _ready_handoff,
     _states,
     _submit,
@@ -448,10 +449,7 @@ def test_a_verification_the_branch_route_never_runs_is_refused(
 def test_unlabeled_commits_go_out_with_a_continued_wi_while_the_review_is_still_checked(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "unrelated_test.txt").write_text("無関係な試験の直し", encoding="utf-8")
     git_repository.commit_all(worktree, "test: 無関係な試験を直す")
@@ -468,10 +466,7 @@ def test_unlabeled_commits_go_out_with_a_continued_wi_while_the_review_is_still_
 
 
 def test_force_hands_off_a_wi_adopted_without_a_wi_trailer_and_reports_it(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, _ = _queued_lane_with_two_wis(flow, monkeypatch)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "unrelated_test.txt").write_text("無関係な試験の直し", encoding="utf-8")
     git_repository.commit_all(worktree, "test: 無関係な試験を直す")

@@ -161,6 +161,10 @@ class SessionState:
 
     _terminal_notified: bool = dataclasses.field(default=False, repr=False)
 
+    @property
+    def needs_codex_self_message_repair(self) -> bool:
+        return self.codex_self_message_observed and not self.codex_self_message_repair_consumed
+
     def hold_result(self, hold: turn_state.ResultHold) -> None:
         self.hold = hold
 
@@ -318,12 +322,15 @@ class SessionState:
 
     @property
     def has_started_work(self) -> bool:
+        return bool(self.agent_message) or self.has_work_beyond_message
+
+    @property
+    def has_work_beyond_message(self) -> bool:
         return bool(
             self.model_output_observed
             or self.turn_seq > 1
             or self.diff_changed
             or self.plan
-            or self.agent_message
             or self.followup_prompts
             or self.live_tasks
             or self.children.working

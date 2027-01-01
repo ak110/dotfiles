@@ -22,16 +22,22 @@ from agent_toolkit._testing.process_loop_snapshot_support import (
     configure_repository,
     init_notes,
     setup_supervisor_and_lanes,
+    unavailable_resources,
     write_wi,
 )
 
 
-def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _case_with_resources(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, int]:
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
     monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    return notes, sup_dir, now
+
+
+def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, sup_dir, now = _case_with_resources(tmp_path, monkeypatch)
 
     data = snapshot.collect(sup_dir, notes, now=now)
 
@@ -82,11 +88,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
 
 
 def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    now = 1_796_640_000
-    notes = init_notes(tmp_path, now)
-    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    notes, sup_dir, now = _case_with_resources(tmp_path, monkeypatch)
     before = snapshot.collect(sup_dir, notes, now=now)["queue"]
     write_wi(
         notes / "2026" / "12" / "20261207-130000-001.md",
@@ -103,14 +105,10 @@ def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path,
 
 
 def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    now = 1_796_640_000
-    notes = init_notes(tmp_path, now)
-    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    notes, sup_dir, now = _case_with_resources(tmp_path, monkeypatch)
     configure_repository(
         tmp_path, monkeypatch, "github.com/ak110/dotfiles", "github.com/example/far", "github.com/example/near"
     )
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
     before = snapshot.collect(sup_dir, notes, now=now)["queue"]
     for name, repo in (
         ("20261207-140000-001.md", "github.com/example/far"),
@@ -187,8 +185,7 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
         history.append(f"M 100644 inline busy.txt\ndata 3\n{index:03}\n\n")
     subprocess.run(["git", "fast-import", "--quiet"], input="".join(history).encode(), cwd=notes, check=True)
     subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/busy"], cwd=notes, check=True)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
 
     data = snapshot.collect(tmp_path / "missing-sup", notes, now=now)
     loop_cli.print_throughput(notes, now)
@@ -206,8 +203,7 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
 def test_recently_integrated_lanes_are_listed_with_timeline(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     (lanes_dir / "reports" / f"lane-02-{(now - 600) * 1_000_000_000}-integrated.json").write_text("{}", encoding="utf-8")
     old = json.loads((lanes_dir / "lane-02.json").read_text(encoding="utf-8"))
@@ -232,8 +228,7 @@ def test_last_wake_zero_treated_as_unknown(tmp_path: pathlib.Path, monkeypatch: 
     sup_dir = tmp_path / "sup"
     sup_dir.mkdir()
     (sup_dir / "state.json").write_text(json.dumps({"last_wake_at": 0.0, "pending": []}), encoding="utf-8")
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=1_796_640_000)
 
@@ -243,8 +238,7 @@ def test_last_wake_zero_treated_as_unknown(tmp_path: pathlib.Path, monkeypatch: 
 
 
 def test_collect_fail_open_when_missing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
 
     data = snapshot.collect(tmp_path / "missing-sup", tmp_path / "missing-notes", now=1_796_640_000)
 
@@ -302,8 +296,7 @@ def test_unreadable_lane_registration_makes_lanes_unknown(tmp_path: pathlib.Path
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
     (lane_records.record_directory("/tmp/other/.git", "develop")).mkdir(parents=True)
     (lane_records.record_directory("/tmp/other/.git", "develop") / "lane-09.json").write_text("{", encoding="utf-8")
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
 
@@ -334,8 +327,7 @@ def test_oldest_pending_age_counts_only_items_to_deliver(
 def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     gone = tmp_path / "state" / "lanes" / "x" / "reports"
 
     def event(name: str, phase: str, offset: int, label: str) -> None:
@@ -398,8 +390,7 @@ def test_handed_lane_is_listed_only_after_its_branch_enters(
 ) -> None:
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     notes = tmp_path / "handed-notes"
     adopted_at = datetime.datetime.fromtimestamp(now - adopted_ago, datetime.UTC).isoformat()
     write_wi(
@@ -433,8 +424,7 @@ def test_handed_lane_is_listed_only_after_its_branch_enters(
 def test_retired_lane_without_metrics_shows_unrecorded_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     gone = tmp_path / "state" / "lanes" / "x" / "reports"
     path = sup_dir / "events" / "2.md"
     path.write_text(f"取り込み完了\n報告: {gone}/lane-09-{(now - 600) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
@@ -454,11 +444,7 @@ def test_retired_lane_without_metrics_shows_unrecorded_counts(tmp_path: pathlib.
 def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    now = 1_796_640_000
-    notes = init_notes(tmp_path, now)
-    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    notes, sup_dir, now = _case_with_resources(tmp_path, monkeypatch)
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     started_iso = datetime.datetime.fromtimestamp(now - 5400, tz=datetime.UTC).isoformat()
     partial_record = {
@@ -493,11 +479,7 @@ def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
 def test_unreadable_lane_does_not_hide_the_other_lanes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: dict[str, object]
 ) -> None:
-    now = 1_796_640_000
-    notes = init_notes(tmp_path, now)
-    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    notes, sup_dir, now = _case_with_resources(tmp_path, monkeypatch)
     finished = datetime.datetime.fromtimestamp(now - 600, tz=datetime.UTC).isoformat()
     record = {
         "lane": "lane-05",
@@ -522,11 +504,7 @@ def test_unreadable_lane_does_not_hide_the_other_lanes(
 def test_integrating_lane_after_releasing_leases_is_counted_as_active(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    now = 1_796_640_000
-    notes = init_notes(tmp_path, now)
-    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    notes, sup_dir, now = _case_with_resources(tmp_path, monkeypatch)
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     started_iso = datetime.datetime.fromtimestamp(now - 5400, tz=datetime.UTC).isoformat()
     integrating = {

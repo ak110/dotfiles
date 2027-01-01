@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository as git
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_batch_support import EXISTING_TEXT as _EXISTING_TEXT
 from agent_toolkit._testing.wi_batch_support import FIXED_DT as _FIXED_DT
 from agent_toolkit._testing.wi_batch_support import FIXED_TIMESTAMP as _FIXED_TIMESTAMP
@@ -155,8 +156,7 @@ def test_add_batch_accepts_reserved_user_comment_heading_outside_agent_environme
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_repo_operations(monkeypatch)
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     text = _entry_text("awi.md", body="本文\n\n## ユーザーコメント\n\nユーザーの記入")
 
     batch.cmd_add_batch(_batch_args(tmp_path, text), notes, _FIXED_DT, tmp_path)

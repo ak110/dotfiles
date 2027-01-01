@@ -317,6 +317,7 @@ def update_temporary(
     approved_budgets: config_approvals.BudgetApproval | None = None,
     settings_form: bool = False,
     check_current: Callable[[dict[str, str], object, object], None] | None = None,
+    settle_until: Callable[[Mapping[str, str], str | None], str] | None = None,
 ) -> tuple[str | None, tuple[str, ...]] | None:
     validate_temporary(key, value, until, settings_form=settings_form)
     if key is not None and value is not None:
@@ -355,6 +356,8 @@ def update_temporary(
                 if keep_until:
                     until = shared_until if values else None
                 others = tuple(sorted(values.keys() - {key}))
+                if settle_until is not None:
+                    until = settle_until(values, shared_until)
                 old_time = (
                     deadline(shared_until) if isinstance(shared_until, str) and others and "until" not in errors else None
                 )

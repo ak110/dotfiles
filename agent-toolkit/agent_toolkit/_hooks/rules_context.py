@@ -9,7 +9,6 @@ import os
 import pathlib
 import time
 from collections.abc import Sequence
-lazy import re
 lazy import shlex
 lazy import sqlite3
 lazy import urllib.parse
@@ -22,6 +21,7 @@ from agent_toolkit._common import (
     mcp_environment,
     message_format,
     plugin_environment,
+    session_ids,
     skill_modes,
 )
 from agent_toolkit._common.rejection import Check
@@ -206,7 +206,7 @@ def _resolve_transcript(session_id: object, transcript_path: object) -> str | No
     try:
         if pathlib.Path(transcript_path).is_file():
             return transcript_path
-        if not isinstance(session_id, str) or re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
+        if not isinstance(session_id, str) or not session_ids.valid_session_id(session_id):
             return transcript_path
         projects = host_homes.claude_config_dir() / "projects"
         candidates = (

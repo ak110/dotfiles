@@ -27,9 +27,8 @@
   どちらの形態のテストも、`common-checks.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <ランタイム名> -- <pytest引数>`で確かめる。
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
-- pytestのジョブに無いコマンド（`pwsh`・`make`・`vim`・`tmux`・`glab`など）か一般ユーザーの権限（名前空間の作成を含む）が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
-  pytestのジョブは、直下の試験をコンテナー、`agent-toolkit/`の試験をUbuntuランナーで動かす。
-  付けた試験は`test-linux`が動かし、どのジョブでも動かない試験は`skip-check`が失敗にする。
+- Linuxの試験は、CIでは`pytest-linux`がUbuntuランナーの一般ユーザーで動かす。
+  ランナーに無いコマンドが要る試験を足す時は、`common-checks.yaml`の`pytest-linux`でそのコマンドを導入する（どのジョブでも動かない試験は`skip-check`が失敗にする）。
   `skip-check`は同じ名前の試験の結果をジョブの間で比べるため、OSで値が変わるパラメーターには同じ`ids`を付ける。
 - `scripts/`配下はテストから直接インポートできる。
   インポート対象はアンダースコア区切りで名付け、shebangを持つものには実行権限を付ける。
@@ -47,7 +46,7 @@
   同じパッケージの複数のモジュールから呼び出し元などを列挙する試験は、名前でも横断テストとしても選ばれないため、列挙の範囲が変われば加える。
 - コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限と、鍵やトークンの混入だけを確かめる。
   鍵やトークンの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。
-  Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
+  Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`test-linux`で確かめる。
 - 共有契約（`_common/`配下、通知の`source`や`kind`、`atk`のサブコマンド登録・終了コード・標準出力・標準エラー、2つ以上のサブコマンドが呼ぶ共通処理、`agents_server`のMCPツールと`atk agents`の公開レスポンス）を変えたら、渡す前に利用側も追従させる。
   変えた関数名、旧い値の比較（`returncode == 3`など）、旧い値を返す条件を作る入力を`git grep`で試験と呼び出し側の全体から探す。
   パッケージ外の呼び出し元（`agent-toolkit/skills/*/scripts/`、`agent-toolkit/`直下、`pytools/`、`scripts/`、`libexec/`、リポジトリ直下の結合テスト）も含める。
@@ -73,7 +72,7 @@
 | 配布パッケージのバージョンの指定（`agent-toolkit/.mcp.json`と生成物、直下の`pyproject.toml`と`agent-toolkit/scripts/launch.py`の`dependencies`、`.chezmoi-source/`の導入・更新処理が渡す値） | `uv run --frozen pytest -v -p no:cacheprovider install_sh_test.py`。直下の`dependencies`か`override-dependencies`なら、`docs/development/development.md`「依存のバージョン指定を変えるときの検証」の`uvx`による解決も |
 | 配布名とインポート名が違う依存 | `scripts/check_script_imports.py`の`_DEPENDENCY_IMPORT_NAMES`へ対応を加え、`pyfltr run --commands=check-script-imports` |
 | Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`） | `claude plugin test <worktree>/agent-toolkit`と、変更パスを渡した`pyfltr run`の`function-hooks-types`（CIは生成型を用意しない。成功の条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」の手順2。一時設定と型はコミットしない） |
-| CIのコンテナージョブで`uv sync`が読む入力（`.python-version`、`common-checks.yaml`・`python-lint.yaml`の`UV_PYTHON`、`.github/actions/prepare-python-check/action.yml`の「ネイティブ依存インストール」ステップ、直下の`uv.lock`、`pyproject.toml`の依存の宣言・`[tool.uv]`） | `make ci-deps-check`（ロックだけの更新を含む。Dockerが必要で、1バージョンあたり約1分） |
+| CIのコンテナージョブで`uv sync`が読む入力（`.python-version`、`python-lint.yaml`の`UV_PYTHON`、`.github/actions/prepare-python-check/action.yml`の「ネイティブ依存インストール」ステップ、直下の`uv.lock`、`pyproject.toml`の依存の宣言・`[tool.uv]`） | `make ci-deps-check`（ロックだけの更新を含む。Dockerが必要で、1バージョンあたり約1分） |
 | Windowsの実装・フィクスチャで、Linuxで同じ境界を観測できないもの | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「Windowsだけで動く変更」 |
 
 `make ci-deps-check`の根拠は、前提と同じ資料の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月18日」にある。
