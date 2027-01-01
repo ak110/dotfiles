@@ -334,9 +334,13 @@ def _submitted(
         return lane.submit(*filled, *(["--check-only"] if check_only else []))
 
 
-def _shown(code: int, stderr: str) -> tuple[int, list[str], str]:
+def _shown(code: int, stdout: str, stderr: str) -> tuple[int, list[str], str]:
     """比べる基点の名前とコミット、検証の設定がない直接の取り込みにだけ出る検証の範囲は、渡し方で違ってよい。 pyfltr: allow-comment(判断の理由)"""
-    treatments = [line for line in stderr.splitlines() if line.startswith("情報: 2")]
+    if code:
+        treatments = [line for line in stderr.splitlines() if line.startswith(("情報: 2", "情報: 終了済み:"))]
+    else:
+        treatments = json.loads(stdout)["treatments"]
+        assert treatments and all(line not in stderr for line in treatments)
     problems = stderr.partition("失敗: ")[2].partition("次の操作: ")[0]
     problems = problems.replace(f"。{lane_judgment.VERIFICATION_SCOPE}", "")
     return code, treatments, re.sub(r"(?:origin/)?main(?:の[0-9a-f]{10})?", "<基点>", problems)
@@ -439,10 +443,7 @@ def test_both_routes_show_the_same_treatments_and_problems(
     prepare(lane)
     monkeypatch.setenv("AI_AGENT", "1")
     direct, branch = (_submitted(lane, monkeypatch, *options, pushes=pushes) for pushes in (False, True))
-    assert _shown(direct[0], direct[2]) == _shown(branch[0], branch[2])
-    for code, out, err in (direct, branch):
-        if not code:
-            assert all(line not in err for line in json.loads(out)["treatments"])
+    assert _shown(*direct) == _shown(*branch)
     assert direct[0] == (2 if expected else 0) and expected in direct[2], direct[2]
 
 
@@ -462,7 +463,7 @@ def test_both_routes_take_over_the_choices_of_a_killed_submit(
     monkeypatch.setenv("AI_AGENT", "1")
     stop(lane, monkeypatch)
     direct, branch = (_submitted(lane, monkeypatch, pushes=pushes) for pushes in (False, True))
-    assert _shown(direct[0], direct[2]) == _shown(branch[0], branch[2])
+    assert _shown(*direct) == _shown(*branch)
     assert direct[0] == (2 if expected else 0) and expected in direct[2], direct[2]
 
 
