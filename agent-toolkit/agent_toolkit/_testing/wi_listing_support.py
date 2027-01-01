@@ -7,14 +7,12 @@ from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._testing import git_repository
-
-_AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 
 
 @pytest.fixture(autouse=True)
 def _clear_agent_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
 
 
 def _git_repository_with_old_later_commit(root: pathlib.Path) -> str:

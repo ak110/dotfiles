@@ -21,6 +21,7 @@ lazy import _pyfltr_precommit_summary as summary
 lazy import check_comments
 lazy import interleaving_checks
 lazy import verification_records
+lazy from agent_toolkit._atk import verification_inputs
 lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree, short_pytest
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import commit_format
@@ -196,16 +197,22 @@ def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
         print("--static-recordには検証する変更パスを指定してください。", file=sys.stderr)
         print(Check.MISTAKE, file=sys.stderr)
         return 2
-    before = static_record.static_inputs(pyfltr, files)
+    root = pathlib.Path.cwd()
+    inputs, _ = verification_inputs.identify([pyfltr], root)
+    if inputs is not None:
+        inputs.read_contents()
+    before = None if inputs is None else static_record.static_inputs(pyfltr, files, inputs.attributes)
     code = _run_fast(files, env=static_record.static_environment())
+    written = None if inputs is None else verification_inputs.after_run(inputs, [pyfltr], root)[0]
     if code:
         return code
-    if before is None or before != static_record.static_inputs(pyfltr, files):
+    after = None if written is None else static_record.static_inputs(pyfltr, files, written)
+    if before is None or after is None or after != {**before, "inputs": written}:
         print("静的検証は成功したが再利用条件を確かめられない。コミットでは通常どおり検証する。", file=sys.stderr)
         return 0
     try:
         with path.open("x", encoding="utf-8") as stream:
-            json.dump(before, stream, ensure_ascii=False)
+            json.dump(after, stream, ensure_ascii=False)
     except OSError as error:
         print(f"静的検証の記録を保存できない: {error}", file=sys.stderr)
         return 1

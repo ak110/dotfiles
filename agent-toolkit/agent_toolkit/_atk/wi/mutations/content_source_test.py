@@ -5,8 +5,9 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
-from agent_toolkit._testing.wi_mutations_content_support import _AGENT_ENVIRONMENT_VARIABLES, _edit_body_args
+from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
 from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
 
@@ -66,8 +67,7 @@ class TestNoninteractiveEdit:
                 "entry.md",
                 frontmatter="target_repo: github.com/example/foo\ntype: uwi\nquestion_type: yes-no" + source_line,
             )
-        for name in _AGENT_ENVIRONMENT_VARIABLES:
-            monkeypatch.delenv(name, raising=False)
+        clear_agent_environment(monkeypatch)
         if agent_environment:
             monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))

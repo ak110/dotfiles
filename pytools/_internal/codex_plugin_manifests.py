@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 import os
 import stat
 import subprocess
@@ -10,7 +11,7 @@ from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import mcp_environment, next_action, plugin_environment, published_distribution
 
-from pytools._internal import antigravity_plugin, common, local_plugin_release, release_binary, setup_atk_launcher
+from pytools._internal import antigravity_plugin, common, local_plugin_release, log_format, release_binary, setup_atk_launcher
 from pytools._internal.codex_hook_projection import CODEX_EVENTS as CODEX_EVENTS
 from pytools._internal.codex_hook_projection import CODEX_HOOK_ALLOWLIST as CODEX_HOOK_ALLOWLIST
 from pytools._internal.codex_hook_projection import CODEX_HOOK_FAILURE_POLICY as CODEX_HOOK_FAILURE_POLICY
@@ -40,6 +41,8 @@ from pytools._internal.local_plugin_release import MARKETPLACE_TARGET as MARKETP
 from pytools._internal.local_plugin_release import local_marketplace as local_marketplace
 from pytools._internal.local_plugin_release import local_release as local_release
 from pytools._internal.local_plugin_release import marketplace_plugin_root as marketplace_plugin_root
+
+logger = logging.getLogger(__name__)
 
 PLUGIN_SOURCE = Path("agent-toolkit/.claude-plugin/plugin.json")
 BASICS_PLUGIN_SOURCE = Path("agent-basics/.claude-plugin/plugin.json")
@@ -544,21 +547,24 @@ def sync_install(root: Path, *, published_head: str | None = None) -> InstallSyn
     HEADに追跡先にないコミット（プッシュ前の統合など）があれば、CIを経ていない内容を配布物にしないため、公開中の配布物を残
     して新しい配布物の公開を見送り、その件数を`held_commits`に返す。 pyfltr: allow-comment(判断の理由)
     """
-    _, stale = _sync_outputs(root)
-    commit = local_plugin_release.head_commit(root)
-    if published_head is not None:
-        reason = local_plugin_release.newer_release_reason(root, published_head)
-        if reason is not None:
-            return InstallSync(changed=stale, held_commits=0, kept_reason=reason)
-        if local_plugin_release.precedes(root, published_head, commit):
-            commit = published_head
-    held = local_plugin_release.unpublished_commits(root, commit) or 0
-    if held:
-        return InstallSync(changed=stale, held_commits=held)
-    changed = local_plugin_release.publish(
-        root, _local_marketplace_outputs(root, commit), source_commit=commit, project=antigravity_plugin.release_outputs
-    )
-    uncommitted = local_plugin_release.uncommitted_files(root, excluded=TRACKED_OUTPUT_TARGETS)
+    with log_format.timed(logger, "派生JSONの同期"):
+        _, stale = _sync_outputs(root)
+    with log_format.timed(logger, "配布するコミットの確認"):
+        commit = local_plugin_release.head_commit(root)
+        if published_head is not None:
+            reason = local_plugin_release.newer_release_reason(root, published_head)
+            if reason is not None:
+                return InstallSync(changed=stale, held_commits=0, kept_reason=reason)
+            if local_plugin_release.precedes(root, published_head, commit):
+                commit = published_head
+        held = local_plugin_release.unpublished_commits(root, commit) or 0
+        if held:
+            return InstallSync(changed=stale, held_commits=held)
+    with log_format.timed(logger, "配布する内容の読み取り"):
+        outputs = _local_marketplace_outputs(root, commit)
+    changed = local_plugin_release.publish(root, outputs, source_commit=commit, project=antigravity_plugin.release_outputs)
+    with log_format.timed(logger, "未コミットの変更の確認"):
+        uncommitted = local_plugin_release.uncommitted_files(root, excluded=TRACKED_OUTPUT_TARGETS)
     return InstallSync(changed=changed or stale, held_commits=0, uncommitted_files=uncommitted)
 
 

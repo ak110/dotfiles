@@ -118,6 +118,7 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog="よく使う照会:\n"
         "  ユーザーの発話: atk run-script session-review-evidence -- --claude-session-id <ID> --user-events\n"
         "  語句の検索: atk run-script session-review-evidence -- --claude-session-id <ID> --grep '<正規表現>'\n"
+        "  全会話から語句の検索: atk run-script session-review-evidence -- --scan-all --grep '<正規表現>' --since <時刻>\n"
         "  範囲の通読: atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<開始行>-<終了行>\n"
         "  1件の全文: atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<行番号>\n"
         "  複数の会話を横断: atk run-script session-review-evidence -- --catalog-claude-project <記録のディレクトリ> "
@@ -135,8 +136,9 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--scan-all",
         action="store_true",
-        help="このホストのClaude CodeとCodexの全会話。--user-eventsと併用し、"
-        "語句（--user-match-fixed・--user-match-regex）と期間（--since・--observation-boundary）の少なくとも一方で絞る。初回は発話の索引を作る",
+        help="このホストのClaude CodeとCodexの全会話。本文を探すなら--grepと--sinceを付ける（その期間に更新された記録だけを読む）。"
+        "ユーザーの発話だけなら--user-eventsを付け、語句（--user-match-fixed・--user-match-regex）と"
+        "期間（--since・--observation-boundary）の少なくとも一方で絞る（初回は発話の索引を作る）",
     )
     scan_requirements = "失敗したツール呼び出しを返す。--tool-callsと--sinceが必須で、ほかの対象の指定や照会とは併用できない"
     scan.add_argument(
@@ -193,7 +195,7 @@ def _build_parser() -> argparse.ArgumentParser:
     catalog_group.add_argument(
         "--catalog-claude-project",
         metavar="DIR",
-        help="このディレクトリのClaude Codeの会話を横断する。--sinceが必須",
+        help="1つのプロジェクトの記録のディレクトリ（~/.claude/projects/<プロジェクト>）の会話を横断する。--sinceが必須",
     )
     catalog_group.add_argument(
         "--catalog-codex-history",

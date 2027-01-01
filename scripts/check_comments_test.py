@@ -22,9 +22,16 @@ def _repository(tmp_path: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
     )
 
 
-def _messages(tmp_path: pathlib.Path, name: str, source: str) -> list[str]:
-    repo = _repository(tmp_path, {name: source})
-    return [message for _, message in check_comments.diagnose(name, source, check_comments.Links(repo))]
+class _NoLinks(check_comments.Links):
+    def __init__(self) -> None:
+        super().__init__(pathlib.Path())
+
+    def exists(self, relative: str, source: str, body: str) -> bool:
+        raise AssertionError(f"連動先の照会は不要: {relative}: {body}")
+
+
+def _messages(name: str, source: str, links: check_comments.Links | None = None) -> list[str]:
+    return [message for _, message in check_comments.diagnose(name, source, links or _NoLinks())]
 
 
 @pytest.mark.parametrize(
@@ -41,14 +48,14 @@ def _messages(tmp_path: pathlib.Path, name: str, source: str) -> list[str]:
         ("a.sh", f"# 値を足す。 {MARK}\nx=1\n"),
     ],
 )
-def test_explanations_without_a_known_kind_must_be_removed(tmp_path: pathlib.Path, name: str, source: str) -> None:
-    assert _messages(tmp_path, name, source) == [check_comments.REMOVE]
+def test_explanations_without_a_known_kind_must_be_removed(name: str, source: str) -> None:
+    assert _messages(name, source) == [check_comments.REMOVE]
 
 
 @pytest.mark.parametrize("kind", ["外部制約", "実行時に参照", "公開API", "判断の理由"])
-def test_known_kinds_pass(tmp_path: pathlib.Path, kind: str) -> None:
+def test_known_kinds_pass(kind: str) -> None:
     source = f'def f():\n    """npmは未知のキーを警告する。 {MARK}({kind})"""\n    return 1  # 補足。 {MARK}（{kind}）\n'
-    assert not _messages(tmp_path, "a.py", source)
+    assert not _messages("a.py", source)
 
 
 @pytest.mark.parametrize(
@@ -70,7 +77,8 @@ def test_known_kinds_pass(tmp_path: pathlib.Path, kind: str) -> None:
 )
 def test_link_requires_an_existing_path_or_name(tmp_path: pathlib.Path, target: str, accepted: bool) -> None:
     source = f"# {target}と一緒に直す。 {MARK}(連動先)\nlocal_name = 1\n"
-    assert _messages(tmp_path, "a.py", source) == ([] if accepted else [check_comments.MISSING_LINK])
+    repo = _repository(tmp_path, {"a.py": source})
+    assert _messages("a.py", source, check_comments.Links(repo)) == ([] if accepted else [check_comments.MISSING_LINK])
 
 
 @pytest.mark.parametrize(
@@ -82,9 +90,9 @@ def test_link_requires_an_existing_path_or_name(tmp_path: pathlib.Path, target: 
         ("再起動では警告しない（120261227-113254-269.md）。", False),
     ],
 )
-def test_user_request_requires_a_wi_name(tmp_path: pathlib.Path, body: str, accepted: bool) -> None:
+def test_user_request_requires_a_wi_name(body: str, accepted: bool) -> None:
     source = f"# {body} {MARK}(ユーザーの要望)\nx = 1\n"
-    assert _messages(tmp_path, "a.py", source) == ([] if accepted else [check_comments.MISSING_WI])
+    assert _messages("a.py", source) == ([] if accepted else [check_comments.MISSING_WI])
 
 
 @pytest.mark.parametrize(
@@ -100,9 +108,9 @@ def test_user_request_requires_a_wi_name(tmp_path: pathlib.Path, body: str, acce
         "def outer():\n  def test_x():",
     ],
 )
-def test_docstring_of_a_test_never_passes(tmp_path: pathlib.Path, definition: str) -> None:
+def test_docstring_of_a_test_never_passes(definition: str) -> None:
     source = f'{definition}\n    """npmの制約。 {MARK}(外部制約)"""\n    assert True\n'
-    assert _messages(tmp_path, "a_test.py", source) == [check_comments.TEST_DOCSTRING]
+    assert _messages("a_test.py", source) == [check_comments.TEST_DOCSTRING]
 
 
 @pytest.mark.parametrize(
@@ -117,21 +125,21 @@ def test_docstring_of_a_test_never_passes(tmp_path: pathlib.Path, definition: st
         ("a.ts", "// SPDX-License-Identifier: MIT\nexport const x = 1;\n"),
     ],
 )
-def test_tool_directives_and_strings_pass(tmp_path: pathlib.Path, name: str, source: str) -> None:
-    assert not _messages(tmp_path, name, source)
+def test_tool_directives_and_strings_pass(name: str, source: str) -> None:
+    assert not _messages(name, source)
 
 
-def test_module_docstring_passes_only_when_the_file_reads_it(tmp_path: pathlib.Path) -> None:
+def test_module_docstring_passes_only_when_the_file_reads_it() -> None:
     source = '"""値を足す。"""\n\nprint(DESCRIPTION)\n'
-    assert not _messages(tmp_path / "shown", "a.py", source.replace("DESCRIPTION", "__doc__"))
-    assert _messages(tmp_path / "hidden", "a.py", source) == [check_comments.REMOVE]
+    assert not _messages("a.py", source.replace("DESCRIPTION", "__doc__"))
+    assert _messages("a.py", source) == [check_comments.REMOVE]
 
 
-def test_one_kind_covers_adjacent_whole_line_comments_only(tmp_path: pathlib.Path) -> None:
+def test_one_kind_covers_adjacent_whole_line_comments_only() -> None:
     block = f"# npmは未知のキーを警告する。\n# そのため渡さない。 {MARK}(外部制約)\n"
-    assert not _messages(tmp_path / "block", "a.py", f"{block}x = 1\n")
-    assert _messages(tmp_path / "apart", "a.py", f"# 値を足す。\nx = 1\n{block}") == [check_comments.REMOVE]
-    assert _messages(tmp_path / "trailing", "a.py", f"x = 1  # 値を足す。\n{block}") == [check_comments.REMOVE]
+    assert not _messages("a.py", f"{block}x = 1\n")
+    assert _messages("a.py", f"# 値を足す。\nx = 1\n{block}") == [check_comments.REMOVE]
+    assert _messages("a.py", f"x = 1  # 値を足す。\n{block}") == [check_comments.REMOVE]
 
 
 def test_link_check_works_with_recursive_submodules(tmp_path: pathlib.Path) -> None:
@@ -141,8 +149,8 @@ def test_link_check_works_with_recursive_submodules(tmp_path: pathlib.Path) -> N
     assert not check_comments.diagnose("a.py", source, check_comments.Links(repo))
 
 
-def test_second_failure_in_a_file_points_to_the_first_message(tmp_path: pathlib.Path) -> None:
-    assert _messages(tmp_path, "a.py", "# 一つ目。\nx = 1\n# 二つ目。\n") == [
+def test_second_failure_in_a_file_points_to_the_first_message() -> None:
+    assert _messages("a.py", "# 一つ目。\nx = 1\n# 二つ目。\n") == [
         check_comments.REMOVE,
         check_comments.REMOVE_AGAIN,
     ]

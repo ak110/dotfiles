@@ -11,6 +11,7 @@ from collections.abc import Callable, Generator
 
 import platformdirs
 import update_dotfiles_report
+from agent_toolkit._atk import status_resources
 from agent_toolkit._common import inherited_venv, process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git.environment import repository_environment
@@ -136,6 +137,11 @@ def _python_upgrade_warning() -> str | None:
     return f"管理Pythonの更新を連続{count}回見送りました。使用が終わってからupdate-dotfilesを再実行してください。"
 
 
+def log_host_load(moment: str) -> None:
+    if (load := status_resources.load_pressure()) is not None:
+        logger.info("ホストの負荷（%s）: 直近1分のload average %.2f、CPU数 %d", moment, *load)
+
+
 def finish(returncode: int) -> int:
     if current_run_id is not None:
         try:
@@ -166,6 +172,7 @@ def finish(returncode: int) -> int:
                 pathlib.Path(ack).touch(exist_ok=False)
             except OSError:
                 logger.exception("起動準備の診断表示をランチャーへ通知できませんでした")
+    log_host_load("終了時")
     logger.info("update-dotfiles終了: exit=%d", returncode)
     if current_run_id is not None:
         warning = _python_upgrade_warning()

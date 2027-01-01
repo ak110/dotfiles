@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.cli_turn_test import _ACP_OPEN, _acp_update
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import legacy_status_files
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -178,7 +179,8 @@ async def test_context_usage_reaches_human_show_without_activity(
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
+    clear_agent_environment(monkeypatch)
+    for name in ("AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(name, raising=False)
     session = state.SessionState("session-1", str(tmp_path), announced=True)
     activity = session.updated_at
@@ -225,7 +227,8 @@ async def test_agent_list_and_show_omit_context_usage(
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
+    clear_agent_environment(monkeypatch)
+    for name in ("AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(name, raising=False)
     if not human:
         monkeypatch.setenv("AI_AGENT", "1")

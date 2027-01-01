@@ -6,14 +6,16 @@ import subprocess
 import sys
 
 import _pyfltr_precommit_selection as selection
-from agent_toolkit._atk import run_command
+from agent_toolkit._atk import run_command, verification_inputs
 from agent_toolkit._common import inherited_venv, process_tree
 from agent_toolkit._git import command as git_command
 
 STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
 
 
-def static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
+def static_inputs(
+    pyfltr: str, files: list[str], attributes: verification_inputs.Attributes | None = None
+) -> dict[str, object] | None:
     root = pathlib.Path.cwd()
     env = static_environment()
     try:
@@ -39,7 +41,8 @@ def static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
         )
         if untracked.returncode or untracked.stdout:
             return None
-        attributes = run_command.verification_input_attributes([pyfltr], root)
+        if attributes is None:
+            attributes = run_command.verification_input_attributes([pyfltr], root)
         if attributes is None:
             return None
         settings = process_tree.run_with_timeout(

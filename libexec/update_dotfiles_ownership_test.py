@@ -187,6 +187,34 @@ def test_update_waits_again_for_git_started_before_lock(monkeypatch: pytest.Monk
     assert _git(local, "rev-parse", "HEAD") == upstream
 
 
+@pytest.mark.parametrize("published", [False, True])
+def test_saved_log_separates_git_wait_from_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, published: bool
+) -> None:
+    local, _seed, _remote = _create_git_pair(tmp_path)
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    clock = _PacedTime()
+    monkeypatch.setattr(update_dotfiles_git, "time", clock)
+    fetch = stale_lock.ProcessInfo(41, "git", ("git", "-c", "http.extraHeader=Authorization: Bearer fake-token", "fetch"))
+    commit = stale_lock.ProcessInfo(42, "git", ("git", "commit"))
+    scans = iter([(fetch,), (fetch,), (), (commit,), ()])
+    monkeypatch.setattr(update_dotfiles_git, "_scan_git_processes", lambda: stale_lock.ProcessScan(next(scans)))
+
+    def update(*_args: object, **_kwargs: object) -> int:
+        clock.offset += 3
+        return 0
+
+    monkeypatch.setattr(update_dotfiles_git, "_update_to_published_head" if published else "_update_owned_git", update)
+    with update_dotfiles_runtime.configure_persistent_log("test"):
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30, published_head="a" * 40 if published else None) == 0
+    log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
+    (waited,) = [line for line in log.splitlines() if "終了待ちの合計" in line]
+    assert "（0.3秒）" in waited
+    assert "fetch" in waited and "（PID 41）" in waited and "git commit（PID 42）" in waited
+    assert "fake-token" not in log
+    assert "待ちを除くGit更新（3.0秒）" in log
+
+
 @pytest.mark.windows
 def test_update_skips_when_lockless_git_outlives_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]

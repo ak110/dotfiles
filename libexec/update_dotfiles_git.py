@@ -1,6 +1,8 @@
 import contextlib
+import dataclasses
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import sys
@@ -14,9 +16,46 @@ import update_dotfiles_pager_wait
 import update_dotfiles_process
 import update_dotfiles_runtime
 import update_dotfiles_stashing
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import stale_lock
 
 from pytools._internal import log_format, sync_report
+
+_COMMAND_CHARACTERS = 200
+
+
+@dataclasses.dataclass
+class _GitWait:
+    seconds: float = 0.0
+    commands: dict[int, str] = dataclasses.field(default_factory=dict)
+
+    @contextlib.contextmanager
+    def measure(self) -> Generator[None]:
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            self.seconds += time.monotonic() - started
+
+    def observe(self, scan: stale_lock.ProcessScan) -> stale_lock.ProcessScan:
+        for process in scan.processes:
+            command = " ".join(redact_secrets(shlex.join(process.argv)).split()) or process.name
+            if len(command) > _COMMAND_CHARACTERS:
+                command = command[:_COMMAND_CHARACTERS] + "…"
+            self.commands.setdefault(process.pid, f"{command}（PID {process.pid}）")
+        return scan
+
+    def log(self, total: float) -> None:
+        logger = update_dotfiles_runtime.logger
+        # ロックの解放を待つと、少なくとも1回の確認の間隔だけかかる。それより短い取得は待ちではない。
+        # pyfltr: allow-comment(判断の理由)
+        if self.commands or self.seconds >= stale_lock.POLL_INITIAL_SECONDS:
+            others = "、".join(self.commands.values()) or "確認できなかった"
+            logger.info("    内訳: 実行中のgitの終了待ちの合計（%.1f秒）、相手: %s", self.seconds, others)
+        logger.info("    内訳: 待ちを除くGit更新（%.1f秒）", max(0.0, total - self.seconds))
+
+
+_git_wait = _GitWait()
 
 
 def _scan_git_processes() -> stale_lock.ProcessScan:
@@ -71,7 +110,7 @@ def _git_operation_in_progress() -> str | bool:
     state = _git_state_operation()
     if state:
         return state
-    scan = _scan_blocking_git_processes()
+    scan = _git_wait.observe(_scan_blocking_git_processes())
     return bool(scan.processes) or scan.indeterminate
 
 
@@ -83,11 +122,14 @@ pyfltr: allow-comment(外部制約)
 
 def _git_operation_after_lock() -> str | bool:
     deadline = time.monotonic() + _PROCESS_EXIT_GRACE_SECONDS
-    while True:
-        operation = _git_operation_in_progress()
-        if not operation or isinstance(operation, str) or time.monotonic() >= deadline:
-            return operation
-        time.sleep(0.05)
+    operation = _git_operation_in_progress()
+    if operation is not True:
+        return operation
+    with _git_wait.measure():
+        while operation is True and time.monotonic() < deadline:
+            time.sleep(0.05)
+            operation = _git_operation_in_progress()
+    return operation
 
 
 _PROCESS_POLL_SECONDS = 0.25
@@ -99,7 +141,7 @@ def _wait_for_git_processes(deadline: float) -> str | bool:
         state = _git_state_operation()
         if state:
             return state
-        scan = _scan_blocking_git_processes()
+        scan = _git_wait.observe(_scan_blocking_git_processes())
         if scan.indeterminate:
             return True
         if not scan.processes:
@@ -177,12 +219,15 @@ def _git_update_signals() -> contextlib.AbstractContextManager[None]:
 @contextlib.contextmanager
 def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[None]:
     lock = index.with_name(index.name + ".lock")
-    identity = stale_lock.acquire(
-        lock,
-        index=index,
-        context=stale_lock.LockContext(git_operation=_any_git_operation, scan_git=_scan_git_processes),
-        wait_seconds=wait_seconds,
-    )
+    with _git_wait.measure():
+        identity = stale_lock.acquire(
+            lock,
+            index=index,
+            context=stale_lock.LockContext(
+                git_operation=_any_git_operation, scan_git=lambda: _git_wait.observe(_scan_git_processes())
+            ),
+            wait_seconds=wait_seconds,
+        )
     alternate: pathlib.Path | None = None
     prepared = False
 
@@ -268,7 +313,16 @@ _LOG_GUIDANCE = "update-dotfiles logsで永続ログと原因を確認し、解�
 
 
 def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, published_head: str | None = None) -> int:
+    global _git_wait  # noqa: PLW0603
+    _git_wait = _GitWait()
     started = time.monotonic()
+    try:
+        return _update_git(step_no, total, started=started, timeout=timeout, published_head=published_head)
+    finally:
+        _git_wait.log(time.monotonic() - started)
+
+
+def _update_git(step_no: int, total: int, *, started: float, timeout: int | None, published_head: str | None) -> int:
     value = update_dotfiles_process.git_value("rev-parse", "--git-path", "index")
     if value is None:
         return _skip_git_update("対象インデックスを解決できない", action=_LOG_GUIDANCE)
@@ -282,7 +336,8 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
             lock_present = lock.exists()
             operation = _git_state_operation() if lock_present else _git_operation_in_progress()
             if operation is True and not lock_present:
-                operation = _wait_for_git_processes(wait_deadline)
+                with _git_wait.measure():
+                    operation = _wait_for_git_processes(wait_deadline)
             if operation:
                 return _skip_git_update("既存のGit操作が進行中", operation)
             wait_seconds = max(0.0, wait_deadline - time.monotonic())

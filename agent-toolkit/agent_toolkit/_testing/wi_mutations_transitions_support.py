@@ -6,10 +6,9 @@ import pytest
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi import repo
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
 from agent_toolkit.atk_test import _write_awi_file
-
-_AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
 
 
 def _set_state(path: pathlib.Path, state: str) -> pathlib.Path:
@@ -80,7 +79,6 @@ def _write_bulk_uwi(notes: pathlib.Path, state: str, filename: str) -> pathlib.P
 
 
 def _set_agent_environment(monkeypatch: pytest.MonkeyPatch, *, agent: bool) -> None:
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     if agent:
         monkeypatch.setenv("CLAUDECODE", "1")
