@@ -139,7 +139,7 @@ export function decideDetail({
   } else if (settled && written && (cannot || !behind)) {
     guide = `書いた内容${doubtful ? 'が保存されたかは確かめられていません' : 'は保存していません'}。必要なら、欄から控えてください。`;
   } else if (cannot && (typed || !settled && news.moved !== entry.state)) {
-    const refused = written && (result.inputMode || 'view') === input.mode && !conflict && !doubtful && !settled && latest.state !== result.before.state;
+    const refused = written && result.gone === true && (result.inputMode || 'view') === input.mode && !settled;
     if (refused) lead = '';
     guide = `${state}へ移動したため${input.label}できません${refused ? 'でした' : ''}。${keep}`;
   } else if (behind) {

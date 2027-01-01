@@ -112,7 +112,7 @@ function reportDetailFailure(mutation, error) {
   showResult(mutation, unknown ? {
     ...result, kind: 'lost', uncertain: true, fact: unansweredText(`${action}た`, ''),
     text: unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN)
-  } : {...result, fact: elsewhere && !uncertain ? refused : `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
+  } : {...result, gone: Boolean(elsewhere && !uncertain), fact: elsewhere && !uncertain ? refused : `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
   focusAfterFailure(mutation);
 }
 

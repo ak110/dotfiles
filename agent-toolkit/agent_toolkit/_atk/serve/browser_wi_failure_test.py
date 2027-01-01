@@ -492,7 +492,7 @@ _DECIDE_ALL = """async () => {
   const results = {
     none: null, dropped: null, conflict: {...failed, kind: 'conflict', fact: '合成の競合。'},
     'conflict-again': {...failed, kind: 'conflict', fact: '合成の競合。', uncertain: true},
-    refused: failed, interrupted: {...failed, uncertain: true},
+    refused: failed, gone: {...failed, gone: true}, interrupted: {...failed, uncertain: true},
     lost: {...failed, kind: 'lost', uncertain: true}, checked: {...failed, kind: 'lost', uncertain: true, checked: true},
     same: {...failed, kind: 'conflict', fact: '合成の競合。', moved: same, settled: '同じ設定に変わっています'}
   };
@@ -535,7 +535,7 @@ _DECIDE_ALL = """async () => {
 async def test_every_combination_gets_one_consistent_guide(browser_harness: _BrowserHarness) -> None:
     await browser_harness.page.goto(browser_harness.base_url + "/")
     rows = await browser_harness.page.evaluate(_DECIDE_ALL)
-    assert len(rows) == 9 * 5 * 5 * 3
+    assert len(rows) == 10 * 5 * 5 * 3
     problems = []
     for case, stopped, alert, info, possible, certain, (after_closing, next_shown) in rows:
         operation, name, arrived, news = case
@@ -565,11 +565,11 @@ async def test_every_combination_gets_one_consistent_guide(browser_harness: _Bro
             "不確かなのに言い切る": certain
             or not any(word in shown for word in ("まだ処理していません", "保存していません", "反映していません")),
             "同じ設定なのに反映していないと示す": operation != "same" or "反映していません" not in shown,
-            "断られたことを2回示す": operation != "refused"
+            "移って断られたことを2回示すか、別の理由を隠す": operation not in ("refused", "gone")
             or arrived != "moved"
             or possible
             or name not in ("edit", "comment", "note")
-            or "合成の失敗" not in shown,
+            or ("合成の失敗" in shown) == (operation == "refused"),
             "一致しないか重なる知らせ": len(sentences) == len(set(sentences))
             and not ("できません" in shown and "もう一度" in shown)
             and not ("もう" in info and "まだ" in alert),
