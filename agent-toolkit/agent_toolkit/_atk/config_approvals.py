@@ -344,7 +344,10 @@ def render_message(request: operation_approvals.OperationRequest, *, command: st
 def build_parser(sub: argparse._SubParsersAction) -> None:
     parser = _atk_help.add_command(sub, SUBCOMMAND, **_atk_help.HELP[f"atk config {SUBCOMMAND}"])
     parser.add_argument(
-        "--from-wi", action="append", metavar="WI", help="承認を求める元のAWI・UWI名（複数指定可）。元がない時はnone。"
+        "--from-wi",
+        action="append",
+        metavar="WI",
+        help="承認を求める元のAWI・UWI名。WIごとに--from-wiを付ける。元がない時はnone。",
     )
     parser.add_argument("--reason", required=True, metavar="TEXT", help="変更する理由。UWIの「理由」の欄にそのまま載る。")
     parser.add_argument("--scope", default="once", metavar="SCOPE", help="承認で実行できる回数。`once`（既定）か`count:N`。")
