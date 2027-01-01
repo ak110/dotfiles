@@ -1,7 +1,7 @@
 import pytest
 
+from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.pretooluse_support import _additional_context, _plan_file_state_env, _run
-from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
 
 @pytest.mark.parametrize("codex", [False, True])

@@ -3,7 +3,7 @@ import sys
 import pytest
 
 from agent_toolkit._hooks.pretooluse import shell_checks
-from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
+from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 
 
 class TestBashWindowsDriveLetterPath:
