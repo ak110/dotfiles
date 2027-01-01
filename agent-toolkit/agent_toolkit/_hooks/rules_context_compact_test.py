@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from agent_toolkit._atk.wi import listing
-from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._common import agents_db, session_review, session_review_analysis
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, update_state
 from agent_toolkit._hooks import (
@@ -35,11 +34,9 @@ def test_compact_restores_answered_uwi_notice(tmp_path, monkeypatch, capsys, res
     def load(_session):
         if result == "failed":
             raise ValueError("一覧未取得")
-        if result == "unselected":
-            return None
-        return (NewWorkItem("20261123-145959-001.md", "process-wi", False, answered_inbox=True),)
+        return () if result == "unselected" else ("20261123-145959-001.md",)
 
-    monkeypatch.setattr(listing, "progress_new_wis", load)
+    monkeypatch.setattr(listing, "newly_answered_uwis", load)
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "compact", "session_id": sid})) == 0
     output = _output(capsys)
     assert ("20261123-145959-001.md" in output) == (result == "answer")

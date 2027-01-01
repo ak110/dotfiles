@@ -1,5 +1,4 @@
 import pathlib
-import subprocess
 
 import pytest
 
@@ -8,7 +7,7 @@ from agent_toolkit._atk import config, config_repositories
 from agent_toolkit._atk.wi import listing, snapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._testing import git_repository
-from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file
+from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
 def _register_circuit(tmp_path, monkeypatch, owner):
@@ -87,11 +86,7 @@ def test_single_lane_list_preserves_start_of_circuit(tmp_path, monkeypatch, caps
         assert "保存できない" in capsys.readouterr().err
     held.write_text(original, encoding="utf-8")
     new_name = "20261124-085010-002.md"
-    new = _write_awi_file(notes, new_name)
-    new.write_text(
-        new.read_text(encoding="utf-8").replace("state: inbox", "state: inbox\nmerge_branch: test"),
-        encoding="utf-8",
-    )
+    _write_uwi_file(notes, new_name, answer="案Aを採用する。")
     listing_copy = tmp_path / "for-delegate.json"
     list_candidates(not first_configured)
     if handoff is not None:
@@ -108,22 +103,17 @@ def test_single_lane_list_preserves_start_of_circuit(tmp_path, monkeypatch, caps
             assert snapshot.read(listing_copy) == expected
     assert snapshot.progress_sources(session) == sources
     git_repository.commit_all(notes, "WIを確定")
-    {"session_id": session, "cwd": str(tmp_path)}
-    if failure in {"directory", "snapshot", "source"}:
-        assert listing.progress_new_wis(session) is None
-        return
-    rows = listing.progress_new_wis(session)
-    assert rows is not None and {row.filename for row in rows} == {new_name}
+    expected_names = () if failure in {"directory", "snapshot", "source"} else (new_name,)
+    assert listing.newly_answered_uwis(session) == expected_names
 
 
-@pytest.mark.parametrize("destination", ["develop", "maintenance", "feature/work"])
-def test_new_wis_survive_branch_registration_during_the_same_conversation(tmp_path, monkeypatch, destination):
+def test_answered_uwis_survive_branch_registration_during_the_same_conversation(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     configured = (config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git"),)
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: configured)
-    old = _write_awi_file(notes, "20261124-085010-001.md")
+    _write_uwi_file(notes, "20261124-085010-001.md", answer="開始前の回答。")
     session = "register-while-resident"
     _register_circuit(tmp_path, monkeypatch, session)
     saved = snapshot.progress_sources(session)
@@ -136,27 +126,21 @@ def test_new_wis_survive_branch_registration_during_the_same_conversation(tmp_pa
     monkeypatch.setattr(config, "repository_branch_settings", lambda **_kwargs: {repo: settings})
     names = {"develop": "20261124-085011-001.md", "maintenance": "20261124-085011-002.md"}
     for branch, name in names.items():
-        item = _write_awi_file(notes, name)
+        item = _write_uwi_file(notes, name, answer="案Aを採用する。")
         item.write_text(
             item.read_text(encoding="utf-8").replace("state: inbox", f"state: inbox\ntarget_branch: {branch}"),
             encoding="utf-8",
         )
-    outside = _write_awi_file(notes, "20261124-085011-003.md", target_repo="github.com/example/outside")
+    _write_uwi_file(notes, "20261124-085011-003.md", target_repo="github.com/example/outside", answer="対象外の回答。")
     git_repository.commit_all(notes, "WIを確定")
-    rows = listing.progress_new_wis(session)
-    assert rows is not None and {row.filename for row in rows} == set(names.values())
-    assert old.name not in {row.filename for row in rows} and outside.name not in {row.filename for row in rows}
-    rows = listing.progress_new_wis(session, targets=frozenset({(repo, destination)}))
-    assert rows is not None
-    expected = {names[destination]} if destination in names else set(names.values())
-    assert {row.filename for row in rows} == expected
+    assert listing.newly_answered_uwis(session) == tuple(sorted(names.values()))
     assert snapshot.progress_sources(session) == saved
     assert {path: pathlib.Path(path).read_bytes() for path in originals} == originals
 
 
-def test_removed_branch_is_unobservable_and_cannot_be_acknowledged_as_no_new_wis(tmp_path, monkeypatch):
-    _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+def test_answered_uwis_are_not_reported_after_the_initial_branch_is_removed(tmp_path, monkeypatch):
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     configured = (config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", branch="develop"),)
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: configured)
@@ -164,75 +148,36 @@ def test_removed_branch_is_unobservable_and_cannot_be_acknowledged_as_no_new_wis
     monkeypatch.setattr(config, "repository_branch_settings", lambda **_kwargs: {repo: settings})
     session = "removed-baseline-branch"
     _register_circuit(tmp_path, monkeypatch, session)
+    name = "20261124-085010-001.md"
+    _write_uwi_file(notes, name, answer="案Aを採用する。")
+    git_repository.commit_all(notes, "回答を保存")
+    assert listing.newly_answered_uwis(session) == (name,)
     configured = (config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", branch="maintenance"),)
-    assert listing.progress_new_wis(session) is None
-    progress = listing.progress_wi_snapshot(session, include_current=True)
-    assert progress is not None and progress.new_wis is None
-    assert all(value in (progress.baseline_error or "") for value in (repo, "develop", "maintenance", "手動照合"))
+    assert listing.newly_answered_uwis(session) == ()
 
 
-def test_own_processing_wis_are_not_new_wis(tmp_path, monkeypatch):
+def test_processing_uwis_are_not_reported_until_returned(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
-    session = "processing-new-wis"
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
-    assert session_state.update_state(session, session_state.set_process_wi_invoked)
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    session = "processing-answered-uwis"
+    _register_circuit(tmp_path, monkeypatch, session)
 
     def run(*args: str) -> None:
         with pytest.raises(SystemExit) as result:
-            atk.main(["wi", *args], home=tmp_path)
+            atk.main(["wi", *args, f"--target-repo={repo}"], home=tmp_path)
         assert result.value.code == 0
 
-    run("list", "--skip-pull", "--count", "--configured-repos", "--snapshot-output", str(tmp_path / "baseline.json"))
-    names = tuple(f"20261124-085010-00{number}.md" for number in range(1, 4))
-    for name in names:
-        _write_awi_file(notes, name)
-    git_repository.commit_all(notes, "着手前のWIを確定")
-    run("start-processing", *names[:2], f"--target-repo={repo}")
-    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", session)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "direct-delegate")
-    run("start-processing", names[2], f"--target-repo={repo}")
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
-
-    assert listing.progress_new_wis(session) == ()
-
-    outside = "20261124-085011-001.md"
-    _write_awi_file(notes, outside)
-    git_repository.commit_all(notes, "別のWIを確定")
+    own, other = (f"20261124-085010-00{number}.md" for number in (1, 2))
+    for name in (own, other):
+        _write_uwi_file(notes, name, answer="案Aを採用する。")
+    git_repository.commit_all(notes, "回答を保存")
+    run("start-processing", own)
+    assert listing.newly_answered_uwis(session) == (other,)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "other-session")
-    run("start-processing", outside, f"--target-repo={repo}")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
-    run("return-to-inbox", names[2], f"--target-repo={repo}")
-
-    progress = listing.progress_wi_snapshot(session)
-    assert progress is not None and progress.new_wis is not None
-    assert {row.filename for row in progress.new_wis} == {names[2]}
-    (reason,) = progress.unconfirmed["new_wi"]
-    assert outside in reason and "着手記録を照合できない" in reason
-
-
-@pytest.mark.parametrize("source", ["implement", "process-wi"])
-def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch, source):
-    notes = _setup_notes(tmp_path)
-    git_repository.init_repository(notes, commit_message="WIの隔離保存先")
-    repo = "github.com/example/foo"
-    repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
-    monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
-    session = "pending-merge"
-    _register_circuit(tmp_path, monkeypatch, session)
-    item = _write_awi_file(notes, "20261124-085011-004.md", source=source)
-    raw = item.read_text(encoding="utf-8").replace(f"source: {source}\n", f"source: {source}\nmerge_branch: feature/test\n")
-    item.write_text(raw, encoding="utf-8")
-    git_repository.commit_all(notes, "着手前のWIを確定")
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["wi", "start-processing", item.name, f"--target-repo={repo}"], home=tmp_path)
-    assert listing.progress_new_wis(session) == ()
-    adopted = item.read_text(encoding="utf-8").replace("state: processing", "state: adopted")
-    item.write_text(adopted, encoding="utf-8")
-    git_repository.commit_all(notes, "採用を確定")
-    assert listing.progress_new_wis(session) == ()
+    run("start-processing", other)
+    assert listing.newly_answered_uwis(session) == ()
+    run("return-to-inbox", other)
+    assert listing.newly_answered_uwis(session) == (other,)
