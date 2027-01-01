@@ -307,7 +307,25 @@ def test_read_items_comparison_merges_places_and_flags_growth() -> None:
     lane_line = next(line for line in lines if line.startswith("| atk wi process-loop judgment lane-reason |"))
     assert "| 3.00 | 0.50 | 6.0倍 | 6,000 | 10,000 | 増えた |" in lane_line
     novel_line = next(line for line in lines if line.startswith("| novel-record.md |"))
-    assert "| 1.50 | 0.00 | 新規 | 3,000 | 5,000 | 増えた |" in novel_line
+    assert "| 1.50 | 0.00 | 新規 | 3,000 | 5,000 | 増えた・初めて上位 |" in novel_line
+
+
+def test_read_items_marks_first_time_top_without_doubling() -> None:
+    past = (DAY - datetime.timedelta(days=1)).isoformat()
+    past_reads = [[f"item-{i:02d}.md", float(20 - i), 1, 1000, 1000] for i in range(15)] + [["rising.md", 5.0, 1, 1000, 1000]]
+    now_reads = [[f"item-{i:02d}.md", float(20 - i), 1, 1000, 1000] for i in range(14)] + [
+        ["item-14.md", 5.5, 1, 1000, 1000],
+        ["rising.md", 6.5, 1, 1500, 1500],
+    ]
+    here = {
+        past: {"cells": [["exec", MODEL, "normal", 10.0, 1.0]], "missing": 0, "reads": past_reads},
+        DAY.isoformat(): {"cells": [["exec", MODEL, "normal", 10.0, 1.0]], "missing": 0, "reads": now_reads},
+    }
+    lines = comparison({"here": here}, _adopted(dict.fromkeys(here, {"normal": 5})), DAY, {})
+    rising_line = next(line for line in lines if line.startswith("| rising.md |"))
+    assert "| 6.50 | 5.00 | 1.3倍 | 1,500 | 1,500 | 初めて上位 |" in rising_line
+    steady_line = next(line for line in lines if line.startswith("| item-00.md |"))
+    assert steady_line.endswith("|  |")
 
 
 def test_saved_days_recalculates_existing_days_missing_reads(tmp_path: pathlib.Path) -> None:
@@ -331,25 +349,3 @@ def test_saved_days_recalculates_existing_days_missing_reads(tmp_path: pathlib.P
     updated = saved_days(tmp_path, until, price)
     assert DAY in asked
     assert updated[DAY.isoformat()]["reads"] == [["handoff.md", 1.25, 2, 4000, 2500]]
-
-
-def test_read_items_flags_lane_reason_surge_from_dec_27_to_jan_01_series() -> None:
-    series = {
-        "2026-12-27": [],
-        "2026-12-28": [["atk wi process-loop judgment lane-reason", 0.034, 46, 3172, 227]],
-        "2026-12-29": [],
-        "2026-12-30": [["atk wi process-loop judgment lane-reason", 0.116, 44, 16303, 1592]],
-        "2026-12-31": [["atk wi process-loop judgment lane-reason", 0.0371, 20, 7927, 3645]],
-        "2027-01-01": [["atk wi process-loop judgment lane-reason", 0.5168, 52, 74715, 21572]],
-    }
-    place = {
-        day: {"cells": [["exec", MODEL, "normal", 10.0, 1.0]], "missing": 0, "reads": reads} for day, reads in series.items()
-    }
-    lines = comparison(
-        {"euryale": place},
-        _adopted(dict.fromkeys(series, {"normal": 5})),
-        datetime.date(2027, 1, 1),
-        {},
-    )
-    lane_line = next(line for line in lines if line.startswith("| atk wi process-loop judgment lane-reason |"))
-    assert "| 0.52 | 0.03 | 15.2倍 | 1,437 | 21,572 | 増えた |" in lane_line

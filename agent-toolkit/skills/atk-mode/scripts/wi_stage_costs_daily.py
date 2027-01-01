@@ -33,12 +33,9 @@ _GROWTH_USD = 0.1
 """増えたと示す、比べる値からの倍率と1件あたりの差。小さい役割の揺れを除く。 pyfltr: allow-comment(判断の理由)"""
 _READ_GROWTH = 2.0
 _READ_GROWTH_USD = 1.0
-_READ_SURGE = 5.0
-_READ_SURGE_USD = 0.5
 _READ_TOP = 15
 _READ_SAVED_LIMIT = 300
 """読んだものの名前ごとの比較で「増えた」と示す倍率・額の下限と、上位の表示件数・保存上限。
-通常は中央値の2倍以上かつ1ドル以上、急増（5倍以上）は0.5ドル以上も対象にする。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -279,29 +276,36 @@ def _read_rows(places: list[dict[str, Any]], last: datetime.date, week: list[dat
         return []
     past_keys = [key for day in week if all((key := day.isoformat()) in place and "reads" in place[key] for place in places)]
     past_days = [_aggregate_reads(places, key) for key in past_keys]
+    past_top_names = {name for day in past_days for name, _ in sorted(day.items(), key=lambda item: -item[1][0])[:_READ_TOP]}
     evaluated: list[tuple[bool, float, str, float | None, int, int, int]] = []
     for name, (usd, cnt, total_c, max_c) in now_items.items():
         median = statistics.median(day.get(name, (0.0,))[0] for day in past_days) if past_days else None
-        grew = median is not None and (
-            (usd >= _READ_GROWTH_USD and (median == 0.0 or usd >= median * _READ_GROWTH))
-            or (usd >= _READ_SURGE_USD and (median == 0.0 or usd >= median * _READ_SURGE))
-        )
+        grew = median is not None and usd >= _READ_GROWTH_USD and (median == 0.0 or usd >= median * _READ_GROWTH)
         evaluated.append((grew, usd, name, median, cnt, total_c, max_c))
     top_names = {row[2] for row in sorted(evaluated, key=lambda row: -row[1])[:_READ_TOP]}
     shown = [row for row in evaluated if row[0] or row[2] in top_names]
-    shown.sort(key=lambda row: (not row[0], -row[1], row[2]))
+    shown.sort(
+        key=lambda row: (
+            not row[0],
+            not (bool(past_days) and row[2] in top_names and row[2] not in past_top_names),
+            -row[1],
+            row[2],
+        )
+    )
     lines = [
         "",
         f"読んだものの名前ごと（増えた行: 前の日々の中央値の{_READ_GROWTH:.0f}倍以上かつ{_READ_GROWTH_USD:.0f}ドル以上、"
-        f"または{_READ_SURGE:.0f}倍以上かつ{_READ_SURGE_USD:.1f}ドル以上、および額の上位{_READ_TOP}件）。",
-        f"| 読んだもの | ドル | 前の日々の中央値（{len(past_keys)}日分） | 過去との比 | 1回の平均文字数 | 最大文字数 | 増えた |",
+        f"および額の上位{_READ_TOP}件）。",
+        f"| 読んだもの | ドル | 前の日々の中央値（{len(past_keys)}日分） | 過去との比 | 1回の平均文字数 | 最大文字数 | 判定 |",
         "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for grew, usd, name, median, cnt, total_c, max_c in shown:
         avg_text = f"{total_c / cnt:,.0f}" if cnt > 0 else "-"
         max_text = f"{max_c:,}" if cnt > 0 else "-"
+        first_top = bool(past_days) and name in top_names and name not in past_top_names
+        tags = [*((["増えた"]) if grew else ()), *((["初めて上位"]) if first_top else ())]
         lines.append(
-            f"| {name} | {money(usd)} | {money(median)} | {_ratio(usd, median)} | {avg_text} | {max_text} | {'増えた' if grew else ''} |"
+            f"| {name} | {money(usd)} | {money(median)} | {_ratio(usd, median)} | {avg_text} | {max_text} | {'・'.join(tags)} |"
         )
     return lines
 

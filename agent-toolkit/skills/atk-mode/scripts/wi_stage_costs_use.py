@@ -47,7 +47,7 @@ _DOCUMENT_PATH = re.compile(
 _SKILL_FILE = re.compile(r"[^/${}]+/(?:SKILL\.md|(?:references|roles)/.+)$")
 _DOCUMENT_SEPARATOR = "\0"
 MANY_DOCUMENTS = "分けられない複数の手順書"
-MANY_TOOLS = "複数の結果"
+UNKNOWN_TOOL = "不明な結果"
 BASE_SYSTEM = "起動時の土台（システム等）"
 BASE_PROMPT = "起動時の依頼文"
 _FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])", re.ASCII)
@@ -55,15 +55,50 @@ _ATK_AUTO_BLOCK = re.compile(r"<atk-auto\b([^>]*)>(.*?)</atk-auto>", re.DOTALL |
 _ATK_AUTO_KIND = re.compile(r'\bkind="([^"]+)"', re.ASCII)
 _STARTUP_DOC_PATH = re.compile(r"^資料:\s*(\S+)", re.MULTILINE)
 _SUBCOMMAND_WORD = re.compile(r"^[a-z][a-z0-9_-]{0,31}$", re.ASCII)
+_HEX_OID = re.compile(r"^(?=[0-9a-f]*\d)[0-9a-f]{7,}$", re.ASCII)
+_SUBCOMMAND_COMMANDS = frozenset(
+    {
+        "apt",
+        "atk",
+        "aws",
+        "az",
+        "brew",
+        "cargo",
+        "chezmoi",
+        "docker",
+        "dotnet",
+        "gcloud",
+        "gh",
+        "git",
+        "go",
+        "journalctl",
+        "just",
+        "kubectl",
+        "make",
+        "mise",
+        "npm",
+        "pip",
+        "pnpm",
+        "podman",
+        "pre-commit",
+        "prek",
+        "ruff",
+        "rustup",
+        "systemctl",
+        "terraform",
+        "uv",
+        "yarn",
+    }
+)
+_OPTION_WITH_ARG = frozenset({"-C", "-c", "-f", "-m", "-p", "--cwd", "--config", "--git-dir", "--work-tree", "--directory"})
 _ID_PATTERNS = (
     re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", re.ASCII),
     re.compile(r"\d{8}-\d{6}(?:-\d{3,6})?", re.ASCII),
     re.compile(r"\d{4}-\d{2}-\d{2}(?:[T_-]\d{2}[:-]\d{2}(?:[:-]\d{2})?)?", re.ASCII),
     re.compile(r"\ba2-[0-9a-fA-F-]+\b", re.ASCII),
     re.compile(r"(?:^|[-_.])(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{8,}(?=$|[-_.])", re.ASCII),
-    re.compile(r"(?:^|[-_.])(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{6,}(?=$|[-_.])", re.ASCII),
-    re.compile(r"(?:^|[-_.])\d{5,}(?=$|[-_.])", re.ASCII),
-    re.compile(r"(?:^|[-_.])\d{4}(?=$|[-_.])", re.ASCII),
+    re.compile(r"(?:^|[-_.])(?!(?:[a-z]+\d{1,3})$)(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{8,}(?=$|[-_.])", re.ASCII),
+    re.compile(r"(?:^|[-_])\d{3,}(?=$|[-_])", re.ASCII),
 )
 _HELP_OPTION = re.compile(r"(?:^|\s)--help(?=\s|$)")
 _SILENT = frozenset({"[", "[[", "cd", "echo", "export", "mkdir", "printf", "set", "test", "true"})
@@ -88,12 +123,6 @@ def split_use(use: str) -> tuple[str, str | None]:
     return kind, item if separator else None
 
 
-def split_document(use: str) -> tuple[str, str | None]:
-    """応答の費用の区分を、使い道と、手順書の読み取りなら手順書の名前に分ける。 pyfltr: allow-comment(判断の理由)"""
-    kind, item = split_use(use)
-    return kind, item if kind == DOCUMENT else None
-
-
 def _strip_ids(text: str) -> str:
     cleaned = text
     for pattern in _ID_PATTERNS:
@@ -106,11 +135,17 @@ def _normalize_path_name(path: str) -> str:
     """ファイルパスから日付やIDを除いたファイル名を作る。種類の一覧を先に決めない。
     pyfltr: allow-comment(判断の理由)
     """
-    normalized = path.replace("\\", "/").strip()
+    normalized = path.replace("\\", "/").strip().strip("'\"`{}()")
+    if not normalized or normalized == "-":
+        return "標準入力"
     parts = [part for part in normalized.split("/") if part and part != "."]
     if not parts:
         return "ファイル"
-    filename = parts[-1]
+    filename = parts[-1].strip("'\"`{}()")
+    if any(ch in filename for ch in ("$", "*", "?")):
+        _, dot, ext = filename.rpartition(".")
+        clean_ext = ext.strip("'\"`{}()") if dot and re.fullmatch(r"[A-Za-z0-9]{1,8}", ext.strip("'\"`{}()")) else ""
+        return f"変数パス/*.{clean_ext}" if clean_ext else "変数パス"
     if filename.endswith(".exec-review.tsv"):
         stem, suffix = filename.removesuffix(".exec-review.tsv"), ".exec-review.tsv"
     elif "." in filename and not filename.startswith("."):
@@ -121,12 +156,12 @@ def _normalize_path_name(path: str) -> str:
     cleaned_stem = _strip_ids(stem)
     if not cleaned_stem:
         for parent in reversed(parts[:-1]):
-            cleaned_parent = _strip_ids(parent)
-            if cleaned_parent and not cleaned_parent.isdigit():
+            cleaned_parent = _strip_ids(parent.strip("'\"`{}()"))
+            if cleaned_parent and not cleaned_parent.isdigit() and "$" not in cleaned_parent:
                 return f"{cleaned_parent}/*{suffix}"
         return f"*{suffix}" if suffix else "ファイル"
     if len(parts) >= 2:
-        parent = parts[-2]
+        parent = parts[-2].strip("'\"`{}()")
         cleaned_parent = _strip_ids(parent)
         if cleaned_parent and cleaned_parent != parent and cleaned_stem in {"output", "result", "report", "log", "index"}:
             return f"{cleaned_parent}/{cleaned_stem}{suffix}"
@@ -140,14 +175,24 @@ def _tool_use(name: str) -> str:
 def _command_item_name(item: BashInvocation) -> str:
     tokens = item.displayed_tokens or item.variable_tokens
     if not tokens:
-        return _tool_use("コマンド")
-    cmd = PurePosixPath(tokens[0]).name
+        return _tool_use(UNKNOWN_TOOL)
+    cmd = PurePosixPath(tokens[0]).name.strip("'\"`")
+    if not cmd or any(ch in cmd for ch in ("$", "{", "}", " ", "\t")):
+        return _tool_use(UNKNOWN_TOOL)
+    if cmd not in _SUBCOMMAND_COMMANDS:
+        return _tool_use(cmd)
     words = [cmd]
-    for token in tokens[1:]:
-        if len(words) >= 5:
+    index = 1
+    while index < len(tokens) and len(words) < 5:
+        token = tokens[index]
+        if token == "--":
             break
-        if _SUBCOMMAND_WORD.fullmatch(token):
+        if token.startswith("-"):
+            index += 2 if token in _OPTION_WITH_ARG and "=" not in token else 1
+            continue
+        if _SUBCOMMAND_WORD.fullmatch(token) and not _HEX_OID.fullmatch(token):
             words.append(token)
+            index += 1
         else:
             break
     return _tool_use(" ".join(words))
@@ -194,9 +239,9 @@ def _statements(command: str) -> Iterator[tuple[str, BashInvocation]]:
         yield " ".join(source for item in group for source in item.sources), group[0]
 
 
-def _read_use(operands: list[str], source: str) -> str:
-    """表示コマンドが読む資料の区分。 pyfltr: allow-comment(判断の理由)"""
-    return _one_use(_path_uses(operands, source))
+def _read_uses(operands: list[str], source: str) -> set[str]:
+    """表示コマンドが読む資料の区分群。 pyfltr: allow-comment(判断の理由)"""
+    return _path_uses(operands, source)
 
 
 def _path_uses(paths: list[str], source: str) -> set[str]:
@@ -214,31 +259,23 @@ def _cell_path(argument: str) -> str:
     return "".join(part[1:-1] if n % 2 else "$" * bool(re.search(r"\w", part)) for n, part in enumerate(parts))
 
 
-def _one_use(uses: set[str]) -> str:
-    """1つの結果に入った区分。複数の区分の本文は、結果の中の境目が分からないため分けない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if not uses:
-        return TOOL
-    if len(uses) == 1:
-        return next(iter(uses))
-    kinds = {split_use(use)[0] for use in uses}
-    if kinds == {DOCUMENT}:
-        return f"{DOCUMENT}{_DOCUMENT_SEPARATOR}{MANY_DOCUMENTS}"
-    if kinds == {TOOL}:
-        return _tool_use(MANY_TOOLS)
-    return UNSPLIT
+def _split_uses(uses: set[str]) -> tuple[str, ...]:
+    """1つの結果に入った区分群を返す。空なら不明な結果とする。 pyfltr: allow-comment(判断の理由)"""
+    return tuple(sorted(uses)) if uses else (_tool_use(UNKNOWN_TOOL),)
 
 
 def _command_uses(commands: list[str], source: str) -> set[str]:
-    uses = set()
+    uses: set[str] = set()
     for command in commands:
         for statement, item in _statements(command):
             if _HELP_OPTION.search(statement):
                 uses.add(HELP)
             else:
                 operands = read_operands(item)
-                uses.add(_command_item_name(item) if operands is None else _read_use(operands, source))
+                if operands is None:
+                    uses.add(_command_item_name(item))
+                else:
+                    uses.update(_read_uses(operands, source))
     return uses
 
 
@@ -260,8 +297,8 @@ def _tool_waits(name: str, tool_input: dict[str, Any]) -> bool:
     return "agents" in server and tool in _AGENT_STATUS_TOOLS
 
 
-def _cell_call(source: str) -> tuple[str, bool]:
-    """JavaScriptのセル（Codexの`exec`、Claude Codeの`REPL`）の区分と、待つだけかどうか。
+def _cell_call(source: str) -> tuple[tuple[str, ...], bool]:
+    """JavaScriptのセル（Codexの`exec`、Claude Codeの`REPL`）の区分群と、待つだけかどうか。
     pyfltr: allow-comment(判断の理由)
     """
     literals = _CELL_STRING.findall(source)
@@ -276,26 +313,26 @@ def _cell_call(source: str) -> tuple[str, bool]:
     tools_wait = all(_tool_waits(name, {"chars": typed}) for name in others)
     runs = any(True for command in commands for _ in _statements(command)) or "exec_command" in tools
     waits = tools_wait and not _CELL_FILE.search(source) and (_commands_wait(commands) if runs else bool(others))
-    return _one_use(uses), waits
+    return _split_uses(uses), waits
 
 
-def _call(name: str, tool_input: dict[str, Any]) -> tuple[str, bool]:
-    """ツール呼び出しの結果の区分と、待ち・状態の照会だけかどうか。 pyfltr: allow-comment(判断の理由)"""
+def _call(name: str, tool_input: dict[str, Any]) -> tuple[tuple[str, ...], bool]:
+    """ツール呼び出しの結果の区分群と、待ち・状態の照会だけかどうか。 pyfltr: allow-comment(判断の理由)"""
     if _tool_waits(name, tool_input):
-        return _tool_use(name), True
+        return (_tool_use(name),), True
     if name == "Skill":
-        return _document_use(str(tool_input.get("skill") or "").rpartition(":")[2] + "/SKILL.md"), False
+        return (_document_use(str(tool_input.get("skill") or "").rpartition(":")[2] + "/SKILL.md"),), False
     name, tool_input = normalize_tool_call(name, tool_input)
     if name in {"exec", "REPL"}:
         return _cell_call(str(tool_input.get("input") or tool_input.get("code") or ""))
     if name == "Read":
         path = str(tool_input.get("file_path") or tool_input.get("AbsolutePath") or "")
-        return (_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path))), False
+        return ((_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path))),), False
     command = tool_input.get("command") or tool_input.get("cmd")
     command = shlex.join(map(str, command)) if isinstance(command, list) else command
     if not isinstance(command, str):
-        return _tool_use(name), False
-    return _one_use(_command_uses([command], command)), _commands_wait([command])
+        return (_tool_use(name),), False
+    return _split_uses(_command_uses([command], command)), _commands_wait([command])
 
 
 def _calls(entry: dict[str, Any], runtime: str) -> Iterator[tuple[object, str, dict[str, Any]]]:
@@ -430,7 +467,7 @@ class _Context:
         self._parts.append((use, tokens))
 
     def advance(
-        self, tokens: dict[str, int], added: list[tuple[str, int]], base_text: str = ""
+        self, tokens: dict[str, int], added: list[tuple[str, float]], base_text: str = ""
     ) -> dict[str, tuple[int, int, int]]:
         """応答の入力の大きさに合わせて、前の応答の出力と、その後に加わった本文を並びへ足す。
         pyfltr: allow-comment(判断の理由)
@@ -524,51 +561,55 @@ class _Conversation:
 
     def __init__(self, runtime: str) -> None:
         self._runtime = runtime
-        self._results: dict[object, str] = {}
-        self.added: list[tuple[str, int]] = []
+        self._results: dict[object, tuple[str, ...]] = {}
+        self.added: list[tuple[str, float]] = []
         self.reads: dict[str, list[int]] = {}
         self.first_user_text: str = ""
         self.waits: list[bool] = []
 
-    def _add(self, use: str, text: str) -> None:
-        if text:
-            self.added.append((use, len(text.encode("utf-8", errors="replace"))))
-            chars = len(text)
+    def _add(self, uses: tuple[str, ...], text: str) -> None:
+        if not text:
+            return
+        targets = uses or (_tool_use(UNKNOWN_TOOL),)
+        byte_share = len(text.encode("utf-8", errors="replace")) / len(targets)
+        char_share = max(1, len(text) // len(targets))
+        for use in targets:
+            self.added.append((use, byte_share))
             stat = self.reads.get(use)
             if stat is None:
-                self.reads[use] = [1, chars, chars]
+                self.reads[use] = [1, char_share, char_share]
             else:
                 stat[0] += 1
-                stat[1] += chars
-                if chars > stat[2]:
-                    stat[2] = chars
+                stat[1] += char_share
+                if char_share > stat[2]:
+                    stat[2] = char_share
 
-    def _add_result(self, use: str, text: str) -> None:
+    def _add_result(self, uses: tuple[str, ...], text: str) -> None:
         """REPLの結果は、実行の番号だけを先に返し、後の`Poll`の結果か添付の`event`で届く。
         pyfltr: allow-comment(判断の理由)
         """
         dispatched = _DISPATCHED.match(text)
         if dispatched:
-            self._results[dispatched[1]] = use
+            self._results[dispatched[1]] = uses
         starts = [0, *(match.start() for match in _EVENT.finditer(text)), len(text)]
         for start, end in itertools.pairwise(starts):
             event = _EVENT.match(text, start)
             evaluated = _EVENT_CELL.search(event[0]) if event else None
-            self._add(self._results.get(evaluated[1], TOOL) if evaluated else use, text[start:end])
+            self._add(self._results.get(evaluated[1], (_tool_use(UNKNOWN_TOOL),)) if evaluated else uses, text[start:end])
 
     def read(self, entry: dict[str, Any]) -> None:
         for call_id, name, tool_input in _calls(entry, self._runtime):
             self._results[call_id], waits = _call(name, tool_input)
             self.waits.append(waits)
         for call_id, text in _tool_output(entry, self._runtime):
-            self._add_result(self._results.get(call_id, TOOL), text)
+            self._add_result(self._results.get(call_id, (_tool_use(UNKNOWN_TOOL),)), text)
         attachment = entry.get("attachment")
         if isinstance(attachment, dict) and attachment.get("type") == "poll_events":
-            self._add_result(TOOL, _text_of(attachment.get("envelopes")))
+            self._add_result((_tool_use(UNKNOWN_TOOL),), _text_of(attachment.get("envelopes")))
         source, text = _said(entry, self._runtime)
         if source is None and text and not self.first_user_text:
             self.first_user_text = text
-        self._add(self._results.get(source, UNSPLIT), text)
+        self._add(self._results.get(source, (UNSPLIT,)), text)
 
 
 def response_uses_and_reads(
