@@ -217,7 +217,7 @@ def test_explicit_claude_payg_checks_budget_and_does_not_select_credits(monkeypa
         claude_connection.configured_connection("credits", interactive=True)
 
 
-def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
+def test_codex_credits_lead_every_order_except_cli_sessions(monkeypatch):
     from agent_toolkit._atk import codex_connection
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "credits-only")
@@ -232,6 +232,11 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
     )
     assert codex_connection.provider_entries("orchestrate") == codex_connection.provider_entries("delegate")
     assert "credits" not in dict(codex_connection.provider_entries("cli"))
+    run_skill, _ = codex_connection.orchestrator_providers({}, role="orchestrate")
+    assert run_skill == (("payg", "paid"),)
+    for cli in (False, True):
+        assert codex_connection.outside_order("credits-only", "orchestrate", subscription_provider=None, cli=cli) is cli
+        assert not codex_connection.outside_order("paid", "orchestrate", subscription_provider=None, cli=cli)
     assert codex_connection.configured_provider("credits") == "credits-only"
     assert codex_connection.recorded_explicit_kind("credits-only", None) == "credits"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "openai")

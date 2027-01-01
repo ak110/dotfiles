@@ -381,10 +381,9 @@ Claude SDKの初期化応答がMCP接続失敗を示す時は、新規起動・�
 
 ### Codexの可用性判定と`config.toml`
 
-`codex` CLIで起動するprocess-loopのオーケストレーターの可用性判定は`--ignore-user-config`を付けた`codex exec`で行い、本起動が読む`model_providers.<ID>`の定義は`-c`で同じ判定へ渡す。
+`codex` CLIで起動する`atk run-skill`の可用性判定は`--ignore-user-config`を付けた`codex exec`で行い、本起動が読む`model_providers.<ID>`の定義は`-c`で同じ判定へ渡す。
 判定だけ`--ignore-user-config`を外す案は、ユーザー設定のMCPやrulesを判定へ持ち込むため採らない。
 切替には既存の監視と再開情報を使う。
-オーケストレーターは会話の中で接続を切り替えない。
 
 ### 接続と認証の選択権
 
@@ -392,7 +391,9 @@ Claude SDKの初期化応答がMCP接続失敗を示す時は、新規起動・�
 秘匿値は診断へ保存しない。
 組み合わせで意味が決まっていた旧キーは廃止し、旧キーからの自動移行は2026年11月に撤去した。
 旧キーを互換入力として残す案は、組み合わせの判定が設定と実装を複雑にしていたため採らない。
-APIクレジットはClaude Codeを対象外とするため、`claude` CLIで起動するオーケストレーターは`credits`を除き、SDKで起動する委譲先は使える。
+APIクレジットはClaude Codeを対象外とするため、CLIで動く会話（`atk run-skill`と対話の起動）は`credits`を除き、SDKで起動する委譲先とprocess-loopのオーケストレーターは使える。
+除くかは役割の名前でなく、CLIで動くか（`cli`）で決める。
+`run-skill`とオーケストレーターは同じ役割の名前`orchestrate`で接続を選ぶためである。
 
 API失敗は種別・HTTPステータス・再試行時刻だけを共有状態へ写し、生のエラー本文と、Claudeの接続別の失敗理由の応答原文は保存しない。
 
