@@ -79,7 +79,7 @@ _OPERATIONS = {
         "#save-user-comment-button",
         "**/api/entries/user-comment",
         "#user-comment-input",
-        after_move="processingへ移動したためユーザーコメントを保存できません。入力は残っています。必要なら控えてください。",
+        after_move="processingへ移動したためユーザーコメントを保存できませんでした。入力は残っています。必要なら控えてください。",
     ),
     "adopt": _Operation("を採用でき", _AGENT_AWI, "#confirm-adopt-button", "**/api/entries/adopt", "#decision-note"),
     "hold": _Operation("を保留でき", _AGENT_AWI, "#hold-button", "**/api/entries/hold"),
@@ -233,7 +233,11 @@ async def _verify_operation_failure(
             await _expect(detail.locator("#detail-content")).to_contain_text("ほかで変えた対象")
     else:
         await _expect(alert).to_have_text(
-            "target.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。"
+            (
+                ""
+                if typed and unable
+                else "target.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。"
+            )
             + (operation.after_move if result == "moved" else "読んでから、もう一度操作してください。")
             + ("書いた内容は残っています。" if typed and not unable else "")
         )
@@ -491,8 +495,9 @@ _DECIDE_ALL = """async () => {
   const failed = {fact: '合成の失敗。', text, before: read};
   const results = {
     none: null, dropped: null, conflict: {...failed, kind: 'conflict', fact: '合成の競合。'},
+    'conflict-gone': {...failed, kind: 'conflict', fact: '合成の競合。', gone: true},
     'conflict-again': {...failed, kind: 'conflict', fact: '合成の競合。', uncertain: true},
-    refused: failed, interrupted: {...failed, uncertain: true},
+    refused: failed, gone: {...failed, gone: true}, interrupted: {...failed, uncertain: true},
     lost: {...failed, kind: 'lost', uncertain: true}, checked: {...failed, kind: 'lost', uncertain: true, checked: true},
     same: {...failed, kind: 'conflict', fact: '合成の競合。', moved: same, settled: '同じ設定に変わっています'}
   };
@@ -519,7 +524,7 @@ _DECIDE_ALL = """async () => {
           decideDetail({...next, dismissed}).alert === decideDetail(next).alert];
         for (const news of ['', 'updated', 'deleteClosed']) {
           const decided = decideDetail({
-            ...material, news: {[news]: true}, result: result && {...result, available, typed: Boolean(input)}
+            ...material, news: {[news]: true}, result: result && {...result, available, typed: Boolean(input), inputMode: mode}
           });
           rows.push([[operation, name, arrived, news], decided.stopped, decided.alert, decided.info,
             arrived !== 'deleted' && available(latest), !asking && !result?.uncertain, closed]);
@@ -535,7 +540,7 @@ _DECIDE_ALL = """async () => {
 async def test_every_combination_gets_one_consistent_guide(browser_harness: _BrowserHarness) -> None:
     await browser_harness.page.goto(browser_harness.base_url + "/")
     rows = await browser_harness.page.evaluate(_DECIDE_ALL)
-    assert len(rows) == 9 * 5 * 5 * 3
+    assert len(rows) == 11 * 5 * 5 * 3
     problems = []
     for case, stopped, alert, info, possible, certain, (after_closing, next_shown) in rows:
         operation, name, arrived, news = case
@@ -565,6 +570,11 @@ async def test_every_combination_gets_one_consistent_guide(browser_harness: _Bro
             "不確かなのに言い切る": certain
             or not any(word in shown for word in ("まだ処理していません", "保存していません", "反映していません")),
             "同じ設定なのに反映していないと示す": operation != "same" or "反映していません" not in shown,
+            "移って断られたことを2回示すか、別の理由を隠す": operation not in ("refused", "gone", "conflict-gone")
+            or arrived != "moved"
+            or possible
+            or name not in ("edit", "comment", "note")
+            or any(word in shown for word in ("合成の失敗", "読んだ後に更新")) == (operation == "refused"),
             "一致しないか重なる知らせ": len(sentences) == len(set(sentences))
             and not ("できません" in shown and "もう一度" in shown)
             and not ("もう" in info and "まだ" in alert),
