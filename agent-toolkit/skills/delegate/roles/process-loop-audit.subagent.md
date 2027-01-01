@@ -46,6 +46,7 @@ skills:
 手順がなければ`ssh`を使う。
 
 1. この場所の`atk wi process-loop status`・`atk wi process-loop snapshot --json`を読む。
+   `--since`と`--until`の日時は秒と時差を含める（例: `2027-01-01T21:52:00+09:00`）。
    前回の監査の時刻（初回は1時間前）から、`atk wi process-loop logs --since <前回の監査の時刻>`と`atk agents logs <オーケストレーターのID> --responses --since <前回の監査の時刻>`でサービスのログと応答の全文を読む。
    異常を調べる時は必要なだけ遡る。
    応答だけでは分からない操作・結果・届いた伝言は、要る所だけを`--verbose --since <時刻> --until <時刻>`で開く。
