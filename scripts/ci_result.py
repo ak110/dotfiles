@@ -8,7 +8,8 @@ def main() -> int:
     needs = {name: job.get("result") for name, job in json.loads(os.environ["NEEDS"]).items()}
     # 選ばなかった検査だけは飛ばしてよい。選んだ検査の`skipped`は、前のジョブの失敗か条件の誤りである。
     # pyfltr: allow-comment(判断の理由)
-    unselected = {
+    # `candidate-scope`は、必須チェックを出さない統合候補だけで動く。 pyfltr: allow-comment(連動先)
+    unselected = {"candidate-scope"} | {
         name
         for name, selected in {
             "rust-lint": os.environ["RUST"] != "false",

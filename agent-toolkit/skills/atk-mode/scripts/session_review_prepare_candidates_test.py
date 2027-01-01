@@ -40,6 +40,29 @@ def _bash_entry(timestamp: str, call_id: str, command: str) -> dict[str, object]
     }
 
 
+def test_touched_wis_without_private_notes_follow_the_review_scope(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent_toolkit._atk.wi.uwi_scan.private_notes_root", lambda: None)
+    transcript = tmp_path / "session.jsonl"
+    first = "20261006-100000-001.md"
+    second = "20261006-100000-002.md"
+    entries = [_bash_entry("2026-10-06T12:00:10Z", "start", f"atk wi start-processing {first}")]
+    args = ["--transcript", str(transcript), "--work-dir"]
+    support.write_jsonl(transcript, entries)
+    assert prepare.main([*args, str(_work_dir(tmp_path))], now=_FIXED_NOW) == 0
+    initial = json.loads(capsys.readouterr().out)
+    assert initial["touched_wis"] == [first]
+    entries.append(_bash_entry("2026-10-06T12:00:20Z", "adopt", f"atk wi adopt {second}"))
+    support.write_jsonl(transcript, entries)
+    later = tmp_path / "later"
+    later.mkdir()
+    assert prepare.main([*args, str(later), "--after", initial["scope_path"]], now=_FIXED_NOW) == 0
+    incremental = json.loads(capsys.readouterr().out)
+    assert incremental["touched_wis"] == [second]
+    assert "wi-user-response" not in incremental["candidate_counts"]
+
+
 @pytest.mark.parametrize(
     ("dated", "past_state"),
     [(False, "adopted"), (True, "adopted"), (True, "future-state")],
@@ -127,6 +150,7 @@ def test_prepare_marks_wi_candidates_and_similar_past_records(
 
     record = json.loads(capsys.readouterr().out)
     candidates = pathlib.Path(record["candidates_path"]).read_text(encoding="utf-8")
+    assert record["touched_wis"] == ["20261006-100000-005.md", "20261006-100000-006.md"]
     saved = _bundle_rows(record, "candidates.jsonl")
     confirmations = [item for item in saved if item.get("candidate_kind") == "confirmation-request"]
     responses = [item for item in saved if item.get("candidate_kind") == "wi-user-response"]
