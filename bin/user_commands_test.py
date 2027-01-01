@@ -130,6 +130,12 @@ def test_open_repo_returns_exit_code_on_windows(tmp_path: pathlib.Path) -> None:
         (("-y", "-f", "k"), ["-y", "-f", "k"]),
         (("-c", "-f", "k"), ["-c", "-f", "k"]),
         (("-F", "example.com"), ["-F", "example.com"]),
+        (("-Us", "ca.pub", "-I", "id", "u.pub"), ["-Us", "ca.pub", "-I", "id", "u.pub"]),
+        (("-U", "-s", "ca.pub", "-I", "id", "u.pub"), ["-U", "-s", "ca.pub", "-I", "id", "u.pub"]),
+        (("-g", "-r", "example.com"), ["-g", "-r", "example.com"]),
+        (("-gr", "example.com"), ["-gr", "example.com"]),
+        (("-D", "pkcs11"), ["-D", "pkcs11"]),
+        (("-?",), ["-?"]),
         (("--help",), ["--help"]),
     ],
 )
@@ -189,4 +195,24 @@ def test_ssh_keygen_default_generates_p384_and_ed25519_and_lists_fingerprint(tmp
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="cmd.exeでのssh-keygen-defaultの動作を検証する")
 def test_ssh_keygen_default_works_on_windows_cmd(tmp_path: pathlib.Path) -> None:
-    _assert_ssh_keygen_default_behavior(["cmd.exe", "/c", str(_BIN / "ssh-keygen-default.cmd")], tmp_path)
+    cmd = ["cmd.exe", "/c", str(_BIN / "ssh-keygen-default.cmd")]
+    _assert_ssh_keygen_default_behavior(cmd, tmp_path)
+
+    for name in ("f", "C", "N"):
+        (tmp_path / name).write_text("", encoding="utf-8")
+    paren_key = tmp_path / "id_paren"
+    r_paren = subprocess.run(
+        [*cmd, "-q", "-N", "", "-f", str(paren_key), "-C", "me(home)"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert r_paren.returncode == 0, r_paren.stderr
+    pub_text = paren_key.with_suffix(".pub").read_text(encoding="utf-8")
+    assert pub_text.startswith("ecdsa-sha2-nistp384 ") and "me(home)" in pub_text
+
+    r_help = subprocess.run([*cmd, "-?"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False)
+    r_raw = subprocess.run(["ssh-keygen", "-?"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False)
+    assert r_help.returncode == r_raw.returncode and "usage: ssh-keygen" in r_help.stderr

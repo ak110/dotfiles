@@ -26,11 +26,11 @@ for arg in "$@"; do
             ch="${opts:0:1}"
             opts="${opts:1}"
             case "$ch" in
-            t | b | A | B | F | H | K | L | M | Q | R | T | Y | c | e | i | k | l | p | r | s | u | y | h | '?')
+            t | b | A | B | D | F | G | H | K | L | M | Q | R | T | Y | c | e | i | k | l | p | r | s | u | y | h | '?')
                 use_default=0
                 break 2
                 ;;
-            C | D | G | I | J | N | O | P | S | U | V | W | Z | a | f | g | m | n | w | z)
+            C | E | I | N | O | P | V | Z | a | f | m | n | w | z)
                 if [[ -z "$opts" ]]; then
                     skip_next=1
                 fi
