@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.state import ResumePrompt, SessionState
 from agent_toolkit._common import host_homes, runtime_environment, session_registry, task_documents
-from agent_toolkit._testing import legacy_registry
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.agents_server_support import FakeClaudeClient, SystemMessage, _observed_input_params
 from agent_toolkit._testing.agents_server_support_claude import QueueClaudeClient, ResultMessage
 
@@ -133,7 +133,7 @@ def test_declared_role_keeps_every_skill_outside_our_plugins(tmp_path: pathlib.P
     assert {"personal", "design:design-skill", "verify", "verify-app", "ops:deploy"} <= names
     assert {"agent-basics:coding-standards", "agent-toolkit:run-commands"} <= names
     assert names.isdisjoint({"agent-toolkit:atk-mode", "agent-toolkit:agent-toolkit-skill", "outside", "bad(name)"})
-    assert options.disallowed_tools == list(claude_skills.UNUSED_TOOLS)
+    assert options.disallowed_tools == [*claude_skills.UNUSED_TOOLS, "Agent"]
 
 
 def test_handoff_prompt_keeps_the_declared_skills(tmp_path: pathlib.Path) -> None:
@@ -150,7 +150,7 @@ def test_handoff_prompt_keeps_the_declared_skills(tmp_path: pathlib.Path) -> Non
 @pytest.mark.parametrize("prompt", ["自由本文の委譲", ""])
 def test_launch_without_declaration_is_not_filtered(project: pathlib.Path, prompt: str) -> None:
     options = claude._build_options(str(project), "model", "high", handoff_prompt=prompt)
-    assert options.skills is None and options.disallowed_tools == list(claude_skills.UNUSED_TOOLS)
+    assert options.skills is None and options.disallowed_tools == [*claude_skills.UNUSED_TOOLS, "Agent"]
 
 
 @pytest.mark.parametrize("inventory", ["{", "{}", '{"plugins":{"design@market":[{}]}}'])
@@ -158,6 +158,82 @@ def test_unreadable_inventory_leaves_the_list_whole(tmp_path: pathlib.Path, proj
     (host_homes.claude_config_dir() / "plugins" / "installed_plugins.json").write_text(inventory, encoding="utf-8")
     options = claude._build_options(str(project), "model", "high", handoff_prompt=_exec_prompt(tmp_path))
     assert options.skills is None
+
+
+def _agent(root: pathlib.Path) -> None:
+    path = root / "agents" / "reviewer.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\nname: reviewer\ndescription: 確認用\n---\n", encoding="utf-8")
+
+
+def _enable(root: pathlib.Path, value: bool) -> None:
+    path = root / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"enabledPlugins": {"design@market": value}}), encoding="utf-8")
+
+
+def _has_agent_tool(cwd: pathlib.Path, **options: Any) -> bool:
+    return "Agent" not in claude._build_options(str(cwd), "model", "high", **options).disallowed_tools
+
+
+@pytest.mark.parametrize("place", ["claude-home", "repository/.claude", "repository/packages/.claude", "design"])
+def test_delegate_with_custom_agents_keeps_the_agent_tool(tmp_path: pathlib.Path, project: pathlib.Path, place: str) -> None:
+    assert not _has_agent_tool(project)
+    _agent(tmp_path / place)
+    assert _has_agent_tool(project)
+    assert _has_agent_tool(project, session_id="saved-session")
+
+
+def test_custom_agents_declared_by_a_plugin_manifest_keep_the_agent_tool(tmp_path: pathlib.Path, project: pathlib.Path) -> None:
+    manifest = tmp_path / "design" / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps({"name": "design", "agents": ["./other/reviewer.md"]}), encoding="utf-8")
+    assert _has_agent_tool(project)
+
+
+@pytest.mark.parametrize(("in_project", "kept"), [(None, False), (False, False), (True, True)])
+def test_disabled_plugin_does_not_keep_the_agent_tool(
+    tmp_path: pathlib.Path, project: pathlib.Path, in_project: bool | None, kept: bool
+) -> None:
+    _agent(tmp_path / "design")
+    _enable(host_homes.claude_config_dir(), False)
+    if in_project is not None:
+        _enable(tmp_path / "repository" / ".claude", in_project)
+    assert _has_agent_tool(project) is kept
+
+
+def test_worktree_uses_the_agents_of_the_main_checkout(tmp_path: pathlib.Path, project: pathlib.Path) -> None:
+    del project
+    main = tmp_path / "main"
+    main.mkdir()
+    git_repository.run_git(main, "init", "-q")
+    git_repository.run_git(
+        main, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "初期化"
+    )
+    worktree = tmp_path / "linked"
+    git_repository.run_git(main, "worktree", "add", "-q", str(worktree))
+    assert not _has_agent_tool(worktree)
+    _agent(main / ".claude")
+    assert _has_agent_tool(worktree)
+
+
+def test_directory_outside_git_uses_the_agents_of_every_parent(tmp_path: pathlib.Path, project: pathlib.Path) -> None:
+    del project
+    directory = tmp_path / "plain" / "nested"
+    directory.mkdir(parents=True)
+    _agent(tmp_path / ".claude")
+    assert _has_agent_tool(directory)
+
+
+@pytest.mark.parametrize("document", ["plugins/installed_plugins.json", "settings.json"])
+def test_undecidable_custom_agents_keep_the_agent_tool(project: pathlib.Path, document: str) -> None:
+    (host_homes.claude_config_dir() / document).write_text("{", encoding="utf-8")
+    assert _has_agent_tool(project)
+
+
+def test_orchestrator_and_full_startup_keep_the_agent_tool(project: pathlib.Path) -> None:
+    assert _has_agent_tool(project, model_type="orchestrate")
+    assert _has_agent_tool(project, startup_profile="full")
 
 
 def _delegate_roles() -> list[str]:
@@ -230,4 +306,4 @@ async def test_first_launch_reads_the_role_from_the_unwrapped_request(tmp_path: 
     async with claude.ClaudeServerManager(client_factory=client) as backend:
         await backend.start(launch_requests.wrap_delivery_body(prompt), str(project), request_prompt=prompt)
     assert "agent-basics:coding-standards" in started[0].skills
-    assert started[0].disallowed_tools == list(claude_skills.UNUSED_TOOLS)
+    assert started[0].disallowed_tools == [*claude_skills.UNUSED_TOOLS, "Agent"]
