@@ -71,7 +71,6 @@ class BashInvocation:
     background: bool = False
     captured: bool = False
     static_tokens: tuple[str, ...] = ()
-    static_outputs: _OutputPair = (1, 2)
     cwd_scope: tuple[object, ...] = ()
     inline_input: bool = False
     execution_known: bool = True
@@ -410,11 +409,6 @@ def _bash_command_list(
         if not grouped:
             current = _bash_word_invocations(words)
         outputs = _bash_output_targets(redirects, separator, coprocess=coprocess)
-        static_outputs = _bash_output_targets(
-            [(operator, dataclasses.replace(word, value=word.static_value, known=True)) for operator, word in redirects],
-            separator,
-            coprocess=coprocess,
-        )
         variable_outputs = _bash_output_targets(
             [(operator, dataclasses.replace(word, value=word.variable_value, known=True)) for operator, word in redirects],
             separator,
@@ -424,8 +418,7 @@ def _bash_command_list(
         operators = [raw.lstrip("0123456789") for raw, _ in redirects if not raw.startswith("2") and "<" not in raw]
         connection = StdoutConnection(operators[-1:] in ([">>"], ["&>>"])) if variable_outputs[0] != 1 else None
         current = [
-            _inherit_bash_outputs(item, outputs, static_outputs, variable_outputs, outputs_without_pipes, connection)
-            for item in current
+            _inherit_bash_outputs(item, outputs, variable_outputs, outputs_without_pipes, connection) for item in current
         ]
         current = [*heredoc_commands, *current]
         own: _Conditions = frozenset({object()}) if conditional else frozenset()
@@ -746,7 +739,7 @@ def _stdin_script_invocations(item: BashInvocation) -> list[BashInvocation]:
         or shell_execution_target(tokens) is not None
     ):
         return [item]
-    outputs = item.outputs, item.static_outputs, item.variable_outputs, item.outputs_without_pipes, item.stdout_connection
+    outputs = item.outputs, item.variable_outputs, item.outputs_without_pipes, item.stdout_connection
     return [_inherit_bash_outputs(nested, *outputs) for nested in _subshell(extract_bash_effects(item.stdin_text))] or [item]
 
 
@@ -832,7 +825,6 @@ def _bash_output_targets(redirects: Sequence[tuple[str, BashToken]], separator: 
 def _inherit_bash_outputs(
     invocation: BashInvocation,
     outputs: _OutputPair,
-    static_outputs: _OutputPair,
     variable_outputs: _OutputPair,
     outputs_without_pipes: _OutputPair,
     connection: StdoutConnection | None,
@@ -851,7 +843,6 @@ def _inherit_bash_outputs(
     return dataclasses.replace(
         invocation,
         outputs=inherit(invocation.outputs, outputs),
-        static_outputs=inherit(invocation.static_outputs, static_outputs),
         variable_outputs=inherit(invocation.variable_outputs, variable_outputs),
         outputs_without_pipes=inherit(invocation.outputs_without_pipes, outputs_without_pipes),
         stdout_connection=connection if inherits_stdout else invocation.stdout_connection,

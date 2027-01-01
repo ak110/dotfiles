@@ -15,7 +15,6 @@ from agent_toolkit._common import (
     background_priority,
     derived_index,
     file_lock,
-    host_homes,
     launch_tree,
     session_record_paths,
     state_paths,
@@ -27,6 +26,7 @@ from session_evidence_extract import (
     _unresolved_events,
     _UnresolvedRecord,
 )
+from session_evidence_records import scan_roots, walk_records
 from session_evidence_user_events import _query_user_events, user_event_in_period
 
 _UNRELATED = frozenset(
@@ -132,10 +132,7 @@ def _read_many(keys: list[str], projects: Path, codex_home: Path) -> Iterator[_R
 def scan_users(
     pattern: re.Pattern[str], since: datetime.datetime | None = None, boundary: datetime.datetime | None = None
 ) -> list[dict[str, Any]]:
-    roots = (
-        host_homes.claude_config_dir() / "projects",
-        *session_record_paths.codex_record_roots(host_homes.codex_home().absolute()),
-    )
+    roots = scan_roots()
     directory = state_paths.state_dir() / "session-review" / "user-events"
     code = derived_index.code_version(__name__, script_root=Path(__file__).parent, executable_only=True, unrelated=_UNRELATED)
     index = directory / f"{code}.json"
@@ -207,24 +204,18 @@ def _refresh(
             raise PermissionError("読取権限がない")
         return path.stat()
 
-    # 両方向の移動を検出するため、作業中の記録を列挙する前後に保管先を調べる。 pyfltr: allow-comment(判断の理由)
-    projects, sessions, archive = roots
+    projects, sessions, _ = roots
     codex_home = sessions.parent
-    for root in (projects, archive, sessions, archive):
-        for directory, _, names in root.walk(on_error=unreadable):
-            for name in names:
-                if not name.endswith(".jsonl") or (root != projects and not name.startswith("rollout-")):
-                    continue
-                path = directory / name
-                try:
-                    if root == projects:
-                        stat = readable_stat(path)
-                    else:
-                        path, stat = session_record_paths.read_codex_record(path, codex_home, readable_stat)
-                except OSError as error:
-                    missing.append(_UnresolvedRecord(str(path), 0, reason=str(error)))
-                    continue
-                listed[str(path) if root == projects else name] = (str(path), path, derived_index.identity(stat))
+    for key, path, root in walk_records(roots, unreadable):
+        try:
+            if root == projects:
+                stat = readable_stat(path)
+            else:
+                path, stat = session_record_paths.read_codex_record(path, codex_home, readable_stat)
+        except OSError as error:
+            missing.append(_UnresolvedRecord(str(path), 0, reason=str(error)))
+            continue
+        listed[key] = (str(path), path, derived_index.identity(stat))
 
     relocated: dict[str, list[dict[str, Any]]] = {}
 
