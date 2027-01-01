@@ -24,8 +24,10 @@ symlink_bins = true
 version = "latest"
 os = ["linux"]
 
+# v0.25.0からLinuxのmusl版の配布がなくなり、残るgnu版はglibc 2.39以降でしか動かない（Ubuntu 22.04とDebian 12では起動しない）。
+# musl版の配布が戻るか、開発に使うホストが全部glibc 2.39以降になれば、latestへ戻す。
 [tools."github:lycheeverse/lychee"]
-version = "latest"
+version = "lychee-v0.24.2"
 
 [tools."github:lycheeverse/lychee".platforms]
 linux-x64 = { asset_pattern = "lychee-x86_64-unknown-linux-musl.tar.gz" }
