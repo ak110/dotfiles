@@ -112,14 +112,14 @@ function reportDetailFailure(mutation, error) {
   showResult(mutation, unknown ? {
     ...result, kind: 'lost', uncertain: true, fact: unansweredText(`${action}た`, ''),
     text: unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN)
-  } : {...result, fact: `${refusal}${elsewhere ?? error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
+  } : {...result, fact: elsewhere && !uncertain ? refused : `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
   focusAfterFailure(mutation);
 }
 
 function showResult({sent: {filename}, operation, inputMode, typed}, result) {
   retireDetailResult({unseen: true});
   deliverFailureMessage(filename, {
-    filenames: result.kind === 'lost' ? [filename] : [], key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed), setting: operation === 'settings'}
+    filenames: result.kind === 'lost' ? [filename] : [], key: failureKey(filename, operation), inputMode, target: filename, result: {...result, inputMode, typed: Boolean(typed), setting: operation === 'settings'}
   });
   judgeDetail();
   revealAlert(byId('detail-alert'));

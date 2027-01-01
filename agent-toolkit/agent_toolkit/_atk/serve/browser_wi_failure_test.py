@@ -519,7 +519,7 @@ _DECIDE_ALL = """async () => {
           decideDetail({...next, dismissed}).alert === decideDetail(next).alert];
         for (const news of ['', 'updated', 'deleteClosed']) {
           const decided = decideDetail({
-            ...material, news: {[news]: true}, result: result && {...result, available, typed: Boolean(input)}
+            ...material, news: {[news]: true}, result: result && {...result, available, typed: Boolean(input), inputMode: mode}
           });
           rows.push([[operation, name, arrived, news], decided.stopped, decided.alert, decided.info,
             arrived !== 'deleted' && available(latest), !asking && !result?.uncertain, closed]);
@@ -565,6 +565,11 @@ async def test_every_combination_gets_one_consistent_guide(browser_harness: _Bro
             "不確かなのに言い切る": certain
             or not any(word in shown for word in ("まだ処理していません", "保存していません", "反映していません")),
             "同じ設定なのに反映していないと示す": operation != "same" or "反映していません" not in shown,
+            "断られたことを2回示す": operation != "refused"
+            or arrived != "moved"
+            or possible
+            or name not in ("edit", "comment", "note")
+            or "合成の失敗" not in shown,
             "一致しないか重なる知らせ": len(sentences) == len(set(sentences))
             and not ("できません" in shown and "もう一度" in shown)
             and not ("もう" in info and "まだ" in alert),
