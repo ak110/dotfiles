@@ -265,6 +265,8 @@ def test_failure_warning_names_rejected_authentication(tmp_path, capsys):
     warning = capsys.readouterr().err
     assert "リモートの認証に失敗" in warning
     assert "remote -v" in warning
+    assert "`atk wi commit`を実行" in warning
+    assert "再実行" not in warning
 
 
 @pytest.mark.parametrize("failure_operation", ["fetch", "push"])

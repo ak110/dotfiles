@@ -324,7 +324,7 @@ def warn_if_unhealthy(notes: pathlib.Path, *, reported: Exception | None = None)
     elif (found := git_sync.sync_problem(notes)) is not None:
         next_action = found.next_action
     elif rejected:
-        next_action = git_sync_diagnostics.auth_next_action(notes)
+        next_action = f"{git_sync_diagnostics.auth_first_step(notes)}その後、`atk wi commit`を実行すると同期を完了できる"
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"
     outcome.report_warning(
