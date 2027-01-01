@@ -72,11 +72,10 @@ def _wi_choices(metadata: dict[str, Any]) -> tuple[str, ...]:
     return ()
 
 
-def _wi_candidate_events(collected: list[_CollectedRecord], session_id: str) -> list[dict[str, Any]]:
+def _wi_candidate_events(processed: set[str], session_id: str) -> list[dict[str, Any]]:
     root = _uwi_scan.private_notes_root()
     if root is None:
         return []
-    processed = _processed_wi_filenames(collected)
     events: list[dict[str, Any]] = []
     for path in _wi_layout.iter_entry_paths(root):
         try:

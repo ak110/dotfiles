@@ -19,7 +19,7 @@ from typing import Any
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE
 from agent_toolkit._common import atomic_file
-from wi_stage_costs_records import _LANE_ROLE, _Session, _Usage
+from wi_stage_costs_records import _Usage
 
 KINDS = {"normal": "通常のWI", "surplus": "余り枠のWI", "shared": "WIに付かない仕事", "unknown": "WIを特定できないレーン"}
 """費用を分ける種類と見出し。通常と余り枠は、それぞれの採用で割り、残りは全部の採用で割る。
@@ -88,16 +88,7 @@ def surplus_shares(instances: list[dict[str, Any]], cache: dict[str, _Usage], wi
     return shares
 
 
-def kind_shares(session_id: str, sessions: dict[str, _Session], surplus: dict[str, float]) -> dict[str, float]:
-    """会話の費用を、最も上のレーンが扱う作業項目の種類へ分ける割合。 pyfltr: allow-comment(判断の理由)"""
-    top: str | None = None
-    seen: set[str] = set()
-    item = sessions.get(session_id)
-    while item is not None and item.session_id not in seen:
-        seen.add(item.session_id)
-        if item.role == _LANE_ROLE:
-            top = item.session_id
-        item = sessions.get(item.launcher) if item.launcher else None
+def kind_shares(top: str | None, surplus: dict[str, float]) -> dict[str, float]:
     if top is None:
         return {"shared": 1.0}
     if top not in surplus:

@@ -126,20 +126,20 @@ def _bundle_events(
     stats = [*metadata, *_stats_events(incremental, compaction_record_dir), *quality_metrics(collected)]
     hook_notices = [*metadata, *_hook_notice_events([record for item in incremental for record in item.records])]
     main_record = next(item for item in collected if item.role == "main")
+    touched_wis = _processed_wi_filenames(incremental)
     candidates = _candidate_events(
         timeline,
         warnings,
         _hook_notice_candidate_events(incremental),
         main_record_id=main_record.record_id,
         adhoc_processing=_adhoc_processing_events(incremental),
-        wi_events=_wi_candidate_events(incremental, _session_id(main_record)),
+        wi_events=_wi_candidate_events(touched_wis, _session_id(main_record)),
         delegate_notices=_delegate_notice_events(incremental),
         post_delivery=[event for event in post_delivery if _in_scope(event, scope)],
     )
 
-    touched_wis = sorted(_processed_wi_filenames(incremental))
     if touched_wis:
-        candidates = [*candidates, {"kind": "touched-wis", "wis": touched_wis}]
+        candidates.append({"kind": "touched-wis", "wis": sorted(touched_wis)})
     candidate_evidence = _write_candidate_evidence_files(
         resolved, _candidate_evidence_events(collected, candidates, timeline, warnings, hook_notices)
     )
