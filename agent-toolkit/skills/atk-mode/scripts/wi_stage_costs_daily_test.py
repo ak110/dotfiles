@@ -373,3 +373,78 @@ def test_old_names_do_not_make_a_document_look_new(tmp_path: pathlib.Path) -> No
     lines = comparison({"here": here}, _adopted(dict.fromkeys(here, {"normal": 5})), DAY, {})
     assert any(line.startswith("| 起動資料:lane.md |") and line.endswith("|  |") for line in lines)
     assert any("前の日々の中央値（0日分）" in line for line in lines)
+
+
+def test_saved_days_recalculates_existing_days_with_control_characters_in_reads(tmp_path: pathlib.Path) -> None:
+    until = datetime.datetime(2026, 12, 7, 9).astimezone()
+    path = tmp_path / "session-review" / "daily-costs.json"
+    path.parent.mkdir(parents=True)
+    polluted = {
+        DAY.isoformat(): {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "read_format": "nested-startup-documents",
+            "reads": [
+                ["skills/\x00/SKILL.md", 1.6693, 33, 66000, 3000],
+                ["skills/\x00/references/review.md", 0.4401, 18, 18000, 2000],
+            ],
+        }
+    }
+    path.write_text(json.dumps(polluted, ensure_ascii=False), encoding="utf-8")
+    asked: list[datetime.date] = []
+
+    def price(day: datetime.date) -> dict[str, Any]:
+        asked.append(day)
+        return {
+            "pruned": day < DAY,
+            "usd_by_role_model_kind": [],
+            "missing_sessions": [],
+            "read_items": {"SKILL.md": [1.6693, 33, 66000, 3000], "review.md": [0.4401, 18, 18000, 2000]},
+        }
+
+    updated = saved_days(tmp_path, until, price)
+    assert DAY in asked
+    assert updated[DAY.isoformat()]["cells"] == [["exec", MODEL, "normal", 5.0, 1.0]]
+    assert updated[DAY.isoformat()]["missing"] == 0
+    assert updated[DAY.isoformat()]["reads"] == [
+        ["SKILL.md", 1.6693, 33, 66000, 3000],
+        ["review.md", 0.4401, 18, 18000, 2000],
+    ]
+    saved_text = path.read_text(encoding="utf-8")
+    assert "\x00" not in saved_text
+
+
+def test_comparison_sanitizes_control_characters_from_unupdated_hosts() -> None:
+    past = (DAY - datetime.timedelta(days=1)).isoformat()
+    here = {
+        past: {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "read_format": "nested-startup-documents",
+            "reads": [["SKILL.md", 1.0, 2, 2000, 1000]],
+        },
+        DAY.isoformat(): {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "read_format": "nested-startup-documents",
+            "reads": [["SKILL.md", 1.0, 2, 2000, 1000]],
+        },
+    }
+    unupdated = {
+        past: {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "read_format": "nested-startup-documents",
+            "reads": [["skills/\x00/SKILL.md", 0.5, 1, 1000, 1000]],
+        },
+        DAY.isoformat(): {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "read_format": "nested-startup-documents",
+            "reads": [["skills/\x00/SKILL.md", 1.5, 3, 3000, 1500], ["bad\nname\t.md", 1.2, 1, 1000, 1000]],
+        },
+    }
+    lines = comparison({"here": here, "old": unupdated}, _adopted(dict.fromkeys(here, {"normal": 5})), DAY, {})
+    rendered = "\n".join(lines)
+    assert all(ch == "\n" or (ord(ch) >= 0x20 and ch != "\ue000") for ch in rendered)
+    assert any(line.startswith("| bad name .md |") for line in lines)

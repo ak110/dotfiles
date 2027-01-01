@@ -269,13 +269,53 @@ def test_a_call_is_named_by_what_it_brings(name: str, tool_input: dict[str, Any]
         ("Read", {"file_path": "/t/requirements-611.md"}, {"requirements.md"}),
         ("Read", {"file_path": "/t/verify-413.md"}, {"verify.md"}),
         ("Read", {"file_path": "/repo/test-base64.py"}, {"test-base64.py"}),
+        ("Bash", {"command": "cat ${load('t')}/SKILL.md"}, {"SKILL.md"}),
+        ("Bash", {"command": 'cat "${dir}/SKILL.md"'}, {"SKILL.md"}),
+        ("Bash", {"command": "cat $(pwd)/SKILL.md"}, {"SKILL.md"}),
+        ("Bash", {"command": "cat `pwd`/SKILL.md"}, {"SKILL.md"}),
+        ("Bash", {"command": "cat ${a:-b}/SKILL.md"}, {"SKILL.md"}),
+        ("Bash", {"command": "cat ${dir}/references/review.md"}, {"review.md"}),
+        ("Bash", {"command": "cat $DIR/SKILL.md"}, {"SKILL.md"}),
+        ("Bash", {"command": "cat $DIR/references/review.md"}, {"review.md"}),
+        ("Bash", {"command": 'cat "${dir}/${name}.md"'}, {"変数パス/*.md"}),
+        ("Bash", {"command": 'cat "${dir}/20270101-123456-001.md"'}, {"*.md"}),
+        ("Bash", {"command": 'for f in skills/a/SKILL.md; do cat "${f}"; done'}, {"skills/a/SKILL.md"}),
+        ("Read", {"file_path": "/x/a\nb\tc.md"}, {"a b c.md"}),
     ],
 )
 def test_the_same_document_has_one_name_wherever_it_is_read(
     name: str, tool_input: dict[str, Any], expected_items: set[str]
 ) -> None:
     uses, _ = _call(name, tool_input)
-    assert {split_use(use)[1] for use in uses} == expected_items
+    items = {split_use(use)[1] for use in uses}
+    assert items == expected_items
+    assert all(item is not None and not any(ord(ch) < 0x20 or ch == "\ue000" for ch in item) for item in items)
+
+
+def test_read_items_strip_control_characters_from_atk_auto_and_commands(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    startup = (
+        '<atk-auto source="agent-toolkit" kind="del\neg\tate\x00">委譲基準</atk-auto>'
+        '<atk-auto source="agents-server" kind="startup-document">資料: /p/\x00/SKILL.md\n本文</atk-auto>'
+        "通常の依頼文"
+    )
+    api = _uses(
+        tmp_path,
+        capsys,
+        claude=[
+            {"type": "user", "timestamp": _at(0), "message": {"role": "user", "content": startup}},
+            _claude(1, _use("a", "Bash", command='cat "${dir}/SKILL.md" $DIR/SKILL.md'), fresh=M),
+            _result(2, "a", "a" * 1000),
+            _claude(3, read=M, fresh=M),
+        ],
+    )
+    items = api["read_items"]
+    assert "SKILL.md" in items
+    assert "起動資料:SKILL.md" in items
+    assert "起動:del eg ate" in items
+    assert all(not any(ord(ch) < 0x20 or ch == "\ue000" for ch in key) for key in items)
+    assert not any("DIR/SKILL.md" in key for key in items)
 
 
 def test_combined_calls_split_cost_across_all_read_names_preserving_totals(

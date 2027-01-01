@@ -6,6 +6,7 @@ from typing import Any
 import session_evidence_static
 from agent_toolkit._common import shell_segments
 from agent_toolkit._common.bash_invocations import BashInvocation
+from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN, UNKNOWN_BASH_WORD
 from agent_toolkit._common.codex_execution_inputs import (
     command_inputs,
     javascript_string,
@@ -99,7 +100,11 @@ def read_operands(item: BashInvocation) -> list[str] | None:
     if name not in _READ_COMMANDS and tokens[:2] != ("sed", "-n"):
         return None
     operands = [word for word in tokens[1:] if not word.startswith("-")][name == "sed" :]
-    paths = [word for word in operands if _PATH_WORD.search(word) or "$" in word]
+    paths = [
+        word
+        for word in operands
+        if _PATH_WORD.search(word) or "$" in word or UNKNOWN_BASH_WORD in word or STATIC_UNKNOWN in word
+    ]
     return None if not paths and any(stage for _, stage in item.pipelines) else paths
 
 

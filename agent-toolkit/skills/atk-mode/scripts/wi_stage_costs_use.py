@@ -20,6 +20,7 @@ from typing import Any
 from agent_toolkit._common import model_pricing, session_cost
 from agent_toolkit._common.agy_records import normalize_tool_call
 from agent_toolkit._common.bash_invocations import BashInvocation, extract_bash_effects
+from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN, UNKNOWN_BASH_WORD
 from agent_toolkit._common.record_operations import codex_call, codex_result
 from agent_toolkit._common.record_rows import is_codex_item
 from agent_toolkit._common.session_record_data import _Record
@@ -44,7 +45,13 @@ _DOCUMENT_PATH = re.compile(
     r"(?:(?:^|/)(?:SKILL|AGENTS|CLAUDE)|(?:^|/)(?:skills|references|roles|rules)/(?:.*/)?[^/]*)\.md(?:\.tmpl)?$"
 )
 """エージェントの手順書（スキルとその参照資料、役割、規範）のパス。 pyfltr: allow-comment(判断の理由)"""
-_SKILL_FILE = re.compile(r"[^/${}]+/(?:SKILL\.md|(?:references|roles)/.+)$")
+_SKILL_FILE = re.compile(
+    r"(?:^|/|})((?![.]{1,2}/)[^/$`'\"(){}\s\x00-\x1f\x7f-\x9f\u2028\u2029\ue000]+"
+    r"/(?:SKILL\.md|(?:references|roles)/[^$`'\"(){}\s\x00-\x1f\x7f-\x9f\u2028\u2029\ue000]+))$"
+)
+_CONTROL_OR_SENTINEL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ue000]")
+_LINE_BREAK_OR_TAB = re.compile(r"[\r\n\t\u2028\u2029]+")
+_DYNAMIC_CHARS = ("$", "*", "?", UNKNOWN_BASH_WORD, STATIC_UNKNOWN)
 _DOCUMENT_SEPARATOR = "\0"
 UNKNOWN_TOOL = "不明な結果"
 BASE_SYSTEM = "起動時の土台（システム等）"
@@ -132,6 +139,31 @@ def _strip_ids(text: str) -> str:
     return cleaned.strip("-_ .")
 
 
+def has_control_or_sentinel(text: str) -> bool:
+    return _CONTROL_OR_SENTINEL.search(text) is not None
+
+
+def sanitize_item_name(name: str, *, fallback: str = UNKNOWN_TOOL) -> str:
+    """名前ごとの表や日次記録へ出す項目名から内部プレースホルダと制御文字を除く。
+    pyfltr: allow-comment(判断の理由)
+    """
+    cleaned = _LINE_BREAK_OR_TAB.sub(" ", name)
+    cleaned = _CONTROL_OR_SENTINEL.sub("", cleaned)
+    cleaned = re.sub(r"/{2,}", "/", cleaned)
+    cleaned = re.sub(r" {2,}", " ", cleaned).strip()
+    return cleaned or fallback
+
+
+def _has_dynamic(text: str) -> bool:
+    return any(ch in text for ch in _DYNAMIC_CHARS)
+
+
+def _variable_path_name(filename: str) -> str:
+    _, dot, ext = filename.rpartition(".")
+    clean_ext = ext.strip("'\"`{}()") if dot and re.fullmatch(r"[A-Za-z0-9]{1,8}", ext.strip("'\"`{}()")) else ""
+    return f"変数パス/*.{clean_ext}" if clean_ext else "変数パス"
+
+
 def _normalize_path_name(path: str) -> str:
     """ファイルパスから日付やIDを除いたファイル名を作る。種類の一覧を先に決めない。
     pyfltr: allow-comment(判断の理由)
@@ -143,10 +175,8 @@ def _normalize_path_name(path: str) -> str:
     if not parts:
         return "ファイル"
     filename = parts[-1].strip("'\"`{}()")
-    if any(ch in filename for ch in ("$", "*", "?")):
-        _, dot, ext = filename.rpartition(".")
-        clean_ext = ext.strip("'\"`{}()") if dot and re.fullmatch(r"[A-Za-z0-9]{1,8}", ext.strip("'\"`{}()")) else ""
-        return f"変数パス/*.{clean_ext}" if clean_ext else "変数パス"
+    if _has_dynamic(filename):
+        return _variable_path_name(filename)
     if filename.endswith(".exec-review.tsv"):
         stem, suffix = filename.removesuffix(".exec-review.tsv"), ".exec-review.tsv"
     elif "." in filename and not filename.startswith("."):
@@ -157,20 +187,29 @@ def _normalize_path_name(path: str) -> str:
     cleaned_stem = _strip_ids(stem)
     if not cleaned_stem:
         for parent in reversed(parts[:-1]):
-            cleaned_parent = _strip_ids(parent.strip("'\"`{}()"))
-            if cleaned_parent and not cleaned_parent.isdigit() and "$" not in cleaned_parent:
-                return f"{cleaned_parent}/*{suffix}"
-        return f"*{suffix}" if suffix else "ファイル"
+            raw_parent = parent.strip("'\"`{}()")
+            if _has_dynamic(raw_parent):
+                continue
+            cleaned_parent = _strip_ids(raw_parent)
+            if cleaned_parent and not cleaned_parent.isdigit() and not has_control_or_sentinel(cleaned_parent):
+                return sanitize_item_name(f"{cleaned_parent}/*{suffix}", fallback="ファイル")
+        return sanitize_item_name(f"*{suffix}" if suffix else "ファイル", fallback="ファイル")
     if len(parts) >= 2:
         parent = parts[-2].strip("'\"`{}()")
         cleaned_parent = _strip_ids(parent)
-        if cleaned_parent and cleaned_parent != parent and cleaned_stem in {"output", "result", "report", "log", "index"}:
-            return f"{cleaned_parent}/{cleaned_stem}{suffix}"
-    return f"{cleaned_stem}{suffix}"
+        if (
+            cleaned_parent
+            and cleaned_parent != parent
+            and not _has_dynamic(parent)
+            and not has_control_or_sentinel(cleaned_parent)
+            and cleaned_stem in {"output", "result", "report", "log", "index"}
+        ):
+            return sanitize_item_name(f"{cleaned_parent}/{cleaned_stem}{suffix}", fallback="ファイル")
+    return sanitize_item_name(f"{cleaned_stem}{suffix}", fallback="ファイル")
 
 
 def _tool_use(name: str) -> str:
-    return f"{TOOL}{_DOCUMENT_SEPARATOR}{name}"
+    return f"{TOOL}{_DOCUMENT_SEPARATOR}{sanitize_item_name(name)}"
 
 
 def _command_item_name(item: BashInvocation) -> str:
@@ -178,7 +217,12 @@ def _command_item_name(item: BashInvocation) -> str:
     if not tokens:
         return _tool_use(UNKNOWN_TOOL)
     cmd = PurePosixPath(tokens[0]).name.strip("'\"`")
-    if not cmd or not re.search(r"[A-Za-z0-9]", cmd, re.ASCII) or any(ch in cmd for ch in ("$", "{", "}", " ", "\t")):
+    if (
+        not cmd
+        or not re.search(r"[A-Za-z0-9]", cmd, re.ASCII)
+        or any(ch in cmd for ch in ("$", "{", "}", " ", "\t"))
+        or has_control_or_sentinel(cmd)
+    ):
         return _tool_use(UNKNOWN_TOOL)
     if cmd not in _SUBCOMMAND_COMMANDS:
         return _tool_use(cmd)
@@ -213,12 +257,15 @@ def _document_use(path: str) -> str:
     """手順書の区分。配布物・作業ツリーなど置き場所が違う同じ手順書を、同じ名前にそろえる。
     pyfltr: allow-comment(判断の理由)
     """
-    path = path.removesuffix(".tmpl")
-    if found := _SKILL_FILE.search(path):
-        name = f"skills/{found[0]}"
+    path = path.replace("\\", "/").strip().removesuffix(".tmpl")
+    filename = path.rpartition("/")[2]
+    if _has_dynamic(filename):
+        name = _variable_path_name(filename)
+    elif found := _SKILL_FILE.search(path):
+        name = f"skills/{found[1]}"
     else:
-        name = "rules/" + path.rpartition("/")[2] if "rules/" in path else path.rpartition("/")[2]
-    return f"{DOCUMENT}{_DOCUMENT_SEPARATOR}{name}"
+        name = "rules/" + filename if "rules/" in path else filename
+    return f"{DOCUMENT}{_DOCUMENT_SEPARATOR}{sanitize_item_name(name)}"
 
 
 def _text_of(content: object) -> str:
@@ -259,11 +306,11 @@ def _expand_braces(path: str) -> list[str]:
 
 
 def _path_uses(paths: list[str], source: str) -> set[str]:
-    """読む資料の区分。ファイル名が変数（`$`）のパスは、入力`source`に現れるファイル名で決める。
+    """読む資料の区分。ファイル名が変数（`$`等）のパスは、入力`source`に現れるファイル名で決める。
     pyfltr: allow-comment(判断の理由)
     """
     expanded = [item for path in paths for item in _expand_braces(path)]
-    if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in expanded):
+    if any(_has_dynamic(path.rpartition("/")[2]) and not _DOCUMENT_PATH.search(path) for path in expanded):
         expanded = [item for path in (_FILE_NAME.findall(source) or expanded) for item in _expand_braces(path)]
     return {_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path)) for path in expanded}
 
@@ -459,7 +506,8 @@ def _base_segments(text: str) -> list[tuple[str, int, int]]:
             )
             label = f"起動資料:{doc_name}"
         else:
-            label = f"起動:{kind}"
+            label = f"起動:{sanitize_item_name(kind, fallback='auto')}"
+        label = sanitize_item_name(label, fallback="起動:auto")
         segments.append((f"{BASE}{_DOCUMENT_SEPARATOR}{label}", len(full.encode("utf-8", errors="replace")), len(full)))
     for _, chunks in stack:
         outside.extend(chunks)
