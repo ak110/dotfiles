@@ -7,7 +7,6 @@ from agent_toolkit._atk.wi import repo, user_comment, uwi
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import git_repository, wi_entry_files
 
-_AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
 _USER_COMMENT_ERROR = "失敗: " + user_comment.AGENT_USER_COMMENT_EDIT_ERROR
 
 

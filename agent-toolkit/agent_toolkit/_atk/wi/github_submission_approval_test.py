@@ -5,6 +5,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import alerts, frontmatter, github_submission, layout
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 _REPO = "github.com/example/repo"
@@ -23,8 +24,7 @@ def test_answer_imports_github_submission_at_most_once(
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    for key in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(key, raising=False)
+    clear_agent_environment(monkeypatch)
     question = "# GitHub PR #16の取り込み\n\n>     外部入力"
     for index in (1, 2):
         filename = f"20261125-122400-{index:03d}.md"
