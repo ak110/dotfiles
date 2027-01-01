@@ -121,6 +121,7 @@ def test_reinstalls_configured_prek_hook_only_when_its_executable_is_gone(
     (hooks / "pre-push").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     recorded = tmp_path / "removed-version" / prek.name if stale else bin_dir / prek.name
     command = f'PREK={recorded}; [ -x "$PREK" ] || PREK=prek; exec "$PREK" hook-impl --hook-type=pre-commit --'
+    run_git(repo, "config", "prek.managedHook", "pre-commit")
     run_git(repo, "config", "hook.prek-managed-pre-commit.event", "pre-commit")
     run_git(repo, "config", "hook.prek-managed-pre-commit.command", command)
 
