@@ -96,6 +96,9 @@ class _Agents(LaunchStops):
     def stop_command(self, ident: str) -> None:
         raise AssertionError(ident)
 
+    def reap(self) -> None:
+        pass
+
     def launch_status(self, key: str) -> supervisor_records.Launch:
         raise AssertionError(key)
 

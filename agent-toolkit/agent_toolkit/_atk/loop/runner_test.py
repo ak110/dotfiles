@@ -121,7 +121,7 @@ def _run_loop(
 
     monkeypatch.setattr(runner, "_ROOT", running)
     monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, box: supervisor)
-    monkeypatch.setattr(runner, "AgentsOperations", lambda directory: type("Ops", (), {"supervisor_id": ""})())
+    monkeypatch.setattr(runner, "AgentsOperations", lambda directory: Mock(supervisor_id=""))
     monkeypatch.setattr(runner.sessions, "Waiter", Waiter)
     monkeypatch.setattr(runner.children, "_service_scope", None)
     monkeypatch.setattr(runner.leases, "reconcile", lambda session_id, now: None)
@@ -314,6 +314,62 @@ def test_a_new_start_retries_the_launch_at_once_and_an_update_keeps_the_pause(
     assert runner.run() == 0
 
     assert seen == ([(until, True)] if restarted else [(None, False)])
+
+
+_REPLACED = """
+import json, os, pathlib, subprocess, sys, time
+import psutil
+from agent_toolkit._atk.loop import runner
+
+directory = pathlib.Path(sys.argv[1])
+if len(sys.argv) == 2:
+    waits = "import pathlib, sys, time\\nwhile not pathlib.Path(sys.argv[1]).exists(): time.sleep(0.01)"
+    for code in ("", waits):
+        child = subprocess.Popen([sys.executable, "-c", code, str(directory / "release")])
+        if not code:
+            while psutil.Process(child.pid).status() != psutil.STATUS_ZOMBIE:
+                time.sleep(0.01)
+    os.environ[runner.RESTARTED_ENV] = "1"
+    os.execv(sys.executable, [sys.executable, "-c", os.environ["SCRIPT"], str(directory), "replaced"])
+
+seen = []
+
+class Supervisor(runner.sv.Supervisor):
+    def step(self, now, distribution):
+        children = psutil.Process().children()
+        seen.append(len(children))
+        if len(seen) == 1:
+            (directory / "release").touch()
+            while any(child.status() != psutil.STATUS_ZOMBIE for child in children):
+                time.sleep(0.01)
+            return "continue"
+        return "stop"
+
+runner.sv.Supervisor = Supervisor
+runner.root = lambda: directory
+runner._TICK_SECONDS = runner._CHECK_SECONDS = 0.0
+runner.leases.reconcile = lambda session_id, now: None
+runner._claim_publishers = lambda: None
+runner.scheduled_release.advance = runner.merge_queue_worker.advance = lambda *args, **kwargs: None
+runner.published_distribution.published_root = lambda running: None
+code = runner.run()
+(directory / "seen.json").write_text(json.dumps([code, seen]), encoding="utf-8")
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXのexecvだけが子を引き継ぐ")
+def test_children_started_before_an_in_place_restart_are_reaped(tmp_path: pathlib.Path) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", _REPLACED, str(tmp_path)],
+        cwd=runner.children.PLUGIN_ROOT,
+        env={**os.environ, "SCRIPT": _REPLACED},
+        capture_output=True,
+        text=True,
+        timeout=45,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads((tmp_path / "seen.json").read_text(encoding="utf-8")) == [0, [1, 0]], result.stderr
 
 
 def test_a_file_changed_while_reading_the_distribution_does_not_end_the_supervisor(
