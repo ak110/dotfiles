@@ -49,19 +49,17 @@
 割当のうち、取り込み待ちのWI（本書「終わり方」）を除く全件を`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
 残りが4件以上なら、先に全件の題名（`atk wi show --summary-only <WI>...`）と、依存・待ち・`confirm_plan`（`atk wi show --meta <WI>...`）だけを読み、上の基準で組に分ける。
 本文と関連するコード・資料は、次に渡す1組の分だけを読み、その組を渡してから次の1組の分を読む。
-全件を先に読むと、渡す前に容量の区切りで交代し、後任が同じものを読み直す。
 次の待ちと方針の合意は、後の組の分も1本目の実装の前に扱う。
 待ち（冷却期限、未回答のUWI、別リポジトリの先行）があるWIは着手せず理由を委譲元へ伝える。
-`confirm_plan: true`のWIと、エンドユーザーが観測する挙動の変更の範囲をエージェントが具体化したWIは、方針の合意まで実装しない（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
+`confirm_plan: true`のWIと、`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」の条件に当たるWIは、方針の合意まで実装しない。
 
 ## 実装
 
-- WIが挙げた箇所は例であり、同じ目的で直すべき残りを、ファイルの種類や件数を絞らずにリポジトリ全体から探して直す。
+- 同じ文言・設定・判定・動作の残りを、ファイルの種類や件数を絞らずにリポジトリ全体から探して直す。
 - 不具合はWIの`原因分析`が現物と合うことを確かめて直す。
   着手時に再発防止の警告が出たら、`agent-basics:bugfix/SKILL.md`「`再発防止:`の行」の書式で原因分析に行を入れ、`atk wi edit <WI> --append --body-file <追記>`でWI本文へ残す。
 - 今起きている既存の不具合は別コミットで直し、直せないものは`atk agents notify --body-file <本文>`で委譲元へ伝える。
 - 依頼にない設計・画面の判断をしたら、選んだ案・対案・理由・変えやすさ・推測の有無をWIの`## 処理結果`へ`atk wi edit <WI> --append --body-file <追記>`で残す。
-  バグ修正や自明な内部整理など、好みや設計の分かれ目がなければ省く。
 - 検証はプロジェクトのコマンドで行う。
   Claude Codeの待ち方は`agent-toolkit:delegate/references/wait.md`「待機区間の構成」に従う（10分以内に終わる見込みで、並行して進める仕事がなければ前景で動かす）。
   Codexは、検証や提出の終了も、`agent-toolkit:host-codex/SKILL.md`「Codex固有の入出力」の形（起動時の案内と同じ）で、1つのセルで待つ。
@@ -126,7 +124,7 @@ atk lane submit
 待つ間に出力ファイルを読み直さず、進める仕事がなければターンを終えて完了の通知で再開する。
 `--check-only`で確かめたWIごとの指定を本番の提出にも付ける。
 `--check-only`の`project_verification`に検証が出て今の先端の合格記録がなければ`--run-verification`を足す。
-ブランチで渡す時（マージキューか公開担当への引き渡し）は`--result`を渡す（省くと取り込みが待たされうる）。
+ブランチで渡す時（マージキューか公開担当への引き渡し）は`--result`を渡す。
 プロジェクトの手順書が自前の取り込みを定める時は`--push`を付ける。
 公開後にしか確かめられない完成条件は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で分ける。
 止まった時は出力の次の操作に従う。
@@ -144,8 +142,7 @@ atk lane submit
 
 `--continue`を付けたWIがなければ、`phase`が`integrated`なら`取り込み完了`、`submitted`なら`取り込み待ち`を1行目に書き、2行目に`報告: <出力のreport>`を書いて終える。
 
-ユーザーだけが決める事項は、`agent-toolkit:confirm-with-user/SKILL.md`で確認の要否を決める。
-作業を進めるのにユーザーの操作（動作確認は除く）が要る時も、操作の依頼をUWIで自分から出す。
+作業を進めるのにユーザーの操作（動作確認は除く）が要る時は、操作の依頼をUWIで自分から出す。
 尋ねる時と頼む時は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」（操作の依頼は「ユーザーへ操作を依頼する場合」も）に従い、同じ話題なら元のUWIで尋ねる。
 別のWIのために同じ操作を頼んでいるUWIが`atk wi list --type=uwi --target-repo=all`にあれば、登録せずにそれを待つ。
 保存の成功を確かめたら、回答や操作が要る作業だけを`agent-toolkit:handle-permission-denial/SKILL.md`「自律モードで承認を待つWI」の2の分け方で待たせ、残りを進める。

@@ -29,7 +29,6 @@ QUALITY_TARGETS = (
     ("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "principles", "2つの原則", 2),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "cautions", "原則を当てはめる時の注意", 2),
-    ("agent-toolkit/skills/delegate/references/subagent.md", "environment", "任されたディレクトリの開発環境", 3),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "environment", "任されたディレクトリの開発環境", 3),
     ("agent-toolkit/skills/implement/SKILL.md", "pre-check-when", "実装前確認が要る時", 3),
 )
