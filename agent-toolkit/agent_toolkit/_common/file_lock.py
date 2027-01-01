@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import IO
 
@@ -28,6 +28,16 @@ def acquire_lock(fh: IO, *, blocking: bool = True) -> None:
 
 def release_lock(fh: IO) -> None:
     _release_lock_impl(fh)
+
+
+@contextlib.contextmanager
+def locked(path: Path) -> Generator[None]:
+    with path.open("a+b") as handle:
+        acquire_lock(handle)
+        try:
+            yield
+        finally:
+            release_lock(handle)
 
 
 def still_at(fh: IO, path: Path) -> bool:

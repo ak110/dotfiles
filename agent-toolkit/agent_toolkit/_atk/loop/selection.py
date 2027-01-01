@@ -105,12 +105,8 @@ def _updating(directory: pathlib.Path) -> Generator[Record]:
     private-notesのロックを持ったまま取る経路があるため、この中でprivate-notesのロックを取らない。
     pyfltr: allow-comment(判断の理由)
     """
-    with (directory / "selection.lock").open("a+b") as handle:
-        file_lock.acquire_lock(handle)
-        try:
-            yield read(directory)
-        finally:
-            file_lock.release_lock(handle)
+    with file_lock.locked(directory / "selection.lock"):
+        yield read(directory)
 
 
 def _write(directory: pathlib.Path, record: Record) -> None:

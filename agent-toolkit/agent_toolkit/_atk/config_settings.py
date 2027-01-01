@@ -255,12 +255,8 @@ def _read_shared_settings(
 @contextlib.contextmanager
 def local_config_lock(path: pathlib.Path) -> Generator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+b") as lock:
-        file_lock.acquire_lock(lock)
-        try:
-            yield
-        finally:
-            file_lock.release_lock(lock)
+    with file_lock.locked(path.with_suffix(".lock")):
+        yield
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
