@@ -335,12 +335,13 @@ jobs:
           # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
           # ジョブの準備と終了処理はActionsのステップ時刻で別に観測する。
           shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
-          junit="$RUNNER_TEMP/pytest-linux-junit-$shard.xml"
+          artifact="pytest-linux-junit-$shard"
+          junit="$RUNNER_TEMP/$artifact.xml"
           code=0
           uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}" agent-toolkit || code=$?
           if [[ -f "$junit" ]]; then
             echo "junit=$junit"
-            echo "artifact=pytest-linux-junit-$shard"
+            echo "artifact=$artifact"
           fi >> "$GITHUB_OUTPUT"
           if ((code != 0)); then exit "$code"; fi
           uv run --frozen python scripts/golden_paths.py check-junit "$junit"

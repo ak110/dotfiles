@@ -286,40 +286,67 @@ def test_update_checks_container_dependencies_after_lock_updates() -> None:
     assert "\t$(MAKE) test" not in commands
 
 
-def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object]) -> None:
+@pytest.mark.skipif(os.name == "nt", reason="LinuxのCIジョブのbashで検証する")
+@pytest.mark.parametrize(("pytest_code", "xml", "check_code"), [(0, True, 0), (0, True, 1), (1, True, 0), (2, False, 0)])
+def test_pytest_runs_once_and_saves_results(
+    workflow_data: dict[str, object], tmp_path: Path, pytest_code: int, xml: bool, check_code: int
+) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["pytest-linux"])
-    # 総当たり試験を除き、画面と性能の比較のほかの試験を、試験のコマンドが1つで全部動かす。 pyfltr: allow-comment(判断の理由)
-    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": [f"{index}/6" for index in range(1, 7)]}}
     steps = expanded_workflow_steps(job)
-    names = [step.get("name") for step in steps]
-    pytest_name = "Python 3.15 pytest"
-    pytest_index = names.index(pytest_name)
-    assert names.count(pytest_name) == 1
-    pytest_step = steps[pytest_index]
-
-    command = str(pytest_step["run"])
-    assert command.startswith("set -euo pipefail\n")
-    assert 'echo "junit=$junit"' in command and '>> "$GITHUB_OUTPUT"' in command
-    assert command.index("--junitxml=") < command.index('[[ -f "$junit" ]]') < command.index('echo "junit=$junit"')
-    assert '--junitxml="$junit"' in command
-    assert '--test-shard="$TEST_SHARD"' in command
-    assert command.strip().endswith('uv run --frozen python scripts/golden_paths.py check-junit "$junit"')
-    assert pytest_step["id"] == "pytest"
-    annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
+    (index,) = (i for i, step in enumerate(steps) if step.get("name") == "Python 3.15 pytest")
+    test, annotate, upload = steps[index : index + 3]
+    assert test["id"] == "pytest"
+    assert str(test["run"]).startswith("set -euo pipefail\n")
+    env = workflow_mapping(test["env"])
+    assert env["TEST_SHARD"] == "${{ matrix.shard }}"
+    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": [f"{index}/6" for index in range(1, 7)]}}
+    shard = "2/6"
+    artifact = "pytest-linux-junit-2-of-6"
+    junit = tmp_path / f"{artifact}.xml"
+    output = tmp_path / "output"
+    output.touch()
+    stub = r"""
+    uv() {
+        printf '%s\n' "$*" >> "$RUNNER_TEMP/calls"
+        if [[ "$3" == pytest ]]; then
+            if [[ "$XML" == yes ]]; then touch "${5#--junitxml=}"; fi
+            return "$PYTEST_CODE"
+        fi
+        return "$CHECK_CODE"
+    }
+    """
+    result = subprocess.run(
+        ["bash", "-c", stub + str(test["run"])],
+        env=dict(
+            os.environ,
+            RUNNER_TEMP=str(tmp_path),
+            GITHUB_OUTPUT=str(output),
+            TEST_SHARD=shard,
+            XML="yes" if xml else "no",
+            PYTEST_CODE=str(pytest_code),
+            CHECK_CODE=str(check_code),
+        ),
+        check=False,
+    )
+    assert result.returncode == (pytest_code or check_code)
+    command, *checks = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    prefix = f"run --frozen pytest -v --junitxml={junit} --maxfail=0 --test-shard={shard} "
+    assert command.startswith(prefix)
+    targets = command.removeprefix(prefix).split()
+    assert "ci_workflow_test.py" in targets and "pytools/dirsize_browser_test.py" not in targets
+    assert [target for target in targets if target.startswith("agent-toolkit")] == ["agent-toolkit"]
+    assert checks == ([] if pytest_code else [f"run --frozen python scripts/golden_paths.py check-junit {junit}"])
+    assert output.read_text(encoding="utf-8").splitlines() == ([f"junit={junit}", f"artifact={artifact}"] if xml else [])
     assert "steps.pytest.outputs.junit != ''" in str(annotate["if"])
-    assert "scripts/ci_annotations.py" in str(annotate["run"])
+    assert workflow_mapping(annotate["env"])["JUNIT"] == "${{ steps.pytest.outputs.junit }}"
     assert str(upload["uses"]).startswith("actions/upload-artifact@")
     assert upload["if"] == "${{ !cancelled() && steps.pytest.outputs.junit != '' }}"
-    assert "continue-on-error" not in pytest_step and "continue-on-error" not in upload
-    settings = workflow_mapping(upload["with"])
-    assert settings["path"] == "${{ steps.pytest.outputs.junit }}"
-    assert settings["if-no-files-found"] == "error"
-    assert "--maxfail=0" in command
-    assert '"${targets[@]}" agent-toolkit ' in command
-    assert 'shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"' in command
-    assert 'junit="$RUNNER_TEMP/pytest-linux-junit-$shard.xml"' in command
-    assert 'echo "artifact=pytest-linux-junit-$shard"' in command
-    assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
+    assert "continue-on-error" not in test and "continue-on-error" not in upload
+    assert workflow_mapping(upload["with"]) == {
+        "name": "${{ steps.pytest.outputs.artifact }}",
+        "path": "${{ steps.pytest.outputs.junit }}",
+        "if-no-files-found": "error",
+    }
 
 
 def test_every_junit_xml_is_annotated_on_failure() -> None:

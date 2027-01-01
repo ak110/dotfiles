@@ -14,7 +14,7 @@ from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._common.rejection import Check
-from check_function_hooks_types import _bundled_types
+from check_function_hooks_types import EXPAND_COMMAND, _bundled_types
 
 _DESTINATIONS = {
     "hypothesis": ".hypothesis",
@@ -48,7 +48,7 @@ def _produce(kind: str, worktree: pathlib.Path, output: pathlib.Path, arguments:
             raise ValueError(Check.MISTAKE.explain("claude-typesは追加引数を取らない"))
         bundled, version = _bundled_types()
         if not bundled:
-            raise ValueError(f"対象Claude Codeの同梱型がない: {version}。plugin-authoringを起動してから再実行する")
+            raise ValueError(f"対象Claude Codeの同梱型がない: {version}。次を実行してから再実行する: {EXPAND_COMMAND}")
         shutil.copyfile(bundled[0], output / "claude-code.d.ts")
         return 0
     return subprocess.run(argv, cwd=worktree, env=env, check=False).returncode

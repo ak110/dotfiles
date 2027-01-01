@@ -41,7 +41,8 @@ sed -n '/^### 公開単位ごとの反映/,/^### 端末で稼働中/p' docs/deve
 # 工程1（--receiptは、記録先の名前が`release-`で始まる便だけに付ける）
 uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切> --receipt <記録先>/candidate.json
 atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles
-# 工程3
+# 工程3（--findが終了2なら、出力の(1)で型を用意してから続ける）
+uv run --frozen python scripts/check_function_hooks_types.py --find
 atk trial-worktree create <managed-temp>/release-wt --base <候補のOID>
 (cd <managed-temp>/release-wt && mise trust "$PWD/mise.toml" && make sync)
 uv run --frozen python scripts/release_dotfiles.py prepare --worktree <managed-temp>/release-wt --candidate <候補のOID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別>

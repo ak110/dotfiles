@@ -45,11 +45,8 @@ def background_reads() -> Generator[None]:
     """繰り返す取得では、つながらない間に再試行の行がログを埋めるため、途中の再試行をDEBUGで書く。
     pyfltr: allow-comment(判断の理由)
     """
-    token = _in_background.set(True)
-    try:
+    with _in_background.set(True):
         yield
-    finally:
-        _in_background.reset(token)
 
 
 class _RetryFailure(Exception):

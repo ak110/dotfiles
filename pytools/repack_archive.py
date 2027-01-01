@@ -638,35 +638,6 @@ def _extract_archive(archive: pathlib.Path, dest: pathlib.Path, compiled: _Compi
     return _extract_with_libarchive(archive, dest, compiled)
 
 
-def _prepare_archive_entry(
-    archive: pathlib.Path,
-    entry_path: str,
-    *,
-    is_dir: bool,
-    compiled: _CompiledRules,
-    failures: list[EntryFailure],
-) -> str | None:
-    normalized = entry_path.rstrip("/") if is_dir else entry_path
-    if not pytilpack.zipfile.is_safe_relative_path(normalized):
-        failures.append(
-            (
-                entry_path,
-                "error",
-                "不正なパスのためスキップ。バックアップを保持します。安全な相対パスを持つ原本を再取得して再実行してください。",
-            )
-        )
-        logger.warning(
-            "%s: 不正なパスのためスキップ: %r。バックアップを保持します。"
-            "安全な相対パスを持つ原本を再取得して再実行してください。",
-            archive.name,
-            entry_path,
-        )
-        return None
-    if not is_dir and compiled.should_ignore_file(pathlib.PurePosixPath(normalized).name):
-        return None
-    return normalized
-
-
 def _archive_filter_entries(
     entries: typing.Iterable[tuple[str, bool]], compiled: _CompiledRules
 ) -> typing.Iterator[tuple[pathlib.PurePath, bool]]:
@@ -719,28 +690,64 @@ def _open_new(path: pathlib.Path, mode: int, *, is_hardlink: bool = False) -> ty
         raise OSError("同じ場所へ展開する項目が書庫内に複数あります") from error
 
 
+class _ExtractionTargets:
+    def __init__(self, archive: pathlib.Path, compiled: _CompiledRules, excluded: set[pathlib.PurePath]) -> None:
+        self.archive = archive
+        self.compiled = compiled
+        self.excluded = excluded
+        self.failures: list[EntryFailure] = []
+        self.target_count = self.file_count = 0
+
+    def select(self, entry_path: str, *, is_dir: bool) -> str | None:
+        if not entry_path:
+            _record_extraction_failure(self.archive, _UNNAMED_ENTRY, OSError("項目名が空です"), self.failures)
+            return None
+        normalized = entry_path.rstrip("/") if is_dir else entry_path
+        if not pytilpack.zipfile.is_safe_relative_path(normalized):
+            self.failures.append(
+                (
+                    entry_path,
+                    "error",
+                    "不正なパスのためスキップ。バックアップを保持します。安全な相対パスを持つ原本を再取得して再実行してください。",
+                )
+            )
+            logger.warning(
+                "%s: 不正なパスのためスキップ: %r。バックアップを保持します。"
+                "安全な相対パスを持つ原本を再取得して再実行してください。",
+                self.archive.name,
+                entry_path,
+            )
+            return None
+        if not is_dir and self.compiled.should_ignore_file(pathlib.PurePosixPath(normalized).name):
+            return None
+        if _excluded_entry(normalized, is_dir=is_dir, excluded=self.excluded):
+            return None
+        self.target_count += 1
+        self.file_count += not is_dir
+        return normalized
+
+    def result(self) -> list[EntryFailure]:
+        if self.target_count == 0 or (self.excluded and self.file_count == 0):
+            raise ValueError("対象ファイルが0件のためスキップします")
+        return self.failures
+
+
 def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
     dest.mkdir(parents=True, exist_ok=True)
-    failures: list[EntryFailure] = []
-    target_count = file_count = 0
     with zipfile.ZipFile(archive) as zf:
         infos = [(info, pytilpack.zipfile.decode_zipinfo_filename(info) or "") for info in zf.infolist()]
         infos = list(natsort.natsorted(infos, key=lambda item: item[1] or "￿"))
         excluded = compiled.excluded_directories(
             _archive_filter_entries(((name, info.is_dir() or name.endswith("/")) for info, name in infos), compiled)
         )
+        targets = _ExtractionTargets(archive, compiled, excluded)
         with tqdm.tqdm(total=len(infos), desc="extract", unit="file", ascii=True, ncols=100) as pbar:
             for info, entry_path in infos:
                 pbar.update(1)
-                if not entry_path:
-                    _record_extraction_failure(archive, _UNNAMED_ENTRY, OSError("項目名が空です"), failures)
+                is_dir = bool(entry_path) and (info.is_dir() or entry_path.endswith("/"))
+                normalized = targets.select(entry_path, is_dir=is_dir)
+                if normalized is None:
                     continue
-                is_dir = info.is_dir() or entry_path.endswith("/")
-                normalized = _prepare_archive_entry(archive, entry_path, is_dir=is_dir, compiled=compiled, failures=failures)
-                if normalized is None or _excluded_entry(normalized, is_dir=is_dir, excluded=excluded):
-                    continue
-                target_count += 1
-                file_count += not is_dir
                 try:
                     out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                     if out_path is None:
@@ -748,10 +755,8 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
                     with zf.open(info) as src, _open_new(out_path, info.external_attr >> 16) as fp:
                         shutil.copyfileobj(src, fp)
                 except OSError as e:
-                    _record_extraction_failure(archive, entry_path, e, failures)
-    if target_count == 0 or (excluded and file_count == 0):
-        raise ValueError("対象ファイルが0件のためスキップします")
-    return failures
+                    _record_extraction_failure(archive, entry_path, e, targets.failures)
+    return targets.result()
 
 
 def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
@@ -774,8 +779,7 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
             count = sum(1 for _ in reader)
             excluded = set()
     dest.mkdir(parents=True, exist_ok=True)
-    failures: list[EntryFailure] = []
-    target_count = file_count = 0
+    targets = _ExtractionTargets(archive, compiled, excluded)
     with (
         tqdm.tqdm(total=count, desc="extract", unit="file", ascii=True, ncols=100) as pbar,
         libarchive.file_reader(str(archive)) as reader,
@@ -783,15 +787,10 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
         for entry in reader:
             pbar.update(1)
             entry_path = entry.pathname or ""
-            if not entry_path:
-                _record_extraction_failure(archive, _UNNAMED_ENTRY, OSError("項目名が空です"), failures)
+            is_dir = bool(entry_path) and entry.isdir
+            normalized = targets.select(entry_path, is_dir=is_dir)
+            if normalized is None:
                 continue
-            is_dir = entry.isdir
-            normalized = _prepare_archive_entry(archive, entry_path, is_dir=is_dir, compiled=compiled, failures=failures)
-            if normalized is None or _excluded_entry(normalized, is_dir=is_dir, excluded=excluded):
-                continue
-            target_count += 1
-            file_count += not is_dir
             try:
                 out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                 if out_path is None:
@@ -800,10 +799,8 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
                     for block in entry.get_blocks():
                         fp.write(block)
             except OSError as e:
-                _record_extraction_failure(archive, entry_path, e, failures)
-    if target_count == 0 or (excluded and file_count == 0):
-        raise ValueError("対象ファイルが0件のためスキップします")
-    return failures
+                _record_extraction_failure(archive, entry_path, e, targets.failures)
+    return targets.result()
 
 
 def _link_destinations(root: pathlib.Path) -> dict[pathlib.Path, pathlib.Path | None]:

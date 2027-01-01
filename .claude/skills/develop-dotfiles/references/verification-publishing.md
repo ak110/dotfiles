@@ -25,7 +25,6 @@
    成功とするのは、終了0で、チェックの出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <バージョン>」の行がある時だけである。
    成功時は出力が省かれるので、`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
    止まった時とこの行がない時は、チェックの出力が示す操作で同じバージョンの型を用意し、再実行する。
-   型は同じバージョンの`plugin-authoring`を起動した会話が作るので、既存の会話がなければ、認可と利用枠の内で新しく起動する。
    できなければ暫定の結果と理由を返す。
 3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
