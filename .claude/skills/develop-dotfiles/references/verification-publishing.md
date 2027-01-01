@@ -49,7 +49,9 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 `develop`へ送ったCIは、送り方によらず`agent-toolkit:publish-changes/SKILL.md`「CIの待機」のとおり、baselineと`--timeout 1200`で待つ。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
-CIへの対策の効果を確かめる時は、対策の反映の後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分け、直下とtoolkitの両方のpytestステップが実行されたrunの初回（`attempts/1`）のジョブとステップで数える。
+CIへの対策の効果を確かめる時は、対策の反映の後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分ける。
+数えるのは、`pytest-linux`の全部の組でpytestのステップが実行されたrunの、初回（`attempts/1`）のジョブとステップである。
+2027年1月1日の統合より前のrunでは、`pytest`と`pytest-toolkit`の全部の組で同じ条件を見る。
 原因不明の失敗か証拠の欠落があれば、無関係な失敗0件を確認済みとしない（公開は止めない）。
 
 ## 一時ブランチの片付け
@@ -280,7 +282,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 | run | 動く検証 |
 | --- | --- |
 | 作業ブランチ・`ci-candidate/*`・リリースブランチへのプッシュ、作業ブランチから`master`へのPR | 共通の検証 |
-| `ci-lane/*`（`atk lane submit`が確かめるレーンの候補）へのプッシュ | 共通の検証から、`test-linux`の導入と更新の検証、`update-dotfiles-upgrade (windows)`、`test-windows`で始まるジョブ、`skip-check`と、関係する変更がない時のRustの検証・`browser-e2e`を除いたもの |
+| `ci-lane/*`（`atk lane submit`が確かめるレーンの候補）へのプッシュ | 共通の検証から、`test-linux`のRust以外の検証（導入、更新、PowerShellの静的チェック）、`update-dotfiles-upgrade (windows)`、`test-windows`で始まるジョブ、`skip-check`と、関係する変更がない時のRustの検証・`browser-e2e`を除いたもの |
 | `ci-candidate/*`のCIに成功したコミットの`develop`へのプッシュ | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
 | リリースブランチをマージした`master`へのプッシュ | 共通の検証は動かない |
 | リリースの採番を`develop`へ戻しただけのプッシュ | 共通の検証は動かない（条件は`docs/development/design-release.md`「必須チェックとCIの実処理所有権」） |
