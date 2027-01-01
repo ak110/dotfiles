@@ -23,6 +23,32 @@ def _mock_transport(handlers: dict[tuple[str, str], Any]) -> httpx.MockTransport
     return httpx.MockTransport(handle)
 
 
+@pytest.mark.parametrize("borrowed", [False, True])
+@pytest.mark.parametrize("success", [False, True])
+def test_oauth_closes_only_its_own_client(monkeypatch: pytest.MonkeyPatch, borrowed: bool, success: bool) -> None:
+    base = "https://tasks.example.com"
+    transport = _mock_transport(
+        {
+            ("POST", f"{base}/oauth/register"): httpx.Response(201 if success else 503, json={"client_id": "cid"}),
+        }
+    )
+    with httpx.Client(transport=transport) as http:
+
+        def create(*, timeout: float) -> httpx.Client:
+            assert timeout == 30
+            return http
+
+        monkeypatch.setattr(httpx, "Client", create)
+        client = http if borrowed else None
+        if success:
+            _, pending = glatasks.start_oauth(base, "http://localhost/callback", client=client)
+            assert pending["client_id"] == "cid"
+        else:
+            with pytest.raises(glatasks.GlatasksError, match="503"):
+                glatasks.start_oauth(base, "http://localhost/callback", client=client)
+        assert http.is_closed is not borrowed
+
+
 def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "storage"))
     base = "https://tasks.example.com"

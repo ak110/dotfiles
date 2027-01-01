@@ -119,6 +119,12 @@ def auth_status(configured_url: str | None = None) -> dict[str, Any]:
     }
 
 
+def _http_client(client: httpx.Client | None) -> contextlib.AbstractContextManager[httpx.Client]:
+    if client is not None:
+        return contextlib.nullcontext(client)
+    return contextlib.closing(httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS))
+
+
 def discover_oauth(base_url: str, *, client: httpx.Client | None = None) -> dict[str, str]:
     base = validate_http_url(base_url, label="GLATasksのURL")
     defaults = {
@@ -127,22 +133,18 @@ def discover_oauth(base_url: str, *, client: httpx.Client | None = None) -> dict
         "registration_endpoint": f"{base}/oauth/register",
         "mcp_endpoint": f"{base}/mcp",
     }
-    own_client = client is None
-    http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
-    try:
-        response = http.get(f"{base}/.well-known/oauth-authorization-server")
-        if response.status_code == 200:
-            meta = response.json()
-            if isinstance(meta, dict):
-                for key in ("authorization_endpoint", "token_endpoint", "registration_endpoint"):
-                    raw_value = meta.get(key)
-                    if isinstance(raw_value, str) and raw_value.strip():
-                        defaults[key] = validate_http_url(raw_value, label=f"OAuthメタデータの{key}")
-    except httpx.HTTPError, ValueError:
-        pass
-    finally:
-        if own_client:
-            http.close()
+    with _http_client(client) as http:
+        try:
+            response = http.get(f"{base}/.well-known/oauth-authorization-server")
+            if response.status_code == 200:
+                meta = response.json()
+                if isinstance(meta, dict):
+                    for key in ("authorization_endpoint", "token_endpoint", "registration_endpoint"):
+                        raw_value = meta.get(key)
+                        if isinstance(raw_value, str) and raw_value.strip():
+                            defaults[key] = validate_http_url(raw_value, label=f"OAuthメタデータの{key}")
+        except httpx.HTTPError, ValueError:
+            pass
     return defaults
 
 
@@ -156,33 +158,29 @@ def start_oauth(
     path = auth_file_path()
     with config_settings.local_config_lock(path):
         generation = _auth_generation(path)
-    own_client = client is None
-    http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
-    try:
-        endpoints = discover_oauth(base, client=http)
-        reg_response = http.post(
-            endpoints["registration_endpoint"],
-            json={
-                "client_name": "atk",
-                "redirect_uris": [redirect_uri],
-                "grant_types": ["authorization_code", "refresh_token"],
-                "response_types": ["code"],
-                "token_endpoint_auth_method": "none",
-            },
-        )
-        if reg_response.status_code >= 400:
-            raise GlatasksError(f"GLATasksのOAuthクライアント登録に失敗しました（HTTP {reg_response.status_code}）")
-        reg_data = reg_response.json()
-        if not isinstance(reg_data, dict):
-            raise GlatasksError("GLATasksのOAuthクライアント登録応答がJSONオブジェクトではありません")
-        client_id = reg_data.get("client_id")
-        if not isinstance(client_id, str) or not client_id:
-            raise GlatasksError("GLATasksのOAuthクライアント登録応答にclient_idがありません")
-    except (httpx.HTTPError, ValueError) as error:
-        raise GlatasksError(f"GLATasksへ接続できません: {error}") from error
-    finally:
-        if own_client:
-            http.close()
+    with _http_client(client) as http:
+        try:
+            endpoints = discover_oauth(base, client=http)
+            reg_response = http.post(
+                endpoints["registration_endpoint"],
+                json={
+                    "client_name": "atk",
+                    "redirect_uris": [redirect_uri],
+                    "grant_types": ["authorization_code", "refresh_token"],
+                    "response_types": ["code"],
+                    "token_endpoint_auth_method": "none",
+                },
+            )
+            if reg_response.status_code >= 400:
+                raise GlatasksError(f"GLATasksのOAuthクライアント登録に失敗しました（HTTP {reg_response.status_code}）")
+            reg_data = reg_response.json()
+            if not isinstance(reg_data, dict):
+                raise GlatasksError("GLATasksのOAuthクライアント登録応答がJSONオブジェクトではありません")
+            client_id = reg_data.get("client_id")
+            if not isinstance(client_id, str) or not client_id:
+                raise GlatasksError("GLATasksのOAuthクライアント登録応答にclient_idがありません")
+        except (httpx.HTTPError, ValueError) as error:
+            raise GlatasksError(f"GLATasksへ接続できません: {error}") from error
 
     verifier, challenge = oauth.pkce_pair()
     state = secrets.token_urlsafe(32)
@@ -218,29 +216,25 @@ def finish_oauth(
     *,
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
-    own_client = client is None
-    http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
-    try:
-        response = http.post(
-            str(pending["token_endpoint"]),
-            data={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": str(pending["redirect_uri"]),
-                "client_id": str(pending["client_id"]),
-                "code_verifier": str(pending["code_verifier"]),
-            },
-        )
-        if response.status_code >= 400:
-            raise GlatasksAuthError(f"GLATasksのトークン交換に失敗しました（HTTP {response.status_code}）")
-        token_data = response.json()
-        if not isinstance(token_data, dict):
-            raise GlatasksError("GLATasksのトークン応答がJSONオブジェクトではありません")
-    except (httpx.HTTPError, ValueError) as error:
-        raise GlatasksError(f"GLATasksのトークン取得に失敗しました: {error}") from error
-    finally:
-        if own_client:
-            http.close()
+    with _http_client(client) as http:
+        try:
+            response = http.post(
+                str(pending["token_endpoint"]),
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": str(pending["redirect_uri"]),
+                    "client_id": str(pending["client_id"]),
+                    "code_verifier": str(pending["code_verifier"]),
+                },
+            )
+            if response.status_code >= 400:
+                raise GlatasksAuthError(f"GLATasksのトークン交換に失敗しました（HTTP {response.status_code}）")
+            token_data = response.json()
+            if not isinstance(token_data, dict):
+                raise GlatasksError("GLATasksのトークン応答がJSONオブジェクトではありません")
+        except (httpx.HTTPError, ValueError) as error:
+            raise GlatasksError(f"GLATasksのトークン取得に失敗しました: {error}") from error
 
     access_token = token_data.get("access_token")
     if not isinstance(access_token, str) or not access_token:
@@ -265,29 +259,25 @@ def refresh_access_token(auth: dict[str, Any], *, client: httpx.Client | None = 
     if not refresh_token:
         raise GlatasksAuthError("GLATasksのリフレッシュトークンがありません。atk serveの設定画面から再連携してください")
     generation = _auth_generation(auth_file_path())
-    own_client = client is None
-    http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
-    try:
-        response = http.post(
-            str(auth["token_endpoint"]),
-            data={
-                "grant_type": "refresh_token",
-                "refresh_token": refresh_token,
-                "client_id": str(auth["client_id"]),
-            },
-        )
-        if response.status_code in (400, 401, 403):
-            raise GlatasksAuthError("GLATasksの認証期限が過ぎました。atk serveの設定画面から再連携してください")
-        if response.status_code >= 400:
-            raise GlatasksError(f"GLATasksのトークン更新に失敗しました（HTTP {response.status_code}）")
-        token_data = response.json()
-        if not isinstance(token_data, dict):
-            raise GlatasksError("GLATasksのトークン更新応答がJSONオブジェクトではありません")
-    except (httpx.HTTPError, ValueError) as error:
-        raise GlatasksError(f"GLATasksのトークン更新に接続できません: {error}") from error
-    finally:
-        if own_client:
-            http.close()
+    with _http_client(client) as http:
+        try:
+            response = http.post(
+                str(auth["token_endpoint"]),
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                    "client_id": str(auth["client_id"]),
+                },
+            )
+            if response.status_code in (400, 401, 403):
+                raise GlatasksAuthError("GLATasksの認証期限が過ぎました。atk serveの設定画面から再連携してください")
+            if response.status_code >= 400:
+                raise GlatasksError(f"GLATasksのトークン更新に失敗しました（HTTP {response.status_code}）")
+            token_data = response.json()
+            if not isinstance(token_data, dict):
+                raise GlatasksError("GLATasksのトークン更新応答がJSONオブジェクトではありません")
+        except (httpx.HTTPError, ValueError) as error:
+            raise GlatasksError(f"GLATasksのトークン更新に接続できません: {error}") from error
 
     access_token = token_data.get("access_token")
     if not isinstance(access_token, str) or not access_token:
@@ -374,69 +364,67 @@ def call_mcp_tool(
     *,
     client: httpx.Client | None = None,
 ) -> Any:
-    own_client = client is None
-    http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
-    try:
-        auth = _require_auth(base_url, client=http)
-        for attempt in range(2):
-            endpoint = str(auth.get("mcp_endpoint") or f"{normalize_url(base_url)}/mcp")
-            headers = {
-                "Authorization": f"Bearer {auth['access_token']}",
-                "Accept": "application/json, text/event-stream",
-                "Content-Type": "application/json",
-            }
-            init_resp = http.post(
-                endpoint,
-                headers=headers,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": _PROTOCOL_VERSION,
-                        "capabilities": {},
-                        "clientInfo": {"name": "atk", "version": "1.0"},
-                    },
-                },
-            )
-            if init_resp.status_code == 401 and attempt == 0:
-                auth = refresh_access_token(auth, client=http)
-                continue
-            if init_resp.status_code == 401:
-                raise GlatasksAuthError("GLATasksの認証が無効です。atk serveの設定画面から再連携してください")
-            if init_resp.status_code >= 400:
-                raise GlatasksError(f"GLATasks MCP初期化に失敗しました（HTTP {init_resp.status_code}）")
-            session_id = init_resp.headers.get("mcp-session-id")
-            call_headers = {**headers, **({"mcp-session-id": session_id} if session_id else {})}
-            try:
-                tool_resp = http.post(
+    with _http_client(client) as http:
+        try:
+            auth = _require_auth(base_url, client=http)
+            for attempt in range(2):
+                endpoint = str(auth.get("mcp_endpoint") or f"{normalize_url(base_url)}/mcp")
+                headers = {
+                    "Authorization": f"Bearer {auth['access_token']}",
+                    "Accept": "application/json, text/event-stream",
+                    "Content-Type": "application/json",
+                }
+                init_resp = http.post(
                     endpoint,
-                    headers=call_headers,
+                    headers=headers,
                     json={
                         "jsonrpc": "2.0",
-                        "id": 2,
-                        "method": "tools/call",
-                        "params": {"name": tool_name, "arguments": arguments},
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": _PROTOCOL_VERSION,
+                            "capabilities": {},
+                            "clientInfo": {"name": "atk", "version": "1.0"},
+                        },
                     },
                 )
-                if tool_resp.status_code == 401 and attempt == 0:
+                if init_resp.status_code == 401 and attempt == 0:
                     auth = refresh_access_token(auth, client=http)
                     continue
-                if tool_resp.status_code == 401:
+                if init_resp.status_code == 401:
                     raise GlatasksAuthError("GLATasksの認証が無効です。atk serveの設定画面から再連携してください")
-                if tool_resp.status_code >= 400:
-                    raise GlatasksError(f"GLATasksツール{tool_name}の呼び出しに失敗しました（HTTP {tool_resp.status_code}）")
-                return _extract_tool_payload(_parse_mcp_response(tool_resp))
-            finally:
-                if session_id:
-                    with contextlib.suppress(httpx.HTTPError):
-                        http.delete(endpoint, headers=call_headers)
-        raise GlatasksAuthError("GLATasksの認証に失敗しました")
-    except httpx.HTTPError as error:
-        raise GlatasksError(f"GLATasksへ接続できません: {error}") from error
-    finally:
-        if own_client:
-            http.close()
+                if init_resp.status_code >= 400:
+                    raise GlatasksError(f"GLATasks MCP初期化に失敗しました（HTTP {init_resp.status_code}）")
+                session_id = init_resp.headers.get("mcp-session-id")
+                call_headers = {**headers, **({"mcp-session-id": session_id} if session_id else {})}
+                try:
+                    tool_resp = http.post(
+                        endpoint,
+                        headers=call_headers,
+                        json={
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "method": "tools/call",
+                            "params": {"name": tool_name, "arguments": arguments},
+                        },
+                    )
+                    if tool_resp.status_code == 401 and attempt == 0:
+                        auth = refresh_access_token(auth, client=http)
+                        continue
+                    if tool_resp.status_code == 401:
+                        raise GlatasksAuthError("GLATasksの認証が無効です。atk serveの設定画面から再連携してください")
+                    if tool_resp.status_code >= 400:
+                        raise GlatasksError(
+                            f"GLATasksツール{tool_name}の呼び出しに失敗しました（HTTP {tool_resp.status_code}）"
+                        )
+                    return _extract_tool_payload(_parse_mcp_response(tool_resp))
+                finally:
+                    if session_id:
+                        with contextlib.suppress(httpx.HTTPError):
+                            http.delete(endpoint, headers=call_headers)
+            raise GlatasksAuthError("GLATasksの認証に失敗しました")
+        except httpx.HTTPError as error:
+            raise GlatasksError(f"GLATasksへ接続できません: {error}") from error
 
 
 def _extract_items(payload: Any, *keys: str) -> list[dict[str, Any]]:
