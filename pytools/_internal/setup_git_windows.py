@@ -3,7 +3,6 @@ r"""`C:\Program Files\Git`への導入の更新には管理者の確認（UAC）
 pyfltr: allow-comment(判断の理由)
 """
 
-import os
 import re
 import shutil
 import sys
@@ -67,7 +66,7 @@ def _available_version() -> str | None:
 
 
 def _is_interactive() -> bool:
-    return sys.stdin is not None and sys.stdin.isatty() and os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") != "1"
+    return sys.stdin is not None and sys.stdin.isatty()
 
 
 def _is_in_use() -> bool:

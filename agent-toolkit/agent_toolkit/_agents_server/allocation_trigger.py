@@ -15,9 +15,6 @@ _LOG = logging.getLogger(__name__)
 
 
 def enabled() -> bool:
-    """管理サービス自身の環境は、起動時に`AGENT_TOOLKIT_`で始まる名前が除かれるため判定に使わない。
-    pyfltr: allow-comment(判断の理由)
-    """
     environment = runtime_environment.environment()
     if environment.get(storage_locations.STORAGE_ROOT_ENV):
         return environment.get(storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV) == "1"

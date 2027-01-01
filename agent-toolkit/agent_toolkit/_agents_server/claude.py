@@ -575,7 +575,7 @@ class ClaudeServerManager(ClaudeStream):
                 recovery_budget = (
                     max(
                         0.0,
-                        shared_state.HOST_BACKGROUND_THRESHOLD_SECONDS
+                        shared_state.START_RESULT_DEADLINE_SECONDS
                         - shared_state.SESSION_INITIALIZATION_TIMEOUT * shared_state.SESSION_INITIALIZATION_ATTEMPTS
                         - shared_state.SESSION_INITIALIZATION_RETRY_INTERVAL
                         - shared_state.START_AVAILABILITY_TIMEOUT,

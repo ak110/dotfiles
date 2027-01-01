@@ -78,7 +78,7 @@ COMPLETION_REPORT_MISSING = NoticeText(
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、同時に動かす人数の上限に数えられない。",
     "同じ依頼を`atk agents start`で出してください。"
-    "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
+    "満員で断られたら、応答が示す方法で空きを待ってから頼み直します。"
     "`Agent`で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",
 )
@@ -86,7 +86,7 @@ NATIVE_AGENT_LAUNCH = NoticeText(
     "組み込みの委譲（`invoke_subagent`・`run_workflow`）で担当を起動しようとした。"
     "この担当は、同時に動かす人数の上限に数えられず、利用枠と工程別のモデルの選択も通らない。",
     "同じ依頼を`atk agents start`（役割があるものは`--role <役割名>`）で出してください。"
-    "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
+    "満員で断られたら、応答が示す方法で空きを待ってから頼み直します。"
     "組み込みの委譲で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、`invoke_subagent`の`Prompt`か`run_workflow`の`Description`に`Agentを使う理由: <理由>`の行を足して"
     "出し直してください。",
@@ -101,8 +101,6 @@ SHELL_CHAIN_NOT_EXECUTED = (
     "連結した他のコマンドも実行されていない。"
     "分割して再実行する場合は、前段が作るはずだったファイルの有無を確認してから後段を実行してください。"
 )
-_UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
-_UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
 HOOK_OUTPUT_OVER_LIMIT_BODY = "フックの出力上限を超過。"
 HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "セッションIDが無いため詳細を保存できなかった。"
 HOOK_OUTPUT_PATH_TOO_LONG_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細の保存先パスが長すぎるため参照を返せなかった。"

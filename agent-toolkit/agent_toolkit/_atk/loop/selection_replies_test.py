@@ -378,7 +378,7 @@ def test_a_new_reply_report_is_already_processing_when_another_host_first_sees_i
     draft.write_text(
         f"# 報告: 止まっている理由\n\n## 発話の理解\n\n- 質問: 理由を尋ねている。\n\n発話の元: WI {asked}\n", "utf-8"
     )
-    for placeholder, value in {"<WI名かnone>": asked, "<宛先>": "github.com/example/foo", "<原稿>": str(draft)}.items():
+    for placeholder, value in {"<WI名>": asked, "<宛先>": "github.com/example/foo", "<原稿>": str(draft)}.items():
         command = command.replace(placeholder, value)
     with monkeypatch.context() as context:
         context.setattr(place, "current", lambda: place.Place(other.name))

@@ -49,7 +49,7 @@ try {
         [void](Invoke-UpdateInstallStage 'uvの導入' 300 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'update_uv.ps1'), $UvPath))
     }
     try {
-    if (-not $PrepareOnly -and $env:AGENT_TOOLKIT_PROCESS_LOOP_SESSION -ne '1') {
+    if (-not $PrepareOnly -and $env:UPDATE_DOTFILES_SKIP_UV_UPDATE -ne '1') {
         Write-UpdateError 'uvの自己更新: Ctrl+Cで中断できます。'
         $selfUpdate = {
             param($attempt,$uv,$arguments,$record)

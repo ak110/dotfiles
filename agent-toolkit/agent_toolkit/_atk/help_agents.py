@@ -141,7 +141,7 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
         "description": (
             "要求IDの起動結果を照会する。\n\n"
             "目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n"
-            "利用場面: `atk agents start-submit`で受け付けた起動の結果か、前任の`atk agents show`が`handoff_request_id`を返した引き継ぎの結果を確かめるとき。\n"
+            "利用場面: `atk agents start-submit`で受け付けた起動の結果を確かめるとき。\n"
             "対象と出力: request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを書く。"
             "担当の今の状態は`atk agents show`で確かめる。"
             "結果がエラーなら終了コード1を返す。\n"
@@ -208,10 +208,8 @@ AGENTS_HELP: dict[str, dict[str, str]] = {
         "description": (
             "前任の会話が起動した担当を引き取る。\n\n"
             "目的: 終了した前任が起動した担当の結果と通知を、後任の`atk agents wait`で受け取れるようにする。\n"
-            "利用場面: 会話を交代した後、前任の担当が動作中か、結果が未回収で残るとき。"
-            "process-loopの交代ではスーパーバイザーが自動で行う。\n"
+            "利用場面: 会話を交代した後、前任の担当が動作中か、結果が未回収で残るとき。\n"
             "対象と出力: 引き取った担当を書く。"
-            "process-loopのオーケストレーターが前任のオーケストレーターを指定すると、退いた全世代の未回収の担当を引き取る。"
             "結果がエラーなら終了コード1を返す。\n"
             "前提: 前任の会話が終了していること。\n"
             "復元・後始末: 担当の作業は止めない。"

@@ -65,7 +65,7 @@ def test_unresolvable_review_head_is_an_undelivered_failure(
 def test_rereview_with_missing_cwd_is_rejected_before_delivery(tmp_path: pathlib.Path) -> None:
     with pytest.raises(ActionableError, match="未配送") as failed:
         continuation_prompt(
-            _review_launch("WI", tmp_path),
+            _review_launch(),
             instruction="再レビューせよ",
             extra_params={"round": "2", "対象HEAD": "HEAD"},
             cwd=str(tmp_path / "missing"),
@@ -98,7 +98,7 @@ def test_review_asks_the_project_whether_the_head_passed_its_check(
     command = json.dumps([sys.executable, "check.py"])
     (repo / "pyproject.toml").write_text(f"[tool.agent-toolkit.exec-review]\nhead-check = {command}\n", encoding="utf-8")
     head = commit_all(repo, "initial")
-    launch = _review_launch("WI", tmp_path)
+    launch = _review_launch()
     params = {"round": "2", "対象HEAD": head}
     if stopped:
         with pytest.raises(LaunchInputError, match=f"検査が失敗した {head}.*未配送"):
@@ -114,17 +114,15 @@ def test_review_asks_the_project_whether_the_head_passed_its_check(
         assert not warnings
 
 
-def _review_launch(basis: str, tmp_path: pathlib.Path) -> str:
+def _review_launch() -> str:
     role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "exec-review.subagent.md")
     assert role is not None
-    material = "WI記録: 記録なし" if basis == "WI" else f"計画: {tmp_path / 'plan.md'}"
-    return f"{task_documents.task_prompt_header(role)}\n入力:\nレビュー基準: {basis}\n{material}\n"
+    return f"{task_documents.task_prompt_header(role)}\n入力:\nレビュー基準: WI\nWI記録: 記録なし\n"
 
 
-@pytest.mark.parametrize("basis", ["WI", "計画"])
 @pytest.mark.parametrize("form", ["instruction", "prompt"])
-def test_rereview_round_is_checked_without_a_review_table(tmp_path: pathlib.Path, basis: str, form: str) -> None:
-    launch = _review_launch(basis, tmp_path)
+def test_rereview_round_is_checked_without_a_review_table(form: str) -> None:
+    launch = _review_launch()
 
     def send(value: str) -> str:
         if form == "prompt":

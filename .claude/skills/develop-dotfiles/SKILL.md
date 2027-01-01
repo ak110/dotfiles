@@ -142,7 +142,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop`の先端から始める。
 `atk lane create`は手元の`develop`を使うので、遅れていれば`git merge --ff-only origin/develop`で進めてから作る。
-手元が先行している時は、未プッシュの取り込みを失わないよう戻さず、その先端から作る。
+手元が先行している時（リリースの採番を戻す途中など）は、戻さずにその先端から作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
 

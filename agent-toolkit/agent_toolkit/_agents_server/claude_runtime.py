@@ -151,7 +151,8 @@ class ClaudeRuntime:
             raise session_errors.DelegateBackendError(
                 f"Claude CLIの所有資源について生成の停止を確認できない: {reasons}。"
                 "起点から辿れない子孫が残り得るため、停止の再試行では解消しない。"
-                "この会話が起動した不要なプロセスを探して終了させた後、agents_serverを再起動すると再開できる。"
+                "この会話が起動した不要なプロセスを探して終了させた後、`atk agents send-message`で同じ担当へ追送する。"
+                "再開できなければ、`atk agents start`で新しい担当を起動する。"
             )
         if result.residual or remaining:
             self._residual_processes[session_id] = result.residual

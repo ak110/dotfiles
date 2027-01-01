@@ -105,7 +105,7 @@ def _project(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
     ):
         environment[name] = str(tmp_path / name)
     environment["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = environment["LOCALAPPDATA"]
-    environment.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
+    environment.pop("UPDATE_DOTFILES_SKIP_UV_UPDATE", None)
     (native / "uv").write_text(
         "#!/usr/bin/env bash\n"
         'printf "%s\\n" "$*" >> "$CALLS"\n'
@@ -276,11 +276,11 @@ def test_codex_logs_and_help_do_not_start_jobs(
     assert not (pathlib.Path(environment["XDG_STATE_HOME"]) / "agent-toolkit/update-jobs").exists()
 
 
-# test-copy-contract: process-loop環境で公開ランチャーを実行し、自己更新を省いた本体とpruneの実argvを観測する。
+# test-copy-contract: 更新の準備を省く印を付けて公開ランチャーを実行し、自己更新を省いた本体とpruneの実argvを観測する。
 @_POSIX
-def test_process_loop_job_skips_uv_self_update(project: tuple[pathlib.Path, dict[str, str]]) -> None:
+def test_job_with_skip_mark_omits_uv_self_update(project: tuple[pathlib.Path, dict[str, str]]) -> None:
     _root, environment = project
-    environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
+    environment["UPDATE_DOTFILES_SKIP_UV_UPDATE"] = "1"
     result = _invoke(project)
     assert result.returncode == 0, result.stdout + result.stderr
     calls = pathlib.Path(environment["CALLS"]).read_text(encoding="utf-8").splitlines()
@@ -510,7 +510,7 @@ def test_native_worker_output_contract(
     project: tuple[pathlib.Path, dict[str, str]], output_child: pathlib.Path, scenario: str
 ) -> None:
     root, environment = project
-    environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
+    environment["UPDATE_DOTFILES_SKIP_UV_UPDATE"] = "1"
     state = pathlib.Path(environment["LOCALAPPDATA"] if sys.platform == "win32" else environment["XDG_STATE_HOME"])
     job = state / "agent-toolkit/update-jobs" / str(uuid.uuid4())
     job.mkdir(parents=True)

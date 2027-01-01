@@ -34,7 +34,6 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks import persisted_output as _persisted_output
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks import tool_input as _hook_tool_input
-lazy from agent_toolkit._hooks import upstream_notice as _upstream_notice
 lazy from agent_toolkit._hooks import uwi_completion as _uwi_completion
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_task_outputs import remember_bash_launch, take_completed_bash_payloads
@@ -451,8 +450,6 @@ def main(payload_text: str) -> int:
         if event_name != "PostToolUseFailure":
             answer_notice = _uwi_answer_notice(payload, session_id)
         utterance_notices = queued_utterances.notices(payload, session_id, content_notices)
-        if event_name == "PostToolUse" and (upstream := _upstream_notice.observe(payload, session_id)):
-            notices.append(upstream)
         if event_name == "PostToolUse" and (tool_name in ATK_SHELL_TOOLS or tool_name in {"Read", "Skill"}):
             review_reads = (
                 []

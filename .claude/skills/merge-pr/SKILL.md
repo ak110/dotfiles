@@ -64,9 +64,9 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    1. `git fetch origin master`の後、PRの`mergeCommit.oid`と`origin/master`が一致することを確かめ、以降のGit操作は`origin/master`を基準にする。
    2. リリースのコミットを`develop`へ戻して公開する。
       統合先は`git worktree list --porcelain`の`branch refs/heads/develop`のworktree、上流は`git fetch origin develop`の直後の`origin/develop`とし、完全OIDを記録する。
-      - 許可の範囲: 起動時に取り込みの許可の条件（上流のOIDと、含めてよい取り込みを載せた統合先HEADのOID）を受けたら、今の値と一致することを確かめる。
-        常駐が起動した定時便では、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の条件を満たしたOIDを、受けた条件として扱う。
-      - 取り込み: `atk run-script merge-release`へ、上流を`--upstream-head`、確認した`origin/master`を`--release-head`で渡し、含めてよい統合先HEADがあれば`--accepted-head`も渡す。
+      - 範囲: 統合先が上流より先行しているか分岐していれば、取り込まずに返す。
+        依頼者が先行分を含めると決めて統合先HEADの完全OIDを渡した時だけ、今の値と一致することを確かめて進める。
+      - 取り込み: `atk run-script merge-release`へ、上流を`--upstream-head`、確認した`origin/master`を`--release-head`で渡し、含めてよい統合先HEADを受けていれば`--accepted-head`も渡す。
         返った`merged_head`を記録して候補に固定し、`develop`がさらに進んでも差し替えない。
         `agent-toolkit:publish-changes`の認可・差分・検証の条件はこのOIDで満たす。
       - push: `develop`のCIは同じconcurrency groupで先行のrunを取り消すため、先に上流のOIDのプッシュ時のCIを`atk run-script wait-ci`の`--wait-sha`で完了まで待つ（失敗したらプッシュしない）。
@@ -75,11 +75,14 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
         CIの結果は`master`の結果と分けて返す。
         戻しのすぐ後にマージキューが候補を入れると、戻しのCIは取り消されるので、待つ時は`--follow-cancelled`を付け、後のコミットの成功で代える。
 
-      統合先の不在・許可・競合・未コミットか未公開の変更・中断状態・上流の前進・公開の条件のどれかで進めない時は、`develop`への取り込みと公開だけを止め、`master`側の検収（手順5の3・4と手順6）は続ける。
+      統合先の不在・先行・分岐・競合・未コミットか未公開の変更・中断状態・上流の前進・公開の条件のどれかで進めない時は、`develop`への取り込みと公開だけを止め、`master`側の検収（手順5の3・4と手順6）は続ける。
       巻き戻しと強制プッシュはしない。
       `master`と`origin/develop`と`merged_head`のOID、止まった理由、再開条件を依頼者（委譲されたときは委譲元）へ返す。
       再開・CI修正の手配は、委譲元がオーケストレーターならそこへ任せ、直接の依頼では自分で行う。
-      再開では、上流を取り直し、記録した候補で未完了の工程から進める（上流が進んだ時は、通常のレーンで最新の上流を取り込み、再検証したOIDで公開する）。
+      再開では、上流を取り直し、記録した候補で未完了の工程から進める。
+      上流が進んだ時は、`merge-release`の前なら、新しい上流で`merge-release`からやり直す。
+      `merge-release`の後でプッシュの前なら、統合先のHEADが記録した`merged_head`と一致することを確かめ、統合先で`git merge --no-edit <新しい上流の完全OID>`を実行する。
+      できた先端を新しい`merged_head`として記録し、上の「push」から続ける（競合したら`git merge --abort`で戻して返す）。
    3. `origin/master`がリリースブランチの先端を含むことを確かめてから、リリースブランチを削除する。
       `git push --force-with-lease=refs/heads/<headのブランチ>:<保持したheadRefOid> origin :refs/heads/<headのブランチ>`を使う。
    4. マージコミットの完全OIDと一致する`master` プッシュのCIの結果を確かめる。

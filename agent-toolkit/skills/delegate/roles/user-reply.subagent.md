@@ -39,7 +39,6 @@ skills:
   `source: glatasks`の質問型なら、次の「手順」でなく「GLATasksの方針を確かめるUWI」に従う。
   同じ出所の報告型への訂正は通常の手順で返事をする。
   `agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」で反映先を確かめる。
-- `伝言 msg-<名前>`: private-notesの`process-loop/messages/<名前>.json`の`text`が発話の原文、`note`は送り手の注記である。
 - `WI <ファイル名>`: ユーザーが直接書いた本文と`## ユーザーコメント`を対象とする。
   調査と起票の範囲は作業の完了を待たずに答える問い・是正・提案に限定し、そのWIには着手せず実装はレーン担当に任せるが、返事が必要な時は元の発話の全項目を引用・「発話の理解」・最後の返事で扱う（別担当へ任せた項目の処置や進み具合も区別して示す）。
 
@@ -49,7 +48,7 @@ skills:
 2. 返事を書くUWIを、`atk wi start-processing <UWI>`で自分の担当にする。
    別の担当が持っていたら、同じ発話を扱っている時は手順1に従い、別の用件なら発話の原文をその担当に伝えて返事を任せる。
    伝えられなければ、未対応の発話と担当を起動元に返す。
-   伝言・WIでは、先に`atk wi grep -l -F '発話の元: <発話>' --type=uwi --state=all --target-repo=all --pull`で前の担当の報告用UWIを探す。
+   WIでは、先に`atk wi grep -l -F '発話の元: <発話>' --type=uwi --state=all --target-repo=all --pull`で前の担当の報告用UWIを探す。
    AWIの`depends_on`にある方針確認なども読み、同じ話題のUWIなら、回答待ちでも処理中でも終了後でも、そこで続ける。
    独立した操作依頼は別に扱う。
    閉じていて、今の原文に答え終えていれば、何もせずに終える。
@@ -65,16 +64,15 @@ skills:
    下の書式と同節の手順1に従い、原因・結論・数値・許可を求める問いは書かない。
    ユーザーの返事を待たずに手順4へ進み、訂正が届いたら調査に反映する（続きを引き受けた時は、書き終えた理解を繰り返さない）。
    - 既存のUWI: `agent-toolkit:draft-wi/references/draft-uwi.md`「構成」の連絡の手順で、同じスレッドに「発話の理解」を書く（題名は変えない）。
-     伝言・WIの新しい発話を既存のUWIで受けた時も、別の場所から返事済みと分かるよう、下の伝言・WIの書式で書く。
+     WIの新しい発話を既存のUWIで受けた時も、別の場所から返事済みと分かるよう、下のWIの書式で書く。
    - 元のUWIがない時は、次のコマンドで新規に作る。
 
      ```sh
-     atk wi add --type=uwi --from-wi <WI名かnone> --question-type=report --notice now --start-processing --source=user-reply --target-repo=<宛先> --body-file <原稿>
+     atk wi add --type=uwi --from-wi <WI名> --question-type=report --notice now --start-processing --source=user-reply --target-repo=<宛先> --body-file <原稿>
      ```
 
      `--start-processing`で、別のホストが同じ発話に担当を重ねて起こすのを防ぐ。
-     `--from-wi none`は、元のWIがない伝言だけに使う。
-     宛先は、発話が扱うリポジトリ（`WI`ならその`target_repo`）を`atk config repos list`のキーから選ぶ。
+     宛先は、元のWIの`target_repo`とする。
      題名は混在する発話でも全主題が分かるものにし、本文は下の「発話の理解の書式」のとおりに書く（止まった時に次の担当が`発話の元:`の行で探す）。
 
      手順2のコマンドを`--state=active`に替えてもう一度探し、ファイル名の日時が自分のものより早いUWIがあれば、別のホストの担当が先に作ったものなので、自分のUWIを`atk wi adopt <UWI> --note <理由>`で閉じて終える。
@@ -118,7 +116,7 @@ skills:
 ### 発話の理解の書式
 
 UWIでのユーザーの投稿には、`## 発話の理解`の見出しと項目ごとの分類を付けた箇条書きだけを書く。
-伝言・WIでは全体を使い、元の発話の全項目を引用と箇条書きに含める（題名は新規の報告だけに置く）。
+WIでは全体を使い、元の発話の全項目を引用と箇条書きに含める（題名は新規の報告だけに置く）。
 
 ```text
 # 報告: <発話の全主題が題名だけで分かる題名>

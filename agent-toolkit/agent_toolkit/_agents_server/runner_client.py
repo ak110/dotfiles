@@ -290,7 +290,7 @@ async def start(
         )
         await asyncio.to_thread(steward.ensure)
         _accepted()
-        deadline = time.monotonic() + state.HOST_BACKGROUND_THRESHOLD_SECONDS
+        deadline = time.monotonic() + state.START_RESULT_DEADLINE_SECONDS
         try:
             response = await _response(message_id, TAKE_SECONDS)
         except TimeoutError:
@@ -425,7 +425,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
     # 答えた直後に受付のプロセスが終わっても新しい会話が始まるよう、常駐を先に始める。 pyfltr: allow-comment(判断の理由)
     await asyncio.to_thread(steward.ensure)
     _accepted()
-    deadline = time.monotonic() + HANDOFF_PREPARATION_SECONDS + state.HOST_BACKGROUND_THRESHOLD_SECONDS
+    deadline = time.monotonic() + HANDOFF_PREPARATION_SECONDS + state.START_RESULT_DEADLINE_SECONDS
     try:
         response = await _response(message_id, TAKE_SECONDS)
     except TimeoutError:
