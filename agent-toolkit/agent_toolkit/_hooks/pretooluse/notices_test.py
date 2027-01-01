@@ -49,7 +49,8 @@ class TestCodexApplyPatchEditChecks:
         result = _run(_codex_payload(patch_text, tmp_path), env_overrides=self._ready_env(tmp_path))
         assert result.returncode == 0
         context = _additional_context(result)
-        assert context.count("ツール境界タグ") == 1
+        assert context.count("<atk-auto") == 3
+        assert "first.py" in context
         assert context.index("first �") < context.index("ツール境界タグ") < context.index("second �")
 
     def test_mojibake_in_patch_warns(self, tmp_path: pathlib.Path) -> None:
