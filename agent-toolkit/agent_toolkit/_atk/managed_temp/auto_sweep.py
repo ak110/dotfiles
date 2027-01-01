@@ -63,20 +63,26 @@ def _start_worker() -> None:
     threading.Thread(target=worker.wait, daemon=True).start()
 
 
+def _interruption(error: Exception) -> str:
+    stream = io.StringIO()
+    with contextlib.redirect_stderr(stream):
+        outcome.report_warning(
+            f"managed-tempの自動掃引が途中で止まった: {type(error).__name__}: {error}",
+            next_action=for_error(
+                error, known="下の呼び出し履歴と上の実行元から原因を調べてください。掃引は次のatkの起動でやり直されます"
+            ),
+        )
+    return stream.getvalue() + "".join(traceback.format_tb(error.__traceback__, limit=-5))
+
+
 def _collect_diagnostics() -> tuple[str, str]:
     failures, report = io.StringIO(), io.StringIO()
     try:
         result = sweep.sweep_managed_temp(now=datetime.datetime.now().astimezone(), retry_trials=trial_worktree.retry_for_sweep)
     except Exception as error:  # noqa: BLE001  # CLIから切り離した自動掃引の例外も診断に残す
-        with contextlib.redirect_stderr(failures):
-            outcome.report_warning(
-                f"managed-tempの自動掃引が途中で止まった: {type(error).__name__}: {error}",
-                next_action=for_error(
-                    error, known="下の呼び出し履歴と上の実行元から原因を調べてください。掃引は次のatkの起動でやり直されます"
-                ),
-            )
-        failures.write("".join(traceback.format_tb(error.__traceback__, limit=-5)))
-        return failures.getvalue(), ""
+        return _interruption(error), ""
+    if result.interrupted is not None:
+        return _interruption(result.interrupted), ""
     with contextlib.redirect_stderr(failures):
         for path, reason in result.failed[:_FAILED_TARGETS]:
             outcome.report_warning(

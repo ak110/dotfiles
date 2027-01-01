@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import errno
 import json
 import pathlib
 import shutil
 import subprocess
 import sys
+import types
 
 import pytest
 
 from agent_toolkit._atk.managed_temp import auto_sweep, paths, sweep
+from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.managed_temp.sweep_test_support import _age
 from agent_toolkit._testing import isolation
 
@@ -100,6 +103,31 @@ def test_an_interrupted_sweep_stays_readable_after_a_reclaim_report(monkeypatch:
     assert failure.startswith("## 20")
     report = (paths.state_root() / auto_sweep._DIAGNOSTICS_NAME).read_text(encoding="utf-8")
     assert "空きが下限" in report and "service_processes" not in report
+
+
+@pytest.mark.parametrize(
+    ("owner", "name", "error"),
+    [
+        (sweep, "_sweep_locked", OSError(errno.ENOSPC, "No space left on device")),
+        (sweep, "_sweep_locked", FileNotFoundError(errno.ENOENT, "No such file", "module.py")),
+        (sweep, "sweep_access", OSError(errno.EIO, "I/O error")),
+        (paths, "temp_root", ManagedTempError("一時ルートを用意できない", next_action="一時ルートの場所を直す")),
+    ],
+)
+def test_a_sweep_stopped_as_a_whole_is_told_apart_from_a_target(
+    monkeypatch: pytest.MonkeyPatch, owner: types.ModuleType, name: str, error: Exception
+) -> None:
+    sweep._save_sweep_time(paths.state_root(), 0)
+
+    def stop(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(owner, name, stop)
+    auto_sweep._run_worker()
+
+    text = _failures()
+    assert f"途中で止まった: {type(error).__name__}: {error}" in text and f"in {stop.__name__}" in text
+    assert "所有者" not in text and "自動削除できなかった" not in text
 
 
 def test_undeletable_targets_are_kept_within_a_limit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
