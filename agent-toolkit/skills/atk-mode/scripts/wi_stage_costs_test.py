@@ -506,6 +506,8 @@ def test_read_paths_treats_ranges_of_the_same_file_as_one_document() -> None:
     first = _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 1}))
     assert first & _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 80}))
     assert _read_paths("sed -n '1,9p' docs/a.md") & _read_paths("cat docs/a.md")
+    assert not (_read_paths('cat "$(ls -t a*.md | head -1)"') & _read_paths('cat "$(git rev-parse HEAD)"'))
+    assert not (_read_paths('head -n "$((N+1))" x.py') & _read_paths('head -c "$((N+1))" y.py'))
 
 
 def test_period_warns_about_pruned_generations_and_missing_records(
