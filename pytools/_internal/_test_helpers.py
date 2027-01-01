@@ -6,6 +6,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import time
 import types
 import typing
@@ -302,11 +303,14 @@ class FakeEnvironmentRegistry:
         return self.user.get("Path", ("", self.REG_SZ))[0]
 
 
+# `sleep`は、coreutilsを1つの実行ファイルにまとめたUbuntu 26.04では、別の名前のリンクから起動できない。
+# pyfltr: allow-comment(外部制約)
+RESIDENT_EXECUTABLE = Path(sys.executable).resolve()
+RESIDENT_ARGUMENTS = ("-c", "import time; time.sleep(600)")
+
+
 class ResidentProcesses:
     def __init__(self, tmp_path: Path, monkeypatch: typing.Any) -> None:
-        sleep = shutil.which("sleep")
-        assert sleep is not None, "sleepコマンドが無い"
-        self._sleep = sleep
         self._bin = tmp_path / "resident-bin"
         self._processes: list[subprocess.Popen[bytes]] = []
         self._resources = contextlib.ExitStack()
@@ -328,16 +332,18 @@ class ResidentProcesses:
         link = self._bin / name
         if not link.exists():
             link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(self._sleep)
+            link.symlink_to(RESIDENT_EXECUTABLE)
         process = self._resources.enter_context(
-            process_tree.process_scope([str(link), "600"], cwd=cwd, env=None if env is None else {**os.environ, **env})
+            process_tree.process_scope(
+                [str(link), *RESIDENT_ARGUMENTS], cwd=cwd, env=None if env is None else {**os.environ, **env}
+            )
         )
         self._processes.append(process)
         while True:
             observed = psutil.Process(process.pid)
             if (
-                observed.exe() == str(Path(self._sleep).resolve())
-                and observed.cmdline() == [str(link), "600"]
+                observed.exe() == str(RESIDENT_EXECUTABLE)
+                and observed.cmdline() == [str(link), *RESIDENT_ARGUMENTS]
                 and all(observed.environ().get(key) == value for key, value in (env or {}).items())
             ):
                 break

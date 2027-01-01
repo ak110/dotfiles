@@ -1,5 +1,9 @@
 name: ci-rust-lint
-description: ci-rust-lintの実処理
+description: claude-statuslineの整形・lint・試験を実行する
+inputs:
+  source:
+    description: リポジトリのチェックアウト先（作業ディレクトリからの相対パス）
+    default: '.'
 runs:
   using: composite
   steps:
@@ -7,21 +11,22 @@ runs:
     # 候補のCIが使う分は、audit.yamlの`rust-cache-linux`と`rust-cache-windows`が毎日保存する。
     - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       with:
+        working_directory: ${{ inputs.source }}
         cache_save: ${{ github.ref == 'refs/heads/master' }}
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        workspaces: rust/claude-statusline
+        workspaces: ${{ inputs.source }}/rust/claude-statusline
         shared-key: claude-statusline
         save-if: ${{ github.ref == 'refs/heads/master' }}
     - name: cargo fmt --check
       run: cargo fmt --check
-      working-directory: rust/claude-statusline
+      working-directory: ${{ inputs.source }}/rust/claude-statusline
       shell: bash
     - name: cargo clippy
       run: cargo clippy --all-targets --all-features -- -D warnings
-      working-directory: rust/claude-statusline
+      working-directory: ${{ inputs.source }}/rust/claude-statusline
       shell: bash
     - name: cargo test
       run: cargo test
-      working-directory: rust/claude-statusline
+      working-directory: ${{ inputs.source }}/rust/claude-statusline
       shell: bash

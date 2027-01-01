@@ -60,7 +60,6 @@ def test_psscriptanalyzer_requires_files() -> None:
     assert result.returncode != 0 and b".ps1" in result.stderr
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 def test_powershell_template_with_quote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stub = tmp_path / "chezmoi"

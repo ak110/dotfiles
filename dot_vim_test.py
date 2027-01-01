@@ -9,7 +9,6 @@ import pytest
 SOURCE = pathlib.Path(__file__).resolve().parent / ".chezmoi-source"
 
 pytestmark = [
-    pytest.mark.linux_vm,
     pytest.mark.skipif(shutil.which("vim") is None, reason="vimコマンドが存在しない"),
 ]
 

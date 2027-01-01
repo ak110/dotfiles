@@ -277,6 +277,38 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     resolved_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in (args.target_repo or ())))
     branch_settings = _wi_branches.registry()
 
+    def write_entry(entry: _wi_entries.EntryRecord, *, trailing_blank: bool) -> None:
+        path, target_repo, text, state, kind = entry
+        label = f" [{state}]"
+        if kind == WI_TYPE_UWI:
+            answer = _wi_uwi_scan.answer_label(text)
+            label = f" [{state}/{answer}]"
+            if (
+                validated_filenames
+                and state in WI_ACTIVE_STATES
+                and answer == "unanswered"
+                and not _omits_body(args)
+                and not _is_own_run_skill_report(text)
+            ):
+                _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
+        attached = _attachment_entries(private_notes, path.name)
+        if validated_filenames:
+            output.write(f"## target_repo: {target_repo}")
+        output.write(
+            f"### {path.name}{label}{_branch_label(text, target_repo, branch_settings)}"
+            f"{_show_attachments.heading_suffix(len(attached))}"
+        )
+        if getattr(args, "thread", False):
+            from agent_toolkit._atk.wi import request_thread
+
+            for title, content in request_thread.read(private_notes, path.name):
+                output.write(f"\n### {title}\n\n{content}")
+            return
+        output.body(path.name, text, kind, args)
+        output.attachment_list(private_notes, path.name, attached, args)
+        if trailing_blank:
+            output.write()
+
     if validated_filenames:
         explicit_repos = () if getattr(args, "target_repo_defaulted", False) else resolved_repos
         selected_by_name, missing = _wi_entries.read_named_entries(
@@ -285,34 +317,8 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if missing:
             _report_missing(private_notes, validated_filenames, missing, explicit_repos, args)
             sys.exit(2)
-        for path, target_repo, text, state, kind in selected_by_name:
-            label = f" [{state}]"
-            if kind == WI_TYPE_UWI:
-                answer = _wi_uwi_scan.answer_label(text)
-                label = f" [{state}/{answer}]"
-                if (
-                    state in WI_ACTIVE_STATES
-                    and answer == "unanswered"
-                    and not _omits_body(args)
-                    and not _is_own_run_skill_report(text)
-                ):
-                    _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
-            attached = _attachment_entries(private_notes, path.name)
-            output.write(f"## target_repo: {target_repo}")
-            output.write(
-                f"### {path.name}{label}{_branch_label(text, target_repo, branch_settings)}"
-                f"{_show_attachments.heading_suffix(len(attached))}"
-            )
-            if getattr(args, "thread", False):
-                from agent_toolkit._atk.wi import request_thread
-
-                for title, content in request_thread.read(private_notes, path.name):
-                    output.write(f"\n### {title}\n\n{content}")
-                continue
-            output.body(path.name, text, kind, args)
-            output.attachment_list(private_notes, path.name, attached, args)
-            if len(selected_by_name) > 1:
-                output.write()
+        for entry in selected_by_name:
+            write_entry(entry, trailing_blank=len(selected_by_name) > 1)
         output.finish()
         return
 
@@ -334,27 +340,16 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 next_action="ファイルの先頭の区切りと内容を確認してください",
             )
     for header_type in WI_TYPES:
-        entries: dict[str, list[tuple[str, str, str]]] = {}
-        for path, target_repo, text, state, entry_type in selected:
-            if entry_type != header_type:
-                continue
-            entries.setdefault(target_repo, []).append((path.name, text, state))
+        entries: dict[str, list[_wi_entries.EntryRecord]] = {}
+        for entry in selected:
+            if entry[4] == header_type:
+                entries.setdefault(entry[1], []).append(entry)
         if entries:
             output.write(f"# {header_type}")
             for repo, items in entries.items():
                 output.write(f"## target_repo: {repo}")
-                for name, text, state in items:
-                    label = f" [{state}]"
-                    if header_type == WI_TYPE_UWI:
-                        label = f" [{state}/{_wi_uwi_scan.answer_label(text)}]"
-                    attached = _attachment_entries(private_notes, name)
-                    output.write(
-                        f"### {name}{label}{_branch_label(text, repo, branch_settings)}"
-                        f"{_show_attachments.heading_suffix(len(attached))}"
-                    )
-                    output.body(name, text, header_type, args)
-                    output.attachment_list(private_notes, name, attached, args)
-                    output.write()
+                for entry in items:
+                    write_entry(entry, trailing_blank=True)
     output.finish()
 
 
