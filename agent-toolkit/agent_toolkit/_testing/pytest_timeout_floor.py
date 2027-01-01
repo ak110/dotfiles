@@ -29,6 +29,10 @@ def environment_timeout(config: pytest.Config) -> float | None:
     return None if value is None else float(value)
 
 
+def _has_timeout_plugin(config: pytest.Config) -> bool:
+    return config.pluginmanager.hasplugin("timeout") or config.pluginmanager.hasplugin("pytest_timeout")
+
+
 def _configured_timeout(config: pytest.Config) -> float | None:
     env = environment_timeout(config)
     if env is not None:
@@ -58,6 +62,8 @@ def apply_lane_default(config: pytest.Config, environ: Mapping[str, str] = os.en
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not _has_timeout_plugin(config):
+        return
     env_floor = environment_timeout(config)
     default_timeout = _configured_timeout(config)
     for item in items:

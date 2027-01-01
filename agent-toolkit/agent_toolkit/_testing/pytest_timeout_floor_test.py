@@ -37,10 +37,10 @@ def _run_timeout_probe(
     filename: str,
     probe: str,
     *,
-    default_timeout: str,
+    default_timeout: str | None,
     floor: str | None = None,
     extra_args: tuple[str, ...] = (),
-) -> str:
+) -> subprocess.CompletedProcess[str]:
     (tmp_path / filename).write_text(probe, encoding="utf-8")
     environment = dict(os.environ)
     environment.pop("PYTEST_ADDOPTS", None)
@@ -49,23 +49,23 @@ def _run_timeout_probe(
     environment["COLUMNS"] = "200"
     if floor is not None:
         environment["PYTEST_TIMEOUT"] = floor
-    result = subprocess.run(
+    timeout_args = (
+        ("-p", "pytest_timeout", "-o", f"timeout={default_timeout}", "-o", "timeout_method=signal")
+        if default_timeout is not None
+        else ()
+    )
+    return subprocess.run(
         [
             sys.executable,
             "-m",
             "pytest",
             "-p",
             "no:cacheprovider",
-            "-p",
-            "pytest_timeout",
+            *timeout_args,
             "-p",
             pytest_timeout_floor.__name__,
             "-o",
             "addopts=",
-            "-o",
-            f"timeout={default_timeout}",
-            "-o",
-            "timeout_method=signal",
             *extra_args,
             "-q",
             "-rfE",
@@ -79,7 +79,6 @@ def _run_timeout_probe(
         timeout=60,
         check=False,
     )
-    return result.stdout + result.stderr
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windowsのスレッド方式は打ち切った値を出さずにプロセスを終える")
@@ -94,7 +93,8 @@ def _run_timeout_probe(
 def test_environment_timeout_floors_shorter_markers_and_detects_hangs(
     tmp_path: pathlib.Path, floor: str | None, expected: dict[str, str]
 ) -> None:
-    output = _run_timeout_probe(tmp_path, "probe_test.py", _PROBE, default_timeout="1.2", floor=floor)
+    result = _run_timeout_probe(tmp_path, "probe_test.py", _PROBE, default_timeout="1.2", floor=floor)
+    output = result.stdout + result.stderr
     observed = dict(re.findall(r"FAILED probe_test\.py::(\w+) - Failed: Timeout \(>([0-9.]+)s\)", output))
     assert observed == expected, output
     assert "1 passed" in output, output
@@ -165,13 +165,34 @@ def test_cpu_limit_raises_timeout_floor_above_short_default(tmp_path: pathlib.Pa
         def test_with_disabled_timeout():
             pass
     """)
-    output = _run_timeout_probe(
+    result = _run_timeout_probe(
         tmp_path,
         "probe_cpu_test.py",
         probe,
         default_timeout="0.2",
         extra_args=("-o", "markers=cpu_limit: test"),
     )
+    output = result.stdout + result.stderr
     observed = dict(re.findall(r"FAILED probe_cpu_test\.py::(\w+) - Failed: Timeout \(>([0-9.]+)s\)", output))
     assert observed == {"test_with_cpu_limit": "1.0"}, output
+    assert "1 passed" in output, output
+
+
+def test_collection_skips_when_timeout_plugin_is_not_loaded(tmp_path: pathlib.Path) -> None:
+    probe = textwrap.dedent("""\
+        import pytest
+
+        @pytest.mark.cpu_limit(0.25, reason="境界確認")
+        def test_without_timeout_plugin():
+            pass
+    """)
+    result = _run_timeout_probe(
+        tmp_path,
+        "probe_no_timeout_test.py",
+        probe,
+        default_timeout=None,
+        extra_args=("-o", "markers=cpu_limit: test"),
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
     assert "1 passed" in output, output

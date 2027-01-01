@@ -208,7 +208,7 @@ class Explorer:
         self.supervisor.ops = node.world
         node.world.supervisor_id = node.state.supervisor_id
         node.world.state = node.state
-        node.world.draining = (self.directory / drain.FILE).exists()
+        node.world.draining = drain.read(self.directory) is not None
         self.supervisor._recovery_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._codex_checked_at = float("-inf")  # noqa: SLF001
         self.supervisor._budget_checked_at = float("-inf")  # noqa: SLF001
@@ -298,8 +298,7 @@ class Explorer:
             child.world.now += ADVANCES[0]
             child.world.choices = choices = Choices(prefixes.pop())
             first_unreachable = sv.INFO not in child.state.failure_streaks
-            if not stop.exists():
-                stop.touch()
+            stop.touch()
             outcome = self.step(child)
             prefixes.extend(choices.alternatives())
             session = child.world.sessions.get(child.state.orchestrator or "")
