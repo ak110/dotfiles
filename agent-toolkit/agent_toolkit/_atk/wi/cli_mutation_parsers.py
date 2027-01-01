@@ -156,6 +156,16 @@ def _add_wi_add_parser(sub: Any) -> None:
         "--from-wi", action="append", metavar="WI", help="派生元のAWI・UWI名（複数指定可）。元がない時はnone。回答待ちとは別。"
     )
     add.add_argument(
+        "--distinct-from",
+        metavar="UWI",
+        action="append",
+        default=None,
+        help=(
+            "質問のUWI用。同じ元のAWIについて終了していない質問があると登録を断る。"
+            "その質問を読み、別の判断を尋ねると確かめたら、そのUWI名を指定する（複数指定可）。"
+        ),
+    )
+    add.add_argument(
         "--depends-on",
         metavar="FILENAME",
         action="append",

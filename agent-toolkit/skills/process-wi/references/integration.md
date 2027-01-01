@@ -70,6 +70,7 @@ atk wi check-after-release <AWI> --body-file <未確認の条件を元の文の�
   待つブランチが違えば、`atk wi edit`のfrontmatterに`observes_branch: <ブランチ>`を書く。
   同じ変更が別のコミットで公開されていれば、それで確かめる。
 - 合格: 操作、実際の結果、証拠の所在をメモに書いて採用する。
+- 要る操作が権限の判定に止められ、「誤検出」と判断した: 合否の処置で戻すか閉じる前に、`agent-toolkit:handle-permission-denial/SKILL.md`「無人運転で承認を待つWI」を終える。
 - 不合格: 害が続くなら先に変更を取り消す。
   結果と直す内容・完成条件を本文に、`observes: ""`をfrontmatterに書く。
   担当中に`agent-toolkit:draft-wi/SKILL.md`「直接起草と投入前レビューの選択」に従って原稿を検収し、指摘を反映して通常のAWIとして保存してから、`inbox`へ戻してレーンに渡す。

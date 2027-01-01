@@ -12,7 +12,7 @@ from agent_toolkit._atk import run_skill_isolation, run_skill_state
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import branches as _wi_branches
-from agent_toolkit._atk.wi import defect_origin, high_reason, origins, prevention
+from agent_toolkit._atk.wi import defect_origin, high_reason, origins, prevention, related_questions
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -42,6 +42,7 @@ from agent_toolkit._atk.wi.add_validation import (
 from agent_toolkit._atk.wi.constants import (
     CONFIRM_PLAN_KEY,
     DETAILED_KEY,
+    QUESTION_TYPE_CHOICE,
     QUESTION_TYPE_REPORT,
     UNDECIDED_REPO,
     WI_COOLDOWN_REASON_KEY,
@@ -651,6 +652,7 @@ def add_entries(
     diagnose_commit_identity: bool = False,
     attachment_changes: _attachments.Changes | None = None,
     allow_undecided: bool = False,
+    distinct_from: tuple[str, ...] = (),
 ) -> list[str]:
     auto_marked: set[str] = set()
     normalized_choices = normalize_choices(choices)
@@ -709,6 +711,8 @@ def add_entries(
                 return []
             item_branches = [item_branches[index] for index in kept]
             parsed_messages = [parsed_messages[index] for index in kept]
+        if entry_type == WI_TYPE_UWI and question_type == QUESTION_TYPE_CHOICE:
+            related_questions.check(private_notes, parsed_messages, distinct_from=distinct_from)
         written = add_entries_locked(
             private_notes,
             parsed_messages=parsed_messages,
