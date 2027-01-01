@@ -438,6 +438,7 @@ def test_codex_role_launches_receive_the_reading_unit_notice_once(role: str) -> 
     )
     assert text.count("長いskills/*/SKILL.mdの区間末尾行を示す") == 1
     assert text.count('// @exec: {"max_output_tokens":20000}') == 1
+    assert "表に載る条件は長さだけで、必読の指定ではない" in text
     for host in ("claude", "agy"):
         other = launch_prompts.plugin_resource_instructions(
             _SERVER_ROOT, host, str(_SERVER_ROOT), starting=True, launch_kind=declaration.launch_kind
