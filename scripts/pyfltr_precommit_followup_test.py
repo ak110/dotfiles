@@ -34,7 +34,9 @@ def _reviewed_lane(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> t
     with monkeypatch.context() as patch:
         _record_pyfltr(patch)
         assert pyfltr_precommit.main(["--review-static", base]) == 0
-    assert not verification_records.needs_review_static(repo, git_output(repo, "rev-parse", "HEAD"))
+    head = git_output(repo, "rev-parse", "HEAD")
+    assert not verification_records.needs_review_static(repo, head)
+    assert verification_records.passed_all_cross_file_tests(repo, head)
     return repo, base
 
 
@@ -202,6 +204,9 @@ def test_after_only_tests_failed_the_rest_is_not_repeated(
             assert "first_test.py" in targets[-1]
     head = git_output(repo, "rev-parse", "HEAD")
     assert verification_records.matching_review_static_bases(repo, head) == [base]
+    if case != "other-base":
+        narrowed = case in {"fixed", "amended", "same-head"}
+        assert verification_records.passed_all_cross_file_tests(repo, head) is not narrowed
     assert not verification_records.review_static_unfinished(repo, head)
 
 
