@@ -46,7 +46,6 @@ description: >
 - ユーザーが組み込みの委譲を明示した。
 
 Claude Codeの担当でツールの一覧に`Agent`がなければ、上の場合も代えられない。
-`atk agents`でも起動できない時は、`続行できない区分: runtime_unavailable`で委譲元へ返す。
 
 汎用の定義（`general-purpose`・`claude`・省略、Antigravityでは`self`・`research`と役割名も）で代える時は、依頼本文に`Agentを使う理由: <理由>`の行を書く（ないと起動が拒否される）。
 `run_workflow`では、同じ行を`Description`に書く。
