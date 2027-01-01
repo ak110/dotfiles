@@ -68,9 +68,10 @@ jobs:
           env --unset=UV_FROZEN XDG_CONFIG_HOME="$config_dir" uv lock --check
       - name: 直下の仮想環境をメモリーに置く
         run: ln -s /opt/pytest-env .venv
-      - uses: ./.github/actions/prepare-python-check
+      - uses: ./.github/actions/install-chezmoi
         with:
-          native: 'true'
+          bin-dir: /usr/local/bin
+      - uses: ./.github/actions/prepare-python-check
       - name: Python 3.15 pytest以外の検査
         id: pyfltr
         env:

@@ -179,8 +179,6 @@ jobs:
       - *checkout-final
 
       - uses: ./.github/actions/prepare-python-check
-        with:
-          native: 'false'
 
       - name: 総当たり試験の変異の検出
         # 検出できなかった変異は、検査のファイル名と変異の名前をエラーの注釈とログに出してジョブを失敗させる。
@@ -259,8 +257,6 @@ jobs:
       - *checkout-audit-final
 
       - uses: ./.github/actions/prepare-python-check
-        with:
-          native: 'false'
 
       - name: 総当たり試験の全範囲
         env:

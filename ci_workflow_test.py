@@ -254,11 +254,13 @@ def test_ci_deps_check_matches_ci_container(workflow_data: dict[str, object]) ->
     job = workflow_mapping(workflow_jobs(workflow_data)["python-lint-other"])
     assert _makefile_variable("CI_CONTAINER_IMAGE") == workflow_mapping(job["container"])["image"]
 
-    install = next(step for step in expanded_workflow_steps(job) if step.get("name") == "ネイティブ依存インストール")
-    install_lines = [line.strip() for line in str(install["run"]).splitlines() if "apt-get install" in line]
-    assert len(install_lines) == 1
-    packages = install_lines[0].split("--no-install-recommends", 1)[1].split()
-    assert _makefile_variable("CI_NATIVE_PACKAGES").split() == packages
+    steps = workflow_steps(job)
+    before = steps[: [step.get("name") for step in steps].index("Python 3.15 pytest以外の検査")]
+    assert "./.github/actions/install-chezmoi" in [step.get("uses") for step in before]
+    assert all("apt-get" not in str(step.get("run", "")) for step in expanded_workflow_steps(job))
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = re.search(r"^ci-deps-check:\n((?:\t.*\n)+)", makefile, flags=re.MULTILINE)
+    assert target is not None and "apt-get" not in target.group(1)
 
     versions = {
         str(workflow_mapping(workflow_mapping(value)["env"])["UV_PYTHON"])
@@ -388,7 +390,12 @@ def test_linux_pytest_has_the_commands_and_rights_every_test_needs(workflow_data
     before = steps[: [step.get("name") for step in steps].index("Python 3.15 pytest")]
     assert "./.github/actions/install-chezmoi" in [step.get("uses") for step in before]
     commands = "\n".join(str(step.get("run", "")) for step in before)
-    for needed in ("kernel.apparmor_restrict_unprivileged_userns=0", "scripts/ci_install_glab.sh", "poppler-utils"):
+    for needed in (
+        "kernel.apparmor_restrict_unprivileged_userns=0",
+        "scripts/ci_install_glab.sh",
+        "poppler-utils",
+        "libarchive13",
+    ):
         assert needed in commands
 
 
