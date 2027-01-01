@@ -228,9 +228,8 @@ def _artifact_prefix(repo: str, job: str) -> str | None:
         job = job.rpartition(" / ")[2]
         if root_shard := re.fullmatch(r"pytest \(\d+\.\d+, (\d+)/(\d+)\)", job):
             return f"pytest-root-junit-{root_shard[1]}-of-{root_shard[2]}"
-        shard = re.fullmatch(r"pytest-toolkit \(\d+\.\d+, (\d+)/(\d+)\)", job)
-        if shard:
-            return f"pytest-toolkit-junit-{shard[1]}-of-{shard[2]}"
+        if shard := re.fullmatch(r"(pytest-linux|pytest-toolkit) \(\d+\.\d+, (\d+)/(\d+)\)", job):
+            return f"{shard[1]}-junit-{shard[2]}-of-{shard[3]}"
         if browser_shard := re.fullmatch(r"browser-e2e \((\d+)/(\d+)\)", job):
             return f"browser-e2e-junit-{browser_shard[1]}-of-{browser_shard[2]}"
         if windows_shard := re.fullmatch(r"test-windows \(tests, (\d+)/(\d+)\)", job):

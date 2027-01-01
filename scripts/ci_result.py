@@ -12,7 +12,6 @@ def main() -> int:
     unselected = {"candidate-scope"} | {
         name
         for name, selected in {
-            "rust-lint": os.environ["RUST"] != "false",
             "browser-e2e-shards": os.environ["BROWSER"] != "false",
             "interleaving": bool(os.environ["INTERLEAVINGS"]),
         }.items()

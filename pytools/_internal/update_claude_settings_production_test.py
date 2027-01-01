@@ -85,7 +85,6 @@ class TestProductionManagedSettings:
         assert b"\r\n" in raw
         assert b"\n" not in raw.replace(b"\r\n", b"")
 
-    @pytest.mark.linux_vm
     @pytest.mark.parametrize(("hook_exit_code", "expected_exit_code"), [(0, 0), (1, 0), (2, 0)])
     @pytest.mark.parametrize("invocation", ["direct", "bash"])
     def test_windows_pretooluse_script_runs_via_pwsh(
@@ -147,7 +146,6 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
         assert result.returncode == expected_exit_code
         assert json.loads(args_path.read_text(encoding="utf-8")) == ["pretooluse"]
 
-    @pytest.mark.linux_vm
     def test_windows_pretooluse_script_allows_missing_console_script(self, tmp_path: Path) -> None:
         pwsh = shutil.which("pwsh")
         if pwsh is None:
@@ -165,7 +163,6 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
 
         assert result.returncode == 0
 
-    @pytest.mark.linux_vm
     @pytest.mark.parametrize("hook_exit_code", [0, 1, 2])
     def test_windows_posttooluse_command_always_succeeds(self, tmp_path: Path, hook_exit_code: int) -> None:
         pwsh = shutil.which("pwsh")
@@ -183,7 +180,6 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
 
         assert result.returncode == 0
 
-    @pytest.mark.linux_vm
     def test_windows_posttooluse_command_allows_missing_console_script(self, tmp_path: Path) -> None:
         pwsh = shutil.which("pwsh")
         if pwsh is None:

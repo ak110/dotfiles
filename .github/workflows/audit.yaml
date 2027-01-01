@@ -303,22 +303,44 @@ jobs:
           ssl-revoke-best-effort: ${{ runner.os == 'Windows' && 'true' || 'false' }}
 
   rust-cache-linux:
-    # 候補のCIの`rust-lint`が使うキャッシュを保存する。同じキーになるよう、同じactionを動かす。
+    # 候補のCIの`test-linux`が使うキャッシュを保存する。同じキーになるよう、同じactionを動かす。
+    # キャッシュはパスでも分かれるため、チェックアウトの場所も同じにする。
     if: ${{ !inputs.interleaving_full_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
       contents: read
     steps:
-      - *checkout-first
-      - *stop-first-checkout
-      - *checkout-retry
-      - *stop-second-checkout
-      - *checkout-final
-
-      - uses: ./.github/actions/ci-rust-lint
-      - uses: ./.github/actions/ci-atk-launcher
+      - &checkout-dotfiles-first
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
         with:
+          path: dotfiles
+      - *stop-first-checkout
+      - &checkout-dotfiles-retry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: dotfiles
+      - *stop-second-checkout
+      - &checkout-dotfiles-final
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
+        timeout-minutes: 3
+        with:
+          path: dotfiles
+
+      - uses: ./dotfiles/.github/actions/ci-rust-lint
+        with:
+          source: dotfiles
+      - uses: ./dotfiles/.github/actions/ci-atk-launcher
+        with:
+          source: dotfiles
           target: x86_64-unknown-linux-musl
           binary: atk-launcher
 
@@ -331,26 +353,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: dotfiles
+      - *checkout-dotfiles-first
       - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: dotfiles
+      - *checkout-dotfiles-retry
       - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          path: dotfiles
+      - *checkout-dotfiles-final
 
       - uses: ./dotfiles/.github/actions/ci-atk-launcher
         with:

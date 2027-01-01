@@ -221,7 +221,6 @@ def _assert_invalid_plugin_state_stops_before_plugin_add(
     assert not any("codex plugin add agent-basics@" in line for line in read_log_lines(stub_log))
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("plugin_state", [{}, {"installed": None}, {"installed": "x"}])
 def test_powershell_invalid_plugin_state_stops_before_plugin_add(
@@ -392,7 +391,6 @@ def test_marketplace_upgrade_restores_toolkit_cache_when_basics_restore_fails(
     assert not any(line.startswith("codex plugin add") for line in read_log_lines(stub_log))
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(
     not hasattr(os, "geteuid") or os.geteuid() == 0, reason="権限で読み取りを妨げられる一般のOSアカウントで試す"
 )
@@ -451,7 +449,6 @@ def test_interrupted_restore_leftovers_are_cleaned_by_next_run(kind: str, tmp_pa
     assert not (codex_home / ".dotfiles-plugin-cache-saved").exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(
     not hasattr(os, "geteuid") or os.geteuid() == 0, reason="権限で削除と移動を妨げられる一般のOSアカウントで試す"
 )

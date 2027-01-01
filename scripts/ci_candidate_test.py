@@ -482,8 +482,6 @@ def test_only_successful_candidate_runs_are_reused(
         ("agent-toolkit/agent_toolkit/_atk/lane.py", "", False),
         ("docs/development/note.md", "", False),
         ("some_test.py", "import pytest\n", False),
-        ("some_test.py", "@pytest.mark.linux_vm\n", True),
-        ("some_test.py", "@pytest.mark.parametrize('kind', installer_runners())\n", True),
         ("some_test.py", "@pytest.mark.windows\n", False),
         ("some_test.py", '@pytest.mark.windows\n@pytest.mark.skipif(os.name != "nt", reason="")\n', True),
         ("agent-toolkit/agent_toolkit/_agents_server/codex_rpc_test.py", "", True),
