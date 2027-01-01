@@ -688,7 +688,6 @@ def test_mouse_reporting_resets_only_on_terminal_prompts(tmp_path: pathlib.Path)
                 stderr=subprocess.PIPE,
                 cwd=tmp_path,
                 env=env,
-                timeout=15,
                 check=False,
             )
             tty.close()

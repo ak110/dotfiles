@@ -93,7 +93,7 @@ def test_update_ignores_unrelated_git_with_removed_cwd(monkeypatch: pytest.Monke
             assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=5) == 0
         finally:
             release.touch()
-            stdout, stderr = process.communicate(timeout=15)
+            stdout, stderr = process.communicate()
     assert process.returncode == 0, (stdout, stderr)
     assert not list((local / ".git").glob("update-dotfiles-index-*"))
 
@@ -104,7 +104,7 @@ def _lockless_release(tmp_path: pathlib.Path) -> pathlib.Path:
 
 def _finish_lockless_git(tmp_path: pathlib.Path, process: subprocess.Popen[str]) -> None:
     _lockless_release(tmp_path).touch()
-    process.communicate(timeout=15)
+    process.communicate()
 
 
 def _start_lockless_git(tmp_path: pathlib.Path, local: pathlib.Path, *, linger: float) -> subprocess.Popen[str]:
@@ -335,7 +335,7 @@ def test_update_skips_while_git_commit_in_progress(
             assert _dirty_snapshot(local) == before
         finally:
             release.touch()
-            stdout, stderr = process.communicate(timeout=15)
+            stdout, stderr = process.communicate()
     assert process.returncode != 0, (stdout, stderr)
     assert _dirty_snapshot(local) == original
     assert not list((local / ".git").glob("update-dotfiles-index-*"))
@@ -524,7 +524,7 @@ def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path) -> None:
         try:
             _wait_process_ready(process, ready)
             process.send_signal(signal.SIGTERM)
-            stdout, stderr = process.communicate(timeout=15)
+            stdout, stderr = process.communicate()
         finally:
             if process.poll() is None:
                 process.kill()

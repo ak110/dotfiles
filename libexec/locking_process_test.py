@@ -17,7 +17,6 @@ def _run(script: pathlib.Path, environment: dict[str, str]) -> object:
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)

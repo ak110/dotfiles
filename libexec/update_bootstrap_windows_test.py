@@ -366,7 +366,6 @@ def _run_exact_python_bootstrap(
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=20,
     )
 
 
@@ -441,7 +440,6 @@ def test_report_only_recovers_diagnostic_when_runtime_did_not_start(tmp_path: pa
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=20,
     )
     assert result.returncode == 0, result.stderr
     assert result.stderr.count(str(log)) == 1

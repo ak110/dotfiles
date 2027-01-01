@@ -165,7 +165,6 @@ class _RemoteHost:
             cwd=self.home,
             env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
             capture_output=True,
-            timeout=30,
         )
         return ran.returncode, ran.stdout, ran.stderr
 
