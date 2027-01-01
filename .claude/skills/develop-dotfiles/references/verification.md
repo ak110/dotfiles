@@ -72,7 +72,7 @@
 | 配布パッケージのバージョンの指定（`agent-toolkit/.mcp.json`と生成物、直下の`pyproject.toml`と`agent-toolkit/scripts/launch.py`の`dependencies`、`.chezmoi-source/`の導入・更新処理が渡す値） | `uv run --frozen pytest -v -p no:cacheprovider install_sh_test.py`。直下の`dependencies`か`override-dependencies`なら、`docs/development/development.md`「依存のバージョン指定を変えるときの検証」の`uvx`による解決も |
 | 配布名とインポート名が違う依存 | `scripts/check_script_imports.py`の`_DEPENDENCY_IMPORT_NAMES`へ対応を加え、`pyfltr run --commands=check-script-imports` |
 | Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`） | `claude plugin test <worktree>/agent-toolkit`と、変更パスを渡した`pyfltr run`の`function-hooks-types`（CIは生成型を用意しない。成功の条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」の手順2。一時設定と型はコミットしない） |
-| CIのコンテナージョブで`uv sync`が読む入力（`.python-version`、`python-lint.yaml`の`UV_PYTHON`、`.github/actions/prepare-python-check/action.yml`の「ネイティブ依存インストール」ステップ、直下の`uv.lock`、`pyproject.toml`の依存の宣言・`[tool.uv]`） | `make ci-deps-check`（ロックだけの更新を含む。Dockerが必要で、1バージョンあたり約1分） |
+| CIのコンテナージョブで`uv sync`が読む入力（`.python-version`、`python-lint.yaml`の`UV_PYTHON`、`.github/actions/prepare-python-check/action.yml`の「Install dependencies」ステップ、直下の`uv.lock`、`pyproject.toml`の依存の宣言・`[tool.uv]`） | `make ci-deps-check`（ロックだけの更新を含む。Dockerが必要で、1バージョンあたり約1分） |
 | Windowsの実装・フィクスチャで、Linuxで同じ境界を観測できないもの | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「Windowsだけで動く変更」 |
 
 `make ci-deps-check`の根拠は、前提と同じ資料の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月18日」にある。

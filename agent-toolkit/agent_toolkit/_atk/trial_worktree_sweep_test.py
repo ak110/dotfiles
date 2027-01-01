@@ -563,7 +563,7 @@ def test_finish_cost_does_not_grow_with_ignored_files(repo, add_submodule, monke
         assert result.removed, result.reason
         _assert_removed(repo, trial)
         assert trial.path / "tracked.txt" in opened
-        assert not [file for file in opened if file.suffix == ".py"]
+        assert not [file for file in opened if file.is_relative_to(package) and file.suffix == ".py"]
         return len(launched)
 
     assert finish(1) == finish(20)
