@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 import types
+from collections.abc import Iterator
 
 import check_function_hooks_types
 import ci_candidate
@@ -13,9 +14,11 @@ import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._common import short_pytest
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
+from agent_toolkit._testing.isolation import isolated_development_state
 from pyfltr.config.config import load_config
 
 _GIT_RUN = verify.git.run
+_UNFINISHED = verify.lane_merge_queue.unfinished_branches
 _FAILED_LOCAL_CHECK = verify._failed_local_check
 
 
@@ -623,3 +626,32 @@ def test_new_generated_file_rejects_candidate_without_changing_worktree(tmp_path
     assert verify.verify(repository, candidate) == verify.FAILED
     assert "new.txt" in capsys.readouterr().out
     assert git_output(repository, "status", "--porcelain") == "?? other.txt"
+
+
+@pytest.mark.parametrize("queue", ["empty", "unreadable", "queued"])
+def test_only_a_completely_read_empty_queue_stops_a_stale_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, calls: list[str], queue: str
+) -> None:
+    monkeypatch.setattr(verify.lane_merge_queue, "unfinished_branches", _UNFINISHED)
+    with isolated_development_state(tmp_path):
+        month = verify.lane_merge_queue.locations.private_notes_root() / "2027" / "01"
+        month.mkdir(parents=True, exist_ok=True)
+        if queue != "empty":
+            (month / "20270101-000000-001.md").write_text(
+                "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/dotfiles\nmerge_branch: handoff/a\n---\n# A\n",
+                encoding="utf-8",
+            )
+        if queue == "unreadable":
+            iterdir = pathlib.Path.iterdir
+
+            def read(path: pathlib.Path) -> Iterator[pathlib.Path]:
+                if path == month:
+                    raise OSError("読めない")
+                return iterdir(path)
+
+            monkeypatch.setattr(pathlib.Path, "iterdir", read)
+        result = verify.main(["head", "--lane"])
+        if queue == "empty":
+            assert result == verify.REBUILD and not calls
+        else:
+            assert result == verify.PASSED and calls == ["local base", "ci", "--integration base"]
