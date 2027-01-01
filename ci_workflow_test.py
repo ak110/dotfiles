@@ -325,12 +325,14 @@ def test_pytest_runs_once_and_saves_results(
     )
     assert result.returncode == (pytest_code or check_code)
     command, *checks = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
-    assert command.startswith(f"run --frozen pytest -v --junitxml={junit} --maxfail=0 --test-shard={shard} ")
+    prefix = f"run --frozen pytest -v --junitxml={junit} --maxfail=0 --test-shard={shard} "
+    assert command.startswith(prefix)
+    targets = command.removeprefix(prefix)
     if scope == "root":
-        assert "ci_workflow_test.py" in command and "agent-toolkit/" not in command
-        assert "pytools/dirsize_browser_test.py" not in command
+        assert "ci_workflow_test.py" in targets and "agent-toolkit/" not in targets
+        assert "pytools/dirsize_browser_test.py" not in targets
     else:
-        assert command.endswith(f"--test-shard={shard} agent-toolkit")
+        assert targets == "agent-toolkit"
     assert checks == ([] if pytest_code else [f"run --frozen python scripts/golden_paths.py check-junit {junit}"])
     assert output.read_text(encoding="utf-8").splitlines() == ([f"junit={junit}", f"artifact={artifact}"] if xml else [])
     assert "steps.pytest.outputs.junit != ''" in str(annotate["if"])
