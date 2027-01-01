@@ -9,7 +9,14 @@ from pathlib import Path
 
 from agent_toolkit._agents_server import plugin_root, steward
 from agent_toolkit._atk import config_settings, managed_temp
-from agent_toolkit._common import dotfiles_mode, plugin_manifest, process_tree, published_distribution, windows_security
+from agent_toolkit._common import (
+    dotfiles_mode,
+    mcp_environment,
+    plugin_manifest,
+    process_tree,
+    published_distribution,
+    windows_security,
+)
 from agent_toolkit._git import command as git
 
 from pytools._internal import (
@@ -174,8 +181,12 @@ async def _check_startup(command: Sequence[str]) -> _StartupOutcome:
 
     started = time.monotonic()
     phase = "process-start"
+    # 委譲先には公開するツールがないため、担当のシェルから更新した時も、メインの会話として確かめる。
+    # pyfltr: allow-comment(判断の理由)
+    environment = dict(os.environ)
+    mcp_environment.strip_conversation_context(environment)
     parameters = StdioServerParameters(
-        command=command[0], args=list(command[1:]), env={**os.environ, "PYTHONIOENCODING": "utf-8"}
+        command=command[0], args=list(command[1:]), env={**environment, "PYTHONIOENCODING": "utf-8"}
     )
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as errors:
         try:

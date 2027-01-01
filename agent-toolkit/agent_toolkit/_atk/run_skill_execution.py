@@ -487,7 +487,10 @@ def run_locked(
             if orchestrator == "claude" and connection is not None:
                 connection = _connection.apply_current_settings(connection, role="orchestrate", env=env, cli=True)
             elif orchestrator == "codex" and codex_connection.outside_order(
-                provider, "orchestrate", subscription_provider=codex_connection.subscription_provider_for(provider)
+                provider,
+                "orchestrate",
+                subscription_provider=codex_connection.subscription_provider_for(provider),
+                cli=True,
             ):
                 raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
         except ValueError as error:

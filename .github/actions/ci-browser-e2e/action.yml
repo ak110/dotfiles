@@ -31,7 +31,10 @@ runs:
         artifact="browser-e2e-junit-$shard"
         junit="$RUNNER_TEMP/$artifact.xml"
         printf 'junit=%s\nartifact=%s\n' "$junit" "$artifact" >> "$GITHUB_OUTPUT"
-        uv run pytest -v -m browser agent-toolkit/agent_toolkit/_atk/serve -o addopts='' \
+        # 画面の操作の応答は、記録をファイルに書き終えてから返る。ランナーのディスクが5秒以上応答せず、正しい画面が落ちたため、
+        # 試験の記録はメモリー上に置く（2027年1月1日、run 53097604965の`auth.json`）。
+        records="$(mktemp -d /dev/shm/browser-e2e-XXXXXX)"
+        uv run pytest -v -m browser agent-toolkit/agent_toolkit/_atk/serve -o addopts='' --basetemp="$records/fixtures" \
           -n 4 --dist=worksteal -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin --junitxml="$junit" --test-shard="$TEST_SHARD"
         uv run python scripts/ci_skipped_tests.py --browser "$junit"
       shell: bash

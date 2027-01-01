@@ -148,7 +148,7 @@ def resolve_specs(
     on_excluded: Callable[[tuple[str, str, str], str], None] | None = None,
 ) -> list[tuple[str, str, str]]:
     try:
-        candidates = _config.parse_unresolved_model_candidates(model_type)
+        candidates = _config.parse_unresolved_model_candidates(model_type, cli=True)
         if required_engine is not None and any(engine != required_engine for engine, _, _ in candidates):
             raise _next_action.ActionableError(
                 Check.MISTAKE.explain("観測用run-skillの候補に、隔離先を実子へ引き継げないホストが含まれている"),

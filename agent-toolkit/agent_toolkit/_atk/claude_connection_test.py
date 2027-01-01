@@ -107,11 +107,14 @@ def test_payg_exclusion_names_the_budget_only_when_it_is_spent(
     assert ("上限" in text) == ("上限" in expected)
 
 
-def test_orchestrator_excludes_credits(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_sessions_exclude_credits(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure(monkeypatch, credits_env="ANTHROPIC_API_KEY=test-key\n")
     cli = connection.candidates("orchestrator", cli=True)
     assert [item.kind for item in cli.connections] == ["subscription"]
     assert [item.kind for item in connection.candidates("orchestrator").connections] == ["subscription"]
+    run_skill = connection.candidates("orchestrate", cli=True)
+    assert [item.kind for item in run_skill.connections] == ["subscription"] and not run_skill.warnings
+    assert [item.kind for item in connection.candidates("orchestrate").connections] == ["credits", "subscription"]
 
 
 def test_unmanaged_environment_inherits(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -25,7 +25,7 @@ _SETTING_DESCRIPTIONS = {
     "orchestrate_model": "オーケストレーターとrun-skillを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
     "codex_payg_provider": "Codexの従量課金用プロバイダーID",
-    "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用プロバイダーID",
+    "codex_credits_provider": "Codexの委譲先・process-loop・--creditsで使うAPIクレジット用プロバイダーID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD）",
     "claude_payg_account": (

@@ -59,11 +59,14 @@ def _api_providers() -> dict[ConnectionKind, str]:
 
 
 def provider_entries(
-    role: str, *, payg_mode: config_resolution.PaygMode | None = None
+    role: str, *, payg_mode: config_resolution.PaygMode | None = None, cli: bool = False
 ) -> tuple[tuple[ConnectionKind, str], ...]:
+    """`cli`はCLIで動く会話に使い、ClaudeのCLIと同じくクレジットを除く。 pyfltr: allow-comment(判断の理由)"""
     api = _api_providers()
     entries: list[tuple[ConnectionKind, str]] = []
     for kind in config.connection_order("codex", role, payg_mode=payg_mode):
+        if kind == "credits" and cli:
+            continue
         provider = SUBSCRIPTION_PROVIDER if kind == "subscription" else api.get(kind)
         if provider:
             entries.append((kind, provider))
@@ -114,11 +117,11 @@ def provider_kind(provider: str | None, *, subscription_provider: str | None) ->
     return next((kind for kind, value in _api_providers().items() if value == provider), None)
 
 
-def outside_order(provider: str | None, role: str, *, subscription_provider: str | None) -> bool:
+def outside_order(provider: str | None, role: str, *, subscription_provider: str | None, cli: bool = False) -> bool:
     if not managed():
         return False
     kind = provider_kind(provider, subscription_provider=subscription_provider)
-    return kind is None or not config_resolution.in_connection_order("codex", kind, role)
+    return kind is None or (cli and kind == "credits") or not config_resolution.in_connection_order("codex", kind, role)
 
 
 def subscription_provider_for(provider: str | None) -> str | None:
@@ -169,7 +172,7 @@ def api_key_login(env: Mapping[str, str], *, executable: str = "codex") -> bool:
 def orchestrator_providers(
     env: Mapping[str, str], *, role: str = "cli", payg_mode: config_resolution.PaygMode | None = None
 ) -> tuple[tuple[tuple[ConnectionKind, str], ...], tuple[str, ...]]:
-    entries = provider_entries(role, payg_mode=payg_mode)
+    entries = provider_entries(role, payg_mode=payg_mode, cli=True)
     if not any(kind == "subscription" for kind, _ in entries) or chatgpt_login(env):
         return entries, ()
     return tuple(entry for entry in entries if entry[0] != "subscription"), (API_KEY_SUBSCRIPTION_DIAGNOSTIC,)

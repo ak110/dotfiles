@@ -72,10 +72,6 @@ export function register(on: On): void {
           { ...Object.fromEntries(Object.entries(consumed).filter(([, expiry]) => expiry * 1000 > Date.now())), [request.id]: request.expires });
         const response = responseBase.replace(/\.txt$/, `-${request.id}.txt`);
         let ok = false;
-        let interactive: boolean | undefined;
-        let version: string | undefined;
-        let autoMode: { hard_deny?: unknown; soft_deny?: unknown } | undefined;
-        let flagAutoModePresent: boolean | undefined;
         let reason = "未対応のセッション操作";
         let notDelivered: true | undefined;
         let applyBy: number | undefined;
@@ -120,22 +116,6 @@ export function register(on: On): void {
             ok = true;
             reason = compactionRequestNotices.reserved;
           }
-        } else if (request.operation === "interactive_available") {
-          try {
-            interactive = (await $.session.surfaces()).length > 0;
-            version = (await $.session.version()).version;
-            const mode = await $.settings.read({ key: "autoMode" });
-            if (mode === undefined) autoMode = {};
-            else if (mode && typeof mode === "object" && !Array.isArray(mode)) {
-              const values = mode as Record<string, unknown>;
-              autoMode = {};
-              if (Object.hasOwn(values, "hard_deny")) autoMode.hard_deny = values.hard_deny ?? null;
-              if (Object.hasOwn(values, "soft_deny")) autoMode.soft_deny = values.soft_deny ?? null;
-            }
-            flagAutoModePresent = (await $.settings.read({ source: "flag", key: "autoMode" })) !== undefined;
-            ok = true;
-            reason = interactive ? "対話画面と実効autoModeの取得結果を返した。" : "対話画面がない。";
-          } catch (error) { reason = `実行中のautoMode設定を確認できない。${String(error)}`; }
         } else if (request.operation === "repl_bash_started" && typeof request.input.id === "string" && typeof request.input.command === "string" &&
                    typeof request.input.expires === "number" && Number.isFinite(request.input.expires)) {
           const waits = (await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {};
@@ -175,7 +155,7 @@ export function register(on: On): void {
           }
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {
-          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
+          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, applyBy, expires: request.expires }));
           if (deliveredGuidance) await $.state.set(guidanceKey, deliveredGuidance).catch(() => undefined);
           if (request.detached) cleanupNeeded = true;
         }

@@ -346,7 +346,7 @@ class CodexStartMixin:
                             )
                         failures.append(f"{selection.primary}: 試していない。{skipped}")
                     for candidate in order:
-                        if candidate == selection.primary and selection.subscription and role == "delegate":
+                        if candidate == selection.primary and selection.subscription:
                             await codex_weekly_reserve.check_subscription()
                         try:
                             tier = await _current_service_tier(

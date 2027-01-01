@@ -38,9 +38,7 @@ def connection(engine: str, stage: str, model: str, effort: str | None) -> claud
     if engine == "codex" and codex_connection.managed() and (entries := codex_providers.ordered_entries(role)):
         return entries[0][0]
     if engine == "claude" and claude_connection.managed() and (choices := claude_connection.candidates(role).connections):
-        if role == "delegate":
-            choices = api_credits.order(choices, lambda item: item.kind, engine=engine)
-        return choices[0].kind
+        return api_credits.order(choices, lambda item: item.kind, engine=engine)[0].kind
     return "subscription"
 
 

@@ -9,53 +9,6 @@ from agent_toolkit._common import function_hook_requests as requests
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "interactive,expected_version,actual_version,expected",
-    [
-        (True, None, None, True),
-        (False, None, "2.1.325", False),
-        (True, "2.1.325", "2.1.325", True),
-        (True, "2.1.325", "2.1.324", False),
-        (True, "2.1.325", "2.1.325-dev.20261115", False),
-        (True, "2.1.325", None, False),
-        (False, "2.1.325", "2.1.325", False),
-    ],
-)
-@pytest.mark.parametrize("context_ok", [False, True])
-async def test_interactive_requires_actual_mod_response(interactive, expected_version, actual_version, expected, context_ok):
-    task = asyncio.create_task(
-        asyncio.to_thread(
-            requests.interactive_available,
-            "interactive-session",
-            expected_version=expected_version,
-            context_check=lambda reply: reply.get("context_ok") is True,
-        )
-    )
-    base = requests.state_path("interactive-session", "ui-request")
-    try:
-        while not (paths := list(base.parent.glob(f"{base.stem}-*.txt"))):
-            await asyncio.sleep(0)
-        pending = json.loads(paths[0].read_text(encoding="utf-8"))
-        assert pending["operation"] == "interactive_available"
-        requests.request_path("interactive-session", "ui-response", pending["id"]).write_text(
-            json.dumps(
-                {
-                    "id": pending["id"],
-                    "ok": True,
-                    "interactive": interactive,
-                    "version": actual_version,
-                    "context_ok": context_ok,
-                }
-            ),
-            encoding="utf-8",
-        )
-        assert await task is (expected and context_ok)
-    finally:
-        await task
-    assert not list(base.parent.glob(f"{base.stem}-*.txt"))
-
-
-@pytest.mark.asyncio
 async def test_concurrent_requests_do_not_overwrite_each_other():
     tasks = [asyncio.create_task(requests.request("parallel", "send_to_user", {"message": str(index)})) for index in range(2)]
     base = requests.state_path("parallel", "ui-request")
@@ -146,20 +99,6 @@ async def test_reply_is_returned_even_when_its_file_is_held(denied: set[pathlib.
     denied.update({paths[0], response})
     response.write_text(json.dumps({"id": paths[0].stem[-32:], "ok": True}), encoding="utf-8")
     assert (await task)["ok"] is True
-
-
-def test_interactive_missing_reply_is_false_even_with_ready_marker(monkeypatch):
-    base = requests.state_path("missing-ui", "ui-request")
-    base.parent.mkdir(parents=True, exist_ok=True)
-    (base.parent / "marker-missing-ui.txt").write_text("ready", encoding="utf-8")
-    enqueue = requests.enqueue
-    monkeypatch.setattr(
-        requests,
-        "enqueue",
-        lambda session, operation, inputs, **kwargs: enqueue(session, operation, inputs, timeout=0, detached=False),
-    )
-    assert requests.interactive_available("missing-ui") is False
-    assert not list(base.parent.glob(f"{base.stem}-*.txt"))
 
 
 def test_cleanup_does_not_collect_session_with_common_prefix():
