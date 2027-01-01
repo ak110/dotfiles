@@ -185,31 +185,15 @@ def _normalize_source_filter(args: argparse.Namespace) -> None:
         args.source = [value for value in values if value.startswith("!")] or None
 
 
-def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    note_file = getattr(args, "note_file", None)
-    if note_file is None:
-        return
+def _read_message_file(path: pathlib.Path, option: str, parser: argparse.ArgumentParser) -> str:
     try:
-        args.note = note_file.read_text(encoding="utf-8-sig")
+        return path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
+        retry = "--note-file付き" if option == "--note-file" else ""
         detail = (
-            f"--note-fileをUTF-8として読み込めません: {note_file}: {error}。"
+            f"{option}をUTF-8として読み込めません: {path}: {error}。"
             "対象ファイルの存在・読取権限・UTF-8の文字コードを確認し、"
-            "修正後に同じ--note-file付きコマンドを再実行してください"
-        )
-        parser.error(Check.MISTAKE.explain(detail) if isinstance(error, UnicodeError) else detail)
-
-
-def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    reply_file = getattr(args, "reply_file", None)
-    if reply_file is None:
-        return
-    try:
-        args.reply = reply_file.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeError) as error:
-        detail = (
-            f"--reply-fileをUTF-8として読み込めません: {reply_file}: {error}。"
-            "対象ファイルの存在・読取権限・UTF-8の文字コードを確認し、修正後に同じコマンドを再実行してください"
+            f"修正後に同じ{retry}コマンドを再実行してください"
         )
         parser.error(Check.MISTAKE.explain(detail) if isinstance(error, UnicodeError) else detail)
 
@@ -307,8 +291,10 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _normalize_repeatable_wi_filters(args)
     _normalize_source_filter(args)
     _resolve_wi_target_repo(args, parser)
-    _resolve_note_file(args, parser)
-    _resolve_reply_file(args, parser)
+    if getattr(args, "note_file", None) is not None:
+        args.note = _read_message_file(args.note_file, "--note-file", parser)
+    if getattr(args, "reply_file", None) is not None:
+        args.reply = _read_message_file(args.reply_file, "--reply-file", parser)
 
 
 def _validate_uwi_add_args(args: argparse.Namespace) -> None:
