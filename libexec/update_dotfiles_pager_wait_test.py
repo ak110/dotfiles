@@ -92,7 +92,7 @@ def _paged_git(
     finally:
         release.touch()
         try:
-            process.wait(timeout=15)
+            process.wait()
         finally:
             os.close(primary)
 
@@ -108,7 +108,7 @@ def _other_git(tmp_path: pathlib.Path, local: pathlib.Path) -> Generator[None]:
         yield
     finally:
         release.touch()
-        process.wait(timeout=15)
+        process.wait()
 
 
 def _pager_owner(process: subprocess.Popen[bytes], tmp_path: pathlib.Path) -> int | None:

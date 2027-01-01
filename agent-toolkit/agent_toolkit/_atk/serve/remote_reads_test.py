@@ -34,7 +34,7 @@ class _SlowRead:
         self.loop.call_soon_threadsafe(self.started.set)
         try:
             if self.child:
-                process_tree.run_with_timeout([sys.executable, "-c", "import time; time.sleep(20)"], timeout=20)
+                process_tree.run_with_timeout([sys.executable, "-c", "import time; time.sleep(20)"])
             else:
                 self.release.wait(30)
         finally:

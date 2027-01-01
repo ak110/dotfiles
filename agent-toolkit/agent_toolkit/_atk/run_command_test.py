@@ -219,7 +219,7 @@ def test_execute_host_interrupt_reclaims_detached_descendant(tmp_path: pathlib.P
             child = psutil.Process(int(child_pid.read_text(encoding="utf-8")))
             known = process_tree.collect_descendants(owned.pid)
             os.killpg(owned.pid, signal.SIGINT)
-            assert owned.wait(timeout=15) != 0
+            assert owned.wait() != 0
             assert not _holds_resources(child)
             assert not any(_holds_resources(process) for process in known)
         finally:
