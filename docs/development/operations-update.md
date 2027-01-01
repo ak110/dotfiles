@@ -134,5 +134,5 @@ developに追従するホストでは、正式版がなければdevelop用のプ
 Linuxの更新時に管理一時資源をパス長の上限で安全に扱えない場合は保持し、パス長の上限だけを理由に管理者権限や手動での再実行は求めない。
 保持した対象と理由は、対話更新では`update-dotfiles logs`、別プロセスの掃引では状態領域の`agent-toolkit/managed-temp/.sweep/last-auto-sweep.log`で確かめる。
 状態領域は`XDG_STATE_HOME`か`AGENT_TOOLKIT_STORAGE_ROOT`で変わる（`atk`の`managed_temp/paths.py`の`state_root_path`）。
-掃引のログは診断があった時だけ書き換えるため、診断のない掃引の後は前回のログが残る。
-ログの時刻と内容を、確かめたい掃引と照らしてから読む。
+途中で止まった掃引と削除できなかった対象は、同じディレクトリの`auto-sweep-failures.log`に新しい順で5回分残る。
+どちらのログも書く内容があった時だけ書き換わるため、各回の見出しの時刻・バージョン・実行元を、確かめたい掃引と照らしてから読む。
