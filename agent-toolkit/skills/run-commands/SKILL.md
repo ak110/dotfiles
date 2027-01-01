@@ -25,7 +25,7 @@ managed-tempと一時ディレクトリの扱いは`agent-toolkit:run-commands/r
   パイプの終了コードは後段の値になるため、成否を使う操作はパイプへつながない。
 - Codex・Antigravity: 単独で呼ぶ。
   パイプの後段やファイルには、長い出力の代わりに保存先の案内だけが届くことがある。
-  CodexでSSH越しに長い会話記録や集計を受け取る時は、`agent-toolkit:query-session-records`「本文の検索」に従う。
+  CodexでSSH越しに長いセッション記録や集計を受け取る時は、`agent-toolkit:query-session-records`「本文の検索」に従う。
   例外は、`--help`の表示、公開仕様で標準出力の全量を保証する操作、常駐・追従処理の背景リダイレクト、次の検証記録とする。
   `atk run-script verification -- run`の実行記録を残す時は、標準出力・標準エラー・終了コードを実行ごとに別々のファイルへ保存する。
   出力に自動保存先の案内があれば、そこから全文を読む。
