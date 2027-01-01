@@ -35,6 +35,11 @@ _BREAKS = "git no-such-command"
 _DAY = dependency_update.INTERVAL_SECONDS
 
 
+def _command_table(command: str, name: str, *, reflect: str) -> str:
+    head = "| プロジェクト | 一括更新コマンド | 手元への反映コマンド | リリース |\n| --- | --- | --- | --- |\n"
+    return head + f"| `example/none` | 対象外 | なし | 対象外 |\n| `{name}` | `{command}` | {reflect} | 対象 |\n"
+
+
 class _Loop:
     def __init__(self, context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, home: pathlib.Path) -> None:
         self.context, self.atk, self.worktree, self.home = context, atk, worktree, home
@@ -43,9 +48,7 @@ class _Loop:
     def register(self, command: str, name: str = "example/app", *, reflect: str = "なし") -> None:
         skill = self.home / ".agents/skills/operate-ak110-projects/SKILL.md"
         skill.parent.mkdir(parents=True, exist_ok=True)
-        head = "| プロジェクト | 一括更新コマンド | 手元への反映コマンド | リリース |\n| --- | --- | --- | --- |\n"
-        rows = f"| `example/none` | 対象外 | なし | 対象外 |\n| `{name}` | `{command}` | {reflect} | 対象 |\n"
-        skill.write_text(head + rows, encoding="utf-8")
+        skill.write_text(_command_table(command, name, reflect=reflect), encoding="utf-8")
 
     def work(self, *, state: str = "processing") -> None:
         path = self.context.notes / "2026/12/20261201-000000-001.md"
@@ -212,10 +215,11 @@ def test_work_ready_in_the_inbox_is_enough(loop: _Loop, monkeypatch: pytest.Monk
         "{table}| `example/new` | `make update` | 対象 |\n",
     ],
 )
-def test_an_unreadable_list_is_handed_over(loop: _Loop, broken: str) -> None:
-    path = loop.home / ".agents/skills/operate-ak110-projects/SKILL.md"
-    path.write_text(broken.format(table=path.read_text(encoding="utf-8")), encoding="utf-8")
-    result = periodic_commands.execute("dependency-update", loop.context)
+def test_an_unreadable_list_is_handed_over(context: periodic_commands.Context, broken: str) -> None:
+    path = storage_locations.home() / ".agents/skills/operate-ak110-projects/SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(broken.format(table=_command_table(_CHANGES, "example/app", reflect="なし")), encoding="utf-8")
+    result = periodic_commands.execute("dependency-update", context)
     assert result.handoff and "一括更新コマンド" in result.text
 
 
