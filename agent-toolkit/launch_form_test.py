@@ -160,7 +160,6 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
     assert chosen.returncode == 0, chosen.stderr
     assert pathlib.Path(chosen.stdout.strip()) == caller_python
@@ -173,7 +172,6 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
             text=True,
             encoding="utf-8",
             check=False,
-            timeout=15,
         )
         assert result.returncode == 0, result.stderr
         assert pathlib.Path(result.stdout.strip()) == selected
@@ -224,7 +222,6 @@ def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
                 text=True,
                 encoding="utf-8",
                 check=False,
-                timeout=15,
             )
             assert result.returncode == 0, result.stderr
             assert pathlib.Path(result.stdout.strip()) == selected

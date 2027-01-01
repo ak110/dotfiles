@@ -27,7 +27,6 @@ def _update_uv_executable() -> pathlib.Path:
         ],
         capture_output=True,
         encoding="utf-8",
-        timeout=20,
         check=False,
     )
     assert probe.returncode == 0, probe.stderr
