@@ -117,6 +117,7 @@ READ_ONLY_COMMANDS = frozenset(
         "atk wi process-loop logs",
         "atk wi process-loop snapshot",
         "atk wi process-loop candidates",
+        "atk wi process-loop surveys",
         "atk wi process-loop dotfiles-candidate",
         "atk review-records list",
         "atk config",

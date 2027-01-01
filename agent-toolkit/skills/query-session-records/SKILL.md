@@ -85,7 +85,7 @@ WHERE julianday(a.created_at) >= julianday(:開始)
 
 IDが分かれば、`atk agents logs <ID>`で記録を直接読む。
 担当のID（`a2-`で始まる）は交代前の会話も含み、会話IDはその会話だけを指す。
-`--since <時刻>`と`--until <時刻>`で範囲を絞る。
+期間を絞る`--since`（開始）と`--until`（終了）は、どちらも秒と時差を含む日時を取る（例: `2027-01-01T21:52:00+09:00`）。
 応答だけを読むなら`--responses`、操作と結果も読むなら`--verbose`を足す。
 
 Claude Code・Codexの会話IDから本文を検索・集計する時は`atk run-script session-review-evidence`を使う。
