@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 import session_review_evidence as evidence
-from agent_toolkit._common import display_time, skill_modes
+from agent_toolkit._common import display_time, record_metadata_scan, skill_modes
 from agent_toolkit._testing.launch_records_support import add_agent
 from agent_toolkit._testing.session_evidence_support import (
     TOOL_CALL_THREAD,
@@ -640,7 +640,9 @@ def test_catalog_keeps_cross_period_parent_child_relations(
         (old_child, old, None),
     ]:
         path = _period_record(root, runtime, identity, timestamp, child)
-        os.utime(path, (0, 0))
+        written = datetime.datetime.fromisoformat(timestamp).timestamp()
+        os.utime(path, (written, written))
+    add_agent(None, "a2-child", "2026-09-01T09:00:00+09:00", new_child, launcher=old_parent)
     events = _period_catalog(root, runtime, query, capsys)
     assert events[-1]["parent_record_count"] == 1
     assert events[-1]["unresolved_record_count"] == 0
@@ -710,7 +712,6 @@ def test_catalog_unresolved_counts_keep_query_specific_scope(
     _period_record(base / ("outside" if runtime == "claude" else "2026/10/07"), runtime, child, timestamp)
     broken = root / ("rollout-broken.jsonl" if runtime == "codex" else "broken.jsonl")
     broken.write_bytes(b"\xff")
-    os.utime(broken, (0, 0))
     events = _period_catalog(root, runtime, query, capsys)
     assert events[-1]["parent_record_count"] == 2
     resolves_family = bool(query) and query[0] in {"--tool-calls", "--grep"}
@@ -901,3 +902,36 @@ def test_catalog_grep_selection_keeps_diagnostic_scopes_and_match_units(
         "取得できなければ記録保持者へ参照位置と失敗理由を示して原記録を依頼し、未確認範囲を報告する。"
     )
     assert all(event["next_action"] for event in diagnostics)
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+def test_catalog_does_not_read_records_outside_the_period(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], runtime: str
+) -> None:
+    before = _period_record(tmp_path, runtime, "before", "2026-09-01T00:00:00Z")
+    written = datetime.datetime(2026, 9, 1, tzinfo=datetime.UTC).timestamp()
+    os.utime(before, (written, written))
+    _period_record(tmp_path, runtime, "within", "2026-10-06T00:00:00Z")
+    _period_record(tmp_path, runtime, "after", "2026-11-01T00:00:00Z")
+    read: list[str] = []
+    summary = record_metadata_scan.summary
+
+    def observed(path: pathlib.Path) -> record_metadata_scan.RecordSummary:
+        read.append(path.stem.removeprefix("rollout-test-"))
+        return summary(path)
+
+    monkeypatch.setattr(record_metadata_scan, "summary", observed)
+    for query in ([], ["--user-events"], ["--tool-calls"], ["--grep", "within"]):
+        assert _period_catalog(tmp_path, runtime, query, capsys)[-1]["parent_record_count"] == 1
+    assert set(read) == {"within"}
+
+
+def test_catalog_rejects_the_directory_that_holds_all_projects(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _period_record(tmp_path / "project", "claude", "parent", "2026-10-06T00:00:00Z")
+    assert (
+        evidence.main(["--catalog-claude-project", str(tmp_path), "--since", "2026-10-05T00:00:00Z", "--grep", "parent"]) == 2
+    )
+    (event,) = read_jsonl(capsys, raw=True)
+    assert event["kind"] == "error" and "--scan-all --grep" in event["next_action"]
