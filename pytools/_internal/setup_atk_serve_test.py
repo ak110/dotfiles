@@ -706,19 +706,30 @@ class TestRunCodeGeneration:
         assert [(call["restart_needed"], call["restart_reason"]) for call in calls] == [(False, ""), (True, "コード更新")]
         assert outcome.changed and (outcome.failure is None) is recovers
 
-    @pytest.mark.parametrize("answers", [False, True])
     def test_reports_failure_when_restarted_service_keeps_old_code(
-        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answers: bool
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         old = self._running(distribution_files.release(prepared, "a"))
         distribution_files.publish(prepared, "changed")
         monkeypatch.setattr(setup_atk_serve, "_IDENTITY_WAIT_SECONDS", 0.0)
 
-        outcome, _setup = self._run(monkeypatch, [old if answers else None])
+        outcome, _setup = self._run(monkeypatch, [old])
 
-        assert outcome.failure is not None
-        assert (str(old.generation) if answers else "取得不能") in outcome.failure
+        assert outcome.failure is not None and str(old.generation) in outcome.failure
         assert outcome.next_action == setup_atk_serve._STALE_NEXT_ACTION
+
+    def test_a_start_slower_than_the_wait_is_a_warning(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        old = self._running(distribution_files.release(prepared, "a"))
+        distribution_files.publish(prepared, "changed")
+        monkeypatch.setattr(setup_atk_serve, "_IDENTITY_WAIT_SECONDS", 0.0)
+
+        with caplog.at_level("INFO"):
+            outcome, _setup = self._run(monkeypatch, [old, None])
+
+        assert outcome == post_apply_outcome.PostApplyOutcome(changed=True)
+        assert [record.levelname for record in caplog.records if "`atk serve versions`" in record.message] == ["WARNING"]
 
     @pytest.mark.parametrize("states", [["active/0", "activating/1", "activating/2"], ["active/0", "failed/0"]])
     def test_a_start_that_keeps_failing_is_reported_before_the_deadline(

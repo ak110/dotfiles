@@ -44,12 +44,12 @@ def test_setup_writes_and_applies_unit(tmp_path: pathlib.Path, monkeypatch: typi
         service_name="tool.service",
     )
     assert unit.read_text(encoding="utf-8") == "unit\n"
-    assert commands[:5] == [
+    assert [command for command in commands if command[2] != "show"][:5] == [
         ["systemctl", "--user", "daemon-reload"],
         ["systemctl", "--user", "is-enabled", "tool.service"],
         ["systemctl", "--user", "is-active", "tool.service"],
         ["systemctl", "--user", "enable", "tool.service"],
-        ["systemctl", "--user", "restart", "tool.service"],
+        ["systemctl", "--user", "restart", "--no-block", "tool.service"],
     ]
 
 
@@ -81,7 +81,7 @@ def test_setup_records_known_restart_reasons_before_restart(tmp_path: pathlib.Pa
     )
     journal_index = next(index for index, event in enumerate(events) if event[0] == "journal")
     restart_index = next(
-        index for index, event in enumerate(events) if event == ("command", "systemctl --user restart tool.service")
+        index for index, event in enumerate(events) if event == ("command", "systemctl --user restart --no-block tool.service")
     )
     assert journal_index < restart_index
     assert events[journal_index][1] == ("tool.serviceを再起動します: ユニット更新, ランチャー更新, 初回有効化, 非稼働\n")
@@ -226,6 +226,85 @@ def test_setup_raises_for_systemctl_failures(
         )
     assert "Unit tool.service not found" in str(excinfo.value)
     assert not isinstance(excinfo.value, systemd_user_unit.UserManagerUnavailableError)
+
+
+@pytest.mark.parametrize(
+    ("states", "stalled", "failure"),
+    [
+        (["deactivating/12"], True, None),
+        (["deactivating/12", "failed/12", "active/"], False, None),
+        (["deactivating/12", "failed/"], False, "起動しません"),
+    ],
+    ids=["slow-stop", "started", "start-failed"],
+)
+def test_setup_follows_the_restart_it_requested(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    states: list[str],
+    stalled: bool,
+    failure: str | None,
+) -> None:
+    executable = tmp_path / "tool"
+    executable.write_text("", encoding="utf-8")
+    group = tmp_path / "cgroup/app.slice/tool.service"
+    group.mkdir(parents=True)
+    (group / "cgroup.procs").write_text("101\n102\n", encoding="utf-8")
+    monkeypatch.setattr(systemd_user_unit, "_CGROUP_ROOT", tmp_path / "cgroup")
+    monkeypatch.setattr(systemd_user_unit, "_RESTART_POLL_SECONDS", 0.0)
+    if stalled:
+        monkeypatch.setattr(systemd_user_unit, "_RESTART_WAIT_SECONDS", 0.0)
+
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[0] == "ps":
+            return subprocess.CompletedProcess(command, 0, f"{command[-1]} D jbd2_log_wait_commit\n", "")
+        if command[2] != "show":
+            return subprocess.CompletedProcess(command, 0, "", "")
+        active, job = (states.pop(0) if len(states) > 1 else states[0]).split("/")
+        return subprocess.CompletedProcess(
+            command, 0, f"ActiveState={active}\nJob={job}\nControlGroup=/app.slice/tool.service\n", ""
+        )
+
+    def setup() -> bool:
+        return systemd_user_unit.setup(
+            unit_path=tmp_path / "tool.service",
+            executable_path=executable,
+            unit_content="unit\n",
+            log_tag="test",
+            service_name="tool.service",
+        )
+
+    monkeypatch.setattr(common, "run_subprocess", run)
+    with caplog.at_level("INFO"):
+        if failure is None:
+            assert setup()
+            assert not setup()
+        else:
+            with pytest.raises(systemd_user_unit.SetupError, match=failure):
+                setup()
+    assert ("101,102 D jbd2_log_wait_commit" in caplog.text) is stalled
+
+
+@pytest.mark.parametrize(
+    ("states", "failures"),
+    [
+        (["active/5/", "failed/5/12", "active/0/"], [False, False]),
+        (["active/5/", "activating/0/", "activating/2/"], [False, True]),
+    ],
+    ids=["between-stop-and-start", "crash-loop-after-the-count-was-reset"],
+)
+def test_watch_judges_the_start_requested_by_the_restart(
+    monkeypatch: pytest.MonkeyPatch, states: list[str], failures: list[bool]
+) -> None:
+    monkeypatch.setattr(
+        common,
+        "run_subprocess",
+        lambda command, **_: subprocess.CompletedProcess(
+            command, 0, "ActiveState={}\nNRestarts={}\nJob={}\n".format(*states.pop(0).split("/")), ""
+        ),
+    )
+    failure = systemd_user_unit.watch_start("tool.service", "test")
+    assert [failure() is not None for _ in failures] == failures
 
 
 @pytest.mark.parametrize(
@@ -392,7 +471,7 @@ def test_setup_resumes_application_that_failed_halfway(
             restart_needed=restart_needed,
         )
 
-    restart = ["systemctl", "--user", "restart", "tool.service"]
+    restart = ["systemctl", "--user", "restart", "--no-block", "tool.service"]
     monkeypatch.setattr(common, "run_subprocess", fail)
     with pytest.raises(systemd_user_unit.SetupError):
         setup(restart_needed=restart_needed)

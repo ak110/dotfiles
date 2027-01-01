@@ -236,8 +236,12 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
                 changed |= _apply_unit(launcher, ["コード更新"])
                 crash = systemd_user_unit.watch_start(_SERVICE_UNIT, "atk-serve")
                 running = _wait_for_generation(address, generation, crash=crash)
-            if running is None or running.generation != generation:
-                stale = (running is None and crash()) or _stale_message(running, generation)
+            if running is None:
+                stale = crash()
+                if stale is None:
+                    _warn_unconfirmed()
+            elif running.generation != generation:
+                stale = _stale_message(running, generation)
             else:
                 logger.info(log_format.format_status("atk-serve", f"稼働確認: {_SERVICE_UNIT}"))
     except systemd_user_unit.UserManagerUnavailableError as error:
@@ -294,6 +298,18 @@ def _wait_for_generation(
             break
         time.sleep(_IDENTITY_POLL_SECONDS)
     return running
+
+
+def _warn_unconfirmed() -> None:
+    logger.warning(
+        log_format.format_status(
+            "atk-serve",
+            f"{int(_IDENTITY_WAIT_SECONDS)}秒待っても応答がなく、新しいバージョンで動いたことを確かめていない"
+            "（起動には失敗していない）。しばらくしてから`atk serve versions`で確かめ、"
+            "応答がなければ`systemctl --user status atk-serve.service`で状態を見る",
+        ),
+        extra=log_format.SHOW,
+    )
 
 
 def _stale_message(running: service_versions.ServeIdentity | None, generation: str) -> str:
