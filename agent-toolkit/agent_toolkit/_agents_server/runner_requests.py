@@ -99,6 +99,7 @@ class RequestHandler:
         self.engine_stopped = False
         self.yields = False
         self.unread: set[int] = set()
+        self.steered: set[int] = set()
         self.reruns = False
         self.answers: dict[int, dict[str, Any]] = {}
         self.returned_turn: int | None = None
@@ -387,11 +388,18 @@ class RequestHandler:
             self._settle()
         session = self.session
         turn = None if session is None else session.turn_seq
-        requests = [request for request in requests if agents_db.take(self.connection, request["id"], self.run_id)]
+        candidates, requests = requests, []
+        for request in candidates:
+            if agents_db.take(self.connection, request["id"], self.run_id):
+                requests.append(request)
+            else:
+                # 終わり際のフックが先に引き取った追送を、送る途中とみなし続けない。 pyfltr: allow-comment(判断の理由)
+                self.tasks.pop(request["id"], None)
         if not requests:
             return
         first, *later = requests
         body = json.loads(first["body"])
+        recorded = bool(body.get("contract_recorded"))
         self.reopening = session is None or session.result_available
         if self.reopening and not continues:
             agents_db.update(self.connection, self.agent_id, state="active")
@@ -401,8 +409,8 @@ class RequestHandler:
         try:
             response = await self.manager.send_message(
                 self.conv_id,
-                body["prompt"],
-                contract_changes=body.get("contract_changes"),
+                subagent_contract.mark_contract_update(body["prompt"]) if recorded else body["prompt"],
+                contract_changes=None if recorded else body.get("contract_changes"),
                 new_assignment=bool(body.get("new_assignment")),
             )
         except TimeoutError:
@@ -481,9 +489,10 @@ class RequestHandler:
                 continue
             if answer["delivery"] != "reply_failed":
                 session.followup_prompts += (body["prompt"],)
-            if changes := body.get("contract_changes"):
+            if (changes := body.get("contract_changes")) and not body.get("contract_recorded"):
                 launch_prompt = session.prompt if session.launch_kind != "shell" else ""
                 await subagent_contract.record_followup(answer, changes, launch_prompt)
+                agents_db.record_contract(self.connection, request["id"])
             if answer["delivery"] == "reply_started":
                 # ターンを始めたのは最初の追送だけである。同じ値を返すと、交代で前の追送が後任へ渡らない。
                 # pyfltr: allow-comment(判断の理由)

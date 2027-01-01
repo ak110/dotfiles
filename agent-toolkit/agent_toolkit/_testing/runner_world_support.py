@@ -22,6 +22,7 @@ from agent_toolkit._agents_server import (
     runner_wait,
     state,
     turn_state,
+    unread_sends,
     wait_output,
 )
 from agent_toolkit._common import (
@@ -35,6 +36,7 @@ from agent_toolkit._testing.runner_support import add_child, end_child
 
 AGENT = "a2-model"
 HELD = ("send-held", "send-held-together")
+STEERED = ("send-steered", "send-steered-lost")
 UNREAD = ("send-unread", "send-unread-left", "send-unclosed")
 TAKEN_BACK = ("send-taken-back", "send-taken-back-late")
 OVERLOADED = ("send-overloaded", "interrupt-overloaded", "stop-overloaded")
@@ -174,6 +176,8 @@ class World:
         kind, body = {
             "send-held": ("send", {"prompt": TOKENS[1]}),
             "send-held-together": ("send", {"prompt": TOKENS[1]}),
+            "send-steered": ("send", {"prompt": TOKENS[1]}),
+            "send-steered-lost": ("send", {"prompt": TOKENS[1]}),
             "send-unread": ("send", {"prompt": TOKENS[1]}),
             "send-unread-left": ("send", {"prompt": TOKENS[1]}),
             "send-unclosed": ("send", {"prompt": TOKENS[1]}),
@@ -395,6 +399,8 @@ class Engine(FakeBackend):
     async def _work(self, session: state.SessionState) -> None:
         if self.world.operation in (*UNREAD, "renew-unread"):
             await self._hold_turn(session)
+        if self.world.operation in STEERED:
+            await self._steer_turn(session)
         self.world.turns += 1
         begun = self.world.rounds
         while self.world.operation in CHILDREN and self.world.rounds == begun and not self.world.dead:
@@ -435,6 +441,24 @@ class Engine(FakeBackend):
         if world.operation != "send-unread-left" and session.status == "running" and not world.dead:
             self._received(session.session_id, "".join(world.unread))
             world.read_unread()
+
+    async def _steer_turn(self, session: state.SessionState) -> None:
+        """`_hooks/runner_followups.py`と同じく、モデルを呼ぶ前ごとに、預かった追送を引き取る。 pyfltr: allow-comment(連動先)"""
+        for _ in range(6):
+            await asyncio.sleep(0)
+            session.touch()
+            if session.status != "running" or self.world.dead:
+                return
+            if not send_untaken():
+                continue
+            with agents_db.connect() as connection:
+                agent = agents_db.agent(connection, AGENT)
+                assert agent is not None
+                given = agents_db.steer(connection, AGENT, agent["run_id"], session.session_id)
+            self.world.received += len(given)
+            if self.world.operation == "send-steered":
+                for row in given:
+                    self.world.deliver(unread_sends.marked(row))
 
     def _received(self, session_id: str, text: str) -> None:
         if TOKENS[2] in text:
@@ -542,6 +566,11 @@ class Engine(FakeBackend):
 def send_waits() -> bool:
     with writes_uncounted(), agents_db.connect() as connection:
         return any(row["kind"] == "send" and row["response"] is None for row in agents_db.open_requests(connection, AGENT))
+
+
+def send_untaken() -> bool:
+    with writes_uncounted(), agents_db.connect() as connection:
+        return any(row["kind"] == "send" and row["taken_by"] is None for row in agents_db.open_requests(connection, AGENT))
 
 
 def create() -> None:

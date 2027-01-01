@@ -53,6 +53,7 @@ from agent_toolkit._testing.runner_world_support import (
     OVERLOADED,
     RENEWING,
     REPLACING,
+    STEERED,
     TAKEN_BACK,
     TOKENS,
     TWICE,
@@ -224,7 +225,7 @@ def _violations(world: World) -> list[str]:
             found.append(_RESULT_ONCE.violated(f"実行した依頼の結果が届かない {missing}"))
         replaced = world.operation in RENEWING and any(result["status"] == "interrupted" for result in results)
         lost = Counter(world.finished) - Counter(result["agent_message"] for result in results)
-        held = world.operation in HELD and not world.ended_before_arrival
+        held = world.operation in (*HELD, *STEERED) and not world.ended_before_arrival
         if held and len(results) != 1:
             found.append(_RESULT_ONCE.violated("保留追送の途中で結果が届いた"))
         # 受け取った追送を渡す前に止まると、直前に終わったターンの結果は、追送のターンの結果だけに含まれる。
@@ -462,6 +463,25 @@ MUTANTS = Mutants(
             detail="受け付けた依頼を実行していない",
         ),
         Mutant(
+            "resend-steered",
+            "フックが実行中のターンへ渡した追送を、ターンの終わりにもう一度渡す。",
+            _ONCE,
+            (
+                Swap(runner.Runner, "_steered", lambda _real: lambda _self: []),
+                Swap(agents_db, "take", _take_always),
+            ),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-steered]",),
+            detail="同じ依頼を2回実行した",
+        ),
+        Mutant(
+            "settle-lost-steered",
+            "フックが渡した追送を、担当が読んだと確かめずに済みにする。",
+            _ANSWERED,
+            (Swap(conversation_inputs, "read", lambda _real: lambda *_arguments: True),),
+            ("test_every_kill_and_arrival_keeps_requests_and_results[send-steered-lost]",),
+            detail="受け付けた依頼を実行していない",
+        ),
+        Mutant(
             "forget-conversation",
             "交代で替わった会話の一覧を残さない。",
             _RESULT_ONCE,
@@ -591,6 +611,7 @@ MUTANTS = Mutants(
             "send",
             *TAKEN_BACK,
             *HELD,
+            *STEERED,
             *UNREAD,
             *REPLACING,
             "interrupt",
@@ -605,7 +626,7 @@ MUTANTS = Mutants(
 def test_every_kill_and_arrival_keeps_requests_and_results(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    if operation in HELD:
+    if operation in (*HELD, *STEERED):
         monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
 
     def explore(arrives: int, kill_at: int | None) -> int:
@@ -653,4 +674,4 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
     assert operation not in TAKEN_BACK or (operation == "send-taken-back") in taken_back, "狙った時点で取りやめていない"
     assert operation not in OVERLOADED[1:] or overlapped[0] > 0, "中断が自動再開の途中に届いていない"
     assert operation != "send-children-ended" or overlapped[0] > 0, "追送が自動再開の途中に届いていない"
-    assert operation not in UNREAD or received[0] > 10, "追送が実行中のターンへ届いていない"
+    assert operation not in (*STEERED, *UNREAD) or received[0] > 10, "追送が実行中のターンへ届いていない"
