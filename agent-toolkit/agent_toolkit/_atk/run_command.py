@@ -21,7 +21,7 @@ from pyfltr.command import execution_slot
 from agent_toolkit._atk import managed_temp, outcome, verification_failures, verification_inputs, verification_pyfltr
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._atk.verification_inputs import verification_input_attributes
-from agent_toolkit._common import delegated_session, module_launch, process_tree, short_pytest, slot_wait_notice
+from agent_toolkit._common import delegated_session, module_launch, open_files, process_tree, short_pytest, slot_wait_notice
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.inherited_venv import strip_distribution_pythonpath, strip_inherited_venv
 from agent_toolkit._common.rejection import Check
@@ -689,14 +689,11 @@ def _family_waiting_for_slot(pid: int) -> bool:
     pyfltr: allow-comment(判断の理由)
     """
     family = [pid, *(child.pid for child in process_tree.collect_descendants(pid))]
-    for member in family:
-        try:
-            for opened in psutil.Process(member).open_files():
-                if pathlib.Path(opened.path).name.startswith("execution.wait-"):
-                    return True
-        except psutil.Error, OSError:
-            continue
-    return False
+    try:
+        found = open_files.paths(family)
+    except psutil.Error, OSError, subprocess.SubprocessError:
+        return False
+    return any(pathlib.Path(name).name.startswith("execution.wait-") for names in found.values() for name in names)
 
 
 def _wait_processing(

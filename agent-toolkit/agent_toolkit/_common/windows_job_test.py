@@ -6,6 +6,7 @@ import sys
 import time
 from typing import Any, cast
 
+import psutil
 import pytest
 
 from agent_toolkit._common import plugin_environment, windows_job
@@ -202,3 +203,31 @@ def test_independent_process_keeps_its_output_and_reports_its_end_and_launch_fai
         time.sleep(0.02)
     with pytest.raises(FileNotFoundError):
         start([str(tmp_path / "missing")])
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Jobへ入れる前の強制終了を実APIで確かめる")
+def test_a_launcher_killed_before_the_assignment_leaves_no_suspended_child(tmp_path: pathlib.Path) -> None:
+    ready = tmp_path / "ready"
+    source = (
+        "import os, pathlib, sys, time\n"
+        "from agent_toolkit._common import windows_job\n"
+        "def hang(_self, _handle, pid):\n"
+        f"    ready = pathlib.Path({str(ready)!r})\n"
+        "    ready.with_suffix('.tmp').write_text(str(pid), encoding='utf-8')\n"
+        "    os.replace(ready.with_suffix('.tmp'), ready)\n"
+        "    time.sleep(60)\n"
+        "windows_job.WindowsJob.assign_suspended = hang\n"
+        "windows_job.contain_children()\n"
+        "windows_job.start_owned_process([sys.executable, '-c', ''], job=windows_job.WindowsJob())\n"
+    )
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))}
+    with subprocess.Popen([str(plugin_environment.base_python()), "-c", source], env=environment) as launcher:
+        try:
+            while (pid := helpers.read_published(ready)) is None:
+                assert launcher.poll() is None
+                time.sleep(0.01)
+            child = psutil.Process(int(pid))
+        finally:
+            launcher.kill()
+    child.wait(timeout=30)

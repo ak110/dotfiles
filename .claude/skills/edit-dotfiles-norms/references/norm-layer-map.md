@@ -17,6 +17,7 @@
 | agent-basicsのスキル | `agent-basics/skills/<スキル>/SKILL.md`と`references/` | 品質基準を適用する全プロジェクトのエージェント | 常時（frontmatterの`description`）、スキル起動時（本文）、本文が書く読む時機（references） | 成果物の品質基準（文章、コード、設計、レビュー、検索、不具合対応） | agent-toolkitの工程・WI・委譲の運用、dotfiles固有の事実 |
 | フック通知・CLIの出力 | `agent-toolkit/agent_toolkit/_hooks/`、`agent-toolkit/hooks/`、`atk`の`次の操作` | 通知の契機に当たったエージェント | 操作・ターンの境界（フックの発火、コマンドの実行） | 機械的な検出・強制の結果、必要な操作、規範の節への参照 | 判断手順や条件の本文（規範の節に書いて参照する） |
 | dotfilesのプロジェクト規範 | `AGENTS.md`、`.claude/skills/`（本スキルなど） | 本リポジトリを編集するエージェントだけ | 常時（`AGENTS.md`）、スキル起動時、本文が書く読む時機 | 本リポジトリ固有の構成、開発・公開手順、記録の所在 | 配布先でも必要な規範（agent-basics・agent-toolkitへ置く） |
+| 個人の規範とスキル | `.chezmoi-source/dot_agents/rules/`・`.chezmoi-source/dot_agents/skills/`（配布先は`~/.agents/`） | 作者のホストで動くエージェントだけ | 常時（規範）、スキル起動時 | 特定のホスト・プロジェクト・環境の名前か事情が要る内容（接続先、プロジェクトの一覧、作者の環境での認可など） | ほかの人や環境でも成り立つ決まり（agent-basics・agent-toolkitへ置く）、配布物が既に定める決まりの再掲 |
 
 設計記録（`docs/development/design*.md`）とコミット本文は経緯と理由の記録、`docs/development/concepts*.md`は守る方針とその理由の記録であり、どちらも実行時に従う規定を置く層には含めない。
 配布形式と配布先の対応は`.claude/skills/dotfiles-repo-layout/SKILL.md`、agent-basicsとagent-toolkitの境界の理由は`docs/development/design-hosts.md`「品質基準と作業運用のプラグイン分離」を参照する。
