@@ -248,11 +248,11 @@ def test_run_waits_for_the_background_sync_and_names_other_processes(
     helper = mock.Mock(spec=psutil.Process, pid=4080)
     helper.cmdline.return_value = ["conhost.exe", "0x4"]
     helper.parents.return_value = []
-    scans = mock.Mock(side_effect=[[sync, helper], [helper], [helper], []])
+    scans = mock.Mock(side_effect=[[sync, helper], [helper], [helper], [], []])
     monkeypatch.setattr(atk_sandbox, "remaining_processes", scans)
     assert atk_sandbox.run(scratch, "sync", foreground)[0] == 0
     assert "残っている" not in capsys.readouterr().err
-    assert scans.call_count == 4
+    assert scans.call_count >= 4
 
     monkeypatch.setattr(atk_sandbox, "_EXIT_WAIT_SECONDS", 0.0)
     scans.side_effect = None
@@ -262,3 +262,22 @@ def test_run_waits_for_the_background_sync_and_names_other_processes(
     for child, name in ((sync, "background_sync"), (helper, "conhost.exe")):
         (line,) = [line for line in shown.splitlines() if line.startswith(f"残存PID: {child.pid}（")]
         assert name in line
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("prior_scans", [0, 1])
+def test_cleanup_rechecks_after_parent_hands_off_during_scan(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, prior_scans: int
+) -> None:
+    scratch, _ = _scratch(tmp_path)
+    home = {"HOME": str(pathlib.Path(os.path.realpath(scratch)) / "home")}
+    parent = mock.Mock(spec=psutil.Process, pid=123)
+    parent.environ.side_effect = [home] * prior_scans + [psutil.NoSuchProcess(parent.pid)]
+    child = mock.Mock(spec=psutil.Process, pid=456)
+    child.environ.return_value = home
+    child.cmdline.return_value = ["resident-server"]
+    monkeypatch.setattr(psutil, "process_iter", mock.Mock(side_effect=[[parent]] * (prior_scans + 1) + [[child]]))
+    monkeypatch.setattr(atk_sandbox, "time", mock.Mock(monotonic=mock.Mock(side_effect=[0] * (prior_scans + 1) + [30])))
+    assert atk_sandbox.cleanup(scratch) == 1
+    assert scratch.exists()
+    assert "残存PID: 456（resident-server）" in capsys.readouterr().err

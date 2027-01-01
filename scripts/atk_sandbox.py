@@ -177,9 +177,12 @@ def _left_processes(scratch: pathlib.Path) -> list[psutil.Process]:
     同期の親が先に終わると引数から子を識別できないので、隔離HOME全体の終了を待つ。 pyfltr: allow-comment(判断の理由)
     """
     deadline = time.monotonic() + _EXIT_WAIT_SECONDS
-    while (remaining := remaining_processes(scratch)) and time.monotonic() < deadline:
+    while True:
+        # PID列挙から環境の取得までに親が子を起動して終了すると、両方が一覧から抜ける。 pyfltr: allow-comment(外部制約)
+        remaining = remaining_processes(scratch) or remaining_processes(scratch)
+        if not remaining or time.monotonic() >= deadline:
+            return remaining
         time.sleep(0.1)
-    return remaining
 
 
 def _describe(process: psutil.Process) -> str:
