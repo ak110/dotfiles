@@ -1,4 +1,4 @@
-"""長い作業の途中で、放置された作業ツリーと未着手の回答を、主体ごとに30分間隔で調べ、対象を示して通知する。
+"""長い作業の途中で、放置された作業ツリーと未着手の回答を30分間隔で調べ、対象を示して通知する。
 
 機械注入のターン（タスク完了通知など）でも調べる。委譲先を待つ間に届くターンは主に機械注入で、除くと長い待機の間に点検の契機がなくなる。
 見つからない時は何も届けない。
@@ -81,6 +81,8 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
+    if not is_main_agent_context(payload) or is_delegated(os.environ):
+        return None
     agent_id = resolve_hook_agent_id(payload)
     current_time = time.time() if now is None else now
     reservation = ""
@@ -159,9 +161,8 @@ def finish_notice(session_id: str, agent_id: str, reservation: str, *, checked: 
 
 
 def _render_notice(payload: dict, session_id: str, agent_id: str, current_time: float) -> str:
-    parent_notice = is_main_agent_context(payload) and not is_delegated(os.environ)
-    answered = answered_wi_notice(session_id) if parent_notice else ""
-    orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
+    answered = answered_wi_notice(session_id)
+    orphans = _orphan_worktree_notice(payload.get("cwd"), current_time)
     due = str(current_time)
     notices = []
     with _notice.notice_cycle(session_id, _NOTICE_SCOPE, agent_id):

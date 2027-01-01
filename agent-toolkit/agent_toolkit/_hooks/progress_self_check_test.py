@@ -44,10 +44,14 @@ _FAILING = "a_test.py::test_a"
 _ANSWERED_NOTICE = "回答が届いたのに、まだ着手していないUWIがある: 20261123-145959-001.md。"
 
 
-@pytest.fixture
-def pending_uwi(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(autouse=True)
+def _main_context(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
+
+
+@pytest.fixture
+def pending_uwi(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(progress_self_check, "answered_wi_notice", lambda _sid: _ANSWERED_NOTICE)
 
 
@@ -198,18 +202,39 @@ def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch,
     assert _entries(sid)["main"] == {"started_at": 1.0, "last_notified_at": new_at}
 
 
-def test_parallel_claim_of_the_same_subject_is_suppressed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(progress_self_check, "_render_notice", lambda *_args: _OPENING)
+@pytest.mark.usefixtures("pending_uwi")
+def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:
     sid = _session_id()
     _seed(sid, "main", started_at=0.0, last_notified_at=0.0)
-    _seed(sid, "sub-1", started_at=0.0, last_notified_at=0.0)
     first = progress_self_check.claim_notice({"session_id": sid}, now=float(_INTERVAL))
     assert first is not None
     assert progress_self_check.claim_notice({"session_id": sid}, now=float(_INTERVAL) + 1) is None
-    assert progress_self_check.claim_notice({"session_id": sid, "agent_id": "sub-1"}, now=float(_INTERVAL) + 1) is not None
 
     later = float(2 * _INTERVAL)
     assert progress_self_check.claim_notice({"session_id": sid}, now=later) is not None
+
+
+@pytest.mark.parametrize(
+    ("role", "payload_extra", "env_pair"),
+    [
+        ("subagent", {"agent_id": "sub-1"}, None),
+        ("delegated-owner", {}, (OWNER_SESSION_ENV, "test-owner")),
+        ("delegated-flag", {}, ("AGENT_TOOLKIT_DELEGATED_SESSION", "1")),
+    ],
+)
+def test_subagent_and_delegated_sessions_skip_state_recording(
+    role: str, payload_extra: dict[str, str], env_pair: tuple[str, str] | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if env_pair is not None:
+        monkeypatch.setenv(*env_pair)
+    calls: list[str] = []
+    monkeypatch.setattr(progress_self_check, "answered_wi_notice", lambda sid: (calls.append(sid), _ANSWERED_NOTICE)[1])
+    sid = _session_id()
+    payload = {"session_id": sid, **payload_extra}
+    assert progress_self_check.claim_notice(payload, now=1000.0) is None
+    assert progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL) is None
+    assert _entries(sid) == {}
+    assert calls == []
 
 
 @pytest.mark.parametrize("payload", [{}, {"session_id": ""}, {"session_id": 1}])
