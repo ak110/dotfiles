@@ -19,6 +19,8 @@ import time
 from collections.abc import Callable, Generator
 from typing import NamedTuple
 
+lazy import filelock
+
 from agent_toolkit._common import file_lock, host_homes, json_file, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._agents_server import logging_config, shared_roots, shared_sweep, steward
@@ -117,6 +119,9 @@ def sweep(session_id: str | None) -> bool:
     for step in steps:
         try:
             step()
+        except filelock.Timeout as error:
+            _LOG.info("ほかのプロセスが使用中の記録の回収を見送った。1時間たった後の会話の終了でやり直す: %s", error)
+            errors.append(f"{type(error).__name__}: {error}")
         except Exception as error:  # noqa: BLE001 -- 1つの失敗で残りの回収を止めない
             _LOG.exception("期限を過ぎた記録の回収の一部が失敗した。次の会話の終了でやり直す")
             errors.append(f"{type(error).__name__}: {error}")
