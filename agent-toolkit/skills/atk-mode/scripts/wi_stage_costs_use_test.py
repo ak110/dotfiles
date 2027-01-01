@@ -9,7 +9,7 @@ from agent_toolkit._common import model_pricing
 from agent_toolkit._common import session_layout as shared_layout
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs_test import LANE, ORCHESTRATOR, OTHER_LANE, SUPERVISOR, _register, _rollout, _run, _said, _started
-from wi_stage_costs_use import BASE, DOCUMENT, HELP, OUTPUT, TOOL, UNSPLIT, USES, WAIT, _call, split_document
+from wi_stage_costs_use import BASE, DOCUMENT, HELP, OUTPUT, TOOL, UNSPLIT, USES, WAIT, _call, split_use
 
 M = 1_000_000
 BODY = "x" * 4 * M
@@ -194,57 +194,169 @@ def test_a_result_delivered_later_keeps_the_use_of_its_call(tmp_path: pathlib.Pa
 @pytest.mark.parametrize(
     ("name", "tool_input", "expected"),
     [
-        ("Bash", {"command": "cd /r && cat .claude/skills/a/references/b.md | head -40"}, (DOCUMENT, False)),
-        ("Bash", {"command": "sed -n '/^## /,$p' \"$P/AGENTS.md\""}, (DOCUMENT, False)),
-        ("Bash", {"command": "for f in skills/a/SKILL.md skills/b/SKILL.md; do cat $f; done"}, (DOCUMENT, False)),
-        ("Bash", {"command": "cat > skills/a/SKILL.md <<'E'\nx\nE"}, (TOOL, False)),
-        ("Bash", {"command": "cat docs/a.md src/b.py"}, (TOOL, False)),
-        ("Bash", {"command": "cat skills/a/SKILL.md; git log -3"}, (UNSPLIT, False)),
-        ("Bash", {"command": "uv run x --help 2>&1 | head"}, (HELP, False)),
-        ("Bash", {"command": "'/p/scripts/atk' agents wait"}, (TOOL, True)),
-        ("Bash", {"command": "until grep -q done x.log; do sleep 5; done; tail -3 /t/tasks/a.output"}, (TOOL, True)),
-        ("Bash", {"command": "sleep 5; uv run pytest"}, (TOOL, False)),
-        ("Bash", {"command": "tail -3 /t/tasks/a.output"}, (TOOL, False)),
-        ("Skill", {"skill": "a"}, (DOCUMENT, False)),
-        ("mcp__plugin_agent-toolkit_agents_server__list", {}, (TOOL, True)),
-        ("mcp__plugin_agent-toolkit_agents_server__start", {}, (TOOL, False)),
-        ("write_stdin", {"session_id": 1, "chars": "y\n"}, (TOOL, False)),
-        ("exec", {"input": 'await tools.write_stdin({session_id:1,chars:"y"})'}, (TOOL, False)),
-        ("exec", {"input": 'tools.write_stdin({chars:""});tools.exec_command({cmd:"git diff"})'}, (TOOL, False)),
-        ("exec", {"input": "['skills/a/SKILL.md'].map(p=>tools.exec_command({cmd:`cat '${p}'`}))"}, (DOCUMENT, False)),
-        ("REPL", {"code": "await file(R+'/skills/a/SKILL.md').text()"}, (DOCUMENT, False)),
-        ("REPL", {"code": "await file(`${R}/skills/a/${name}.md`).text()"}, (DOCUMENT, False)),
-        ("REPL", {"code": "const d='/t/a.md'; await file(d).text(); say('skills/a/SKILL.md を直した')"}, (TOOL, False)),
-        ("REPL", {"code": "await file(R + '/src/a.py').text()"}, (TOOL, False)),
-        ("REPL", {"code": "[await file(R+'/skills/a/SKILL.md').text(), await file(R+'/a.py').text()]"}, (UNSPLIT, False)),
+        ("Bash", {"command": "cd /r && cat .claude/skills/a/references/b.md | head -40"}, ({DOCUMENT}, False)),
+        ("Bash", {"command": "sed -n '/^## /,$p' \"$P/AGENTS.md\""}, ({DOCUMENT}, False)),
+        ("Bash", {"command": "for f in skills/a/SKILL.md skills/b/SKILL.md; do cat $f; done"}, ({DOCUMENT}, False)),
+        ("Bash", {"command": "cat > skills/a/SKILL.md <<'E'\nx\nE"}, ({TOOL}, False)),
+        ("Bash", {"command": "cat docs/a.md src/b.py"}, ({TOOL}, False)),
+        ("Bash", {"command": "cat skills/a/SKILL.md; git log -3"}, ({DOCUMENT, TOOL}, False)),
+        ("Bash", {"command": "uv run x --help 2>&1 | head"}, ({HELP}, False)),
+        ("Bash", {"command": "'/p/scripts/atk' agents wait"}, ({TOOL}, True)),
+        ("Bash", {"command": "until grep -q done x.log; do sleep 5; done; tail -3 /t/tasks/a.output"}, ({TOOL}, True)),
+        ("Bash", {"command": "sleep 5; uv run pytest"}, ({TOOL}, False)),
+        ("Bash", {"command": "tail -3 /t/tasks/a.output"}, ({TOOL}, False)),
+        ("Skill", {"skill": "a"}, ({DOCUMENT}, False)),
+        ("mcp__plugin_agent-toolkit_agents_server__list", {}, ({TOOL}, True)),
+        ("mcp__plugin_agent-toolkit_agents_server__start", {}, ({TOOL}, False)),
+        ("write_stdin", {"session_id": 1, "chars": "y\n"}, ({TOOL}, False)),
+        ("exec", {"input": 'await tools.write_stdin({session_id:1,chars:"y"})'}, ({TOOL}, False)),
+        ("exec", {"input": 'tools.write_stdin({chars:""});tools.exec_command({cmd:"git diff"})'}, ({TOOL}, False)),
+        ("exec", {"input": "['skills/a/SKILL.md'].map(p=>tools.exec_command({cmd:`cat '${p}'`}))"}, ({DOCUMENT}, False)),
+        ("REPL", {"code": "await file(R+'/skills/a/SKILL.md').text()"}, ({DOCUMENT}, False)),
+        ("REPL", {"code": "await file(`${R}/skills/a/${name}.md`).text()"}, ({DOCUMENT}, False)),
+        ("REPL", {"code": "const d='/t/a.md'; await file(d).text(); say('skills/a/SKILL.md を直した')"}, ({TOOL}, False)),
+        ("REPL", {"code": "await file(R + '/src/a.py').text()"}, ({TOOL}, False)),
+        (
+            "REPL",
+            {"code": "[await file(R+'/skills/a/SKILL.md').text(), await file(R+'/a.py').text()]"},
+            ({DOCUMENT, TOOL}, False),
+        ),
         (
             "REPL",
             {"code": "await Promise.all(['skills/a/SKILL.md','rules/b.md'].map(f=>file(D+'/'+f).text()))"},
-            (DOCUMENT, False),
+            ({DOCUMENT}, False),
         ),
-        ("manage_task", {"Action": "kill"}, (TOOL, False)),
+        ("manage_task", {"Action": "kill"}, ({TOOL}, False)),
     ],
 )
-def test_a_call_is_named_by_what_it_brings(name: str, tool_input: dict[str, Any], expected: tuple[str, bool]) -> None:
-    use, waits = _call(name, tool_input)
-    assert (split_document(use)[0], waits) == expected
+def test_a_call_is_named_by_what_it_brings(name: str, tool_input: dict[str, Any], expected: tuple[set[str], bool]) -> None:
+    uses, waits = _call(name, tool_input)
+    assert ({split_use(use)[0] for use in uses}, waits) == expected
 
 
 @pytest.mark.parametrize(
-    ("name", "tool_input", "document"),
+    ("name", "tool_input", "expected_items"),
     [
-        ("Skill", {"skill": "agent-toolkit:a"}, "skills/a/SKILL.md"),
-        ("Read", {"file_path": "/x/generation-1/agent-toolkit/skills/a/SKILL.md"}, "skills/a/SKILL.md"),
-        ("Bash", {"command": "P=/x/skills; cat $P/a/references/b.md"}, "skills/a/references/b.md"),
-        ("REPL", {"code": "await file(`${R}delegate/references/b.md`).text()"}, "skills/delegate/references/b.md"),
-        ("Read", {"file_path": "/x/skills/delegate/roles/exec.subagent.md"}, "skills/delegate/roles/exec.subagent.md"),
-        ("Read", {"file_path": "/home/u/.claude/rules/a.md.tmpl"}, "rules/a.md"),
-        ("Read", {"file_path": "/repo/AGENTS.md"}, "AGENTS.md"),
-        ("Bash", {"command": "cat skills/a/SKILL.md skills/b/SKILL.md"}, "分けられない複数の手順書"),
-        ("Read", {"file_path": "/repo/a.py"}, None),
+        ("Skill", {"skill": "agent-toolkit:a"}, {"skills/a/SKILL.md"}),
+        ("Read", {"file_path": "/x/generation-1/agent-toolkit/skills/a/SKILL.md"}, {"skills/a/SKILL.md"}),
+        ("Bash", {"command": "P=/x/skills; cat $P/a/references/b.md"}, {"skills/a/references/b.md"}),
+        ("REPL", {"code": "await file(`${R}delegate/references/b.md`).text()"}, {"skills/delegate/references/b.md"}),
+        ("Read", {"file_path": "/x/skills/delegate/roles/exec.subagent.md"}, {"skills/delegate/roles/exec.subagent.md"}),
+        ("Read", {"file_path": "/home/u/.claude/rules/a.md.tmpl"}, {"rules/a.md"}),
+        ("Read", {"file_path": "/repo/AGENTS.md"}, {"AGENTS.md"}),
+        ("Bash", {"command": "cat skills/a/SKILL.md skills/b/SKILL.md"}, {"skills/a/SKILL.md", "skills/b/SKILL.md"}),
+        ("Read", {"file_path": "/repo/a.py"}, {"a.py"}),
+        ("Bash", {"command": "git diff c2f4fd7335"}, {"git diff"}),
+        ("Bash", {"command": "git -C /repo log -5"}, {"git log"}),
+        ("Bash", {"command": "git log develop"}, {"git log"}),
+        ("Bash", {"command": "git grep handoff"}, {"git grep"}),
+        ("Bash", {"command": "git show lane-02-hold-504"}, {"git show"}),
+        ("Bash", {"command": "atk wi grep handoff --state=all"}, {"atk wi grep"}),
+        ("Bash", {"command": "atk wi list --state active"}, {"atk wi list"}),
+        ("Bash", {"command": "atk wi process-loop judgment lane-reason --show"}, {"atk wi process-loop judgment lane-reason"}),
+        (
+            "Bash",
+            {"command": "cat skills/x/references/{worktree,verification,verification-execution}.md"},
+            {
+                "skills/x/references/worktree.md",
+                "skills/x/references/verification.md",
+                "skills/x/references/verification-execution.md",
+            },
+        ),
+        ("Bash", {"command": "grep handoff a.md"}, {"grep"}),
+        ("Bash", {"command": "rg foo src/"}, {"rg"}),
+        ("Read", {"file_path": "/t/requirements-611.md"}, {"requirements.md"}),
+        ("Read", {"file_path": "/t/verify-413.md"}, {"verify.md"}),
+        ("Read", {"file_path": "/repo/test-base64.py"}, {"test-base64.py"}),
     ],
 )
 def test_the_same_document_has_one_name_wherever_it_is_read(
-    name: str, tool_input: dict[str, Any], document: str | None
+    name: str, tool_input: dict[str, Any], expected_items: set[str]
 ) -> None:
-    assert split_document(_call(name, tool_input)[0])[1] == document
+    uses, _ = _call(name, tool_input)
+    assert {split_use(use)[1] for use in uses} == expected_items
+
+
+def test_combined_calls_split_cost_across_all_read_names_preserving_totals(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = _uses(
+        tmp_path,
+        capsys,
+        claude=[
+            {"type": "user", "timestamp": _at(0), "message": {"role": "user", "content": "開始"}},
+            _claude(
+                1,
+                _use(
+                    "a", "Bash", command="atk wi process-loop judgment lane-reason --show; atk wi show 20270101-212130-733.md"
+                ),
+                fresh=M,
+            ),
+            _result(2, "a", "x" * 2000),
+            _claude(3, _use("b", "Bash", command="cat /t/handoff-fc4133ecab30.md /t/work-contract.md"), read=M, fresh=M),
+            _result(4, "b", "y" * 2000),
+            _claude(
+                5,
+                _use("c", "Bash", command=f"atk wi process-loop judgment lane-reason --show; cat {SKILL}"),
+                read=2 * M,
+                fresh=M,
+            ),
+            _result(6, "c", "z" * 2000),
+            _claude(7, read=3 * M, fresh=M),
+        ],
+    )
+    items = api["read_items"]
+    for name in (
+        "atk wi process-loop judgment lane-reason",
+        "atk wi show",
+        "handoff.md",
+        "work-contract.md",
+        "skills/a/SKILL.md",
+    ):
+        assert name in items and items[name][0] > 0
+    use_total = sum(sum(api["known_usd_by_use"][k].values()) for k in (TOOL, BASE, DOCUMENT))
+    assert sum(row[0] for row in items.values()) == pytest.approx(use_total)
+
+
+def test_read_items_separate_lane_reason_handoff_wi_and_unknown_file_preserving_totals(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    startup = (
+        '<atk-auto source="agent-toolkit" kind="delegate">委譲基準</atk-auto>'
+        '<atk-auto source="agents-server" kind="startup-document">資料: /p/skills/process-wi/references/lane.md\n本文</atk-auto>'
+        "通常の依頼文"
+    )
+    api = _uses(
+        tmp_path,
+        capsys,
+        claude=[
+            {"type": "user", "timestamp": _at(0), "message": {"role": "user", "content": startup}},
+            _claude(1, _use("a", "Bash", command="atk wi process-loop judgment lane-reason --show"), fresh=M),
+            _result(2, "a", "a" * 1000),
+            _claude(3, _use("b", "Read", file_path="/tmp/handoff-fc4133ecab30.md"), read=M, fresh=M),
+            _result(4, "b", "b" * 2000),
+            _claude(
+                5, _use("c", "Read", file_path="/home/u/private-notes/2027/01/20270101-212130-733.md"), read=2 * M, fresh=M
+            ),
+            _result(6, "c", "c" * 3000),
+            _claude(7, _use("d", "Read", file_path="/home/u/work/novel-bloat-20270102-ab12cd34.txt"), read=3 * M, fresh=M),
+            _result(8, "d", "d" * 4000),
+            _claude(9, read=4 * M, fresh=M),
+        ],
+    )
+    items = api["read_items"]
+    for expected_name, expected_chars in (
+        ("atk wi process-loop judgment lane-reason", 1000),
+        ("handoff.md", 2000),
+        ("private-notes/*.md", 3000),
+        ("novel-bloat.txt", 4000),
+    ):
+        assert expected_name in items
+        usd, cnt, total_c, max_c = items[expected_name]
+        assert usd > 0
+        assert (cnt, total_c, max_c) == (1, expected_chars, expected_chars)
+    assert "起動:delegate" in items
+    assert "起動資料:skills/process-wi/references/lane.md" in items
+    assert "起動時の依頼文" in items
+    use_total = sum(sum(api["known_usd_by_use"][k].values()) for k in (TOOL, BASE, DOCUMENT))
+    assert sum(row[0] for row in items.values()) == pytest.approx(use_total)
