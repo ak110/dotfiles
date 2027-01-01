@@ -120,7 +120,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 コミットのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
 共通のメッセージ方針を変えるときは、`<plugin root>/skills/commit-changes/SKILL.md`、`<plugin root>/skills/process-wi/references/lane.md`「実装」、`.gitmessage`（Gitで入力する人が読む）へ反映する。
 
-普段の`update-dotfiles`だけでは済まない操作をリリースの説明で知らせる変更では、コミットの本文に次の段落を書く。
+更新の後に、普段の`update-dotfiles`以外の操作が要る環境がある変更では、コミットの本文に次の段落を書く。
 公開担当が、その変更を含む便のリリースPRの冒頭に載せる。
 
 ```text

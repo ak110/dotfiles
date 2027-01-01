@@ -123,7 +123,7 @@ def check_notices(repo: pathlib.Path, pr: str) -> dict[str, object]:
     shown = json.loads(subprocess.run(argv, cwd=repo, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     head = _fetched_oid(repo, shown["headRefOid"])
     notices = release_notices(repo, _oid(repo, "origin/master"), head)
-    opening = re.split(r"\n## ", shown["body"].replace("\r\n", "\n").strip(), maxsplit=1)[0]
+    opening = re.split(r"^## ", shown["body"], maxsplit=1, flags=re.MULTILINE)[0]
     missing = [text for text in notices if "".join(text.split()) not in "".join(opening.split())]
     return {"head": head, "release_notices": notices, "missing": missing}
 
@@ -315,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         "notices",
         help=notices_help,
         description=notices_help
-        + "冒頭は2つ目の章（`## `）の手前までとする。欠けた案内があれば、`missing`に出して終了1を返す。",
+        + "冒頭は最初の章（`## `）の手前までとする。欠けた案内があれば、`missing`に出して終了1を返す。",
     )
     notices.add_argument("--pr", required=True, help="マージ前のリリースPRの番号かURL。")
     args = parser.parse_args(argv)

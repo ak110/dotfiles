@@ -735,7 +735,7 @@ def test_notices_requested_by_unreleased_commits_must_open_the_pr_body(release_r
     assert check() == (1, wanted, wanted)
 
     listed = "".join(f"- {text}\n" for text in wanted)
-    body = f"## 変更\n\n- 直した\n\n## ほか\n\n{listed}"
+    body = f"## 変更\n\n- 直した\n{listed}\n## ほか\n\n- 直した\n"
     assert check() == (1, wanted, wanted)
     body = f"{listed}\n## 変更\n\n- 直した\n"
     assert check() == (0, wanted, [])
