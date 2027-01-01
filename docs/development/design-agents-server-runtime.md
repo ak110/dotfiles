@@ -396,6 +396,13 @@ CLIで動く会話（`atk run-skill`と対話の起動）は`credits`を除き�
 
 API失敗は種別・HTTPステータス・再試行時刻だけを共有状態へ写し、生のエラー本文と、Claudeの接続別の失敗理由の応答原文は保存しない。
 
+### 対話の起動のAPIキー
+
+Claude Code 2.1.302の対話起動は、環境変数の未承認のAPIキーで「Detected a custom API key in your environment」の確認画面を出す。
+同じバージョンの本体は`customApiKeyResponses`による承認判定を持つ。
+このため、APIの接続で対話の会話を始める起動コマンド（`opus --payg`など。`pytools/_internal/agent_launcher_arguments.py`）は、キーを環境変数に置かず、所有者だけが読めるsettingsの`apiKeyHelper`で選んだenvファイルから取得する。
+キーの値はargvや登録簿へ保存せず、settingsファイルは子プロセスの終了時に回収する。
+
 ### 接続の入力・切替・保持
 
 - Codexの接続先の入力: 接続先の入力は種別ごとのプロバイダーIDの2キー（`codex_credits_provider`・`codex_payg_provider`）と対応する環境変数だけが持つ。
