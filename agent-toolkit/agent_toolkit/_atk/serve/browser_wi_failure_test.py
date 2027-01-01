@@ -79,7 +79,7 @@ _OPERATIONS = {
         "#save-user-comment-button",
         "**/api/entries/user-comment",
         "#user-comment-input",
-        after_move="processingへ移動したためユーザーコメントを保存できません。入力は残っています。必要なら控えてください。",
+        after_move="processingへ移動したためユーザーコメントを保存できませんでした。入力は残っています。必要なら控えてください。",
     ),
     "adopt": _Operation("を採用でき", _AGENT_AWI, "#confirm-adopt-button", "**/api/entries/adopt", "#decision-note"),
     "hold": _Operation("を保留でき", _AGENT_AWI, "#hold-button", "**/api/entries/hold"),
@@ -233,7 +233,11 @@ async def _verify_operation_failure(
             await _expect(detail.locator("#detail-content")).to_contain_text("ほかで変えた対象")
     else:
         await _expect(alert).to_have_text(
-            "target.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。"
+            (
+                ""
+                if typed and unable
+                else "target.mdは読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。"
+            )
             + (operation.after_move if result == "moved" else "読んでから、もう一度操作してください。")
             + ("書いた内容は残っています。" if typed and not unable else "")
         )
