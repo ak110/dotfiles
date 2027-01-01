@@ -88,5 +88,5 @@ description: >
 
 ### Rustの検証
 
-- 通常の`make test`は`rust/`配下を検証しないため、変えたクレートで`cargo fmt --check`、`cargo clippy`、`cargo test`を実行する（CIでは`rust-lint`ジョブが検証する）。
+- 通常の`make test`は`rust/`配下を検証しないため、変えたクレートで`cargo fmt --check`、`cargo clippy`、`cargo test`を実行する（CIでは`test-linux`ジョブが検証する）。
   クレートの`version`は固定のままにする（公開のタグはソースのGitツリーから決める）。

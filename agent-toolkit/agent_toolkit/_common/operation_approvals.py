@@ -14,12 +14,10 @@ class OperationRequest(TypedDict):
     scope: str
     allow_choice: str
     tool_input: dict[str, Any]
-    source_session: NotRequired[object]
 
 
 type ApprovalState = Literal["approved", "invalid", "consumed", "revoked", "superseded"]
 REVOKED: ApprovalState = "revoked"
-CONSUMED: ApprovalState = "consumed"
 
 
 class Approval(TypedDict):
@@ -76,52 +74,6 @@ def operation_limit(request: Mapping[str, Any]) -> int | None:
         return 1
     matched = re.fullmatch(r"count:([1-9][0-9]{0,5})", scope) if isinstance(scope, str) else None
     return int(matched.group(1)) if matched else None
-
-
-def legacy_request(
-    metadata: dict[str, Any],
-    question: str,
-    answer: str,
-    requests: list[dict[str, Any]],
-) -> OperationRequest | None:
-    if "permission_request" in metadata or "legacy_operation_approval" in metadata:
-        return None
-    if answer.strip().removesuffix(" (Recommended)") not in {
-        "許可する",
-        "今回の操作を許可する",
-        "実行を許可する",
-        "偽陽性として実行を承認する",
-    }:
-        return None
-    choices = metadata.get("choices")
-    if isinstance(choices, str):
-        choices = [choice.strip() for choice in choices.split(",")]
-    if not isinstance(choices, list) or choices.count(answer.strip()) != 1:
-        return None
-
-    def quoted(value: str) -> bool:
-
-        return (
-            f"`{value}`" in question
-            or json.dumps(value, ensure_ascii=False) in question
-            or any(f"```{language}\n{value}\n```" in question for language in ("", "sh", "bash", "javascript", "js"))
-        )
-
-    matched: dict[str, OperationRequest] = {}
-    for request in requests:
-        if not validate_request(request) or request["scope"] != "once":
-            continue
-        inputs = request["tool_input"]
-        field = {"Bash": "command", "Read": "file_path", "REPL": "code"}.get(request["tool_name"])
-        if field is None or set(inputs) - {field, "description"} or not isinstance(inputs.get(field), str):
-            continue
-        if (
-            quoted(request["tool_name"])
-            and quoted(inputs[field])
-            and (quoted(request["cwd"]) or quoted(request["target_repo"]))
-        ):
-            matched[fingerprint(request)] = request
-    return next(iter(matched.values())) if len(matched) == 1 else None
 
 
 def _remaining(approval: Mapping[str, Any], limit: int) -> int | None:

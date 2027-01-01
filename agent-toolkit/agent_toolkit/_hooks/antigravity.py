@@ -18,6 +18,7 @@ from agent_toolkit._common import (
     next_action,
     record_rows,
     session_activity,
+    session_ids,
     session_state,
 )
 from agent_toolkit._common.next_action import recover_from_failure
@@ -328,7 +329,7 @@ def _native_children(payload: dict[str, Any], normalized: NormalizedAgyPayload) 
 def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
     normalized = normalize_payload(payload, event)
     session_id = normalized["session_id"]
-    if not isinstance(session_id, str) or re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
+    if not isinstance(session_id, str) or not session_ids.valid_session_id(session_id):
         raise ValueError(Check.MISTAKE.explain("conversationIdは英数字・ハイフン・アンダースコアで指定する"))
     session_state.update_state(
         session_id,

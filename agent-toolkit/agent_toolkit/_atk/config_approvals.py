@@ -290,9 +290,7 @@ def _cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ") or "-"
 
 
-def render_message(
-    request: operation_approvals.OperationRequest, *, command: str, reason: str, proposal: str | None = None
-) -> str:
+def render_message(request: operation_approvals.OperationRequest, *, command: str, reason: str) -> str:
     from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 
     tool_input = request["tool_input"]
@@ -311,11 +309,6 @@ def render_message(
     if budgets:
         changes.append(("共通の期限", tool_input["previous_until"] or "明示解除まで", deadline))
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in changes)
-    allow = f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"
-    deny = "エージェントは設定を変えずに作業を続けます。"
-    if proposal is not None:
-        allow = f"エージェントに同じコマンドの実行を{limit}回まで許可します。回答だけでは設定は変わりません。"
-        deny = "設定を変えず、利用枠の回復を待ちます。"
     setting = "週予算の期限を含む設定" if budgets else "接続・課金の設定"
     period = "" if budgets else f"\n\n期限: {deadline}"
     background = f"""実行するコマンド:
@@ -340,15 +333,12 @@ def render_message(
     question = _uwi_thread.QuestionInput(
         question=f"このホストの{setting}の変更を許可しますか？",
         choices=(
-            _uwi_thread.Choice(ALLOW_CHOICE, allow),
-            _uwi_thread.Choice(DENY_CHOICE, deny),
+            _uwi_thread.Choice(ALLOW_CHOICE, f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"),
+            _uwi_thread.Choice(DENY_CHOICE, "エージェントは設定を変えずに作業を続けます。"),
         ),
         body=background,
     )
-    metadata = {"permission_request": json.dumps(request, ensure_ascii=False)}
-    if proposal is not None:
-        metadata["proposal_id"] = proposal
-    return _uwi_thread.question_message(question, frontmatter=metadata)
+    return _uwi_thread.question_message(question, frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)})
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
@@ -462,6 +452,10 @@ def _approvals(root: pathlib.Path, tool_input: dict[str, Any]) -> Iterator[_Appr
         if parsed is None or parts is None:
             continue
         metadata, body = parsed
+        # process-loopが出した依頼は、止まったホストだけが使う。変更の内容だけで選ぶと、別のホストへの許可を使う。
+        # pyfltr: allow-comment(判断の理由)
+        if "proposal_id" in metadata:
+            continue
         saved = operation_approvals.parse_request(metadata.get("permission_request"))
         if saved is None or saved["tool_name"] != TOOL_NAME:
             continue

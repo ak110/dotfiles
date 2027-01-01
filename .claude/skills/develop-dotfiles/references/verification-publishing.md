@@ -49,7 +49,9 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 `develop`へ送ったCIは、送り方によらず`agent-toolkit:publish-changes/SKILL.md`「CIの待機」のとおり、baselineと`--timeout 1200`で待つ。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
-CIへの対策の効果を確かめる時は、対策の反映の後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分け、直下とtoolkitの両方のpytestステップが実行されたrunの初回（`attempts/1`）のジョブとステップで数える。
+CIへの対策の効果を確かめる時は、対策の反映の後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分ける。
+数えるのは、`pytest-linux`の全部の組でpytestのステップが実行されたrunの、初回（`attempts/1`）のジョブとステップである。
+2027年1月1日の統合より前のrunでは、`pytest`と`pytest-toolkit`の全部の組で同じ条件を見る。
 原因不明の失敗か証拠の欠落があれば、無関係な失敗0件を確認済みとしない（公開は止めない）。
 
 ## 一時ブランチの片付け
@@ -280,7 +282,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 | run | 動く検証 |
 | --- | --- |
 | 作業ブランチ・`ci-candidate/*`・リリースブランチへのプッシュ、作業ブランチから`master`へのPR | 共通の検証 |
-| `ci-lane/*`（`atk lane submit`が確かめるレーンの候補）へのプッシュ | 共通の検証から、`test-linux`、`update-dotfiles-upgrade (windows)`、`test-windows`で始まるジョブ、`skip-check`と、関係する変更がない時の`rust-lint`・`browser-e2e`を除いたもの |
+| `ci-lane/*`（`atk lane submit`が確かめるレーンの候補）へのプッシュ | 共通の検証から、`test-linux`のRust以外の検証（導入、更新、PowerShellの静的チェック）、`update-dotfiles-upgrade (windows)`、`test-windows`で始まるジョブ、`skip-check`と、関係する変更がない時のRustの検証・`browser-e2e`を除いたもの |
 | `ci-candidate/*`のCIに成功したコミットの`develop`へのプッシュ | 比較元が同じなら共通の検証は動かない。違えば`compare-base-lint`だけが動く |
 | リリースブランチをマージした`master`へのプッシュ | 共通の検証は動かない |
 | リリースの採番を`develop`へ戻しただけのプッシュ | 共通の検証は動かない（条件は`docs/development/design-release.md`「必須チェックとCIの実処理所有権」） |
@@ -301,7 +303,7 @@ Windows・更新・導入・Rust・CIの定義など、省くジョブだけが�
 静的チェックは`python-lint / python-lint-other (3.15)`が担い、tyを含むlint（`pyfltr ci`）と性能回帰の比較を動かす。
 外すチェックは`.github/workflows/python-lint.yaml`の`--disable`にある。
 PowerShellの静的チェックは、`pwsh`を持つ`test-linux`が`scripts/ci_powershell_lint.sh`で行う（`python-lint-other`の`powershell-analyzer`は、`pwsh`が無いため省略されて成功する）。
-Python 3.15のpytestは、直下を`pytest`、toolkitを`pytest-toolkit`が担う。
+Python 3.15のpytestは、画面の試験と性能の比較を除く全部を`pytest-linux`が分けて担う。
 各試験の分割数は対象のCIのジョブ名か、そのコミットの`.github/workflows/common-checks.yaml`の`matrix.shard`で確かめる。
 これらと次のジョブはローカルの`make test`の外にある。
 
@@ -309,14 +311,15 @@ Python 3.15のpytestは、直下を`pytest`、toolkitを`pytest-toolkit`が担�
   `test-windows (tests, …)`は`windows` マーカーの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧バージョンを適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、pytestのジョブで動かせない試験（`linux_vm` マーカー）を、1つのジョブで順に実行する。
-  先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`glab`、`vm-tests`）と終了コードで見分ける。
+- `test-linux`: 次の工程を1つのジョブで順に実行する。
+  旧バージョンを適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、Rustの検証（`rust/claude-statusline/`と`rust/atk-launcher/`）である。
+  先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`）と終了コードで見分ける。
+  Rustの検証の失敗は、ジョブのステップ名で見分ける。
   失敗したジョブのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はワークフロー定義上の識別子）。
 - `skip-check`: どのジョブでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。
-- `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
 - `plugin-version`: リリースブランチと`master`へのプッシュ、`master`向けPRで、配布物が変わったプラグインのバージョンが上がっていること。
 - `browser-e2e`: 実ブラウザーE2E（ローカルでは`make test-browser`）。
 
-`common-ci-owner`は、`rust-lint`と`browser-e2e`を変更領域で選び、文書だけの変更では両方を省く。
+`common-ci-owner`は、Rustの検証と`browser-e2e`を変更領域で選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回プッシュと、`master`・`develop`・リリースブランチ・`ci-candidate/*`へのプッシュでは両方を実行する。
-条件は`scripts/ci_scope.py`にある（`ci-lane/*`の`rust-lint`は`RUST_TEST_INPUTS`、画面試験は`_affects_browser`）。
+条件は`scripts/ci_scope.py`にある（`ci-lane/*`のRustの検証は`RUST_TEST_INPUTS`、画面試験は`_affects_browser`）。

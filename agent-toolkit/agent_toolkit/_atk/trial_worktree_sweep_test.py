@@ -15,12 +15,15 @@ from agent_toolkit._common import commit_hook_environment, process_identity
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.trial_worktree_support import SUBMODULE as _SUBMODULE
+from agent_toolkit._testing.trial_worktree_support import add_submodule_fixture as add_submodule_fixture
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
 from agent_toolkit._testing.trial_worktree_support import one_retry as _one_retry
 from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture
 from agent_toolkit._testing.trial_worktree_support import retry as _retry
 from agent_toolkit._testing.trial_worktree_support import scan_processes_fixture as scan_processes_fixture
 from agent_toolkit._testing.trial_worktree_support import target as _target
+from agent_toolkit._testing.trial_worktree_support import template_fixture as template_fixture
 from agent_toolkit._testing.trial_worktree_support import wait_gone as _wait_gone
 
 pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
@@ -553,17 +556,12 @@ def test_finish_walks_ignored_directory_only_for_disposal_fingerprints(repo, mon
 
 
 @pytest.mark.parametrize("mode", ["uninitialized", "clean", "dirty"])
-def test_finish_handles_submodule_trial_worktree(repo, tmp_path, mode, monkeypatch):
-    sub_origin = git_repository.init_repository(tmp_path / "sub-origin")
-    (sub_origin / "sub.txt").write_text("initial\n", encoding="utf-8")
-    git_repository.commit_all(sub_origin, "sub initial")
-
-    git_repository.run_git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(sub_origin), "deps/sub")
-    git_repository.commit_all(repo, "add submodule")
+def test_finish_handles_submodule_trial_worktree(repo, add_submodule, mode, monkeypatch):
+    add_submodule("deps/sub")
 
     trial = trial_worktree.create(repo, _target(f"sub-{mode}"), branch=True)
     if mode in {"clean", "dirty"}:
-        git_repository.run_git(trial.path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "deps/sub")
+        git_repository.run_git(trial.path, *_SUBMODULE, "update", "--init", "deps/sub")
     if mode == "dirty":
         (trial.path / "deps" / "sub" / "sub.txt").write_text("modified\n", encoding="utf-8")
         retained = trial_worktree.finish(trial.id)

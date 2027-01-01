@@ -16,7 +16,6 @@ from agent_toolkit._testing import legacy_status_files
 @pytest.mark.parametrize(
     "operation",
     [
-        "permissions",
         "send_to_user",
         "compact_conversation",
         "apply_runtime_changes",

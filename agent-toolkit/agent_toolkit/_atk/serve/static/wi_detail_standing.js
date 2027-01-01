@@ -138,8 +138,11 @@ export function decideDetail({
     guide = `項目が削除されました。${typed ? '入力は残っています。必要なら控えてから、' : ''}閉じるかほかの項目へ移ってください。`;
   } else if (settled && written && (cannot || !behind)) {
     guide = `書いた内容${doubtful ? 'が保存されたかは確かめられていません' : 'は保存していません'}。必要なら、欄から控えてください。`;
-  } else if (cannot && (typed || !settled && news.moved !== entry.state)) guide = `${state}へ移動したため${input.label}できません。${keep}`;
-  else if (behind) {
+  } else if (cannot && (typed || !settled && news.moved !== entry.state)) {
+    const refused = written && result.gone === true && (result.inputMode || 'view') === input.mode && !settled;
+    if (refused) lead = '';
+    guide = `${state}へ移動したため${input.label}できません${refused ? 'でした' : ''}。${keep}`;
+  } else if (behind) {
     if (!news.refreshing) guide = (conflict ? result.fact : `${lead}外部で項目が更新されました。`) + recovery;
     lead = '';
   } else if (conflict && !settled && !doubtful && !lostPost && result.operation === 'answer' && result.before.thread && result.available(latest)) {

@@ -57,14 +57,13 @@ if command == 'uv installer':
     (tmp_path / "curl").symlink_to(uv)
     if stage != "uv installer":
         (tmp_path / "uv").symlink_to(uv)
-    real_timeout = shutil.which("timeout")
-    assert real_timeout
-    timer = tmp_path / "timeout"
+    real_sleep = shutil.which("sleep")
+    assert real_sleep
+    timer = tmp_path / "sleep"
     timer.write_text(
-        "#!/bin/bash\nargs=()\nfor arg do\n"
-        "  case $arg in 60|300|900) arg=$LIMIT;; --kill-after=10) arg=--kill-after=.2;; esac\n"
-        '  args+=("$arg")\ndone\n'
-        f'exec "{real_timeout}" "${{args[@]}}"\n',
+        "#!/bin/bash\n"
+        "case $1 in 60|300|900) seconds=$LIMIT;; 10) seconds=.2;; *) seconds=$1;; esac\n"
+        f'exec "{real_sleep}" "$seconds"\n',
         encoding="utf-8",
     )
     timer.chmod(0o755)

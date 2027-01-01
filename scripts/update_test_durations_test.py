@@ -11,9 +11,13 @@ def _inputs(tmp_path: Path, browser_reports: int = 1, *, name: str = "run", scal
     tmp_path.mkdir()
     paths: list[Path] = []
     for index, duration in enumerate((0.999, 1.0, 3.0, 1.5, 1.2, 1.1, 1.3, 1.4, 2.0, 4.0, 5.0)[: 8 + browser_reports]):
-        job, number, count = ("pytest-toolkit", index + 1, 8) if index < 8 else ("browser-e2e", index - 7, browser_reports)
+        job, number, count = ("pytest-linux", index + 1, 9) if index < 8 else ("browser-e2e", index - 7, browser_reports)
         path = tmp_path / f"{job}-junit-{number}-of-{count}.xml"
-        classname = "pkg.sample_test.Class" if index < 8 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
+        classname = (
+            "agent-toolkit.pkg.sample_test.Class"
+            if index < 8
+            else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
+        )
         path.write_text(
             f'<testsuites><testsuite><testcase classname="{classname}" '
             f'name="test_value[{index}]" time="{duration * scale}"/></testsuite></testsuites>',
@@ -21,7 +25,7 @@ def _inputs(tmp_path: Path, browser_reports: int = 1, *, name: str = "run", scal
         )
         paths.append(path)
     for job, number, count, module, seconds in (
-        ("pytest-root", 1, 1, "root_test", 4.9),
+        ("pytest-linux", 9, 9, "root_test", 5.9),
         ("perf-controls", 1, 1, "perf_test", 35.0),
         ("pytest-windows", 1, 2, "pkg.sample_test", 7.0),
         ("pytest-windows", 2, 2, "pkg.sample_test", 0.5),
@@ -43,13 +47,13 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
     assert update_test_durations.main() == 0
     first = output.read_bytes()
     expected = {
-        "pkg/sample_test.py::Class::test_value[1]": 1.0,
-        "pkg/sample_test.py::Class::test_value[2]": 3.0,
-        "pkg/sample_test.py::Class::test_value[3]": 1.5,
-        "pkg/sample_test.py::Class::test_value[4]": 1.2,
-        "pkg/sample_test.py::Class::test_value[5]": 1.1,
-        "pkg/sample_test.py::Class::test_value[6]": 1.3,
-        "pkg/sample_test.py::Class::test_value[7]": 1.4,
+        "agent-toolkit/pkg/sample_test.py::Class::test_value[1]": 1.0,
+        "agent-toolkit/pkg/sample_test.py::Class::test_value[2]": 3.0,
+        "agent-toolkit/pkg/sample_test.py::Class::test_value[3]": 1.5,
+        "agent-toolkit/pkg/sample_test.py::Class::test_value[4]": 1.2,
+        "agent-toolkit/pkg/sample_test.py::Class::test_value[5]": 1.1,
+        "agent-toolkit/pkg/sample_test.py::Class::test_value[6]": 1.3,
+        "agent-toolkit/pkg/sample_test.py::Class::test_value[7]": 1.4,
         "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[8]": 2.0,
     }
     if browser_reports >= 2:
@@ -58,12 +62,12 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
         expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[10]"] = 5.0
     assert json.loads(first) == {
         "short": expected,
-        "linux_extra": {"perf_test.py::test_1": 35.0},
+        "linux_extra": {"root_test.py::test_9": 5.9, "perf_test.py::test_1": 35.0},
         "windows": {"pkg/sample_test.py::test_1": 7.0},
         "linux_files": {
-            "pkg/sample_test.py": 11.5,
+            "agent-toolkit/pkg/sample_test.py": 11.5,
             "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py": (2.0, 6.0, 11.0)[browser_reports - 1],
-            "root_test.py": 4.9,
+            "root_test.py": 5.9,
         },
         "windows_files": {"pkg/sample_test.py": 7.5},
     }
@@ -147,7 +151,7 @@ def test_invalid_inputs_rejected(
     assert causes[mode] in message
 
 
-@pytest.mark.parametrize("job", ["pytest-toolkit", "pytest-root", "browser-e2e", "perf-controls", "pytest-windows"])
+@pytest.mark.parametrize("job", ["pytest-linux", "browser-e2e", "perf-controls", "pytest-windows"])
 def test_missing_job_keeps_previous_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str) -> None:
     for path in _inputs(tmp_path):
         if path.name.startswith(job):

@@ -36,6 +36,7 @@ from agent_toolkit._atk.wi.add_reports import (
     print_body_length,
     print_deferral_candidates,
     print_draft_openings,
+    reject_add,
     report_dry_run_result,
     saving_dry_run_output,
 )
@@ -331,8 +332,7 @@ def _cmd_add(
         wait_releases = _waits.normalize_releases(getattr(args, "wait_release", None))
         _validate_initial_state(args, hold=hold, start=start)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     question_files = getattr(args, "question_file", None)
     try:
         if question_files:
@@ -348,8 +348,7 @@ def _cmd_add(
         else:
             messages = []
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     report = args.question_type == QUESTION_TYPE_REPORT
     repo_path_override = args.repo_path_override
     _wi_cli_input.reject_bare_repo_path_override(repo_path_override, messages, args.subparser)
@@ -373,8 +372,7 @@ def _cmd_add(
                 )
         _write_classification(args, messages)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     _take_dependencies_from_bodies(args, messages)
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
@@ -386,8 +384,7 @@ def _cmd_add(
             getattr(args, "review_session", None), getattr(args, "review_unavailable_reason", None)
         )
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     for message, draft in zip(messages, drafts, strict=True):
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
@@ -433,8 +430,7 @@ def _cmd_add(
     try:
         attachment_changes = _attachment_changes(bodies, body_files)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     if args.type == WI_TYPE_UWI and args.depends_on:
         _outcome.report_failure(
             "投入を拒否した: --depends-onは--type=awiでのみ指定できる",
@@ -449,8 +445,7 @@ def _cmd_add(
         ]
         commit_branch = add.resolve_item_branches(destinations, target_repo, target_branch)[1] if target_repo else None
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     draft_basis = None
     basis_mismatch: _add_drafts.BasisMismatch | None = None
     try:
@@ -481,8 +476,7 @@ def _cmd_add(
                 else add.resolve_head_commit(local_worktree, revision=f"refs/remotes/origin/{commit_branch}")
             )
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     dependency_dir = private_notes / WI_STATE_INBOX
     canonical_dependencies = add.normalize_dependencies(args.depends_on, dependency_dir)
     choices = None
@@ -646,8 +640,7 @@ def _cmd_add(
         _outcome.report_failure(error.reason, next_action=error.next_action)
         sys.exit(1)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     except subprocess.CalledProcessError:
         _outcome.report_failure(
             "リモート同期に失敗した。確定済みの本文を以下に再表示する",

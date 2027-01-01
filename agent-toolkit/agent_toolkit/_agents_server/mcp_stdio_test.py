@@ -50,7 +50,9 @@ async def test_registered_tool_processing_exception(monkeypatch: pytest.MonkeyPa
         raise RuntimeError("injected processing failure")
 
     monkeypatch.setattr(direct_context, "caller", lambda: SimpleNamespace(launcher_session_id=fail))
-    result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="permissions", arguments={}))
+    result = await mcp_tools.mcp._call_registered_tool(
+        None, CallToolRequestParams(name="send_to_user", arguments={"message": "本文"})
+    )
     assert isinstance(result, CallToolResult) and result.is_error
     assert any(
         "injected processing failure" in part.text and NEXT_ACTION_PREFIX in part.text

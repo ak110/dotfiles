@@ -6,7 +6,7 @@ import sys
 
 import pytest
 from agent_toolkit._agents_server import service_transport
-from agent_toolkit._common import plugin_environment, service_processes
+from agent_toolkit._common import delegated_session, plugin_environment, service_processes
 from agent_toolkit._common.runtime_environment import CallerContext
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.codex_plugin_support import _REAL_MCP_PREPARE_TIMEOUT
@@ -38,6 +38,9 @@ def test_real_distributions_start_together_without_a_resident_service(
 ) -> None:
     for key, value in prepared_environment.items():
         monkeypatch.setenv(key, value)
+    # 公開担当は、委譲先の印を持つシェルから更新する。 pyfltr: allow-comment(判断の理由)
+    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    monkeypatch.setenv(delegated_session.OWNER_SESSION_ENV, "owner")
     monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)
     namespace = service_transport.namespace(CallerContext(os.environ, tmp_path)).resolve()
     assert namespace.is_relative_to(tmp_path.resolve()), namespace

@@ -96,7 +96,6 @@ def test_install_jobs_keep_uv_cache_on_the_work_disk_without_github_cache(workfl
     assert settings["cache-local-path"] == "${{ runner.temp }}/setup-uv-cache"
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("pytest_exit_code", [0, 7])
 def test_windows_codex_integration_preserves_final_code(
@@ -126,7 +125,6 @@ def test_windows_codex_integration_preserves_final_code(
     assert "Codex境界pytest終了: at=" in result.stdout
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("failure", ["none", "npm", "missing-cli", "wrong-version"])
 def test_windows_codex_installer_requires_pinned_executable(
@@ -173,7 +171,6 @@ def test_windows_codex_installer_requires_pinned_executable(
         assert not github_path.exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize(
     ("tasks", "expected_lines", "unexpected"),
@@ -231,7 +228,6 @@ def test_windows_mozilla_step_disables_only_mozilla_tasks(
     assert unexpected not in result.stdout
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 def test_windows_diagnostic_artifact_redacts_home_and_service_logs(
     workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -257,7 +253,6 @@ def test_windows_diagnostic_artifact_redacts_home_and_service_logs(
         assert "example-install-value" not in saved and "[REDACTED]" in saved
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("generated", [False, True])
 def test_windows_failed_pytest_publishes_only_generated_junit(
@@ -284,7 +279,6 @@ def test_windows_failed_pytest_publishes_only_generated_junit(
         assert not output.exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 def test_windows_install_stops_before_reading_config(
     workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch

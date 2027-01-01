@@ -8,7 +8,6 @@ import re
 import sys
 import time
 import uuid
-from collections.abc import Callable
 from typing import Any, Literal, TypedDict
 lazy import argparse
 lazy import asyncio
@@ -16,7 +15,7 @@ lazy import asyncio
 if __package__ in {None, ""}:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
-from agent_toolkit._common import host_homes
+from agent_toolkit._common import host_homes, session_ids
 from agent_toolkit._common.atomic_file import atomic_write
 
 type RequestKind = Literal["ui-request", "ui-response"]
@@ -38,7 +37,7 @@ class _Receipt(TypedDict):
 
 
 def state_path(session_id: str, kind: RequestKind) -> pathlib.Path:
-    if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         raise ValueError("会話IDが不正")
     if kind not in {"ui-request", "ui-response"}:
         raise ValueError("リクエスト種別が不正")
@@ -81,7 +80,7 @@ def _read_packet(path: pathlib.Path) -> tuple[dict[str, Any], float]:
 
 
 def cleanup(session_id: str) -> bool:
-    if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         return True
     complete = True
     base = state_path(session_id, "ui-request")
@@ -183,38 +182,6 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
     finally:
         for path in (source,) if collected else (source, response):
             _discard(path)
-
-
-def interactive_available(
-    session_id: str,
-    *,
-    expected_version: str | None = None,
-    context_check: Callable[[dict], bool] | None = None,
-) -> bool:
-    try:
-        identifier, expires = enqueue(session_id, "interactive_available", {}, timeout=3, detached=False)
-        source = request_path(session_id, "ui-request", identifier)
-        response = request_path(session_id, "ui-response", identifier)
-        try:
-            while time.time() < expires:
-                try:
-                    result = json.loads(response.read_text(encoding="utf-8"))
-                except FileNotFoundError, json.JSONDecodeError:
-                    result = None
-                if isinstance(result, dict) and result.get("id") == identifier:
-                    return (
-                        result.get("ok") is True
-                        and result.get("interactive") is True
-                        and (expected_version is None or result.get("version") == expected_version)
-                        and (context_check is None or context_check(result))
-                    )
-                time.sleep(0.05)
-            return False
-        finally:
-            _discard(source)
-            _discard(response)
-    except OSError, ValueError:
-        return False
 
 
 def main() -> int:

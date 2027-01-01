@@ -17,29 +17,6 @@ function queue(on: On, session: string, id: string) {
   on("turn.start", (_$, e) => ({ turnId: e.turnId }));
 }
 
-for (const interactive of [false, true]) {
-  test(`対話画面の確認はsurfacesの実取得を返す: ${interactive}`, async ($, on) => {
-    mock.env(on, { HOME: "/home/tester" });
-    const clock = mock.clock(on);
-    const id = "1".repeat(32);
-    queue(on, "interactive-main", id);
-    on("session.surfaces", () => ({ value: interactive ? ["terminal"] : [] }));
-    on("session.version", () => ({ value: { version: "2.1.325" } }));
-    on("settings.read", (_$, e) => ({ value: e.source === "flag" ? {} : { autoMode: { soft_deny: ["Soft: requires consent"], hard_deny: ["Hard: blocked"] } } }));
-    on("fs.read", () => ({ value: JSON.stringify({ id, operation: "interactive_available", input: {}, expires: 99999999999 }) }));
-    const replies: string[] = [];
-    on("fs.write", (_$, e) => { replies.push(e.text); return { value: undefined }; });
-    await $.turn.start({ text: "画面確認", turnId: "interactive-turn" });
-    await clock.advance(100);
-    const response = JSON.parse(replies.at(-1) ?? "{}");
-    expect(response.ok).toBe(true);
-    expect(response.interactive).toBe(interactive);
-    expect(response.version).toBe("2.1.325");
-    expect(response.flag_auto_mode_present).toBe(false);
-    expect(response.auto_mode).toEqual({ soft_deny: ["Soft: requires consent"], hard_deny: ["Hard: blocked"] });
-  });
-}
-
 for (const placed of [true, false]) {
   test(`MCP報告は配置確認${placed}を応答し同じ要求を二重表示しない`, async ($, on) => {
     mock.env(on, { HOME: "/home/tester" });

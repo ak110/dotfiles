@@ -115,7 +115,7 @@ def serve_repository() -> typing.Iterator[str]:
 
 def installer_runners() -> list[object]:
     sh_marks = [pytest.mark.skip(reason="POSIX shインストーラーはPOSIX環境で検証する")] if os.name == "nt" else []
-    ps1_marks = [pytest.mark.linux_vm, pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")]
+    ps1_marks = [pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")]
     return [pytest.param("sh", id="sh", marks=sh_marks), pytest.param("ps1", id="ps1", marks=ps1_marks)]
 
 
