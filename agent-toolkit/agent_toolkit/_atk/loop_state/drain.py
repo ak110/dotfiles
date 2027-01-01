@@ -53,12 +53,8 @@ def read(directory: pathlib.Path) -> Drain | None:
 @contextlib.contextmanager
 def _locked(directory: pathlib.Path) -> Generator[None]:
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / "drain.lock").open("a+b") as handle:
-        file_lock.acquire_lock(handle)
-        try:
-            yield
-        finally:
-            file_lock.release_lock(handle)
+    with file_lock.locked(directory / "drain.lock"):
+        yield
 
 
 def _write(directory: pathlib.Path, record: Drain) -> None:

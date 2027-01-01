@@ -99,12 +99,8 @@ def load() -> Record | None:
 def _locked() -> Generator[None]:
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.with_suffix(".lock").open("a+b") as lock:
-        file_lock.acquire_lock(lock)
-        try:
-            yield
-        finally:
-            file_lock.release_lock(lock)
+    with file_lock.locked(target.with_suffix(".lock")):
+        yield
 
 
 @contextlib.contextmanager

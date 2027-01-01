@@ -4,9 +4,8 @@ import dataclasses
 import json
 import os
 import pathlib
-import re
 
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import delegated_session, session_ids
 from agent_toolkit._common.delegated_session import RECORD_NAME, STARTUP_REQUEST_NAME
 from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._agents_server import delegation_ownership
@@ -68,7 +67,7 @@ def delegated_launch(session_id: str) -> DelegatedLaunch | None:
 
 
 def _resolve(session_id: str) -> session_registry.SessionResolution | None:
-    if not re.fullmatch(r"[0-9A-Za-z_-]+", session_id):
+    if not session_ids.valid_session_id(session_id):
         return None
     try:
         return session_registry.resolve_conversation(session_id)
