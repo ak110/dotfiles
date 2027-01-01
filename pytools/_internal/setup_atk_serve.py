@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import pathlib
 import shlex
@@ -73,7 +74,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             return _run_windows() if wanted else post_apply_outcome.PostApplyOutcome(changed=service.unregister_task())
         if not wanted:
             return _remove_linux_service()
-        with service.operation():
+        with contextlib.ExitStack() as stack:
+            with log_format.timed(logger, "ほかのサービス操作の終了待ち"):
+                stack.enter_context(service.operation())
             return _run_linux()
     except ActionableError as error:
         return post_apply_outcome.PostApplyOutcome(failure=error.reason, next_action=error.next_action)
@@ -101,6 +104,7 @@ def _remove_linux_service() -> post_apply_outcome.PostApplyOutcome:
     )
 
 
+@log_format.timed(logger, "サービスを使う端末の確認")
 def _left_alone(config: serve_config.ServeConfig, *, after_stop: str) -> bool:
     if service_state.stopped_by() == "user":
         logger.info(log_format.format_status("atk-serve", "`atk serve stop`で止めてあるため、起動しない"))
@@ -138,7 +142,9 @@ def _run_windows() -> post_apply_outcome.PostApplyOutcome:
         running = _wait_for_generation(address, generation, accept_other=True)
         if running is not None and running.generation == generation:
             return post_apply_outcome.PostApplyOutcome(changed=changed)
-    if not service.restart_for_update():
+    with log_format.timed(logger, "サービスの再起動"):
+        restarted = service.restart_for_update()
+    if not restarted:
         _left_alone(config, after_stop="`atk serve start`")
         return post_apply_outcome.PostApplyOutcome(changed=changed)
     running = _wait_for_generation(address, generation)
@@ -205,13 +211,15 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
     # 文書やほかのツールだけの更新で画面を止めないよう、コミットでなく中身の世代を比べる。
     # 世代を返さないサービスは、作業ツリーから直接動く古いバージョンなので起動し直す。
     # pyfltr: allow-comment(判断の理由)
-    generation = published_distribution.serving_generation(
-        published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
-    )
+    with log_format.timed(logger, "配布物の世代の確認"):
+        generation = published_distribution.serving_generation(
+            published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
+        )
     address = _serve_address()
     if address is not None and _left_alone(serve_config.ServeConfig(*address), after_stop="`update-dotfiles`"):
         return _linux_outcome(changed, legacy_failure, None)
-    running = service_versions.serve_identity(*address) if address is not None else None
+    with log_format.timed(logger, "稼働中のサービスへの照会"):
+        running = service_versions.serve_identity(*address) if address is not None else None
     code_changed = running is not None and running.generation != generation
     reasons = [
         reason
@@ -268,6 +276,7 @@ def _serve_address() -> tuple[str, int] | None:
     return config.host, config.port
 
 
+@log_format.timed(logger, "ユニットの反映と再起動")
 def _apply_unit(launcher: pathlib.Path, reasons: list[str]) -> bool:
     return systemd_user_unit.setup(
         unit_path=_unit_path(),
@@ -281,6 +290,7 @@ def _apply_unit(launcher: pathlib.Path, reasons: list[str]) -> bool:
     )
 
 
+@log_format.timed(logger, "新しいバージョンの起動の確認")
 def _wait_for_generation(
     address: tuple[str, int],
     generation: str,
