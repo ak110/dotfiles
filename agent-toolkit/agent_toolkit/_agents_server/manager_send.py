@@ -52,6 +52,8 @@ REPLY_DELIVERIES = frozenset({"reply_started", "reply_failed", "reply_ambiguous"
 
 
 class ManagerSend(manager_start.ManagerStart):
+    _include_review_list = True
+
     async def send_message(
         self,
         session_id: str,
@@ -183,6 +185,7 @@ class ManagerSend(manager_start.ManagerStart):
             supplement=supplement,
             cwd=current.cwd,
             followups=current.followup_prompts,
+            include_review_list=self._include_review_list,
         )
         if pending is None and (handoff := await self._continuation_handoff_reason(current, new_assignment=new_assignment)):
             validate_prompt(prompt)
