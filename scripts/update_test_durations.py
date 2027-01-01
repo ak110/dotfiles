@@ -70,24 +70,23 @@ def _file_seconds(durations: dict[str, float]) -> dict[str, float]:
 
 
 def _run_seconds(paths: list[Path]) -> dict[str, dict[str, float]]:
-    if shard_jobs(paths) != {"pytest-toolkit", "pytest-root", "browser-e2e", "perf-controls", "pytest-windows"}:
+    if shard_jobs(paths) != {"pytest-linux", "browser-e2e", "perf-controls", "pytest-windows"}:
         raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブ、性能の比較、Windowsを合わせて指定してください"))
-    groups: dict[str, list[Path]] = {"short": [], "root": [], "perf": [], "windows": []}
+    groups: dict[str, list[Path]] = {"linux": [], "perf": [], "windows": []}
     for path in paths:
         job = path.stem.partition("-junit-")[0]
-        group = {"pytest-root": "root", "perf-controls": "perf", "pytest-windows": "windows"}.get(job, "short")
-        groups[group].append(path)
-    linux = read_durations(sorted(groups["short"]))
-    root = read_durations(sorted(groups["root"]))
+        groups[{"perf-controls": "perf", "pytest-windows": "windows"}.get(job, "linux")].append(path)
+    linux = read_durations(sorted(groups["linux"]))
     perf = read_durations(sorted(groups["perf"]))
-    if repeated := (linux.keys() & root.keys()) | (linux.keys() & perf.keys()) | (root.keys() & perf.keys()):
+    if repeated := linux.keys() & perf.keys():
         raise ValueError(Check.MISTAKE.explain(f"試験が重複しています: {min(repeated)}"))
     windows = read_durations(sorted(groups["windows"]))
+    short = {name: value for name, value in linux.items() if name.startswith("agent-toolkit/")}
     return {
-        "short": linux,
-        "linux_extra": root | perf,
+        "short": short,
+        "linux_extra": {name: value for name, value in linux.items() if name not in short} | perf,
         "windows": windows,
-        "linux_files": _file_seconds(linux | root),
+        "linux_files": _file_seconds(linux),
         "windows_files": _file_seconds(windows),
     }
 

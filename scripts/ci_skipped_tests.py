@@ -1,7 +1,7 @@
 """1つのrunの全てのJUnit XMLを突き合わせ、どのジョブでも動かなかった試験を失敗にする。
 
 `skip`は成功として扱われるため、必要なコマンドや権限がCIのどこにも無い試験は、壊れても公開の前に分からない。
-pytestのジョブで動かせない試験は`linux_vm`の印で`test-linux`が、`windows`の印で`test-windows`が動かす。
+Linuxの試験は全部を`pytest-linux`が、`windows`の印の試験は`test-windows`も動かす。
 どちらでも動かせない試験だけを、理由を付けて`_EXCLUDED`へ書く。
 """
 
@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from check_rejection import Check
 
 # JUnit XMLのファイル名の先頭。1つでも欠けたら、照合の対象が足りない。 pyfltr: allow-comment(判断の理由)
-_SOURCES = ("pytest-root-junit-", "pytest-toolkit-junit-", "pytest-windows-junit-", "linux-vm-junit")
+_SOURCES = ("pytest-linux-junit-", "pytest-windows-junit-")
 _CODEX = "Codex CLIが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _CMD = "cmd.exeかWindows PowerShellが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _LAUNCHER = "ビルドしたatk-launcher.exeが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     lines = [f"{name}: {reason}" for name, reason in found.items()]
     guide = (
-        "コマンドか一般ユーザーの権限（名前空間の作成を含む）が要る試験には`@pytest.mark.linux_vm`、Windowsが要る試験には`@pytest.mark.windows`を付ける。"
+        "コマンドが要る試験は、common-checks.yamlの`pytest-linux`でそのコマンドを導入する。Windowsが要る試験には`@pytest.mark.windows`を付ける。"
         "CIで動かせない試験だけ、scripts/ci_skipped_tests.pyの`_EXCLUDED`へ理由を付けて加える。"
     )
     text = "\n".join([f"どのジョブでも動かなかった試験が{len(lines)}件ある。{guide}", *lines])

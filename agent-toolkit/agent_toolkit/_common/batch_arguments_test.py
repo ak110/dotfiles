@@ -253,7 +253,6 @@ def test_executable_never_runs_with_a_cut_or_ambiguous_value(atk_exe: str, tmp_p
     assert (result.returncode, json.loads(result.stdout)) == (7, [arguments, None])
 
 
-@pytest.mark.linux_vm
 @pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt" and not shutil.which("pwsh"), reason="PowerShellが必要")
 @pytest.mark.parametrize("shell", _shells(), ids=lambda shell: shell.removesuffix(".exe"))
