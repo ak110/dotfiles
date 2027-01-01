@@ -126,7 +126,7 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 
 表示の一貫性崩れを防ぐため、全画面を`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`のトークンと共通スタイルで組み、画面独自の配色や未装飾の既定要素を残さない。
 シェルと表示名は[共通スタイルと表示名](../../../../docs/development/design-serve.md#共通スタイルと表示名)に従う。
-`UI/UXレビュー`を起動するときは、この節の参照先を`主要シナリオ`の「保つ設計意図」へ書く。
+`UI/UXレビュー`を起動するときは、この節の参照先を`主要シナリオ`の参考資料へ書く。
 
 - 画面ごとの間隔の不統一を防ぐため、間隔・整列・処理中の表示は共有コンポーネントに持たせ、画面固有CSSではどの層でも書かない。
   手順は`.claude/skills/develop-dotfiles/references/browser.md`「画面の作成と検収」、自動チェックは`agent-toolkit/agent_toolkit/_testing/serve_layout_guard.py`にある。

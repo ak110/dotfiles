@@ -111,7 +111,7 @@ UWIは並べ直さない。
      利用枠の発表は`agent-toolkit:usage-planning/SKILL.md`で確かめる。
 
    不満が残る間とキーフレーズでは、「すでにある」を見送る理由にしない。
-3. 案は`agent-toolkit:draft-wi/references/review.md`「資料起点の比較」の順で作り、`agent-toolkit:draft-wi/SKILL.md`「詳細化と方針確認」に従って過去の発話と了承に照らす。
+3. 案は`agent-toolkit:draft-wi/references/source-comparison.md`の順で作り、`agent-toolkit:draft-wi/SKILL.md`「詳細化と方針確認」に従って過去の発話と了承に照らす。
    案は`投入前レビュー`を受けて、対象リポジトリと不満かテーマごとのUWI（`source: glatasks`）にする。
    `agent-basics`に入れる案も、製品の案と同じUWIに書く。
    本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」の資料起点の基準に沿って、元の内容と提案（何がどう良くなるかと確かめ方）または見送り理由を対応させて書き、タスク全文を添付し、末尾にタスクの識別行を置く。

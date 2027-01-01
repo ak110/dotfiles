@@ -38,8 +38,8 @@ skills:
 
 1. `agent-toolkit:draft-wi`（不具合は`agent-basics:bugfix`も）に従い、渡された`確定済みの観測`を再利用しつつ対象と重複WIを調べて起草する。
    原文が反復・頻度・悪化に触れていれば、委譲元の原因判断も、経過を調べるまでは仮説として扱う。
-   原稿を固める前に`agent-toolkit:draft-wi/references/review.md`「検収の観点」「点検類型」で、今調べられる対象・範囲・原因の先送り、同じ原因の残る箇所と追随先、なくす案・単純にする案との比較を点検する。
-   規範を変える場合だけ「検収の観点」6が指定する`agent-basics:review-standards/SKILL.md`の節を読む。
+   原稿を固める前に`agent-toolkit:draft-wi/references/review.md`「検収の問い」で、かなわないまま残る所（今調べられる範囲の先送り、同じ原因の残る箇所と追随先）、要らないのに足されている所（なくす案・単純にする案との比較）、既存との衝突・重複を点検する。
+   規範を変える場合だけ`agent-basics:review-standards/SKILL.md`「レビューの中心と判断の初動」を読む。
 2. 付随型では未保存のまま「起草の返却」を返して`保存開始`を待つ。
 3. 専念型では、次の手順で`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の`投入前レビュー`を通してから保存する。
    - 新規は`atk wi add --dry-run`、既存AWIの追記など`edit`で保存する原稿は`atk wi edit --dry-run`を保存時と同じ原稿・指定で実行する。
