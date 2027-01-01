@@ -49,6 +49,9 @@ _HOLD = (
     "上げない依存は、更新コマンドの対象から外す設定を理由とともに入れる（WIに書くだけでは、次の一括更新がまた上げて失敗する）。"
     "このWIが終わるまで、このリポジトリの一括更新は始まらない。上流の対応を待つ時も、外す設定を先に取り込んでこのWIを終える。"
 )
+_HANDOFF_TITLE = "# 依存をまとめて更新する"
+_FAILURE_TITLE = "# 失敗が続く依存の一括更新を、直すか据え置く"
+_PROPOSAL_PREFIX = f"{wi_constants.DEPENDENCY_UPDATE_SOURCE}/"
 _FILE = "dependency-updates.json"
 _SKILL = ".agents/skills/operate-ak110-projects/SKILL.md"
 _COLUMN = "一括更新コマンド"
@@ -137,7 +140,15 @@ def _record(
 
 
 def _own(row: entry_index.IndexedEntry) -> bool:
-    return row.metadata.get("source") == wi_constants.DEPENDENCY_UPDATE_SOURCE
+    """担当がこの仕事のAWIから作った後続も`source`が同じになるため、登録の時に付けた`proposal_id`で見分ける。
+
+    `proposal_id`を付ける前のバージョンが登録したAWIは、題名で見分ける。 pyfltr: allow-comment(判断の理由)
+    """
+    if str(row.metadata.get("proposal_id")).startswith(_PROPOSAL_PREFIX):
+        return True
+    return row.metadata.get("source") == wi_constants.DEPENDENCY_UPDATE_SOURCE and row.body.lstrip().startswith(
+        (_HANDOFF_TITLE, _FAILURE_TITLE)
+    )
 
 
 def due(
@@ -394,7 +405,7 @@ def _hand_off(notes: pathlib.Path, target: Target, at: datetime.datetime, tree: 
     files = lane_records.git(tree, "diff", "--name-only", base, commit).splitlines()
     listed = "\n".join(f"- `{name}`" for name in files)
     body = (
-        "# 依存をまとめて更新する\n\n"
+        f"{_HANDOFF_TITLE}\n\n"
         "日々の一括更新を、検証に合格した形で統合先へ入れる。\n\n"
         "## 反映内容と反映先\n\n"
         f"`{target.command}`で更新した次のファイルを、マージキューから統合先へ入れる。\n\n{listed}\n\n"
@@ -415,7 +426,7 @@ def _failure_body(target: Target, failed: UpdateError, log: pathlib.Path) -> str
         f"更新したコミット: `{failed.commit}`（一時ブランチ`{CI_BRANCH}`。次の一括更新で消える）\n\n" if failed.commit else ""
     )
     return (
-        "# 失敗が続く依存の一括更新を、直すか据え置く\n\n"
+        f"{_FAILURE_TITLE}\n\n"
         "依存の一括更新が止まったままにならないようにする。\n\n"
         "## 反映内容と反映先\n\n"
         f"`{target.command}`を作業ツリーで実行して失敗を再現し、"
@@ -434,6 +445,7 @@ def _add(notes: pathlib.Path, target: Target, at: datetime.datetime, body: str, 
     if settings is not None:
         lines.append(f"target_branch: {settings.default_branch}")
     lines += [f"source: {wi_constants.DEPENDENCY_UPDATE_SOURCE}", "kind: feature"]
+    lines.append(f"proposal_id: {_PROPOSAL_PREFIX}{target.repo}/{at.timestamp():.0f}")
     if merge_branch is not None:
         lines.append(f"merge_branch: {merge_branch}")
     wi_add.add_entries(
