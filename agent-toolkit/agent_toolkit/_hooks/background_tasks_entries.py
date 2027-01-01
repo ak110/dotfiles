@@ -9,6 +9,7 @@ from agent_toolkit._common import json_file
 lazy from agent_toolkit._common import state_paths
 lazy from agent_toolkit._common import transcript as _transcript
 lazy from agent_toolkit._common.atomic_file import atomic_write
+lazy from agent_toolkit._common.record_rows import is_sidechain
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_NOTIFICATION_RE
 lazy from agent_toolkit._hooks.background_tasks_launches import (
     _collect_agent_tool_use_ids,
@@ -26,7 +27,7 @@ lazy from agent_toolkit._hooks.background_tasks_notifications import (
     _extract_task_stop_ids,
     _resolve_task_notification_ids,
 )
-lazy from agent_toolkit._hooks.transcript_scan import entry_in_scan_scope, extract_tool_result_id
+lazy from agent_toolkit._hooks.transcript_scan import extract_tool_result_id
 
 
 def _read_child_transcript_entries(transcript_path: str) -> list[dict] | None:
@@ -38,37 +39,29 @@ def describe_pending_background_entries(
     entries: list[dict],
     session_id: str | None = None,
     *,
-    include_sidechain: bool = False,
     kinds: collections.abc.Collection[str] = ("agent", "bash", "sendmessage", "mcp"),
     transcript_path: str | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
     launched: set[str] = set()
     completed: set[str] = set()
     host_reported_launched: set[str] = set()
-    tools = _ToolUseIds(entries, include_sidechain=include_sidechain)
-    mcp_background_tasks = _collect_mcp_background_task_id_tool_use_ids(
-        entries,
-        tools.mcp,
-        include_sidechain=include_sidechain,
-    )
-    task_id_map = _collect_task_id_tool_use_ids(entries, include_sidechain=include_sidechain)
-    background_task_id_map = collect_background_task_id_tool_use_ids(
-        entries,
-        include_sidechain=include_sidechain,
-    )
+    tools = _ToolUseIds(entries)
+    mcp_background_tasks = _collect_mcp_background_task_id_tool_use_ids(entries, tools.mcp)
+    task_id_map = _collect_task_id_tool_use_ids(entries)
+    background_task_id_map = collect_background_task_id_tool_use_ids(entries)
     for task_id, tool_use_ids in background_task_id_map.items():
         task_id_map.setdefault(task_id, set()).update(tool_use_ids)
     for task_id, tool_use_ids in mcp_background_tasks.items():
         task_id_map.setdefault(task_id, set()).update({task_id, *tool_use_ids})
-    if "agent" in kinds and not include_sidechain:
+    if "agent" in kinds:
         nested_launched, nested_task_id_map = _collect_nested_agent_launches(transcript_path)
         launched.update(nested_launched)
         host_reported_launched.update(nested_launched)
         for task_id, tool_use_ids in nested_task_id_map.items():
             task_id_map.setdefault(task_id, set()).update(tool_use_ids)
-    monitor_task_ids = _collect_monitor_task_ids(entries, tools.monitor, include_sidechain=include_sidechain)
+    monitor_task_ids = _collect_monitor_task_ids(entries, tools.monitor)
     for entry in entries:
-        if not entry_in_scan_scope(entry, include_sidechain=include_sidechain):
+        if is_sidechain(entry):
             continue
         entry_type = entry.get("type")
         if entry_type == "user":
