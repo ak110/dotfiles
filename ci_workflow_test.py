@@ -539,6 +539,28 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     assert count < 20
 
 
+def test_only_the_default_branch_saves_caches() -> None:
+    # ほかのブランチが保存した分は互いに読めず、上限の10GBを埋めて、使う分まで追い出す。 pyfltr: allow-comment(外部制約)
+    master = "github.ref == 'refs/heads/master'"
+    settings = {"jdx/mise-action": "cache_save", "Swatinem/rust-cache": "save-if"}
+    files = (*(REPO_ROOT / ".github/workflows").glob("*.yaml"), *(REPO_ROOT / ".github/actions").glob("*/action.yml"))
+    checked = set()
+    for path in files:
+        data = load_workflow_file(str(path))
+        jobs = workflow_jobs(data).values() if "jobs" in data else [data["runs"]]
+        for step in (step for job in jobs if "steps" in (found := workflow_mapping(job)) for step in workflow_steps(found)):
+            action = str(step.get("uses", "")).partition("@")[0]
+            assert action != "actions/cache", f"{path}: 保存の条件を付けられるactions/cache/saveを使う"
+            if action in settings:
+                assert workflow_mapping(step["with"])[settings[action]] == f"${{{{ {master} }}}}", path
+            elif action == "actions/cache/save":
+                assert str(step["if"]).startswith(f"{master} && "), path
+            else:
+                continue
+            checked.add(action)
+    assert checked == {*settings, "actions/cache/save"}
+
+
 def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:
     audit = yaml.safe_load((REPO_ROOT / ".github/workflows/audit.yaml").read_text(encoding="utf-8"))
     command = "uv run --frozen python -m pytools._internal.removal_registry_report"

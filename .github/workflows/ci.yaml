@@ -203,9 +203,13 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/master' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust/claude-statusline
+          shared-key: claude-statusline
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: ビルド
         run: mise exec -- cargo build --release --locked --manifest-path rust/claude-statusline/Cargo.toml
       - name: バイナリを配置 (POSIX)
