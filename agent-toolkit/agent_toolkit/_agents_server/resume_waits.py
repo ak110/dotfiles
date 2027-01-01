@@ -268,7 +268,7 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
         and not session.live_tasks
         and not session.codex_live_subagent_thread_ids
         and not session.codex_terminal_subagent_thread_ids
-        and not (session.codex_self_message_observed and not session.codex_self_message_repair_consumed)
+        and not session.needs_codex_self_message_repair
     )
 
 

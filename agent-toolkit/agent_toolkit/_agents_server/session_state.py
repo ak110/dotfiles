@@ -161,6 +161,10 @@ class SessionState:
 
     _terminal_notified: bool = dataclasses.field(default=False, repr=False)
 
+    @property
+    def needs_codex_self_message_repair(self) -> bool:
+        return self.codex_self_message_observed and not self.codex_self_message_repair_consumed
+
     def hold_result(self, hold: turn_state.ResultHold) -> None:
         self.hold = hold
 

@@ -315,10 +315,7 @@ class ManagerResume(responses.ManagerResponses):
             early
             or not has_pending_auto_resume_targets(session)
             and (
-                session.children.ended
-                or session.codex_terminal_subagent_thread_ids
-                or session.codex_self_message_observed
-                and not session.codex_self_message_repair_consumed
+                session.children.ended or session.codex_terminal_subagent_thread_ids or session.needs_codex_self_message_repair
             )
         ):
             if session.claude_connection == "credits" and await self._waits_for_credits(session):
@@ -388,7 +385,7 @@ class ManagerResume(responses.ManagerResponses):
     async def _deliver_child_results(
         self, session: SessionState, identifiers: list[str], unobserved: set[str], summary: str
     ) -> bool | None:
-        repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
+        repair_message = session.needs_codex_self_message_repair
         if summary and is_final_response_with_unobserved_children(session):
             instruction = "最終の結果を返す前に終わっていた子の結果を届ける。内容を確認し、要る対応をしてから、最終の結果を返し直してください。"
         elif summary:
