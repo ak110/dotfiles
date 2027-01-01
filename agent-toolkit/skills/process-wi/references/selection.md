@@ -25,7 +25,8 @@
     末尾に`GLATasks:`の行がある`source: process-loop`のUWIは、`agent-toolkit:process-loop/references/upkeep.md`「GLATasksの取り込み」で続ける。
     frontmatterの`proposal_id`に`/weekly-budget-`を含む、週予算の承認のUWIは、そこに書かれた設定を実行しない。
     回答が「許可する」か「許可しない」だけなら、依頼を出した場所のスーパーバイザーが設定と終了まで行うので、そのまま残す。
-    ほかの文がある回答では、設定は変わらず止まったままなので、文への返事と、再開するには「許可する」とだけ返信するよう書いて`atk wi reply`で返し、閉じずに残す。
+    ほかの文がある回答では、設定は変わらず止まったままなので、閉じずに`atk wi reply --question-file`で聞き直す。
+    元と同じ問いと選択肢に、文への返事と、再開するには「許可する」とだけ答えることを添える。
   - 題名が`承認後に1回実行:`で始まるAWI: 待っていたUWIが閉じて`ready`になったら、レーンにも担当にも渡さず、自分で着手する。
     本文が示すUWIの回答で承認を確かめ、`agent-toolkit:handle-permission-denial/SKILL.md`「偽陽性と判断できる拒否への対応」に従って1回実行する。
     UWIの回答は、上の「回答済みのUWI」として先に処置して閉じる。

@@ -49,9 +49,12 @@ def waits(state: Mapping[str, Any]) -> list[Wait]:
     budget = state.get("budget_wait")
     if isinstance(budget, dict):
         name = budget.get("uwi")
-        if budget.get("declined"):
+        if budget.get("shared"):
+            text = "Claudeの週予算不足。同じ従量課金アカウントの別の端末の上限も足りないため、利用枠の回復を待つ"
+            found.append(Wait(f"{text}（すぐ再開するには、設定画面でアカウントの週予算を上げる）"))
+        elif budget.get("declined"):
             text = f"Claudeの週予算不足。{name}に「許可する」だけの回答がないため、利用枠の回復を待つ"
-            found.append(Wait(f"{text}（すぐ再開するには、設定画面でこの端末の週予算を上げる）"))
+            found.append(Wait(f"{text}（すぐ再開するには、設定画面の「一時指定」でこの端末のClaudeの週予算を上げる）"))
         else:
             question = f"（承認依頼: {name}）" if name else ""
             found.append(Wait("Claudeの週予算不足。承認すると上限を上げて再開する" + question))

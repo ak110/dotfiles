@@ -17,6 +17,7 @@ class Change(NamedTuple):
     until: str
     limit: float
     used: float
+    shared: bool
 
 
 def proposal() -> Change | Literal["unknown"] | None:
@@ -54,10 +55,8 @@ def proposal() -> Change | Literal["unknown"] | None:
     until = status.week_start + datetime.timedelta(days=7)
     amount = max(math.ceil(needed), math.floor(budget) + 1)
     peers = [setting for host, setting in status.budget_settings if host] or [str(budget)] * len(status.shared_hosts)
-    if any(limit is not None and limit < amount for limit in map(payg_budget.parse_budget, peers)):
-        # 一番小さい上限で判定するため、この端末だけ上げても再開しない。 pyfltr: allow-comment(判断の理由)
-        return None
-    return Change(amount, until.isoformat(), budget, status.used_usd + status.reserved_usd)
+    shared = any(limit is not None and limit < amount for limit in map(payg_budget.parse_budget, peers))
+    return Change(amount, until.isoformat(), budget, status.used_usd + status.reserved_usd, shared)
 
 
 def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool) -> None:
@@ -78,6 +77,7 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                 bool(wait.get("replacing") or wait.get("applied"))
                 or change.amount > wait["amount"]
                 or change.until != wait["until"]
+                or change.shared != wait.get("shared", False)
             )
             if not outdated and "uwi" in wait:
 
@@ -128,13 +128,15 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                 wait = None
         if change is not None:
             if wait is None:
-                print(NOTICE, flush=True)
+                if not change.shared:
+                    print(NOTICE, flush=True)
                 wait = state.budget_wait = {
                     "proposal": f"{state.supervisor_id}/weekly-budget-{int(now * 1000)}",
                     **change._asdict(),
                 }
                 save()
-            if "uwi" not in wait:
+            # 一番小さい上限で判定するため、ほかの端末の上限が足りない時は、許可しても再開しない。 pyfltr: allow-comment(判断の理由)
+            if "uwi" not in wait and not change.shared:
                 try:
                     wait["uwi"] = ops.open_failure(
                         str(wait["proposal"]), NOTICE, context={"weekly_budget": change._asdict() | wait}

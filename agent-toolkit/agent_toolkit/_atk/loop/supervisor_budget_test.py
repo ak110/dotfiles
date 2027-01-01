@@ -334,6 +334,14 @@ def test_budget_stays_without_an_exact_approval(stopped, answer):
     (wait,) = orchestrator_status.launch_waits({"budget_wait": state.budget_wait})
     assert ("承認すると上限を上げて再開する" in wait) == (answer is None)
     if answer not in (None, config_approvals.DENY_CHOICE):
+        path = layout.entry_path(host.notes, name)
+        text = path.read_text(encoding="utf-8")
+        thread, last = uwi_thread.parse(uwi_thread.body_of(text)), uwi_thread.last_user_post(text)
+        assert last is not None
+        again = dataclasses.replace(thread.posts[0], id="again", body="「許可する」とだけ答えると再開します。")
+        path.write_text(uwi_thread.add_agent_post(text, again, read_post=last.id)[0], encoding="utf-8")
+        thread = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8")))
+        assert thread.notifiable_agent_posts()
         _reply(host, name, config_approvals.ALLOW_CHOICE)
         supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 3, waiting=True)
         assert _temporary()[0] == "104"
@@ -416,13 +424,22 @@ def test_a_higher_budget_set_meanwhile_is_kept(stopped, monkeypatch):
 
 
 @pytest.mark.parametrize(("peer", "asked"), [("103", False), ("104", True), ("unlimited", True)])
-def test_a_budget_limited_by_another_host_is_not_asked(budget, peer, asked):
+def test_a_budget_limited_by_another_host_is_not_asked(tmp_path, budget, peer, asked):
     budget[0] = dataclasses.replace(
         budget[0], shared_hosts=("peer",), budget_settings=(("", "100"), ("peer", peer)), wallet_protocol=True
     )
-    assert (supervisor_budget.proposal() is not None) == asked
+    state = supervisor.Supervisor(tmp_path / "supervisor", ops := FakeOps(tmp_path)).state
+    supervisor_budget.reconcile(state, ops, lambda: None, NOW, waiting=True)
+    (wait,) = orchestrator_status.launch_waits({"budget_wait": state.budget_wait})
+    assert (len(ops.notified) == 1, "承認すると" in wait, "アカウントの週予算を上げる" in wait) == (asked, asked, not asked)
+    assert not supervisor_payg.available("claude", "orchestrate")
     budget[0] = dataclasses.replace(budget[0], budget_settings=())
-    assert supervisor_budget.proposal() is None
+    supervisor_budget.reconcile(state, ops, lambda: None, NOW + 1, waiting=True)
+    assert state.budget_wait is not None and state.budget_wait["shared"]
+    assert len(ops.notified) == asked and not supervisor_payg.available("claude", "orchestrate")
+    budget[0] = dataclasses.replace(budget[0], budget_usd=104)
+    supervisor_budget.reconcile(state, ops, lambda: None, NOW + 2, waiting=True)
+    assert state.budget_wait is None and supervisor_payg.available("claude", "orchestrate")
 
 
 @pytest.mark.parametrize("changed", ["cost", "week", "setting"])

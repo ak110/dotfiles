@@ -81,7 +81,7 @@ def _budget_message(host: str, proposal: str, budget: Mapping[str, Any]) -> str:
             f"（{display_time.format_display_iso(budget['until'])}まで）\n\n"
             f"今週の使用額: {budget['used']:.2f}ドル（実行中の作業の見込みを含む）\n\n"
             "再開に要る最小の額です。作業が続くとまた足りなくなり、次の依頼が届くことがあります。"
-            f"余裕を持たせるなら、「{config_approvals.DENY_CHOICE}」と答え、設定画面で{host}の週予算を上げてください。{shared}"
+            f"余裕を持たせるなら、「{config_approvals.DENY_CHOICE}」と答え、設定画面の「一時指定」で{host}のClaudeの週予算を上げてください。{shared}"
         ),
     )
     request = json.dumps(config_approvals.build_request(operation), ensure_ascii=False)
@@ -191,11 +191,7 @@ def apply_budget(
         return "declined"
     operation = config_approvals.normalize(_budget_arguments(budget))
     request = operation_approvals.parse_request(metadata.get("permission_request"))
-    parts = uwi_body.approval_parts(body)
-    if operation is None or request is None or parts is None:
-        return "outdated"
-    question, answer, choices = parts
-    if not operation_approvals.matches(metadata, question, answer, {**request, "tool_input": operation}, choices=choices):
+    if operation is None or request is None or request["tool_input"] != operation:
         return "outdated"
     key, until = operation["key"], operation["until"]
     budgets = operation.get("shared_budgets", {})
@@ -262,10 +258,17 @@ def _finish_answered(notes: pathlib.Path, name: str, text: str, metadata: Mappin
 
 
 def _approved(metadata: Mapping[str, Any], body: str) -> bool:
+    """本文は照合用の記録でなく読みやすい文で書くため、`operation_approvals`の照合を使わず、許可した金額が問いにあることを見る。
+    pyfltr: allow-comment(判断の理由)
+    """
+    from agent_toolkit._atk import config_approvals
+
+    request = operation_approvals.parse_request(metadata.get("permission_request"))
     parts = uwi_body.approval_parts(body)
-    if parts is None:
-        return False
-    question, answer, choices = parts
-    current = {key: value for key, value in metadata.items() if key != "operation_approval"}
-    operation_approvals.bind_answer(current, question, answer, choices=choices)
-    return "operation_approval" in current
+    return (
+        request is not None
+        and parts is not None
+        and parts.answer.strip() == config_approvals.ALLOW_CHOICE
+        and (parts.choices or []).count(config_approvals.ALLOW_CHOICE) == 1
+        and f"{request['tool_input'].get('value')}ドル" in parts.question
+    )
