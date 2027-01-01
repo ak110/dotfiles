@@ -375,12 +375,39 @@ def test_every_lane_reason_part_reaches_the_successor_in_full_and_survey_db_does
     directory = tmp_path / "supervisor"
     monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
     supervisor, first = started()
+    with agents_db.connect() as connection:
+        for number in range(30):
+            agent_id = f"a2-111111{number:02d}-0000-4000-8000-000000000001"
+            stamp = f"2027-01-01T12:{number:02d}:00+09:00"
+            row = {
+                "session_id": agent_id,
+                "label": f"survey-topic{number}-1200",
+                "task_role": "improvement-survey.subagent.md",
+                "cwd": "/home/aki/dotfiles",
+                "created_at": stamp,
+                "updated_at": stamp,
+                "status": "completed",
+                "turn_seq": 1,
+            }
+            connection.execute(
+                "INSERT INTO agents(id, state, launcher, parent_id, conv_id, owner_root, owner_writer, cwd, caller, plugin_root, created_at, updated_at, row) "
+                "VALUES (?, 'done', ?, NULL, NULL, ?, ?, '/home/aki/dotfiles', ?, '/plugin', ?, ?, ?)",
+                (agent_id, first, first, first, first, stamp, stamp, json.dumps(row, ensure_ascii=False)),
+            )
+            message = f"起票・追記したWI: 0件\n読んだ範囲と基点: 調査範囲{number}\n読み残し: なし\n記録: /tmp/s{number}.md"
+            connection.execute(
+                "INSERT INTO messages(agent_id, kind, turn_seq, created_at, consumed_at, body, response) "
+                "VALUES (?, 'result', 1, ?, ?, ?, NULL)",
+                (agent_id, stamp, stamp, json.dumps({"agent_message": message}, ensure_ascii=False)),
+            )
     judgment_module.update_lane_reason(directory, first, "lane-01を先にする", part="割り当て")
     judgment_module.update_lane_reason(directory, first, "待たせる理由A", part="調査:確認")
     prompt = supervisor._boot_prompt()  # noqa: SLF001
+    saved = (directory / "judgment.json").read_text(encoding="utf-8")
     assert "【割り当て】\nlane-01を先にする" in prompt
     assert "【調査:確認】\n待たせる理由A" in prompt
-    assert "--show <名前>" not in prompt
+    assert "調査範囲0" not in prompt and "調査範囲0" not in saved
+    assert "--show <名前>" not in prompt and len(prompt) < 1500
 
 
 def test_retired_directives_are_not_read_and_vanish_on_the_next_write(

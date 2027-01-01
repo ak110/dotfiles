@@ -625,10 +625,9 @@ def build_surveys_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--show",
         metavar="QUERY",
-        help="題材・ラベル・リポジトリ・セッションID・本文に一致する調査の返却全文を新しい順に出す",
+        help="題材・ラベル・リポジトリ・セッションID・本文に一致する調査の返却全文を一致の強さと新しい順に出す",
     )
-    parser.add_argument("--query", metavar="QUERY", help="一覧を題材・ラベル・リポジトリ・本文の語で絞る")
-    parser.add_argument("--days", type=int, default=30, help="対象にする日数（既定30日）")
+    parser.add_argument("--query", metavar="QUERY", help="一覧を題材・ラベル・リポジトリ・本文の語で限定する")
     parser.add_argument("--limit", type=int, default=None, help="表示件数の上限（一覧は既定60主題、--showは既定5件）")
 
 
@@ -636,9 +635,9 @@ def cmd_surveys(args: argparse.Namespace) -> int:
     from agent_toolkit._atk.loop import surveys  # noqa: PLC0415
 
     if args.show is not None:
-        print(surveys.format_details(args.show, days=args.days, limit=5 if args.limit is None else args.limit))
+        print(surveys.format_details(args.show, limit=5 if args.limit is None else args.limit))
     else:
-        print(surveys.format_summary(query=args.query, days=args.days, limit=60 if args.limit is None else args.limit))
+        print(surveys.format_summary(query=args.query, limit=60 if args.limit is None else args.limit))
     return 0
 
 

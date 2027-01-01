@@ -11,10 +11,9 @@ import datetime
 import json
 import pathlib
 import re
-import time
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import agents_db_storage, display_time
+from agent_toolkit._common import agents_db_storage, display_time, task_documents
 
 _LEGACY_SURVEY_SINCE = datetime.datetime(2026, 12, 26, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=9))).timestamp()
 """役割`improvement-survey`を導入する前に、役割を指定せず起動した調査を対象にする開始時刻。 pyfltr: allow-comment(判断の理由)"""
@@ -54,8 +53,9 @@ def normalize_topic(label: str, cwd: str, session_id: str) -> str:
 
 
 def _is_survey_row(task_role: str | None, label: str, created_at: float, message: str) -> bool:
-    if task_role == "improvement-survey":
-        return True
+    if task_role:
+        role = pathlib.Path(task_role.strip()).name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
+        return role == "improvement-survey"
     if created_at < _LEGACY_SURVEY_SINCE:
         return False
     return bool(_SURVEY_LABEL.search(label)) or _FIELD_SCOPE.search(message) is not None
@@ -88,17 +88,10 @@ def _timestamp(value: object) -> float:
     return 0.0
 
 
-def collect(
-    *,
-    days: int = 30,
-    now: float | None = None,
-    state_root: pathlib.Path | None = None,
-) -> list[SurveyRecord]:
+def collect(*, state_root: pathlib.Path | None = None) -> list[SurveyRecord]:
     """担当のDBから完了した改善の調査の返却を新しい順に返す。 pyfltr: allow-comment(判断の理由)"""
     if not agents_db_storage.exists(state_root):
         return []
-    current = time.time() if now is None else now
-    cutoff = current - max(days, 1) * 86400.0
     query = (
         "SELECT a.id, a.created_at, a.updated_at, a.row, m.body AS result_body, m.created_at AS result_at "
         "FROM agents a "
@@ -111,8 +104,6 @@ def collect(
         rows = connection.execute(query).fetchall()
     for row in rows:
         created_at = _timestamp(row["created_at"])
-        if created_at < cutoff:
-            continue
         try:
             agent_data: dict[str, Any] = json.loads(row["row"])
             result_data: dict[str, Any] = json.loads(row["result_body"])
@@ -145,25 +136,46 @@ def collect(
     return records
 
 
-def _matches(record: SurveyRecord, query: str) -> bool:
+def _match_rank(record: SurveyRecord, query: str) -> int | None:
+    """一致の強さを返す（0が最も強い）。題材・表示名の一致を本文のみの一致より先に並べる。
+    pyfltr: allow-comment(判断の理由)
+    """
     needle = query.strip().lower()
     if not needle:
-        return True
-    haystack = "\n".join((record.session_id, record.topic, record.label, record.repo, record.cwd, record.message)).lower()
-    return all(token in haystack for token in needle.split())
+        return 0
+    tokens = needle.split()
+    topic_lower = record.topic.lower()
+    label_lower = record.label.lower()
+    session_lower = record.session_id.lower()
+    if session_lower == needle or session_lower.startswith(needle) or topic_lower == needle or label_lower == needle:
+        return 0
+    name_space = f"{topic_lower}\n{label_lower}"
+    if all(token in name_space for token in tokens):
+        return 1
+    meta_space = f"{name_space}\n{record.repo.lower()}\n{record.cwd.lower()}"
+    if all(token in meta_space for token in tokens):
+        return 2
+    full_space = f"{meta_space}\n{record.message.lower()}"
+    if all(token in full_space for token in tokens):
+        return 3
+    return None
+
+
+def _matched(records: list[SurveyRecord], query: str) -> list[SurveyRecord]:
+    ranked = [(rank, record) for record in records if (rank := _match_rank(record, query)) is not None]
+    ranked.sort(key=lambda item: (item[0], -item[1].ended_at))
+    return [record for _, record in ranked]
 
 
 def format_summary(
     *,
     query: str | None = None,
-    days: int = 30,
     limit: int = 60,
-    now: float | None = None,
     state_root: pathlib.Path | None = None,
 ) -> str:
-    records = collect(days=days, now=now, state_root=state_root)
+    records = collect(state_root=state_root)
     if query:
-        records = [record for record in records if _matches(record, query)]
+        records = _matched(records, query)
     grouped: dict[tuple[str, str], list[SurveyRecord]] = {}
     for record in records:
         grouped.setdefault((record.topic, record.repo), []).append(record)
@@ -172,7 +184,7 @@ def format_summary(
     lines = ["主題 | リポジトリ | 最終返却 | 起票 | 読み残し | 回数"]
     shown = list(grouped.values())[: max(limit, 1)]
     for items in shown:
-        latest = items[0]
+        latest = max(items, key=lambda item: item.ended_at)
         stamp = display_time.format_display_time(latest.ended_at)
         lines.append(f"{latest.topic} | {latest.repo} | {stamp} | {latest.created_wis} | {latest.remaining} | {len(items)}回")
     if len(grouped) > len(shown):
@@ -183,12 +195,10 @@ def format_summary(
 def format_details(
     query: str,
     *,
-    days: int = 30,
     limit: int = 5,
-    now: float | None = None,
     state_root: pathlib.Path | None = None,
 ) -> str:
-    records = [record for record in collect(days=days, now=now, state_root=state_root) if _matches(record, query)]
+    records = _matched(collect(state_root=state_root), query)
     if not records:
         return f"「{query}」に一致する調査の返却はない。"
     shown = records[: max(limit, 1)]

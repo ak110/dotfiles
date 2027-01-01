@@ -20,7 +20,7 @@ def _insert_survey(
     label: str,
     cwd: str,
     message: str,
-    task_role: str | None = "improvement-survey",
+    task_role: str | None = "improvement-survey.subagent.md",
 ) -> None:
     created_iso = datetime.datetime.fromtimestamp(created_at, datetime.timezone(datetime.timedelta(hours=9))).isoformat()
     ended_iso = datetime.datetime.fromtimestamp(ended_at, datetime.timezone(datetime.timedelta(hours=9))).isoformat()
@@ -48,9 +48,8 @@ def _insert_survey(
         )
 
 
-def test_surveys_collect_zero_finding_and_legacy_records_from_agents_db(tmp_path: pathlib.Path) -> None:
+def test_surveys_collect_role_document_zero_finding_and_legacy_records_excluding_other_roles(tmp_path: pathlib.Path) -> None:
     jst = datetime.timezone(datetime.timedelta(hours=9))
-    now = datetime.datetime(2027, 1, 2, 12, 0, tzinfo=jst).timestamp()
     dec25 = datetime.datetime(2026, 12, 25, 23, 0, tzinfo=jst).timestamp()
     dec27 = datetime.datetime(2026, 12, 27, 10, 0, tzinfo=jst).timestamp()
     jan01 = datetime.datetime(2027, 1, 1, 15, 0, tzinfo=jst).timestamp()
@@ -84,29 +83,71 @@ def test_surveys_collect_zero_finding_and_legacy_records_from_agents_db(tmp_path
         label="survey-webui-0900",
         cwd="/home/aki/dotfiles",
         message="起票・追記したWI: 0件\n読んだ範囲と基点: origin/develop bbb2222 のsettings画面\n読み残し: なし\n記録: /tmp/new.md",
-        task_role="improvement-survey",
+        task_role="improvement-survey.subagent.md",
     )
     _insert_survey(
         tmp_path,
         agent_id="a2-00000004-0000-4000-8000-000000000004",
         created_at=jan01,
         ended_at=jan01 + 60,
-        label="survey-ci-1500",
+        label="plain-worker",
         cwd="/home/aki/pyfltr",
-        message="起票・追記したWI: 20270101-150000-001.md CI高速化\n読んだ範囲と基点: origin/main ccc3333\n読み残し: Windowsジョブ\n記録: /tmp/ci.md",
-        task_role="improvement-survey",
+        message="完了: 手掛かりのない本文でも役割で対象になる",
+        task_role="improvement-survey.subagent.md",
+    )
+    _insert_survey(
+        tmp_path,
+        agent_id="a2-00000005-0000-4000-8000-000000000005",
+        created_at=jan02,
+        ended_at=jan02 + 90,
+        label="add-wi-survey-checkout",
+        cwd="/home/aki/dotfiles",
+        message="読んだ範囲と基点: 別役割の本文",
+        task_role="add-wi.subagent.md",
     )
 
-    summary = surveys.format_summary(days=30, now=now, state_root=tmp_path)
+    summary = surveys.format_summary(state_root=tmp_path)
     lines = summary.splitlines()
     assert len(lines) == 3
     assert "webui | dotfiles |" in lines[1] and "| 0件 | なし | 2回" in lines[1]
-    assert "ci | pyfltr |" in lines[2] and "| あり | あり | 1回" in lines[2]
-    assert "old" not in summary
+    assert "plain-worker | pyfltr |" in lines[2]
+    assert "old" not in summary and "add-wi-survey-checkout" not in summary
 
-    detail = surveys.format_details("webui", days=30, now=now, state_root=tmp_path)
+    detail = surveys.format_details("webui", state_root=tmp_path)
     assert "bbb2222" in detail and "aaa1111" in detail and "settings画面" in detail
-    assert "ccc3333" not in detail
+    assert "plain-worker" not in detail
+
+
+def test_surveys_show_and_query_prioritize_topic_match_over_newer_body_matches(tmp_path: pathlib.Path) -> None:
+    jst = datetime.timezone(datetime.timedelta(hours=9))
+    base = datetime.datetime(2027, 1, 1, 10, 0, tzinfo=jst).timestamp()
+    _insert_survey(
+        tmp_path,
+        agent_id="a2-00000010-0000-4000-8000-000000000010",
+        created_at=base,
+        ended_at=base + 60,
+        label="survey-ci-1000",
+        cwd="/home/aki/dotfiles",
+        message="起票・追記したWI: 0件\n読んだ範囲と基点: origin/develop ci-base-1\n読み残し: なし\n記録: /tmp/ci.md",
+    )
+    for index in range(6):
+        at = base + (index + 1) * 3600
+        _insert_survey(
+            tmp_path,
+            agent_id=f"a2-0000002{index}-0000-4000-8000-00000000002{index}",
+            created_at=at,
+            ended_at=at + 60,
+            label=f"survey-other{index}-1200",
+            cwd="/home/aki/dotfiles",
+            message=f"起票・追記したWI: 0件\n読んだ範囲と基点: circe の記録 {index}\n読み残し: なし\n記録: /tmp/other{index}.md",
+        )
+
+    detail = surveys.format_details("ci", limit=5, state_root=tmp_path)
+    assert detail.splitlines()[0].startswith("## ci（dotfiles / survey-ci-1000")
+    assert "ci-base-1" in detail
+
+    summary = surveys.format_summary(query="ci", limit=2, state_root=tmp_path)
+    assert summary.splitlines()[1].startswith("ci | dotfiles |")
 
 
 def test_surveys_cli_outputs_summary_and_details(
@@ -116,7 +157,7 @@ def test_surveys_cli_outputs_summary_and_details(
     now = datetime.datetime(2027, 1, 2, 12, 0, tzinfo=jst).timestamp()
     _insert_survey(
         tmp_path,
-        agent_id="a2-00000005-0000-4000-8000-000000000005",
+        agent_id="a2-00000006-0000-4000-8000-000000000006",
         created_at=now - 120,
         ended_at=now - 60,
         label="survey-hooks-1158",
@@ -125,7 +166,6 @@ def test_surveys_cli_outputs_summary_and_details(
     )
     db_path = agents_db.database_path(tmp_path)
     monkeypatch.setattr(surveys.agents_db_storage, "database_path", lambda _root=None: db_path)
-    monkeypatch.setattr(surveys.time, "time", lambda: now)
 
     parser = argparse.ArgumentParser(exit_on_error=False)
     cli.build_surveys_parser(parser)
