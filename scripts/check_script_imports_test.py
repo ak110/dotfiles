@@ -309,15 +309,18 @@ def test_from_import_object_falls_back_to_parent_module(_isolate_repo_root: path
     assert check_script_imports.main() == 0
 
 
+@pytest.mark.parametrize("importer", ["main", "bridge"])
 def test_transitive_module_can_extend_search_paths(
-    _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    importer: str, _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    use = "import destination\n"
     first = _isolate_repo_root / "first"
     second = _isolate_repo_root / "second"
     first.mkdir()
     second.mkdir()
     (first / "bridge.py").write_text(
-        "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'second'))\n",
+        "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'second'))\n"
+        + (use if importer == "bridge" else ""),
         encoding="utf-8",
     )
     destination = second / "destination.py"
@@ -326,7 +329,8 @@ def test_transitive_module_can_extend_search_paths(
         _isolate_repo_root / "scripts/main.py",
         body=(
             "import sys\nfrom pathlib import Path\n"
-            "sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'first'))\nimport bridge\nimport destination"
+            "sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'first'))\nimport bridge\n"
+            + (use if importer == "main" else "")
         ),
     )
     assert check_script_imports.main() == 1
