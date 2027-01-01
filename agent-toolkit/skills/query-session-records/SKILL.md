@@ -46,6 +46,14 @@ atk run-script session-review-evidence -- --scan-all --user-events --since '<開
 
 語句と期間は、少なくとも一方を付ける。
 
+発話に限らず、担当の発言・ツールの入力と結果も含めて全会話（委譲先を含む）から語句を探す時は、次を使う。
+開始の時刻より後に更新された記録だけを読むので、期間を絞るほど速い。
+結果の`path`と`line`が、記録のファイルと行番号を示す。
+
+```sh
+atk run-script session-review-evidence -- --scan-all --grep '<正規表現>' --since '<開始の時刻>' --observation-boundary '<終了の時刻>'
+```
+
 会話IDか担当のIDが分からない時は、次のように探す。
 
 - 今の会話と同じルートの担当は`atk agents list`で見る。
