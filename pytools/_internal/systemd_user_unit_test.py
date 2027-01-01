@@ -234,8 +234,9 @@ def test_setup_raises_for_systemctl_failures(
         (["deactivating/12"], True, None),
         (["deactivating/12", "failed/12", "active/"], False, None),
         (["deactivating/12", "failed/"], False, "起動しません"),
+        (["timeout", "deactivating/12", "timeout", "active/"], False, None),
     ],
-    ids=["slow-stop", "started", "start-failed"],
+    ids=["slow-stop", "started", "start-failed", "query-timed-out"],
 )
 def test_setup_follows_the_restart_it_requested(
     tmp_path: pathlib.Path,
@@ -255,12 +256,15 @@ def test_setup_follows_the_restart_it_requested(
     if stalled:
         monkeypatch.setattr(systemd_user_unit, "_RESTART_WAIT_SECONDS", 0.0)
 
-    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
         if command[0] == "ps":
             return subprocess.CompletedProcess(command, 0, f"{command[-1]} D jbd2_log_wait_commit\n", "")
         if command[2] != "show":
             return subprocess.CompletedProcess(command, 0, "", "")
-        active, job = (states.pop(0) if len(states) > 1 else states[0]).split("/")
+        state = states.pop(0) if len(states) > 1 else states[0]
+        if state == "timeout":
+            return None
+        active, job = state.split("/")
         return subprocess.CompletedProcess(
             command, 0, f"ActiveState={active}\nJob={job}\nControlGroup=/app.slice/tool.service\n", ""
         )
@@ -290,19 +294,20 @@ def test_setup_follows_the_restart_it_requested(
     [
         (["active/5/", "failed/5/12", "active/0/"], [False, False]),
         (["active/5/", "activating/0/", "activating/2/"], [False, True]),
+        ([None, "activating/3/", None, "activating/5/"], [False, False, True]),
     ],
-    ids=["between-stop-and-start", "crash-loop-after-the-count-was-reset"],
+    ids=["between-stop-and-start", "crash-loop-after-the-count-was-reset", "query-timed-out"],
 )
 def test_watch_judges_the_start_requested_by_the_restart(
-    monkeypatch: pytest.MonkeyPatch, states: list[str], failures: list[bool]
+    monkeypatch: pytest.MonkeyPatch, states: list[str | None], failures: list[bool]
 ) -> None:
-    monkeypatch.setattr(
-        common,
-        "run_subprocess",
-        lambda command, **_: subprocess.CompletedProcess(
-            command, 0, "ActiveState={}\nNRestarts={}\nJob={}\n".format(*states.pop(0).split("/")), ""
-        ),
-    )
+    def show(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
+        if (state := states.pop(0)) is None:
+            return None
+        active, restarts, job = state.split("/")
+        return subprocess.CompletedProcess(command, 0, f"ActiveState={active}\nNRestarts={restarts}\nJob={job}\n", "")
+
+    monkeypatch.setattr(common, "run_subprocess", show)
     failure = systemd_user_unit.watch_start("tool.service", "test")
     assert [failure() is not None for _ in failures] == failures
 

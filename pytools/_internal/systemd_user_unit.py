@@ -172,9 +172,11 @@ def _restart(service_name: str, log_tag: str) -> None:
     command = ["systemctl", "--user", "restart", "--no-block", service_name]
     _raise_systemctl_failure(service_name, "restart", common.run_subprocess(command, timeout=30.0, tag=log_tag))
     deadline = time.monotonic() + _RESTART_WAIT_SECONDS
-    while (state := _query_service(service_name, log_tag)).job:
+    control_group = ""
+    while (state := _query_service(service_name, log_tag)) is None or state.job:
+        control_group = state.control_group if state is not None else control_group
         if time.monotonic() >= deadline:
-            _record_stall(state.control_group, log_tag)
+            _record_stall(control_group, log_tag)
             return
         time.sleep(_RESTART_POLL_SECONDS)
     if state.active in _STOPPED_STATES:
@@ -241,14 +243,19 @@ class _ServiceState:
     control_group: str
 
 
-def _query_service(service_name: str, log_tag: str) -> _ServiceState:
+def _query_service(service_name: str, log_tag: str) -> _ServiceState | None:
+    """ホストの停滞で照会が時間切れになっただけなら、起動の失敗と区別できるよう`None`を返す。
+    pyfltr: allow-comment(判断の理由)
+    """
     properties = ("ActiveState", "NRestarts", "Job", "ControlGroup")
     result = common.run_subprocess(
         ["systemctl", "--user", "show", service_name, *(f"--property={name}" for name in properties)],
         timeout=15.0,
         tag=log_tag,
     )
-    if result is None or result.returncode != 0:
+    if result is None:
+        return None
+    if result.returncode != 0:
         _raise_if_user_manager_unavailable(service_name, "状態の取得", result)
         raise SetupError(f"{service_name}の状態を取得できません: {common.format_cli_error(result)}")
     values: dict[str, str] = {}
@@ -261,16 +268,17 @@ def _query_service(service_name: str, log_tag: str) -> _ServiceState:
 
 
 def watch_start(service_name: str, log_tag: str) -> Callable[[], str | None]:
-    before = _query_service(service_name, log_tag).restarts
+    started = _query_service(service_name, log_tag)
+    before = None if started is None else started.restarts
 
     def failure() -> str | None:
         nonlocal before
         state = _query_service(service_name, log_tag)
         # 停止と起動の間は、起動の予約が残ったまま`failed`になる。 pyfltr: allow-comment(外部制約)
-        if state.job:
+        if state is None or state.job:
             return None
         # 回数は、続いていた再起動が起動に移った時に0へ戻る。 pyfltr: allow-comment(外部制約)
-        before = min(before, state.restarts)
+        before = state.restarts if before is None else min(before, state.restarts)
         # 1回だけ落ちて次に起動することがあるため、続けて落ちるまでは待つ。 pyfltr: allow-comment(判断の理由)
         if state.active not in _STOPPED_STATES and state.restarts - before < 2:
             return None

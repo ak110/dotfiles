@@ -135,13 +135,13 @@ def _run_windows() -> post_apply_outcome.PostApplyOutcome:
     address = config.host, config.port
     if service.launching() and not service_state.is_stopped():
         # ログオン時の起動がまだ待受の前なら、終わりを待ってから比べる。 pyfltr: allow-comment(判断の理由)
-        running = _wait_for_generation(address, generation, accept_other=True)
+        running, _ = _wait_for_generation(address, generation, accept_other=True)
         if running is not None and running.generation == generation:
             return post_apply_outcome.PostApplyOutcome(changed=changed)
     if not service.restart_for_update():
         _left_alone(config, after_stop="`atk serve start`")
         return post_apply_outcome.PostApplyOutcome(changed=changed)
-    running = _wait_for_generation(address, generation)
+    running, _ = _wait_for_generation(address, generation)
     if running is None or running.generation != generation:
         return post_apply_outcome.PostApplyOutcome(
             changed=True,
@@ -230,14 +230,14 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
                 stale = "atk serveの待ち受け先を設定から決められず、起動を確かめられない"
         elif unit_changed or running is None:
             crash = systemd_user_unit.watch_start(_SERVICE_UNIT, "atk-serve")
-            running = _wait_for_generation(address, generation, accept_other=not reasons, crash=crash)
+            running, failed = _wait_for_generation(address, generation, accept_other=not reasons, crash=crash)
             if not reasons and running is not None and running.generation != generation:
                 # 起動の途中で上の照会に答えなかったサーバーが、公開前のバージョンだった。 pyfltr: allow-comment(判断の理由)
                 changed |= _apply_unit(launcher, ["コード更新"])
                 crash = systemd_user_unit.watch_start(_SERVICE_UNIT, "atk-serve")
-                running = _wait_for_generation(address, generation, crash=crash)
+                running, failed = _wait_for_generation(address, generation, crash=crash)
             if running is None:
-                stale = crash()
+                stale = failed
                 if stale is None:
                     _warn_unconfirmed()
             elif running.generation != generation:
@@ -291,13 +291,17 @@ def _wait_for_generation(
     *,
     accept_other: bool = False,
     crash: Callable[[], str | None] | None = None,
-) -> service_versions.ServeIdentity | None:
+) -> tuple[service_versions.ServeIdentity | None, str | None]:
     deadline = time.monotonic() + _IDENTITY_WAIT_SECONDS
     while (running := service_versions.serve_identity(*address)) is None or running.generation != generation:
-        if time.monotonic() >= deadline or (accept_other and running is not None) or (crash is not None and crash()):
+        if accept_other and running is not None:
+            break
+        if crash is not None and (failed := crash()) is not None:
+            return running, failed
+        if time.monotonic() >= deadline:
             break
         time.sleep(_IDENTITY_POLL_SECONDS)
-    return running
+    return running, None
 
 
 def _warn_unconfirmed() -> None:

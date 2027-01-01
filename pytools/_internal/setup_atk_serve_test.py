@@ -731,7 +731,15 @@ class TestRunCodeGeneration:
         assert outcome == post_apply_outcome.PostApplyOutcome(changed=True)
         assert [record.levelname for record in caplog.records if "`atk serve versions`" in record.message] == ["WARNING"]
 
-    @pytest.mark.parametrize("states", [["active/0", "activating/1", "activating/2"], ["active/0", "failed/0"]])
+    @pytest.mark.parametrize(
+        "states",
+        [
+            ["active/0/", "activating/1/", "activating/2/"],
+            ["active/0/", "failed/0/"],
+            ["active/0/", "activating/2/", "activating/2/12"],
+        ],
+        ids=["crash-loop", "failed", "next-automatic-restart-was-queued"],
+    )
     def test_a_start_that_keeps_failing_is_reported_before_the_deadline(
         self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch, states: list[str]
     ) -> None:
@@ -739,8 +747,8 @@ class TestRunCodeGeneration:
         distribution_files.publish(prepared, "changed")
 
         def show(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            state, restarts = (states.pop(0) if len(states) > 1 else states[0]).split("/")
-            return subprocess.CompletedProcess(command, 0, f"ActiveState={state}\nNRestarts={restarts}\n", "")
+            state, restarts, job = (states.pop(0) if len(states) > 1 else states[0]).split("/")
+            return subprocess.CompletedProcess(command, 0, f"ActiveState={state}\nNRestarts={restarts}\nJob={job}\n", "")
 
         monkeypatch.setattr(systemd_user_unit, "watch_start", _WATCH_START)
         monkeypatch.setattr(common, "run_subprocess", show)
