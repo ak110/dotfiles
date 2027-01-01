@@ -23,6 +23,10 @@ on:
       platform:
         type: string
         required: true
+      # 統合候補か。統合候補では、次の2つを渡さず、`candidate-scope`が決める。
+      candidate:
+        type: string
+        required: true
       # 次の2つは、比較元を決められない時と、当たる総当たり試験がない時に空になる。
       compare_base:
         type: string
@@ -35,81 +39,78 @@ permissions:
 env:
   # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
   PYTEST_TIMEOUT: "90"
-  # コンテナーのイメージはバイトコードの保存を止めている。試験は多数のPythonを起動するため、
-  # 保存しないと起動のたびに全モジュールをコンパイルし直し、toolkitの1分割のCPU時間が約1.8倍になる。空の値で保存を有効にする。
-  PYTHONDONTWRITEBYTECODE: ""
   # 最後の取り直しは上限が長いため、転送が滞ったらGitに失敗を返させ、checkoutの中の再試行へ進める。
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 jobs:
-  test-linux:
-    if: inputs.platform != 'false'
-    name: test-linux
+  candidate-scope:
+    # 統合候補で、比較元と当たる総当たり試験を決める。この結果を使わないジョブは、終わりを待たずに始まる。
+    # 実行枠が埋まっている時は上のジョブから始まりやすいため、静的検査を遅らせないよう先頭に置く。
+    if: inputs.candidate == 'true'
+    name: candidate-scope
     runs-on: ubuntu-latest
-    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、glabの導入（上限1分）、pytestのジョブで動かせない試験（上限5分）を順に実行する。
-    timeout-minutes: 26
+    timeout-minutes: 7
+    outputs:
+      compare_base: ${{ steps.scope.outputs.compare_base }}
+      interleavings: ${{ steps.interleavings.outputs.names }}
     steps:
-      - &checkout-dotfiles-full-first
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
         with:
-          fetch-depth: 0
-          path: dotfiles
-      # Linuxでは打ち切った回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
-      # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
+          fetch-depth: '0'
+          # 判定に使うのは履歴とファイルの一覧だけのため、過去のファイルの中身を取得しない。
+          filter: blob:none
+      # Linuxでは打ち切った回の`git`が動き続け、取り直した作業ツリーを後から書き換えるため止める。
       - &stop-first-checkout
         name: 打ち切った取得の残りを止める
         if: steps.checkout.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - &checkout-dotfiles-full-retry
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
         continue-on-error: true
         with:
-          fetch-depth: 0
-          path: dotfiles
+          fetch-depth: '0'
+          filter: blob:none
       - &stop-second-checkout
         name: 打ち切った取り直しの残りを止める
         if: steps.checkout-retry.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - &checkout-dotfiles-full-final
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
-          fetch-depth: 0
-          path: dotfiles
-      - name: Linuxの旧バージョン更新と新規導入
-        uses: ./dotfiles/.github/actions/ci-test-linux
-  update-dotfiles-upgrade-windows:
-    if: inputs.platform != 'false'
-    name: update-dotfiles-upgrade (windows)
-    runs-on: windows-latest
-    timeout-minutes: 24
-    steps:
-      - *checkout-dotfiles-full-first
-      - *stop-first-checkout
-      - *checkout-dotfiles-full-retry
-      - *stop-second-checkout
-      - *checkout-dotfiles-full-final
-      - uses: ./dotfiles/.github/actions/ci-update-dotfiles-upgrade-windows
-  test-windows-tests:
-    if: inputs.platform != 'false'
-    name: test-windows (tests, ${{ matrix.shard }})
-    runs-on: windows-latest
-    timeout-minutes: 21
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - 1/2
-          - 2/2
+          fetch-depth: '0'
+          filter: blob:none
+      - name: 比較元の判定
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        shell: bash
+        run: python3 scripts/ci_scope.py
+      - name: 変更に当たる総当たり試験を選ぶ
+        id: interleavings
+        shell: bash
+        run: |
+          set -euo pipefail
+          names=$(python3 scripts/interleaving_checks.py select refs/remotes/origin/develop)
+          echo "選んだ総当たり試験: ${names:-なし}"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+  test-linux:
+    # 実行枠を増やさないよう、Rustの検証も同じジョブで動かす。レーンの候補では、Rustの検証だけを動かす。
+    if: inputs.platform != 'false' || inputs.rust != 'false'
+    name: test-linux
+    runs-on: ubuntu-latest
+    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、Rustの検証（上限5分）を順に実行する。
+    timeout-minutes: 26
     steps:
       - &checkout-dotfiles-first
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,6 +135,59 @@ jobs:
         timeout-minutes: 3
         with:
           path: dotfiles
+      - name: Linuxの旧バージョン更新と新規導入
+        if: inputs.platform != 'false'
+        uses: ./dotfiles/.github/actions/ci-test-linux
+      # miseとRustの導入がホームへ残るため、導入前のホームで確かめる新規導入の後に置く。
+      # どれかが失敗しても、残りの結果を失わないよう実行する。
+      - name: Rust検証の実行
+        if: ${{ !cancelled() && inputs.rust != 'false' }}
+        timeout-minutes: 3
+        uses: ./dotfiles/.github/actions/ci-rust-lint
+        env:
+          # 新規導入がホームへ配った設定のツールまで導入しないよう、miseの設定を作業ツリーの分だけにする。
+          MISE_CONFIG_DIR: &mise-config ${{ runner.temp }}/mise-config
+        with:
+          source: dotfiles
+      - name: atk-launcherの検証
+        if: ${{ !cancelled() && inputs.rust != 'false' }}
+        timeout-minutes: 2
+        uses: ./dotfiles/.github/actions/ci-atk-launcher
+        env:
+          MISE_CONFIG_DIR: *mise-config
+        with:
+          source: dotfiles
+          target: x86_64-unknown-linux-musl
+          binary: atk-launcher
+  update-dotfiles-upgrade-windows:
+    if: inputs.platform != 'false'
+    name: update-dotfiles-upgrade (windows)
+    runs-on: windows-latest
+    timeout-minutes: 24
+    steps:
+      - *checkout-dotfiles-first
+      - *stop-first-checkout
+      - *checkout-dotfiles-retry
+      - *stop-second-checkout
+      - *checkout-dotfiles-final
+      - uses: ./dotfiles/.github/actions/ci-update-dotfiles-upgrade-windows
+  test-windows-tests:
+    if: inputs.platform != 'false'
+    name: test-windows (tests, ${{ matrix.shard }})
+    runs-on: windows-latest
+    timeout-minutes: 21
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/2
+          - 2/2
+    steps:
+      - *checkout-dotfiles-first
+      - *stop-first-checkout
+      - *checkout-dotfiles-retry
+      - *stop-second-checkout
+      - *checkout-dotfiles-final
       - uses: ./dotfiles/.github/actions/ci-test-windows
         with:
           shard: ${{ matrix.shard }}
@@ -172,11 +226,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 18
     steps:
-      - *checkout-dotfiles-full-first
+      - *checkout-dotfiles-first
       - *stop-first-checkout
-      - *checkout-dotfiles-full-retry
+      - *checkout-dotfiles-retry
       - *stop-second-checkout
-      - *checkout-dotfiles-full-final
+      - *checkout-dotfiles-final
       - uses: ./dotfiles/.github/actions/ci-install-windows
   browser-e2e-shards:
     if: inputs.browser != 'false'
@@ -222,98 +276,22 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         with:
           shard: ${{ matrix.shard }}
-  rust-lint:
-    if: inputs.rust != 'false'
-    name: rust-lint
+  pytest-linux:
+    # 画面と性能の比較を除く、Linuxの全部の試験を分けて動かす。
+    # 6組は、同時に動くジョブを18本に収めて全体が最も早く終わる数（計算と実測: docs/development/design-release.md）。
+    name: pytest-linux (3.15, ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - *checkout-first
-      - *stop-first-checkout
-      - *checkout-retry
-      - *stop-second-checkout
-      - *checkout-final
-      - name: Rust検証の実行
-        uses: ./.github/actions/ci-rust-lint
-      # statuslineの検証が失敗しても、どちらの失敗かを分けて示すために実行する。
-      - name: atk-launcherの検証
-        uses: ./.github/actions/ci-atk-launcher
-        if: ${{ !cancelled() }}
-        with:
-          target: x86_64-unknown-linux-musl
-          binary: atk-launcher
-  pytest-root:
-    name: pytest (3.15, ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix:
         shard:
-          - 1/1
-    container:
-      image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
-    defaults:
-      run:
-        shell: bash
-    env:
-      PYTHONDEVMODE: '1'
-      UV_FROZEN: '1'
-      UV_PYTHON: '3.15'
-      GITHUB_TOKEN: ${{ github.token }}
-    steps:
-      - *checkout-first
-      - *stop-first-checkout
-      - *checkout-retry
-      - *stop-second-checkout
-      - *checkout-final
-      - name: 直下の仮想環境をメモリーに置く
-        run: ln -s /opt/pytest-env .venv
-      - uses: ./.github/actions/prepare-python-check
-        with:
-          native: 'true'
-      - name: Python 3.15 pytest 直下
-        id: pytest
-        env:
-          TEST_SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          git ls-files -z -- '*_test.py' 'test_*.py' \
-            ':!:agent-toolkit/**' ':!:agent-toolkit-codex/**' ':!:pytools/dirsize_browser_test.py' \
-            > "$RUNNER_TEMP/pytest-root-targets"
-          mapfile -d '' -t targets < "$RUNNER_TEMP/pytest-root-targets"
-          test "${#targets[@]}" -gt 0
-          # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
-          # ジョブの準備と終了処理はActionsのステップ時刻で別に観測する。
-          # コンテナージョブではrunner.tempがコンテナー内のパスと異なるため、保存先をステップ出力で後続へ渡す。
-          shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
-          junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"
-          code=0
-          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}" || code=$?
-          if [[ -f "$junit" ]]; then
-            echo "junit=$junit"
-            echo "artifact=pytest-root-junit-$shard"
-          fi >> "$GITHUB_OUTPUT"
-          if ((code != 0)); then exit "$code"; fi
-          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
-      - name: 失敗した試験を注釈に出す
-        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
-        env:
-          JUNIT: ${{ steps.pytest.outputs.junit }}
-        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
-      - name: pytest 直下のJUnit XMLを保存
-        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。XML生成前の失敗では実行しない。
-        if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.pytest.outputs.artifact }}
-          path: ${{ steps.pytest.outputs.junit }}
-          if-no-files-found: error
-  pytest-toolkit:
-    name: pytest-toolkit (3.15, ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 28
+          - 1/6
+          - 2/6
+          - 3/6
+          - 4/6
+          - 5/6
+          - 6/6
     env:
       PYTHONDEVMODE: '1'
       UV_FROZEN: '1'
@@ -332,24 +310,45 @@ jobs:
         with:
           enable-cache: 'false'
           cache-local-path: ${{ runner.temp }}/setup-uv-cache
+      - uses: ./.github/actions/install-chezmoi
+      - name: 試験が使うコマンドとライブラリの導入
+        # glabのバージョンとSHA-256は、配布するmiseのロックの値を使う。
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          bash scripts/ci_install_glab.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils libarchive13
+      # Makefileの試験がmiseの本体だけを使う。ツールと環境変数を入れると、ほかの試験の前提が変わる。
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install: 'false'
+          env: 'false'
+          add_shims_to_path: 'false'
+          cache: 'false'
       - name: Install dependencies
         run: uv sync --all-groups --all-extras
-      - name: Python 3.15 pytest toolkit
+      - name: Python 3.15 pytest
         id: pytest
         env:
           TEST_SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
+          git ls-files -z -- '*_test.py' 'test_*.py' \
+            ':!:agent-toolkit/**' ':!:agent-toolkit-codex/**' ':!:pytools/dirsize_browser_test.py' \
+            > "$RUNNER_TEMP/pytest-targets"
+          mapfile -d '' -t targets < "$RUNNER_TEMP/pytest-targets"
+          test "${#targets[@]}" -gt 0
           # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
           # ジョブの準備と終了処理はActionsのステップ時刻で別に観測する。
           shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
-          junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"
+          artifact="pytest-linux-junit-$shard"
+          junit="$RUNNER_TEMP/$artifact.xml"
           code=0
-          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のジョブが担う。
-          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit || code=$?
+          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}" agent-toolkit || code=$?
           if [[ -f "$junit" ]]; then
             echo "junit=$junit"
-            echo "artifact=pytest-toolkit-junit-$shard"
+            echo "artifact=$artifact"
           fi >> "$GITHUB_OUTPUT"
           if ((code != 0)); then exit "$code"; fi
           uv run --frozen python scripts/golden_paths.py check-junit "$junit"
@@ -358,7 +357,7 @@ jobs:
         env:
           JUNIT: ${{ steps.pytest.outputs.junit }}
         run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
-      - name: pytest toolkitのJUnit XMLを保存
+      - name: pytestのJUnit XMLを保存
         # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。XML生成前の失敗では実行しない。
         if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -366,17 +365,11 @@ jobs:
           name: ${{ steps.pytest.outputs.artifact }}
           path: ${{ steps.pytest.outputs.junit }}
           if-no-files-found: error
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - 1/4
-          - 2/4
-          - 3/4
-          - 4/4
   interleaving:
     # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
-    if: inputs.interleavings != ''
+    needs: candidate-scope
+    # 統合候補でないrunでは`candidate-scope`が飛ばされるため、飛ばされた時も始められる条件にする。
+    if: ${{ !failure() && !cancelled() && (inputs.interleavings != '' || needs.candidate-scope.outputs.interleavings != '') }}
     name: interleaving
     runs-on: ubuntu-latest
     timeout-minutes: 17
@@ -398,23 +391,23 @@ jobs:
         run: uv sync --all-groups --all-extras
       - name: 変更に当たる総当たり試験の実行
         env:
-          NAMES: ${{ inputs.interleavings }}
+          NAMES: ${{ inputs.interleavings || needs.candidate-scope.outputs.interleavings }}
         run: |
           set -euo pipefail
           read -r -a names <<< "$NAMES"
           uv run --frozen python scripts/interleaving_checks.py run --jobs "$(nproc)" "${names[@]}"
   python-lint:
+    needs: candidate-scope
+    if: ${{ !failure() && !cancelled() }}
     uses: ./.github/workflows/python-lint.yaml
     with:
-      compare_base: ${{ inputs.compare_base }}
+      compare_base: ${{ inputs.compare_base || needs.candidate-scope.outputs.compare_base }}
   skip-check:
     # 全件を動かすジョブの全部でスキップだった試験を失敗にする。待つ相手のジョブはブラウザーE2Eより先に終わる。
     # 名前に`test`を入れない。入れると、ブランチのCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす。
     needs:
-      - test-linux
       - test-windows-tests
-      - pytest-root
-      - pytest-toolkit
+      - pytest-linux
     name: skip-check
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -430,7 +423,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --pattern 'pytest-*-junit-*' --pattern linux-vm-junit --dir "$RUNNER_TEMP/junit"
+          gh run download "$GITHUB_RUN_ID" --pattern 'pytest-*-junit-*' --dir "$RUNNER_TEMP/junit"
           python3 scripts/ci_skipped_tests.py "$RUNNER_TEMP/junit"
   required:
     # 必須チェックに要るrunだけで動かし、ほかのrunでは最後に実行枠の列へ並び直さない。
@@ -443,9 +436,8 @@ jobs:
       - test-windows-codex
       - test-windows-install
       - browser-e2e-shards
-      - rust-lint
-      - pytest-root
-      - pytest-toolkit
+      - pytest-linux
+      - candidate-scope
       - interleaving
       - python-lint
       - skip-check
@@ -453,7 +445,6 @@ jobs:
     uses: ./.github/workflows/required-result.yaml
     with:
       needs: ${{ toJSON(needs) }}
-      rust: ${{ inputs.rust }}
       browser: ${{ inputs.browser }}
       interleavings: ${{ inputs.interleavings }}
       scope_reason: ${{ inputs.scope_reason }}

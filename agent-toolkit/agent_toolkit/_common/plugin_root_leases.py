@@ -27,11 +27,8 @@ _usage_basis: contextvars.ContextVar[dict[str, typing.Any] | None] = contextvars
 
 @contextlib.contextmanager
 def reuse_process_observation() -> Generator[None]:
-    token = _process_snapshot.set({})
-    try:
+    with _process_snapshot.set({}):
         yield
-    finally:
-        _process_snapshot.reset(token)
 
 
 def usage_details() -> str:
@@ -145,6 +142,17 @@ def register_plugin_root_use(area: Path) -> None:
     except psutil.Error as error:
         raise OSError(f"配布物を使うプロセスのidentityを取得できない: {error}") from error
     atomic_file.atomic_write(_directory() / f"{_key(area)}-{process.pid}.json", json.dumps(record))
+
+
+def release_own_uses() -> None:
+    """POSIXの`os.execv`はPIDも開始時刻も変えないため、起動し直す側が外さないと、前の配布物の記録が使用中のまま残る。
+
+    外せない記録があっても起動し直しは止めず、次の起動し直しで外す。 pyfltr: allow-comment(外部制約)
+    """
+    with contextlib.suppress(OSError):
+        for path in _directory().glob(f"*-{os.getpid()}.json"):
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
 
 
 def retain_from_previous_versions(area: Path) -> None:

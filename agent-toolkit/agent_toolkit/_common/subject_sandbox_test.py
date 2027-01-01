@@ -15,7 +15,6 @@ import pytest
 from agent_toolkit._common import storage_locations, subject_sandbox, subject_write_guard
 
 _REAL = [
-    pytest.mark.linux_vm,
     pytest.mark.skipif(sys.platform != "linux" or os.getuid() == 0, reason="一般ユーザーのLinuxの名前空間が要る"),
 ]
 

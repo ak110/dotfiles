@@ -31,6 +31,7 @@ from agent_toolkit._atk.wi.add import (
     read_body_files,
     validate_report_destination,
 )
+from agent_toolkit._atk.wi.add_reports import reject_add
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
@@ -675,8 +676,7 @@ def _collect_batch_texts(args: argparse.Namespace) -> list[str]:
         try:
             return read_body_files(body_files)
         except WebInputError as error:
-            _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-            sys.exit(1)
+            reject_add(error)
     text = _wi_cli_input.collect_message_via_editor(strip=False)
     if text is None:
         sys.exit(1)
@@ -724,8 +724,7 @@ def cmd_add_batch(
             private_notes, entries, now, _wi_sync.DEFAULT_STORAGE, resolutions=resolutions
         )
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     except subprocess.CalledProcessError:
         _outcome.report_failure(
             "リモート同期に失敗した。確定済みの本文を以下に再表示する",

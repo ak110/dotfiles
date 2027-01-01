@@ -375,7 +375,7 @@ def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytes
 def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
     root = pathlib.Path(verify.__file__).parents[1]
     checks = verify._local_checks(root, "base", verify._CROSS_FILE_TESTS, ["scripts/merge_queue_verify.py"])
-    assert ["claude", "plugin", "test", "agent-toolkit"] in checks
+    assert [sys.executable, "-E", "scripts/run_hook_tests.py"] in checks
     assert not [argv for argv in checks if any(pathlib.PurePath(part).name.startswith("pyfltr") for part in argv)]
     tests = [arguments for argv in checks if (arguments := short_pytest.pytest_arguments(argv)) is not None]
     assert {

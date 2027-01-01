@@ -3,9 +3,9 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.pretooluse_support import _additional_context, _plan_file_state_env, _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
-from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
 _HEREDOC_DELIMITERS = [
     pytest.param("<<EOF", "EOF", True, id="unquoted"),

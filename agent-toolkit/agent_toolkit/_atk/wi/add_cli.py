@@ -10,7 +10,16 @@ from collections.abc import Callable
 from agent_toolkit._atk import managed_temp, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, defect_origin, high_reason, notices, origins, prevention, provisional
+from agent_toolkit._atk.wi import (
+    add,
+    defect_origin,
+    high_reason,
+    notices,
+    origins,
+    prevention,
+    provisional,
+    related_questions,
+)
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
@@ -27,6 +36,7 @@ from agent_toolkit._atk.wi.add_reports import (
     print_body_length,
     print_deferral_candidates,
     print_draft_openings,
+    reject_add,
     report_dry_run_result,
     saving_dry_run_output,
 )
@@ -110,10 +120,15 @@ def _draft_sources(body_files: list[str]) -> list[str]:
 def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool) -> None:
     if not (hold or start):
         return
-    if args.type != WI_TYPE_AWI or getattr(args, "batch", None) or (hold and start):
+    immediate_report = args.question_type == QUESTION_TYPE_REPORT and getattr(args, "notice", None) == NOTICE_NOW
+    accepted = args.type == WI_TYPE_AWI or (start and immediate_report)
+    if not accepted or getattr(args, "batch", None) or (hold and start):
         raise WebInputError(
-            Check.MISTAKE.explain("--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"),
-            next_action="--type=awiで、--holdか--start-processingの一方だけを指定して再投入する",
+            Check.MISTAKE.explain(
+                "--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"
+                "（--start-processingは、--question-type=reportに--notice=nowを付けたUWIでも使える）"
+            ),
+            next_action="AWIでは一方だけを指定し、報告のUWIでは--notice=nowを付け、ほかのUWIでは両方を外して再投入する",
         )
     if hold:
         reject_agent_hold(
@@ -317,8 +332,7 @@ def _cmd_add(
         wait_releases = _waits.normalize_releases(getattr(args, "wait_release", None))
         _validate_initial_state(args, hold=hold, start=start)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     question_files = getattr(args, "question_file", None)
     try:
         if question_files:
@@ -334,8 +348,7 @@ def _cmd_add(
         else:
             messages = []
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     report = args.question_type == QUESTION_TYPE_REPORT
     repo_path_override = args.repo_path_override
     _wi_cli_input.reject_bare_repo_path_override(repo_path_override, messages, args.subparser)
@@ -359,8 +372,7 @@ def _cmd_add(
                 )
         _write_classification(args, messages)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     _take_dependencies_from_bodies(args, messages)
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
@@ -372,8 +384,7 @@ def _cmd_add(
             getattr(args, "review_session", None), getattr(args, "review_unavailable_reason", None)
         )
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     for message, draft in zip(messages, drafts, strict=True):
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
@@ -419,8 +430,7 @@ def _cmd_add(
     try:
         attachment_changes = _attachment_changes(bodies, body_files)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     if args.type == WI_TYPE_UWI and args.depends_on:
         _outcome.report_failure(
             "投入を拒否した: --depends-onは--type=awiでのみ指定できる",
@@ -435,8 +445,7 @@ def _cmd_add(
         ]
         commit_branch = add.resolve_item_branches(destinations, target_repo, target_branch)[1] if target_repo else None
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     draft_basis = None
     basis_mismatch: _add_drafts.BasisMismatch | None = None
     try:
@@ -467,8 +476,7 @@ def _cmd_add(
                 else add.resolve_head_commit(local_worktree, revision=f"refs/remotes/origin/{commit_branch}")
             )
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     dependency_dir = private_notes / WI_STATE_INBOX
     canonical_dependencies = add.normalize_dependencies(args.depends_on, dependency_dir)
     choices = None
@@ -478,6 +486,8 @@ def _cmd_add(
     owner = _lease.acquire(now) if start and not args.dry_run else None
     detailed = bool(getattr(args, "detailed", False))
     confirm_plan = bool(getattr(args, "confirm_plan", False))
+    asks_choice = bool(question_files) and args.question_type == QUESTION_TYPE_CHOICE
+    distinct_from = tuple(getattr(args, "distinct_from", None) or ()) if asks_choice else None
     default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
     sources = _draft_sources(body_files) if body_files else ["エディター入力"]
     try:
@@ -508,6 +518,8 @@ def _cmd_add(
                 depends_on=canonical_dependencies,
                 now=now,
             )
+            if distinct_from is not None:
+                related_questions.check(private_notes, parsed_messages, distinct_from=distinct_from)
             if draft_basis is not None and basis_mismatch is None:
                 try:
                     draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
@@ -589,6 +601,8 @@ def _cmd_add(
             )
         ):
             return
+        if asks_choice and getattr(args, "origin_awi", None):
+            related_questions.refresh(private_notes)
         generated = add.add_entries(
             private_notes,
             messages=messages,
@@ -620,13 +634,13 @@ def _cmd_add(
             draft_sources=sources,
             diagnose_commit_identity=True,
             attachment_changes=attachment_changes,
+            distinct_from=distinct_from,
         )
     except add.AddCommitError as error:
         _outcome.report_failure(error.reason, next_action=error.next_action)
         sys.exit(1)
     except WebInputError as error:
-        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        sys.exit(1)
+        reject_add(error)
     except subprocess.CalledProcessError:
         _outcome.report_failure(
             "リモート同期に失敗した。確定済みの本文を以下に再表示する",

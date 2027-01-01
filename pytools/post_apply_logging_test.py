@@ -262,8 +262,8 @@ def test_main_records_steps_and_failure_in_persistent_log() -> None:
 
 
 def test_persistent_log_uses_size_limited_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(post_apply, "_UPDATE_LOG_MAX_BYTES", 512)
-    monkeypatch.setattr(post_apply, "_UPDATE_LOG_BACKUP_COUNT", 2)
+    monkeypatch.setattr(post_apply.update_log, "MAX_BYTES", 512)
+    monkeypatch.setattr(post_apply.update_log, "BACKUP_COUNT", 2)
     with post_apply._configure_logging() as persistent_log_ready:  # noqa: SLF001
         assert persistent_log_ready
         for number in range(30):

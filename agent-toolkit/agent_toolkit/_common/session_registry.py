@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Callable, Generator
 from typing import Any, Literal
 
-from agent_toolkit._common import private_directory, unused_locks
+from agent_toolkit._common import private_directory, session_ids, unused_locks
 from agent_toolkit._common import session_launchers as _session_launchers
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -17,7 +17,6 @@ from agent_toolkit._common.process_identity import ProcessIdentity, ProcessPaylo
 from agent_toolkit._common.session_registry_records import (
     OWNER_PROCESSES_EXITED,
     OWNER_SERVER_STOPPED,
-    SESSION_ID_PATTERN,
     ConnectionLabel,
     InterruptedTurn,
     InterruptionReason,
@@ -312,7 +311,7 @@ def _started_successor(payload: dict[str, Any]) -> str | None:
     if not isinstance(entry, dict) or entry.get("state") != "started":
         return None
     successor = entry.get("session_id")
-    return successor if isinstance(successor, str) and SESSION_ID_PATTERN.fullmatch(successor) else None
+    return successor if isinstance(successor, str) and session_ids.valid_session_id(successor) else None
 
 
 def _read_payload(path: pathlib.Path) -> dict[str, Any]:

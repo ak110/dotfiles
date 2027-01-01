@@ -156,6 +156,16 @@ def _add_wi_add_parser(sub: Any) -> None:
         "--from-wi", action="append", metavar="WI", help="派生元のAWI・UWI名（複数指定可）。元がない時はnone。回答待ちとは別。"
     )
     add.add_argument(
+        "--distinct-from",
+        metavar="UWI",
+        action="append",
+        default=None,
+        help=(
+            "質問のUWI用。同じ元のAWIについて終了していない質問があると登録を断る。"
+            "その質問を読み、別の判断を尋ねると確かめたら、そのUWI名を指定する（複数指定可）。"
+        ),
+    )
+    add.add_argument(
         "--depends-on",
         metavar="FILENAME",
         action="append",
@@ -174,7 +184,10 @@ def _add_wi_add_parser(sub: Any) -> None:
     add.add_argument(
         "--start-processing",
         action="store_true",
-        help=("保存と同時に着手し、所有を自分のセッションにする。続けないなら`atk wi return-to-inbox`で戻す。"),
+        help=(
+            "保存と同時に着手し、所有を自分のセッションにする（AWIと、`--question-type=report --notice=now`のUWI）。"
+            "続けないなら`atk wi return-to-inbox`で戻す。"
+        ),
     )
     add.add_argument(
         "--hold",

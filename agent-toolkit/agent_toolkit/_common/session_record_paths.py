@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Iterable
 
-from agent_toolkit._common import agents_db, host_homes, storage_locations
+from agent_toolkit._common import agents_db, host_homes, session_ids, storage_locations
 from agent_toolkit._common import session_layout as shared_layout
 
 RECORD_SUFFIX = ".jsonl"
@@ -80,8 +80,6 @@ def payg_record_paths(
 
 RECORD_ENGINES: frozenset[str] = frozenset({"claude", "codex", "agy", "opencode"})
 
-_SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
-
 
 @dataclasses.dataclass(frozen=True)
 class SessionRecord:
@@ -96,7 +94,7 @@ def find_session_record(
     claude_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
 ) -> SessionRecord | None:
-    if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         return None
     claude_paths = find_claude_records(session_id, claude_home=claude_home)
     if claude_paths:
@@ -108,7 +106,7 @@ def find_session_record(
 
 
 def find_claude_records(session_id: str, *, claude_home: pathlib.Path | None = None) -> tuple[pathlib.Path, ...]:
-    if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         return ()
     claude_projects = (claude_home if claude_home is not None else host_homes.claude_config_dir()) / "projects"
     if not claude_projects.is_dir():
@@ -165,7 +163,7 @@ class RecordLocator:
         self._codex: dict[str, list[pathlib.Path]] | None = None
 
     def find(self, session_id: str, *, refresh_missing: bool = True) -> SessionRecord | None:
-        if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
+        if not session_ids.valid_session_id(session_id):
             return None
         if self._claude is None:
             self._claude = self._claude_records()
@@ -254,7 +252,7 @@ def agy_session_records(gemini_home: pathlib.Path) -> tuple[pathlib.Path, ...]:
 
 
 def find_codex_records(session_id: str, *, codex_home: pathlib.Path | None = None) -> tuple[pathlib.Path, ...]:
-    if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         return ()
     sessions, archive = codex_record_roots(codex_home if codex_home is not None else host_homes.codex_home())
     name = _codex_rollout_name(session_id)
@@ -264,7 +262,7 @@ def find_codex_records(session_id: str, *, codex_home: pathlib.Path | None = Non
 
 
 def has_archived_codex_record(session_id: str) -> bool:
-    if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
+    if not session_ids.valid_session_id(session_id):
         return False
     _, archive = codex_record_roots(host_homes.codex_home())
     return bool(_codex_matches(session_id, (archive,), _codex_rollout_name(session_id)))
@@ -272,7 +270,7 @@ def has_archived_codex_record(session_id: str) -> bool:
 
 def find_codex_rollout_copies(session_id: str, name: str, *, codex_home: pathlib.Path) -> tuple[pathlib.Path, ...]:
     if (
-        _SESSION_ID_PATTERN.fullmatch(session_id) is None
+        not session_ids.valid_session_id(session_id)
         or pathlib.Path(name).name != name
         or not name.startswith(CODEX_ROLLOUT_PREFIX)
         or not name.endswith(f"-{session_id}{RECORD_SUFFIX}")

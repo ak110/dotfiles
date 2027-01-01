@@ -102,7 +102,6 @@ def test_required_result_waits_for_every_common_job_and_never_skips() -> None:
     assert check["run"] == "python3 scripts/ci_result.py"
     assert workflow_mapping(check["env"]) == {
         "NEEDS": "${{ inputs.needs }}",
-        "RUST": "${{ inputs.rust }}",
         "BROWSER": "${{ inputs.browser }}",
         "INTERLEAVINGS": "${{ inputs.interleavings }}",
         "SCOPE_REASON": "${{ inputs.scope_reason }}",
@@ -123,7 +122,6 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
     jobs = _common_jobs()
     # レーンの候補だけが省くジョブ。省いたrunの成功は、`scripts/ci_owner.py`が再利用しない。 pyfltr: allow-comment(連動先)
     platform = {
-        "test-linux",
         "update-dotfiles-upgrade-windows",
         "test-windows-tests",
         "test-windows-codex",
@@ -131,9 +129,15 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
     }
     assert {name: job["if"] for name, job in jobs.items() if "if" in job} == {
         **dict.fromkeys(platform, "inputs.platform != 'false'"),
-        "rust-lint": "inputs.rust != 'false'",
+        # 省くのは導入と更新の検証だけで、Rustの検証は変更があればレーンの候補でも動かす。 pyfltr: allow-comment(判断の理由)
+        "test-linux": "inputs.platform != 'false' || inputs.rust != 'false'",
         "browser-e2e-shards": "inputs.browser != 'false'",
-        "interleaving": "inputs.interleavings != ''",
+        "candidate-scope": "inputs.candidate == 'true'",
+        "interleaving": (
+            "${{ !failure() && !cancelled() && "
+            "(inputs.interleavings != '' || needs.candidate-scope.outputs.interleavings != '') }}"
+        ),
+        "python-lint": "${{ !failure() && !cancelled() }}",
         "required": "${{ always() && inputs.required != 'false' }}",
     }
     lint = workflow_jobs(load_workflow_file("python-lint.yaml"))
@@ -147,6 +151,9 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
     }
     marker = "共通CI比較元: ${{ inputs.compare_base }} (attempt ${{ github.run_attempt }})"
     assert skippable == {
+        ("test-linux", "Linuxの旧バージョン更新と新規導入", "inputs.platform != 'false'"),
+        ("test-linux", "Rust検証の実行", "${{ !cancelled() && inputs.rust != 'false' }}"),
+        ("test-linux", "atk-launcherの検証", "${{ !cancelled() && inputs.rust != 'false' }}"),
         ("test-windows-codex", "atk-launcherの検証", "${{ !cancelled() && inputs.rust != 'false' }}"),
         ("test-windows-codex", "atk.exeの検証", "inputs.rust != 'false'"),
         ("python-lint-other", marker, "github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')"),
@@ -256,7 +263,7 @@ def test_ci_deps_check_matches_ci_container(workflow_data: dict[str, object]) ->
     versions = {
         str(workflow_mapping(workflow_mapping(value)["env"])["UV_PYTHON"])
         for name, value in workflow_jobs(workflow_data).items()
-        if name in {"python-lint-other", "pytest-root", "pytest-toolkit"}
+        if name in {"python-lint-other", "pytest-linux"}
     }
     assert set(_makefile_variable("CI_PYTHON_VERSIONS").split()) == versions
 
@@ -279,44 +286,67 @@ def test_update_checks_container_dependencies_after_lock_updates() -> None:
     assert "\t$(MAKE) test" not in commands
 
 
-@pytest.mark.parametrize("scope", ["直下", "toolkit"])
-def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], scope: str) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)["pytest-root" if scope == "直下" else "pytest-toolkit"])
+@pytest.mark.skipif(os.name == "nt", reason="LinuxのCIジョブのbashで検証する")
+@pytest.mark.parametrize(("pytest_code", "xml", "check_code"), [(0, True, 0), (0, True, 1), (1, True, 0), (2, False, 0)])
+def test_pytest_runs_once_and_saves_results(
+    workflow_data: dict[str, object], tmp_path: Path, pytest_code: int, xml: bool, check_code: int
+) -> None:
+    job = workflow_mapping(workflow_jobs(workflow_data)["pytest-linux"])
     steps = expanded_workflow_steps(job)
-    names = [step.get("name") for step in steps]
-    pytest_name = f"Python 3.15 pytest {scope}"
-    pytest_index = names.index(pytest_name)
-    assert names.count(pytest_name) == 1
-    pytest_step = steps[pytest_index]
-
-    command = str(pytest_step["run"])
-    assert command.startswith("set -euo pipefail\n")
-    assert 'echo "junit=$junit"' in command and '>> "$GITHUB_OUTPUT"' in command
-    assert command.index("--junitxml=") < command.index('[[ -f "$junit" ]]') < command.index('echo "junit=$junit"')
-    assert '--junitxml="$junit"' in command
-    assert '--test-shard="$TEST_SHARD"' in command
-    assert command.strip().endswith('uv run --frozen python scripts/golden_paths.py check-junit "$junit"')
-    assert pytest_step["id"] == "pytest"
-    annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
+    (index,) = (i for i, step in enumerate(steps) if step.get("name") == "Python 3.15 pytest")
+    test, annotate, upload = steps[index : index + 3]
+    assert test["id"] == "pytest"
+    assert str(test["run"]).startswith("set -euo pipefail\n")
+    env = workflow_mapping(test["env"])
+    assert env["TEST_SHARD"] == "${{ matrix.shard }}"
+    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": [f"{index}/6" for index in range(1, 7)]}}
+    shard = "2/6"
+    artifact = "pytest-linux-junit-2-of-6"
+    junit = tmp_path / f"{artifact}.xml"
+    output = tmp_path / "output"
+    output.touch()
+    stub = r"""
+    uv() {
+        printf '%s\n' "$*" >> "$RUNNER_TEMP/calls"
+        if [[ "$3" == pytest ]]; then
+            if [[ "$XML" == yes ]]; then touch "${5#--junitxml=}"; fi
+            return "$PYTEST_CODE"
+        fi
+        return "$CHECK_CODE"
+    }
+    """
+    result = subprocess.run(
+        ["bash", "-c", stub + str(test["run"])],
+        env=dict(
+            os.environ,
+            RUNNER_TEMP=str(tmp_path),
+            GITHUB_OUTPUT=str(output),
+            TEST_SHARD=shard,
+            XML="yes" if xml else "no",
+            PYTEST_CODE=str(pytest_code),
+            CHECK_CODE=str(check_code),
+        ),
+        check=False,
+    )
+    assert result.returncode == (pytest_code or check_code)
+    command, *checks = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    prefix = f"run --frozen pytest -v --junitxml={junit} --maxfail=0 --test-shard={shard} "
+    assert command.startswith(prefix)
+    targets = command.removeprefix(prefix).split()
+    assert "ci_workflow_test.py" in targets and "pytools/dirsize_browser_test.py" not in targets
+    assert [target for target in targets if target.startswith("agent-toolkit")] == ["agent-toolkit"]
+    assert checks == ([] if pytest_code else [f"run --frozen python scripts/golden_paths.py check-junit {junit}"])
+    assert output.read_text(encoding="utf-8").splitlines() == ([f"junit={junit}", f"artifact={artifact}"] if xml else [])
     assert "steps.pytest.outputs.junit != ''" in str(annotate["if"])
-    assert "scripts/ci_annotations.py" in str(annotate["run"])
+    assert workflow_mapping(annotate["env"])["JUNIT"] == "${{ steps.pytest.outputs.junit }}"
     assert str(upload["uses"]).startswith("actions/upload-artifact@")
     assert upload["if"] == "${{ !cancelled() && steps.pytest.outputs.junit != '' }}"
-    assert "continue-on-error" not in pytest_step and "continue-on-error" not in upload
-    settings = workflow_mapping(upload["with"])
-    assert settings["path"] == "${{ steps.pytest.outputs.junit }}"
-    assert settings["if-no-files-found"] == "error"
-    if scope == "直下":
-        assert 'junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"' in command
-        assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
-    else:
-        assert "--maxfail=0" in command
-        assert workflow_mapping(workflow_mapping(job["strategy"])["matrix"])["shard"] == ["1/4", "2/4", "3/4", "4/4"]
-
-        assert 'shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"' in command
-        assert 'junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"' in command
-        assert 'echo "artifact=pytest-toolkit-junit-$shard"' in command
-        assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
+    assert "continue-on-error" not in test and "continue-on-error" not in upload
+    assert workflow_mapping(upload["with"]) == {
+        "name": "${{ steps.pytest.outputs.artifact }}",
+        "path": "${{ steps.pytest.outputs.junit }}",
+        "if-no-files-found": "error",
+    }
 
 
 def test_every_junit_xml_is_annotated_on_failure() -> None:
@@ -332,7 +362,7 @@ def test_every_junit_xml_is_annotated_on_failure() -> None:
                 found.add(path.name if path.name != "action.yml" else path.parent.name)
                 assert "scripts/ci_annotations.py junit" in following.get("run", ""), path
                 assert f"failure() && steps.{step['id']}.outcome == 'failure'" in following["if"], path
-    assert found == {"common-checks.yaml", "python-lint.yaml", "ci-test-linux", "ci-test-windows", "ci-browser-e2e"}
+    assert found == {"common-checks.yaml", "python-lint.yaml", "ci-test-windows", "ci-browser-e2e"}
 
 
 def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dict[str, object]) -> None:
@@ -348,23 +378,18 @@ def test_container_jobs_keep_dependencies_in_job_local_memory(workflow_data: dic
         found.add(name)
         assert "--tmpfs /opt/pytest-env:exec,size=3g" in str(workflow_mapping(job["container"])["options"]), name
         assert "ln -s /opt/pytest-env .venv" in [step.get("run") for step in steps[:sync]], name
-    assert found == {"pytest-root", "python-lint-other"}
+    assert found == {"python-lint-other"}
 
 
-def test_toolkit_pytest_allows_user_namespaces_on_the_runner(workflow_data: dict[str, object]) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)["pytest-toolkit"])
+def test_linux_pytest_has_the_commands_and_rights_every_test_needs(workflow_data: dict[str, object]) -> None:
+    job = workflow_mapping(workflow_jobs(workflow_data)["pytest-linux"])
     assert job["runs-on"] == "ubuntu-latest" and "container" not in job
-    names = [step.get("name") for step in workflow_steps(job)]
-    allow = names.index("一般ユーザーの名前空間を許可")
-    assert allow < names.index("Python 3.15 pytest toolkit")
-    assert "kernel.apparmor_restrict_unprivileged_userns=0" in str(workflow_steps(job)[allow]["run"])
-
-
-def test_root_pytest_runs_every_shard(workflow_data: dict[str, object]) -> None:
-    root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
-    strategy = workflow_mapping(root["strategy"])
-    assert strategy["fail-fast"] == "false"
-    assert workflow_mapping(strategy["matrix"])["shard"] == ["1/1"]
+    steps = workflow_steps(job)
+    before = steps[: [step.get("name") for step in steps].index("Python 3.15 pytest")]
+    assert "./.github/actions/install-chezmoi" in [step.get("uses") for step in before]
+    commands = "\n".join(str(step.get("run", "")) for step in before)
+    for needed in ("kernel.apparmor_restrict_unprivileged_userns=0", "scripts/ci_install_glab.sh", "poppler-utils"):
+        assert needed in commands
 
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
@@ -438,7 +463,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert "ref" not in workflow_mapping(checkout["with"])
     steps = expanded_workflow_steps(job)
     names = [str(step.get("name", "")) for step in steps]
-    placement, upgrade, install, verify, lint, glab, vm_tests = (
+    placement, upgrade, install, verify, lint, rust, launcher = (
         names.index(name)
         for name in (
             "検証の準備",
@@ -446,11 +471,11 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
             "install.sh 実行",
             "主要ファイルの存在確認",
             "PowerShellスクリプトの静的検査",
-            "glabの導入",
-            "pytestのジョブで動かせない試験",
+            "Rust検証の実行",
+            "atk-launcherの検証",
         )
     )
-    assert placement < upgrade < install < verify < lint < glab < vm_tests
+    assert placement < upgrade < install < verify < lint < rust < launcher
     assert 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in str(steps[placement]["run"])
     assert "continue-on-error" not in steps[upgrade]
     assert steps[install]["id"] == "install"
@@ -460,45 +485,35 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert ["ci_linux_phase.sh upgrade 6m" in limits[0], "ci_linux_phase.sh install 4m" in limits[1]] == [True, True]
     assert "ci_linux_phase.sh verify-install 45s" in limits[2]
     assert "ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh" in str(steps[lint]["run"])
-    assert "ci_linux_phase.sh glab 1m bash scripts/ci_install_glab.sh" in str(steps[glab]["run"])
-    assert steps[glab]["if"] == steps[vm_tests]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
-    assert "ci_linux_phase.sh vm-tests 5m" in str(steps[vm_tests]["run"])
-    command = str(steps[vm_tests]["run"])
-    assert command.index("--junitxml=") < command.index('[[ -f "$junit" ]]') < command.index('echo "junit=$junit"')
-    for step in steps[vm_tests + 1 : vm_tests + 3]:
-        assert "steps.vm-tests.outputs.junit != ''" in str(step["if"])
-    assert int(str(job["timeout-minutes"])) * 60 >= 5 * 60 + 6 * 60 + 4 * 60 + 45 + 2 * 60 + 60 + 5 * 60 + 120
+    for step in (steps[rust], steps[launcher]):
+        assert step["if"] == "${{ !cancelled() && inputs.rust != 'false' }}"
+        # 新規導入が配ったホームの設定を読むと、Rustのほかのツールも導入する。 pyfltr: allow-comment(判断の理由)
+        assert workflow_mapping(step["env"]) == {"MISE_CONFIG_DIR": "${{ runner.temp }}/mise-config"}
+        assert workflow_mapping(step["with"])["source"] == "dotfiles"
+    rust_minutes = sum(int(str(steps[index]["timeout-minutes"])) for index in (rust, launcher))
+    assert int(str(job["timeout-minutes"])) * 60 >= 5 * 60 + 6 * 60 + 4 * 60 + 45 + 2 * 60 + rust_minutes * 60 + 120
 
 
 def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
     job = workflow_mapping(jobs["skip-check"])
-    assert job["needs"] == ["test-linux", "test-windows-tests", "pytest-root", "pytest-toolkit"] and "if" not in job
+    assert job["needs"] == ["test-windows-tests", "pytest-linux"] and "if" not in job
     # ブランチのCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす名前にしない。
     # pyfltr: allow-comment(連動先)
     assert "test" not in str(job["name"])
     steps = {step.get("name"): step for step in workflow_steps(job)}
-    vm_steps = expanded_workflow_steps(workflow_mapping(jobs["test-linux"]))
-    command = next(str(step["run"]) for step in vm_steps if step.get("id") == "vm-tests")
-    assert "pytest -v -m linux_vm --maxfail=0" in command
-    names = [
-        str(workflow_mapping(step["with"])["name"])
-        for step in vm_steps
-        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
-    ]
     download = str(steps["どのjobでも動かなかった試験の検出"]["run"])
-    assert "linux-vm-junit" in names
-    assert "--pattern 'pytest-*-junit-*' --pattern linux-vm-junit" in download
+    assert "--pattern 'pytest-*-junit-*'" in download
 
 
 @pytest.mark.parametrize(
     ("job_name", "previous", "condition", "settings"),
     [
         (
-            "rust-lint",
-            "./.github/actions/ci-rust-lint",
-            "${{ !cancelled() }}",
-            {"target": "x86_64-unknown-linux-musl", "binary": "atk-launcher"},
+            "test-linux",
+            "./dotfiles/.github/actions/ci-rust-lint",
+            "${{ !cancelled() && inputs.rust != 'false' }}",
+            {"source": "dotfiles", "target": "x86_64-unknown-linux-musl", "binary": "atk-launcher"},
         ),
         (
             "test-windows-codex",
@@ -528,15 +543,43 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # interleavingはcommon-ci-ownerの、skip-checkとresultは他の各ジョブの終了後に、入れ替わりで動く。
+        # interleavingと静的検査はcandidate-scopeの、skip-checkとresultは他の各ジョブの終了後に、入れ替わりで動く。
         # 再利用ワークフローを呼ぶジョブは、実行枠を使わない。 pyfltr: allow-comment(判断の理由)
-        if name in {"interleaving", "skip-check", "result"} or "uses" in job or name.endswith(("-build", "-version")):
+        if (
+            name in {"candidate-scope", "interleaving", "skip-check", "result"}
+            or "uses" in job
+            or name.endswith(("-build", "-version"))
+        ):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
         shards = matrix.get("shard", [""])
         assert isinstance(shards, list)
         count += len(shards)
     assert count < 20
+
+
+def test_only_the_default_branch_saves_caches() -> None:
+    # ほかのブランチが保存した分は互いに読めず、上限の10GBを埋めて、使う分まで追い出す。 pyfltr: allow-comment(外部制約)
+    master = "github.ref == 'refs/heads/master'"
+    settings = {"jdx/mise-action": "cache_save", "Swatinem/rust-cache": "save-if"}
+    files = (*(REPO_ROOT / ".github/workflows").glob("*.yaml"), *(REPO_ROOT / ".github/actions").glob("*/action.yml"))
+    checked = set()
+    for path in files:
+        data = load_workflow_file(str(path))
+        jobs = workflow_jobs(data).values() if "jobs" in data else [data["runs"]]
+        for step in (step for job in jobs if "steps" in (found := workflow_mapping(job)) for step in workflow_steps(found)):
+            action = str(step.get("uses", "")).partition("@")[0]
+            assert action != "actions/cache", f"{path}: 保存の条件を付けられるactions/cache/saveを使う"
+            if action in settings and workflow_mapping(step["with"]).get("cache") == "false":
+                continue
+            if action in settings:
+                assert workflow_mapping(step["with"])[settings[action]] == f"${{{{ {master} }}}}", path
+            elif action == "actions/cache/save":
+                assert str(step["if"]).startswith(f"{master} && "), path
+            else:
+                continue
+            checked.add(action)
+    assert checked == {*settings, "actions/cache/save"}
 
 
 def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:

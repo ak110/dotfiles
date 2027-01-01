@@ -51,6 +51,7 @@ _CI_RESULTS = {
 }
 _SYNC = "scripts/sync_generated_files.py"
 _PLUGIN_CHECK = "scripts/validate-claude-plugins.sh"
+_HOOK_TESTS = "scripts/run_hook_tests.py"
 _CROSS_FILE_TESTS = (
     "skill_reference_form_invariant_test.py",
     "agent_toolkit_reference_invariant_test.py",
@@ -112,7 +113,7 @@ def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...], python_
             for batch in itertools.batched(tests, short_pytest.MAX_TARGETS, strict=False)
         ),
         ["bash", _PLUGIN_CHECK, *manifests],
-        ["claude", "plugin", "test", "agent-toolkit"],
+        [*python, _HOOK_TESTS],
     ]
 
 

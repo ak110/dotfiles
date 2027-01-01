@@ -3,8 +3,6 @@ from __future__ import annotations
 import collections
 from typing import Any
 
-from wi_stage_costs_records import _LANE_ROLE, _Session
-
 METHODS = {
     "exec": "execの担当",
     "merge": "マージ用の取り込み",
@@ -24,21 +22,10 @@ def merge_shares(instances: list[dict[str, Any]], processed: list[dict[str, Any]
     return shares
 
 
-def method_shares(session_id: str, sessions: dict[str, _Session], merge: dict[str, float]) -> dict[str, float]:
-    """会話の費用を進め方へ分ける割合。配下の担当は、最も上のレーンの進め方に入れる。
-    pyfltr: allow-comment(判断の理由)
-    """
-    top: _Session | None = None
-    seen: set[str] = set()
-    item = sessions.get(session_id)
-    while item is not None and item.session_id not in seen:
-        seen.add(item.session_id)
-        if item.role == _LANE_ROLE:
-            top = item
-        item = sessions.get(item.launcher) if item.launcher else None
+def method_shares(top: str | None, merge: dict[str, float]) -> dict[str, float]:
     if top is None:
         return {"other": 1.0}
-    share = merge.get(top.session_id, 0.0)
+    share = merge.get(top, 0.0)
     return {"exec": 1.0 - share, "merge": share}
 
 

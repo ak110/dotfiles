@@ -253,7 +253,7 @@ def _show_logs(request: str | None = None) -> int:
     requested_id: str | None = None
     records: list[tuple[str, str]] = []
     run_id = ""
-    paths = update_log.generations(update_dotfiles_runtime.LOG_PATH, update_dotfiles_runtime.LOG_BACKUP_COUNT)
+    paths = update_log.generations(update_dotfiles_runtime.LOG_PATH, update_log.BACKUP_COUNT)
     for path in reversed(paths):
         try:
             with path.open(encoding="utf-8") as log_file:

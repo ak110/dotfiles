@@ -22,7 +22,6 @@ _LAST_WARNING = "\x1b[33mwarning\x1b[0m: last diagnostic before interrupt"
 _ERROR = "error: cannot install the tool"
 
 
-@pytest.mark.linux_vm
 @pytest.mark.windows
 @pytest.mark.parametrize("shell", ["bash", "powershell"])
 @pytest.mark.parametrize(
@@ -218,7 +217,6 @@ function Invoke-DesktopCommanderMcpStart {
         assert all(line in stderr for line in lines)
 
 
-@pytest.mark.linux_vm
 @pytest.mark.windows
 @pytest.mark.parametrize("shell", ["bash", "powershell"])
 def test_missing_rules_show_every_line_and_keep_the_previous_log(tmp_path: Path, shell: str) -> None:

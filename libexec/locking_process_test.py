@@ -23,7 +23,6 @@ def _run(script: pathlib.Path, environment: dict[str, str]) -> object:
     return json.loads(result.stdout)
 
 
-@pytest.mark.linux_vm
 @pytest.mark.parametrize("mode", ["gone", "current", "reused"])
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_media_stop_uses_current_generation_and_accepts_disappearance(
@@ -60,7 +59,6 @@ try { Invoke-PytoolsMediaRemoteStop -Processes @($target) } catch { $failed = $t
     assert actual == {"Killed": [101] if mode == "current" else [], "Failed": mode == "reused"}
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_only_resident_media_remote_is_stopped(tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]) -> None:
     media = r"C:\Users\a b\.local\bin\dotfiles-media-remote.exe"

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import pytilpack.jsonc
 
+from pytools._internal import common
 from pytools._internal import update_vscode_settings as mod
 
 _MARKDOWN_STYLE_URL = mod._MARKDOWN_STYLE_URL  # noqa: SLF001  # 本番URLとのSSOT保持のため直接参照
@@ -210,7 +211,7 @@ class TestJsoncCommentPreservation:
         )
         target.write_text(existing_text, encoding="utf-8")
 
-        mod._apply(managed, target)  # noqa: SLF001
+        common.apply_managed_settings(target, managed)
 
         text = target.read_text(encoding="utf-8")
         assert "// ユーザーコメント" in text
@@ -226,7 +227,7 @@ class TestJsoncCommentPreservation:
         existing_text = '\ufeff{\n  // ユーザーコメント\n  "editor.fontSize": 14\n}\n'
         target.write_text(existing_text, encoding="utf-8")
 
-        mod._apply(managed, target)  # noqa: SLF001
+        common.apply_managed_settings(target, managed)
 
         text = target.read_text(encoding="utf-8")
         assert text.startswith("\ufeff") and "// ユーザーコメント" in text
@@ -240,7 +241,7 @@ class TestJsoncCommentPreservation:
         target = _make_settings_dir(tmp_path, is_windows=False)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-        assert mod._apply({"a": 1}, target)  # noqa: SLF001
+        assert common.apply_managed_settings(target, {"a": 1})
         assert target.read_text(encoding="utf-8").startswith("\ufeff") == bool(content)
         assert json.loads(target.read_bytes()) == {"a": 1}
 
@@ -334,7 +335,7 @@ class TestRun:
 def test_boolean_setting_replaces_numeric_value(tmp_path: Path) -> None:
     target = tmp_path / "settings.json"
     target.write_bytes(b'{"flag": 1}')
-    assert mod._apply({"flag": True}, target)  # noqa: SLF001
+    assert common.apply_managed_settings(target, {"flag": True})
     assert json.loads(target.read_bytes())["flag"] is True
 
 

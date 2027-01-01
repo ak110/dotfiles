@@ -140,11 +140,17 @@ def _clones(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pa
     return remote, notes, other
 
 
-def _save_offline(notes: pathlib.Path, remote: pathlib.Path, updates: dict[str, str]) -> None:
-    git_repository.run_git(notes, "remote", "set-url", "origin", str(remote.parent / "unreachable.git"))
+def _defer_push(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wi_sync, "push_pending_commits", lambda _notes: None)
+    monkeypatch.setattr(git_sync, "push_was_deferred", lambda _notes: True)
+
+
+def _save_offline(notes: pathlib.Path, updates: dict[str, str]) -> None:
     path = notes / "atk-config.json"
-    assert config_shared_migration.update_shared_settings(path, lambda current: current | updates, allow_offline=True)
-    git_repository.run_git(notes, "remote", "set-url", "origin", str(remote))
+    with pytest.MonkeyPatch.context() as deferred:
+        _defer_push(deferred)
+        with pytest.raises(ActionableError, match="共有先へ同期できていない"):
+            config_shared_migration.update_shared_settings(path, lambda current: current | updates)
     assert git_repository.git_output(notes, "rev-list", "--count", "@{u}..HEAD") == "1"
 
 
@@ -234,7 +240,7 @@ def test_short_name_sync_failure_is_not_reported_as_saved(clones, monkeypatch) -
         config_screen.update_settings({**base_args, "operation": "add", "edit": "awi"})
     before_shared = _shared(remote)
     before_remote = git_repository.git_output(remote, "rev-parse", "main")
-    monkeypatch.setattr(config_shared_migration, "_push_pending", lambda *_args, **_kwargs: False)
+    _defer_push(monkeypatch)
     with pytest.raises(ActionableError, match="共有先へ同期できていない"):
         config_screen.update_settings({**base_args, "operation": "set", "short_name": "未同期"})
     assert _shared(remote) == before_shared
@@ -268,19 +274,19 @@ def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monke
         config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     registry = _shared(remote)
     git_repository.run_git(other, "pull", "--ff-only")
-    push = config_shared_migration._push_pending
+    push = wi_sync.push_pending_commits
     interleaved = False
 
-    def push_with_another_host(root: pathlib.Path, *, allow_offline: bool) -> bool:
+    def push_with_another_host(root: pathlib.Path) -> int | None:
         nonlocal interleaved
         if root == notes and not interleaved:
             interleaved = True
             with monkeypatch.context() as second_host:
                 second_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
                 config_screen.update_settings({"action": "repo", "operation": "set", "repo": second, "short_name": "別"})
-        return push(root, allow_offline=allow_offline)
+        return push(root)
 
-    monkeypatch.setattr(config_shared_migration, "_push_pending", push_with_another_host)
+    monkeypatch.setattr(wi_sync, "push_pending_commits", push_with_another_host)
     config_screen.update_settings({"action": "repo", "operation": "set", "repo": first, "short_name": "共通"})
     assert interleaved and not git_sync.is_rebase_in_progress(notes)
     git_repository.run_git(other, "pull", "--ff-only")
@@ -295,7 +301,7 @@ def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monke
 @pytest.mark.parametrize("via", ["push", "background", "config_set"])
 def test_offline_change_and_remote_change_of_other_keys_both_remain(clones, capsys, via) -> None:
     remote, notes, other = clones
-    _save_offline(notes, remote, {"review_model": _OFFLINE_VALUE})
+    _save_offline(notes, {"review_model": _OFFLINE_VALUE})
     _push_from_other(other, {"write_model": _REMOTE_VALUE})
     capsys.readouterr()
 
@@ -311,7 +317,7 @@ def test_offline_change_and_remote_change_of_other_keys_both_remain(clones, caps
 @pytest.mark.parametrize("via", ["push", "background", "config_set"])
 def test_same_key_keeps_value_that_reached_remote_first_and_hides_values(clones, capsys, via) -> None:
     remote, notes, other = clones
-    _save_offline(notes, remote, {"write_model": _OFFLINE_VALUE})
+    _save_offline(notes, {"write_model": _OFFLINE_VALUE})
     _push_from_other(other, {"write_model": _REMOTE_VALUE})
     capsys.readouterr()
 
@@ -328,7 +334,7 @@ def test_same_key_keeps_value_that_reached_remote_first_and_hides_values(clones,
 
 def test_shared_settings_rebase_ignores_parent_editor(clones, monkeypatch: pytest.MonkeyPatch) -> None:
     remote, notes, other = clones
-    _save_offline(notes, remote, {"review_model": _OFFLINE_VALUE})
+    _save_offline(notes, {"review_model": _OFFLINE_VALUE})
     original_message = git_repository.git_output(notes, "log", "-1", "--format=%B")
     _push_from_other(other, {"write_model": _REMOTE_VALUE})
     monkeypatch.setenv("GIT_EDITOR", "false")

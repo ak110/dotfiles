@@ -20,7 +20,7 @@ from agent_toolkit._common import (
     session_registry,
 )
 from agent_toolkit._common import state_paths as _state_paths
-lazy from agent_toolkit._common import agents_db
+lazy from agent_toolkit._common import agents_db, launch_tree
 
 _PENDING_INTERRUPTIONS = frozenset({session_registry.OWNER_PROCESSES_EXITED, session_registry.OWNER_SERVER_STOPPED})
 
@@ -81,10 +81,17 @@ def pending_conversations(state_root: pathlib.Path | None = None) -> set[str]:
     受け取る側は、動いている担当、自身も結果の受け取りを待たれていて後任へ替わりうる担当、開いている会話、
     止まっていても再開後に受け取るスーパーバイザーである。
     どれもいない結果で守ると、受け取られないまま一時領域が残り続ける。本文は担当のDBに残る。
-    破棄した担当と旧い登録は、結果を待つ側がいないため含めない。 pyfltr: allow-comment(判断の理由)
+    破棄した担当と旧い登録は、結果を待つ側がいないため含めない。
+
+    担当の会話は、今の会話と、後任が引き継ぎ記録を読む直前の会話に絞る。交代を重ねる担当の過去の会話を全部守ると、
+    担当が動く間ずっと増え続ける。動いている担当を起動した会話は、その担当の引き継ぎ記録の置き場所なので、交代の後も守る。
+    pyfltr: allow-comment(判断の理由)
     """
     state_root = _state_paths.state_dir() if state_root is None else state_root
     launched = agents_db.launched(state_root)
+    places = agents_db.launch_places(state_root) or []
+    started = {place.agent_id: [conversation for conversation, _opened in place.conversations] for place in places}
+    tree = launch_tree.LaunchTree(places)
     known = {name: agent for agent in launched for name in (agent.agent_id, *agent.conversations)}
     pending: set[str] = set()
     names = [agent.agent_id for agent in launched if agent.working]
@@ -94,8 +101,13 @@ def pending_conversations(state_root: pathlib.Path | None = None) -> set[str]:
             continue
         seen.add(name)
         agent = known.get(name)
-        pending.update({name} if agent is None else agent.conversations)
-        if agent is not None and (starter := _starter(agent)) is not None:
+        if agent is None:
+            pending.add(name)
+            continue
+        pending.update(_used_conversations(agent, started))
+        if (launching := tree.parent(agent.agent_id)) is not None:
+            pending.add(launching)
+        if (starter := _starter(agent)) is not None:
             names.append(starter)
 
     supervisor = (json_file.read_object(state_root / "process-loop" / "supervisor" / "state.json") or {}).get("supervisor_id")
@@ -113,8 +125,14 @@ def pending_conversations(state_root: pathlib.Path | None = None) -> set[str]:
     while found := [agent for agent in reported if agent.agent_id not in kept and receives(_starter(agent))]:
         for agent in found:
             kept.add(agent.agent_id)
-            pending.update(agent.conversations)
+            pending.update(_used_conversations(agent, started))
     return pending
+
+
+def _used_conversations(agent: agents_db.Launched, started: dict[str, list[str]]) -> list[str]:
+    current = [] if agent.conversation_id is None else [agent.conversation_id]
+    former = [name for name in started.get(agent.agent_id, agent.conversations) if name not in current]
+    return [*former[len(current) - 2 :], *current]
 
 
 def _starter(agent: agents_db.Launched) -> str | None:

@@ -94,7 +94,7 @@ def test_build_options_contract_for_every_launch_kind(
     buffer_size = captured["max_buffer_size"]
     assert isinstance(buffer_size, int) and buffer_size > 1073741824
     assert captured.get("disallowed_tools", []) == (
-        list(claude_skills.UNUSED_TOOLS) if launch_kind == "delegate" else ["Skill", "Agent"]
+        [*claude_skills.UNUSED_TOOLS, "Agent"] if launch_kind == "delegate" else ["Skill", "Agent"]
     )
     assert captured["permission_mode"] == "auto"
     assert captured["setting_sources"] == (["user", "project"] if launch_kind == "delegate" else ["user"])

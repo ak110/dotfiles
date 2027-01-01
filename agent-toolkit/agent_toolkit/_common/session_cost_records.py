@@ -28,29 +28,6 @@ def _cost_record(item: _CollectedRecord, fallback_engine: str) -> session_cost.C
     )
 
 
-def estimate_detail_cost(
-    engine: str,
-    path: Path,
-    entries: list[dict[str, Any]],
-    *,
-    include_descendants: bool,
-    claude_home: Path | None = None,
-    codex_home: Path | None = None,
-    state_root: Path | None = None,
-    broken_lines: int = 0,
-) -> session_cost.FamilyCost:
-    return estimate_detail_family(
-        engine,
-        path,
-        entries,
-        include_descendants=include_descendants,
-        claude_home=claude_home,
-        codex_home=codex_home,
-        state_root=state_root,
-        broken_lines=broken_lines,
-    ).cost
-
-
 @dataclasses.dataclass(frozen=True)
 class DetailCost:
     cost: session_cost.FamilyCost
