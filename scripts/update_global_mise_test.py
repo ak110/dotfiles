@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -45,6 +46,36 @@ def test_lock_update_renders_full_and_preserves_host_mode(tmp_path, monkeypatch)
     assert len(calls) == 4
     assert [options["timeout"] for _, options in calls] == [60, 60, 1200, 1200]
     assert all(options["check"] for _, options in calls)
+
+
+@pytest.mark.skipif(shutil.which("mise") is None, reason="miseが未導入")
+def test_lock_update_drops_tools_removed_from_the_distributed_settings(tmp_path, monkeypatch):
+    source = tmp_path / ".chezmoi-source/dot_config/mise"
+    source.mkdir(parents=True)
+    rendered = '[tools]\ndotnet = "10.0.1"\n[settings]\nlockfile = true\nlockfile_auto_prune = false\n'
+    (source / "config.toml.tmpl").write_text(rendered)
+    (source / "mise.lock").write_text("old lock")
+    effective = []
+
+    def run(arguments, **kwargs):
+        if arguments[0] == "chezmoi":
+            return subprocess.CompletedProcess(arguments, 0, rendered, "")
+        if arguments[1] != "trust":
+            shown = subprocess.run(
+                ["mise", "settings", "get", "lockfile_auto_prune"],
+                cwd=kwargs["cwd"],
+                env={**kwargs["env"], "MISE_TRUSTED_CONFIG_PATHS": str(kwargs["cwd"])},
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            effective.append((arguments[1], shown.stdout.strip()))
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(update_global_mise.process_tree, "run_with_timeout", run)
+    update_global_mise.update(tmp_path)
+    assert effective == [("upgrade", "true"), ("lock", "true")]
 
 
 def test_failed_lock_update_preserves_sources(tmp_path, monkeypatch):
