@@ -307,7 +307,7 @@ Python 3.15のpytestは、直下を`pytest`、toolkitを`pytest-toolkit`が担�
   `test-windows (tests, …)`は`windows` マーカーの試験を分けて実行する。
   `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧バージョンを適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、コンテナーで動かせない試験（`linux_vm` マーカー）を、1つのジョブで順に実行する。
+- `test-linux`: 旧バージョンを適用して候補へ更新する工程、新規導入・主要ファイルを確認する工程、PowerShellスクリプトの静的チェック、pytestのジョブで動かせない試験（`linux_vm` マーカー）を、1つのジョブで順に実行する。
   先の工程が失敗しても後の工程は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`、`powershell-lint`、`glab`、`vm-tests`）と終了コードで見分ける。
   失敗したジョブのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はワークフロー定義上の識別子）。
 - `skip-check`: どのジョブでも`skip`だった試験の名前を示して失敗する（`scripts/ci_skipped_tests.py`）。

@@ -46,7 +46,7 @@ jobs:
     if: inputs.platform != 'false'
     name: test-linux
     runs-on: ubuntu-latest
-    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、glabの導入（上限1分）、コンテナーで動かせない試験（上限5分）を順に実行する。
+    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、glabの導入（上限1分）、pytestのジョブで動かせない試験（上限5分）を順に実行する。
     timeout-minutes: 26
     steps:
       - &checkout-dotfiles-full-first

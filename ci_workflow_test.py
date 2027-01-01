@@ -447,7 +447,7 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
             "主要ファイルの存在確認",
             "PowerShellスクリプトの静的検査",
             "glabの導入",
-            "コンテナーで動かせない試験",
+            "pytestのジョブで動かせない試験",
         )
     )
     assert placement < upgrade < install < verify < lint < glab < vm_tests
