@@ -25,7 +25,7 @@ async def test_tool_schemas_keep_names_types_defaults_and_return_shapes() -> Non
     published = {
         tool.name: {
             "input_schema": _without_prose(tool.input_schema),
-            "output_schema": tool.output_schema,
+            "output_schema": _without_prose(tool.output_schema),
             "annotations": tool.annotations.model_dump(exclude_none=True) if tool.annotations else None,
         }
         for tool in tools
