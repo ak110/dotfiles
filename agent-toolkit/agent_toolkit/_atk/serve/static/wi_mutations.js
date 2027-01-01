@@ -73,6 +73,7 @@ function reportDetailFailure(mutation, error) {
   const reason = error.wiReason ?? error.message;
   const stop = /[。.]$/.test(reason) ? '' : '。';
   const uncertain = outcomeUnknown(error);
+  const gone = Boolean(elsewhere) && !uncertain;
   const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
     '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
       (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
@@ -91,7 +92,8 @@ function reportDetailFailure(mutation, error) {
   }
   if (usable && (missing || changed)) {
     Object.assign(result, {
-      kind: 'conflict', saved: error.payload?.note_saved === true, fact: `${refused} ${reason}${stop}`, uncertain: sent.doubtful
+      kind: 'conflict', saved: error.payload?.note_saved === true, fact: `${refused} ${reason}${stop}`, uncertain: sent.doubtful,
+      gone: gone && !sent.doubtful
     });
     invalidateDeleteConfirmation();
     if (missing) showMissingEntry();
@@ -112,7 +114,7 @@ function reportDetailFailure(mutation, error) {
   showResult(mutation, unknown ? {
     ...result, kind: 'lost', uncertain: true, fact: unansweredText(`${action}た`, ''),
     text: unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN)
-  } : {...result, gone: Boolean(elsewhere && !uncertain), fact: elsewhere && !uncertain ? refused : `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
+  } : {...result, gone, fact: gone ? refused : `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
   focusAfterFailure(mutation);
 }
 
