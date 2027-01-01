@@ -42,7 +42,6 @@ from agent_toolkit._atk.wi.add_validation import (
 from agent_toolkit._atk.wi.constants import (
     CONFIRM_PLAN_KEY,
     DETAILED_KEY,
-    QUESTION_TYPE_CHOICE,
     QUESTION_TYPE_REPORT,
     UNDECIDED_REPO,
     WI_COOLDOWN_REASON_KEY,
@@ -652,7 +651,7 @@ def add_entries(
     diagnose_commit_identity: bool = False,
     attachment_changes: _attachments.Changes | None = None,
     allow_undecided: bool = False,
-    distinct_from: tuple[str, ...] = (),
+    distinct_from: tuple[str, ...] | None = None,
 ) -> list[str]:
     auto_marked: set[str] = set()
     normalized_choices = normalize_choices(choices)
@@ -711,7 +710,7 @@ def add_entries(
                 return []
             item_branches = [item_branches[index] for index in kept]
             parsed_messages = [parsed_messages[index] for index in kept]
-        if entry_type == WI_TYPE_UWI and question_type == QUESTION_TYPE_CHOICE:
+        if distinct_from is not None:
             related_questions.check(private_notes, parsed_messages, distinct_from=distinct_from)
         written = add_entries_locked(
             private_notes,

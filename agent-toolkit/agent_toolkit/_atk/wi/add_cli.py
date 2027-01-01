@@ -487,7 +487,8 @@ def _cmd_add(
     owner = _lease.acquire(now) if start and not args.dry_run else None
     detailed = bool(getattr(args, "detailed", False))
     confirm_plan = bool(getattr(args, "confirm_plan", False))
-    distinct_from = tuple(getattr(args, "distinct_from", None) or ())
+    asks_choice = bool(question_files) and args.question_type == QUESTION_TYPE_CHOICE
+    distinct_from = tuple(getattr(args, "distinct_from", None) or ()) if asks_choice else None
     default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
     sources = _draft_sources(body_files) if body_files else ["エディター入力"]
     try:
@@ -518,7 +519,7 @@ def _cmd_add(
                 depends_on=canonical_dependencies,
                 now=now,
             )
-            if question_files and args.question_type == QUESTION_TYPE_CHOICE:
+            if distinct_from is not None:
                 related_questions.check(private_notes, parsed_messages, distinct_from=distinct_from)
             if draft_basis is not None and basis_mismatch is None:
                 try:
@@ -601,7 +602,7 @@ def _cmd_add(
             )
         ):
             return
-        if question_files and args.question_type == QUESTION_TYPE_CHOICE and getattr(args, "origin_awi", None):
+        if asks_choice and getattr(args, "origin_awi", None):
             related_questions.refresh(private_notes)
         generated = add.add_entries(
             private_notes,

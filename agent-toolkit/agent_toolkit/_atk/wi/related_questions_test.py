@@ -177,3 +177,16 @@ def test_question_registered_on_another_host_is_found_before_saving(
     error = capsys.readouterr().err
     assert (_EXISTING in error) is reachable
     assert ("手元にある質問だけで重複を確かめる" in error) is not reachable
+
+
+def test_config_approval_from_same_origin_is_still_registered(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _existing(notes)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    before = _count(notes)
+    target = ["--target-repo", "github.com/example/repo", "--from-wi", _CHILD, "--reason", "試験"]
+    with pytest.raises(SystemExit) as finished:
+        atk.main(["config", "approval-request", *target, "--", "set", "claude_code_mode", "false"], home=tmp_path)
+    assert finished.value.code == 0
+    assert _count(notes) == before + 1

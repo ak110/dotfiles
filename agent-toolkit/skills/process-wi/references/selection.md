@@ -23,7 +23,9 @@
 - 次は列を待たずに処置する。
   - 回答済みのUWI: 自由記入があれば、先に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で、専用の担当に任せるかを決める。
     末尾に`GLATasks:`の行がある`source: process-loop`のUWIは、`agent-toolkit:process-loop/references/upkeep.md`「GLATasksの取り込み」で続ける。
-  - 題名が`承認後に1回実行:`で始まるAWI: レーンにも担当にも渡さず、待っていたUWIと一緒に自分で着手し、`agent-toolkit:handle-permission-denial/SKILL.md`「偽陽性と判断できる拒否への対応」に従って、承認を確かめて1回実行する。
+  - 題名が`承認後に1回実行:`で始まるAWI: 待っていたUWIが閉じて`ready`になったら、レーンにも担当にも渡さず、自分で着手する。
+    本文が示すUWIの回答で承認を確かめ、`agent-toolkit:handle-permission-denial/SKILL.md`「偽陽性と判断できる拒否への対応」に従って1回実行する。
+    UWIの回答は、上の「回答済みのUWI」として先に処置して閉じる。
   - マージ用AWIと、担当がいない処理中のWI。
   - `公開後の確認`のAWI: レーンに入れず、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」でまとめて1つの担当に渡す。
 - レーンの外で返事やAWIへの回答の反映を任せるUWIと、`公開後の確認`やコードを変えない`high`のAWIには、担当を起動する直前に自分で`atk wi start-processing <WI>...`を実行し、着手に成功したWIだけに担当を起こす（別の場所も同じ候補を見ているため）。
