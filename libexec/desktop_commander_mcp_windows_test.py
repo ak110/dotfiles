@@ -238,7 +238,8 @@ def test_first_start_retries_only_unconfirmed_listener(tmp_path: Path) -> None:
         first, second, control = names
         before = _probe(control, ports[control])
         markers.mkdir(parents=True)
-        (markers / "desktop-commander-mcp").touch()
+        for name in (first, second):
+            (markers / name).touch()
         assert _powershell(tmp_path, names, _PRODUCT + _PARTIAL_START) == [second]
         assert {path.name for path in markers.iterdir()} == {first}
         running = {name: _probe(name, ports[name]) for name in names}
