@@ -29,7 +29,7 @@ description: >
 
 ### 選定
 
-1. 候補は`atk wi process-loop candidates --pull`で見る。
+1. 通常枠も余り枠も、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で使い終えたレーンを回収してから、`atk wi process-loop candidates --pull`で候補を見る。
    担当・レーン・処理量・公開は、起動直後は起動依頼の「起動時点の状態」、その後は伝言で分かる変化を使い、足りない時だけ`atk agents list`と`atk lane delete --list --summary`で見る。
    読んだ量は以後の全応答で読み直されるため、`atk wi list`の全文と内部の記録は開かず、WIの本文は判断に要るものだけを読む。
 2. 表の「次の割り当て」のコマンドを順に実行し、外したWIの判断を`atk wi process-loop judgment selection --file <JSON>`で記録する。
@@ -178,5 +178,6 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
 ### 会話での単回実行
 
 `agent-toolkit:process-wi`の対象範囲（`all-repos`なら登録全体）で進め、取り込み・公開の可否は`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で決める。
-レーンの終了・取り込み・公開ごとに候補を取り直し、取り込みごとに公開してCIを点検し、着手できるWIがなく、起動した担当と公開が済んだら終える。
+レーンの終了・取り込み・公開ごとに、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で報告の保存とレーンの回収を済ませてから候補を取り直す。
+この実行では選定分の完了を待たず、取り込みごとに公開してCIを点検し、着手できるWIがなく、起動した担当と公開が済んだら終える。
 定期の仕事・交代・監査役は使わない。

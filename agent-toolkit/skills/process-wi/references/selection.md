@@ -4,6 +4,7 @@
 
 ## 選定
 
+- 通常枠も余り枠も、候補を取る前に`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で使い終えたレーンを回収する。
 - 候補は、常駐では`atk wi process-loop candidates --pull`、単回実行では次のコマンドの出力をファイルに保存して読む（CodexとAntigravityでは単独で呼び、示された保存先を読む）。
   新しく着手できるのは、`ready`が`true`で`state`が`inbox`のものだけである。
 
@@ -95,7 +96,7 @@
 
 ## 余り枠のレーン
 
-同種のレーンを作る前に、直接取り込み済みの分を`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で回収する。
+本書「選定」で回収を済ませた後の候補から選ぶ。
 
 `source`が`surplus-improvement`のWIと、改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIを、サブスクの余った枠だけで進める。
 選ぶ順は、常駐と単回実行のどちらも`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」の着手の順に従う。
@@ -118,8 +119,6 @@
   替えた製品も枠切れになったら、余る製品（元の製品を含む）へ同じ手順で替える。
 
 ## レーンの準備
-
-同種のレーンを作る前に、直接取り込み済みの分を`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で回収する。
 
 - 割り当ては`atk lane create`の`--wi`で登録し、変える時は同じ`--lane`で、残す全件と足すWIを指定し直す。
 - 別のレーンへ移すのは、担当が実装を始めていないWIだけとし、元のレーンから外してから足す。
