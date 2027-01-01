@@ -66,9 +66,13 @@ skills:
    ユーザーの返事を待たずに手順4へ進み、訂正が届いたら調査に反映する（続きを引き受けた時は、書き終えた理解を繰り返さない）。
    - 既存のUWI: `agent-toolkit:draft-wi/references/draft-uwi.md`「構成」の連絡の手順で、同じスレッドに「発話の理解」を書く（題名は変えない）。
      伝言・WIの新しい発話を既存のUWIで受けた時も、別の場所から返事済みと分かるよう、下の伝言・WIの書式で書く。
-   - 元のUWIがない時は新規に作る。
-     `atk wi add --type=uwi --from-wi <WI名かnone> --question-type=report --notice now --source=user-reply --target-repo=<宛先> --body-file <原稿>`を使う。
-     続けて着手する。
+   - 元のUWIがない時は、次のコマンドで新規に作る。
+
+     ```sh
+     atk wi add --type=uwi --from-wi <WI名かnone> --question-type=report --notice now --start-processing --source=user-reply --target-repo=<宛先> --body-file <原稿>
+     ```
+
+     `--start-processing`で、別のホストが同じ発話に担当を重ねて起こすのを防ぐ。
      `--from-wi none`は、元のWIがない伝言だけに使う。
      宛先は、発話が扱うリポジトリ（`WI`ならその`target_repo`）を`atk config repos list`のキーから選ぶ。
      題名は混在する発話でも全主題が分かるものにし、本文は下の「発話の理解の書式」のとおりに書く（止まった時に次の担当が`発話の元:`の行で探す）。

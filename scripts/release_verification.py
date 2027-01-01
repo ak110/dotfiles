@@ -22,6 +22,7 @@ from pytools._internal.common import atomic_write_json
 _TYPES = "function-hooks-types"
 _PLUGINS = "claude-plugin-validate"
 _PYFLTR = ("uv", "run", "--frozen", "pyfltr")
+_HOOK_TESTS = (sys.executable, str(pathlib.Path(__file__).with_name("run_hook_tests.py")))
 _RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 _HOOK_SOURCES = (":(glob)agent-toolkit/hooks/**/*.ts", ":(glob)agent-toolkit/hooks/**/*.tsx")
 _COMMON_ENV = {
@@ -276,7 +277,7 @@ def verify(repo: pathlib.Path, head: str) -> None:
         version = _claude_version(repo)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         raise ValueError(f"{_TYPES}: PATH上のClaude Codeのバージョンを確認できない: {error}") from error
-    _output(repo, "claude", "plugin", "test", "agent-toolkit")
+    _output(repo, *_HOOK_TESTS)
     for command in (_TYPES, _PLUGINS):
         path = _record_path(tree, command)
         environment = _environment(repo, command, version)

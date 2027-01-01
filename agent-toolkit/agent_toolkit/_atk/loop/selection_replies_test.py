@@ -1,6 +1,7 @@
 import dataclasses
 import datetime
 import pathlib
+import re
 import time
 
 import pytest
@@ -355,3 +356,43 @@ def test_a_wi_is_not_assigned_while_a_delegate_is_replying_to_it(notes: pathlib.
 
     _change(notes, _UWI, f"state: processing\n{owner}\n", f"state: {ending}\n")
     assert_offered()
+
+
+def test_a_new_reply_report_is_already_processing_when_another_host_first_sees_it(
+    notes: pathlib.Path, run: Run, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    git_repository.init_repository(notes, initial_branch="main", origin=str(remote), commit_message="キュー")
+    asked = _name(2)
+    _write_awi_file(notes, asked, body="# なぜ止まっている？\n\n本文")
+    git_repository.commit_all(notes, "要望")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    other = tmp_path / "other"
+    git_repository.run_git(tmp_path, "clone", str(remote), str(other))
+    before = git_repository.run_git(other, "rev-parse", "HEAD").stdout.strip()
+    assert _wis(_next(run("candidates"))) == [asked]
+
+    role = pathlib.Path(atk.__file__).parents[1] / "skills/delegate/roles/user-reply.subagent.md"
+    (command,) = re.findall(r"^ *atk (wi add --type=uwi .+)$", role.read_text("utf-8"), re.MULTILINE)
+    draft = tmp_path / "report.md"
+    draft.write_text(
+        f"# 報告: 止まっている理由\n\n## 発話の理解\n\n- 質問: 理由を尋ねている。\n\n発話の元: WI {asked}\n", "utf-8"
+    )
+    for placeholder, value in {"<WI名かnone>": asked, "<宛先>": "github.com/example/foo", "<原稿>": str(draft)}.items():
+        command = command.replace(placeholder, value)
+    with monkeypatch.context() as context:
+        context.setattr(place, "current", lambda: place.Place(other.name))
+        context.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
+        context.setenv("CLAUDE_CODE_SESSION_ID", "reply")
+        context.setenv("CLAUDECODE", "1")
+        for argv in (command.split(), ["wi", "commit"]):
+            with pytest.raises(SystemExit) as result:
+                atk.main(argv, home=tmp_path)
+            assert not result.value.code
+
+    git_repository.run_git(notes, "pull")
+    (report,) = (path for path in notes.glob("[0-9]*/[0-9]*/*.md") if path.name != asked)
+    log = ("log", "--reverse", "--format=%H", f"{before}..HEAD", "--", str(report.relative_to(notes)))
+    first = git_repository.run_git(notes, *log).stdout.split()[0]
+    assert "\nstate: processing\n" in git_repository.run_git(notes, "show", f"{first}:{report.relative_to(notes)}").stdout
+    assert f"--wi {asked}" not in run("candidates")

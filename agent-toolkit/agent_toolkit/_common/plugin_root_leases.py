@@ -147,6 +147,17 @@ def register_plugin_root_use(area: Path) -> None:
     atomic_file.atomic_write(_directory() / f"{_key(area)}-{process.pid}.json", json.dumps(record))
 
 
+def release_own_uses() -> None:
+    """POSIXの`os.execv`はPIDも開始時刻も変えないため、起動し直す側が外さないと、前の配布物の記録が使用中のまま残る。
+
+    外せない記録があっても起動し直しは止めず、次の起動し直しで外す。 pyfltr: allow-comment(外部制約)
+    """
+    with contextlib.suppress(OSError):
+        for path in _directory().glob(f"*-{os.getpid()}.json"):
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+
+
 def retain_from_previous_versions(area: Path) -> None:
     destination = _directory() / f"{_key(area)}-{_RETAINED}.json"
     if not destination.exists():

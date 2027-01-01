@@ -221,7 +221,7 @@ class _LocalChecks:
     def run(self, repo, *args, timeout=None):
         if args == ("claude", "--version"):
             return subprocess.CompletedProcess(args, 0, f"{self.version} (Claude Code)\n", "")
-        if args == ("claude", "plugin", "test", "agent-toolkit"):
+        if args == release_verification._HOOK_TESTS:
             return subprocess.CompletedProcess(args, int("plugin-test" in self.failure), "", "フック試験失敗")
         if args[:4] != ("uv", "run", "--frozen", "pyfltr"):
             return self._original_run(repo, *args, timeout=timeout)
@@ -320,7 +320,7 @@ def test_failed_hook_tests_block_release_even_with_cached_checks(repo, local_che
     head = _git(repo, "rev-parse", "HEAD")
     release_verification.verify(repo, head)
     local_checks.failure["plugin-test"] = "nonzero"
-    with pytest.raises(subprocess.CalledProcessError, match="plugin.*test"):
+    with pytest.raises(subprocess.CalledProcessError, match="run_hook_tests"):
         release_verification.verify(repo, head)
 
 

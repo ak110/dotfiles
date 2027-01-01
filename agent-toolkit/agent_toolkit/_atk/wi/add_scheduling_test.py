@@ -365,8 +365,14 @@ def test_public_add_start_processing_saves_awi_already_owned_by_the_caller(
 
 @pytest.mark.parametrize(
     "extra",
-    [["--hold"], ["--type=uwi", "--question-type=yes-no"], ["--batch"]],
-    ids=["with-hold", "uwi", "batch"],
+    [
+        ["--hold"],
+        ["--type=uwi", "--question-type=yes-no"],
+        ["--type=uwi", "--question-type=report"],
+        ["--type=uwi", "--question-type=report", "--notice=change"],
+        ["--batch"],
+    ],
+    ids=["with-hold", "uwi", "report-without-now", "daily-report", "batch"],
 )
 def test_public_add_start_processing_rejects_other_initial_states_and_kinds(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], extra: list[str]
