@@ -56,7 +56,8 @@ description: >
   `再レビュー`にはこの結果を渡し、直しに関係する試験のうち、このコマンドで動かなかったものだけを足す。
   統合先を取り込んだだけで直しがなければ、実行しない。
   Pythonか役割文書などを変えた候補は、CIの成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`と`platform_reasons`にある）。
-  CIを待つ候補では、`atk lane submit`がCIの前に動かす横断テストは`scripts/merge_queue_verify.py`の`_CROSS_FILE_TESTS`だけで、全体の型チェックとほかの横断テストはCIまで動かない。
+  CIを待つ候補では、同じHEADで横断テストの全部に合格した記録があれば、`atk lane submit`は横断テストをやり直さずにCIへ進む。
+  直した後に対象を絞って合格しただけの候補などでは、`scripts/merge_queue_verify.py`の`_CROSS_FILE_TESTS`と、変えたPythonファイルの`ruff check`だけをCIの前に動かし、全体の型チェックとほかの横断テストはCIまで動かない。
   直しが変えていない利用先を壊しうる時は、当たる横断テストと、全体の型チェック（`uv run --frozen pyfltr ci --commands=ty`）を先に動かす。
   プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで`--whole`を足して全部を実行し直す。
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。

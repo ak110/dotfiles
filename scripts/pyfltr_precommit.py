@@ -312,7 +312,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     if not paths and not deleted and narrowed is None:
         print(f"{label}: 検査対象の変更ファイルなし")
         if not tests:
-            verification_records.record_review_static_for_head(root, commit)
+            verification_records.record_review_static_for_head(root, commit, all_cross_file_tests=False)
         return 0
     config = load_config(config_dir=root)
     excluded = [
@@ -342,7 +342,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         code = summary.run(root, label, [*paths, *([] if narrowed is None else narrowed.targets)], check)
         if code == 0:
             if previous is None:
-                verification_records.record_review_static_for_head(root, commit)
+                verification_records.record_review_static_for_head(root, commit, all_cross_file_tests=whole)
             else:
                 verification_records.finish_review_static(root)
         return code
