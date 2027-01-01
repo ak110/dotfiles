@@ -64,7 +64,7 @@ setup: check-worktree-venv
 install-plugin-version-hook:
 	uv run --frozen python -m pytools._internal.setup_commit_hook
 
-# ChromiumとLinuxのシステム依存を初期環境へ導入
+# ChromiumとLinuxのシステム依存を初期環境へ導入（本体だけなら、画面の試験が自動で導入する）
 setup-browser: check-worktree-venv
 	uv run playwright install --with-deps chromium
 
@@ -128,7 +128,6 @@ test: sync
 
 # 実ブラウザーテストを日常実行
 test-browser: sync
-	env --unset=UV_PYTHON UV_NO_SYNC=true uv run playwright install chromium
 	# CIと同じ開発モードで、監視スレッドの異常などを公開前にも検出する。
 	# addoptsの解除後も、共有ブラウザーと失敗証拠の寿命を管理するプラグインは登録する。
 	PYTHONDEVMODE=1 $(PYTEST_RUN) -p agent_toolkit._testing.pytest_plugin -m browser agent-toolkit/agent_toolkit/_atk/serve
