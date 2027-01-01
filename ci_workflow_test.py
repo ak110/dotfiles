@@ -393,6 +393,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert 'shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"' in command
     assert 'artifact="browser-e2e-junit-$shard"' in command
     assert 'junit="$RUNNER_TEMP/$artifact.xml"' in command
+    assert "$(mktemp -d /dev/shm/" in command and '--basetemp="$records/fixtures"' in command
     assert '>> "$GITHUB_OUTPUT"' in command
     assert command.index('>> "$GITHUB_OUTPUT"') < command.index("--junitxml=")
     assert "-p agent_toolkit._testing.pytest_plugin" in command
