@@ -1,6 +1,4 @@
-import contextlib
 import pathlib
-import typing
 
 import pytest
 
@@ -8,7 +6,6 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import wi_entry_files as wi_files
 from agent_toolkit._testing.serve_support import _disable_wi_git
 
@@ -33,16 +30,7 @@ async def test_edit_and_answer_apis_detect_external_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
+    _disable_wi_git(monkeypatch)
 
     inbox = tmp_path / "inbox"
     inbox.mkdir(parents=True)
@@ -147,17 +135,7 @@ async def test_add_api_accepts_omitted_target_repo_with_frontmatter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _disable_wi_git(monkeypatch)
     app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766),

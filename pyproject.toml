@@ -108,13 +108,13 @@ dev = [
 ]
 
 [tool.agent-toolkit.lane-integration]
-# atk lane submitがこのargvの末尾に統合先OIDを渡す。試験の選定は.claude/skills/develop-dotfiles/references/verification-integration.md「統合時の検証の実装と観測」。
+# 下のmerge-queueの設定を外し、atk lane submitがその場で取り込む時だけ使う（末尾に統合先OIDが付く）。今はscripts/merge_queue_verify.pyが同じ検証を直接呼ぶ。試験の選定は.claude/skills/develop-dotfiles/references/verification-integration.md「統合時の検証の実装と観測」。
 verification = [
     "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--verification-manages-slot", "--integration",
 ]
 
 [tool.agent-toolkit.lane-integration-checks]
-# atk lane submit --check-onlyが末尾に統合先OIDを渡し、上のverificationが選ぶ検査の名前を、実行せずに取得する。
+# その場で取り込む時のatk lane submit --check-onlyが末尾に統合先OIDを渡し、上のverificationが選ぶ検査の名前を、実行せずに取得する。
 list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--list-checks", "--integration"]
 
 [tool.agent-toolkit.exec-review]

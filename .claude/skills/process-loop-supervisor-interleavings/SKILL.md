@@ -70,7 +70,7 @@ uv run --frozen python scripts/interleaving_checks.py run process-loop-superviso
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
     伝言が渡ったかの判定はこの総当たり試験が扱う。
-  - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
+  - 点検には待機記録へ載った行を与え、待機の子の起動と終了（`runner.py`）は扱わない。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     代用の結果は理由と対象（`subject`）を持たないため、同じ内容を24時間渡さない判定（`_hands_over`）は範囲の外である。
   - キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
@@ -149,6 +149,8 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file supervi
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない。
 - 満員で断られた担当の空きの知らせと、断られた起動の控えの片付けは起こさず、`agent-toolkit/agent_toolkit/_agents_server/process_loop_writer_test.py`で確かめる。
 - 回復を観測できない種類のClaudeの枠（`seven_day_overage_included`など）は起こさず、枠は5時間枠に固定する。
+- クレジットの接続での停止は起こさない。
+  状態の遷移は会話の失敗と同じで、サブスクリプションを外さないことは`agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg_test.py`で確かめる。
 - 実装候補の枯渇、週予算の変更の提案、配布物の更新（最小稼働時間、認証失敗の分類を含む）は起こさない。
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（受付の順序は`git-sync-interleavings`「tellの共有の受付」）。
   private-notesも渡さないため、ユーザーのAWI・コメント・UWIへの投稿・先行適用の変化の知らせ（`user_awis.py`）は起こさず、`agent-toolkit/agent_toolkit/_atk/loop/user_awis_test.py`で確かめる。

@@ -31,6 +31,7 @@ class Job:
     scope: Scope
     interval: float = INTERVAL_SECONDS
     command: bool = True
+    timeout: float | None = None
     new_work: bool = True
 
 
@@ -46,6 +47,7 @@ JOBS: tuple[Job, ...] = (
     Job("glatasks", Scope.PUBLISHING, 6 * 3600),
     Job("followup", Scope.REPOSITORY, 7 * 24 * 3600),
     Job("upstream", Scope.REPOSITORY, 24 * 3600),
+    Job("dependency-update", Scope.REPOSITORY, timeout=7500),
     Job("session-review", Scope.PLACE, 3600),
     Job("efficiency", Scope.PUBLISHING_OR_PRESSED, 24 * 3600, command=False),
 )
@@ -60,6 +62,10 @@ INTAKE_JOBS = frozenset({"queue", EFFICIENCY_JOB})
 
 def is_new_work(key: str) -> bool:
     return any(job.new_work for job in JOBS if job.key == key)
+
+
+def timeout_of(key: str, default: float) -> float:
+    return next((job.timeout for job in JOBS if job.key == key and job.timeout is not None), default)
 
 
 def interval_text(keys: list[str]) -> str:

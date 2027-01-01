@@ -99,8 +99,7 @@ REVIEWS_HELP: dict[str, dict[str, str]] = {
             "同じパスに表が既にある場合は、何も変更せずに失敗する。\n"
             f"前提: pathは作業先（既定は`~/.claude/plans`）直下の`{table_inputs.WI_REVIEW_TABLE_NAME_FORMAT}`か`{table_inputs.CI_REVIEW_TABLE_NAME_FORMAT}`で指定する。"
             "WIも計画もCI記録もない差分（WI記録: 記録なし）は、同じ作業先に`diff-<初回の対象HEADの完全OID>.exec-review.tsv`を作り、再レビューにも同じ表を使う。"
-            "この表は作業先に残す。"
-            "以前のバージョンで作った処理対象WI一覧がある場合は、一覧と同じディレクトリの`<stem>.exec-review.tsv`で指定する。\n"
+            "この表は作業先に残す。\n"
             "復元・後始末: 誤って作成した表は、そのファイルを削除して取り除く。"
         ),
         "epilog": "実行例:\n\n  atk review-table init --new-wi <開始時のHEADの完全OID> <先頭WIのファイル名>\n  atk review-table init <レビュー指摘管理表の絶対パス>",

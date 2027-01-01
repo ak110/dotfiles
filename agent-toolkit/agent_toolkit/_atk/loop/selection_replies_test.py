@@ -228,7 +228,7 @@ def test_a_report_acknowledging_a_message_stays_until_the_final_answer(
     thread: Thread, run: Run, marks: dict[str, object], unfinished: bool
 ) -> None:
     data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/foo", "question_type": "report", **marks}
-    report = uwi_thread.new_report_thread("受け取りました。原因を調べます。\n\n発話の元: 伝言 msg-1")
+    report = uwi_thread.new_report_thread("受け取りました。原因を調べます。\n\n発話の元: WI 20261227-125000-001.md")
     path = entry_path(thread.notes, _UWI)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(frontmatter.serialize_frontmatter(data, report.render()), "utf-8")
@@ -378,7 +378,7 @@ def test_a_new_reply_report_is_already_processing_when_another_host_first_sees_i
     draft.write_text(
         f"# 報告: 止まっている理由\n\n## 発話の理解\n\n- 質問: 理由を尋ねている。\n\n発話の元: WI {asked}\n", "utf-8"
     )
-    for placeholder, value in {"<WI名かnone>": asked, "<宛先>": "github.com/example/foo", "<原稿>": str(draft)}.items():
+    for placeholder, value in {"<WI名>": asked, "<宛先>": "github.com/example/foo", "<原稿>": str(draft)}.items():
         command = command.replace(placeholder, value)
     with monkeypatch.context() as context:
         context.setattr(place, "current", lambda: place.Place(other.name))

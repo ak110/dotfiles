@@ -230,10 +230,14 @@ def test_directory_without_permissions_is_removed(repo: pathlib.Path, name: str,
     assert not trial_registry.files(paths.state_root())
 
 
-def _fail_midway(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, trial: trial_registry.Trial) -> None:
+def _fail_midway(
+    monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, trial: trial_registry.Trial, *, read_only: bool = False
+) -> None:
     cache = trial.path / "cache"
     cache.mkdir()
     (cache / "output.ignored").write_text("生成物", encoding="utf-8")
+    if read_only:
+        cache.chmod(0o555)
     invoke = trial_git.git
 
     def block_removal(path, *args, **kwargs):
@@ -245,19 +249,149 @@ def _fail_midway(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, trial: tri
 
     with monkeypatch.context() as patch:
         patch.setattr(trial_git, "git", block_removal)
-        assert not trial_worktree.finish(trial.id, discard=True).removed
+        assert not trial_worktree.finish(trial.id, discard=not read_only).removed
     assert cache.is_dir()
     assert str(trial.path) not in git_repository.git_output(repo, "worktree", "list", "--porcelain")
 
 
+def _overwrite_keeping_size_and_time(item: pathlib.Path) -> None:
+    metadata = item.stat()
+    item.write_bytes(b"x" * metadata.st_size)
+    os.utime(item, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+
+
+@pytest.mark.parametrize("read_only", [False, pytest.param(True, marks=_posix)])
 @pytest.mark.parametrize("sweep", [False, True])
-def test_retry_removes_what_a_failed_git_removal_left(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sweep: bool) -> None:
+def test_retry_removes_what_a_failed_git_removal_left(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sweep: bool, read_only: bool
+) -> None:
     trial = trial_worktree.create(repo, target(), branch=True)
-    _fail_midway(monkeypatch, repo, trial)
+    _fail_midway(monkeypatch, repo, trial, read_only=read_only)
     result = one_retry() if sweep else trial_worktree.finish(trial.id)
     assert result.removed, result.reason
     assert_removed(repo, trial)
     assert not trial_registry.files(paths.state_root())
+
+
+def _stop_git_removal(
+    monkeypatch: pytest.MonkeyPatch, trial: trial_registry.Trial, *removed: str, discard: bool = True
+) -> None:
+    for name in ("first", "second"):
+        (trial.path / "cache.ignored" / name).mkdir(parents=True)
+        (trial.path / "cache.ignored" / name / "output").write_text("生成物", encoding="utf-8")
+    nested = trial.path / "cache.ignored" / "second" / ".git"
+    nested.mkdir()
+    (nested / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    invoke = trial_git.git
+
+    def stop(path, *args, **kwargs):
+        if args[:2] != ("worktree", "remove"):
+            return invoke(path, *args, **kwargs)
+        for name in removed:
+            item = trial.path / name
+            if item.is_dir():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+        raise ValueError("Gitの登録を消す前に止まった")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(trial_git, "git", stop)
+        assert not trial_worktree.finish(trial.id, discard=discard).removed
+
+
+@pytest.mark.parametrize("sweep", [False, True])
+@pytest.mark.parametrize(
+    "removed",
+    [(".git", "tracked.txt"), ("tracked.txt",), (".gitignore",), ("cache.ignored/first",), ("cache.ignored",), (".",)],
+    ids=["git", "tracked", "ignore-rules", "ignored-part", "ignored", "all"],
+)
+def test_retry_finishes_a_git_removal_stopped_before_unregistering(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, removed: tuple[str, ...], sweep: bool
+) -> None:
+    trial = trial_worktree.create(repo, target(), branch=True)
+    _stop_git_removal(monkeypatch, trial, *removed, discard=False)
+    for item in (trial.path / "new.ignored", trial.path / ".gitignore"):
+        if not trial.path.exists():
+            continue
+        original = item.read_bytes() if item.exists() else None
+        item.write_text("後発", encoding="utf-8")
+        assert not one_retry().removed
+        assert not trial_worktree.finish(trial.id, discard=True).removed
+        assert item.read_text(encoding="utf-8") == "後発"
+        if original is None:
+            item.unlink()
+        else:
+            item.write_bytes(original)
+    result = one_retry() if sweep else trial_worktree.finish(trial.id)
+    assert result.removed, result.reason
+    assert_removed(repo, trial)
+    assert not trial_registry.files(paths.state_root())
+
+
+@pytest.mark.parametrize(
+    ("removed", "declared"),
+    [((), False), ((), True), ((".git", "tracked.txt"), False), ((".",), False)],
+    ids=["nothing", "nothing-declared", "git", "all"],
+)
+def test_explicit_discard_after_a_stopped_removal_returns_the_archive(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, removed: tuple[str, ...], declared: bool
+) -> None:
+    trial = trial_worktree.create(repo, target(), branch=True, discard=declared)
+    (trial.path / "tracked.txt").write_text("控え", encoding="utf-8")
+    _stop_git_removal(monkeypatch, trial, *removed, discard=not declared)
+    result = trial_worktree.finish(trial.id, discard=True)
+    assert result.removed and result.archive, result.reason
+    assert git_repository.git_output(repo, "show", f"{result.archive['ref']}:tracked.txt") == "控え"
+    assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("removed", ["tracked.txt", ".git"])
+def test_submodule_index_changed_after_a_stopped_removal_is_kept(
+    monkeypatch: pytest.MonkeyPatch, submodule_trial: trial_registry.Trial, removed: str, changed: bool
+) -> None:
+    trial = submodule_trial
+    _stop_git_removal(monkeypatch, trial, removed)
+    if changed:
+        item = trial.path / "sub" / "sub.txt"
+        original = item.read_bytes()
+        item.write_text("後発", encoding="utf-8")
+        git_repository.run_git(trial.path / "sub", "add", "sub.txt")
+        item.write_bytes(original)
+    assert one_retry().removed is not changed
+
+
+@pytest.mark.parametrize("change", ["staged", "commit", "locked"])
+def test_git_state_changed_after_a_stopped_removal_is_kept(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    trial = trial_worktree.create(repo, target(), branch=True)
+    _stop_git_removal(monkeypatch, trial, "tracked.txt")
+    if change == "locked":
+        git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+    else:
+        oid = git_repository.git_output(repo, "rev-parse", "HEAD:.gitignore")
+        git_repository.run_git(trial.path, "update-index", "--cacheinfo", f"100644,{oid},tracked.txt")
+    if change == "commit":
+        git_repository.run_git(trial.path, "commit", "-m", "後発")
+    for result in (one_retry(), trial_worktree.finish(trial.id, discard=True)):
+        assert not result.removed
+    assert (trial.path / "cache.ignored" / "first" / "output").exists()
+
+
+@_posix
+@pytest.mark.parametrize(("mode", "removed"), [(0o644, True), (0o744, False)])
+def test_only_write_permission_added_by_removal_is_accepted(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: int, removed: bool
+) -> None:
+    trial = trial_worktree.create(repo, target(), branch=True)
+    item = trial.path / "read-only.ignored"
+    item.write_text("生成物", encoding="utf-8")
+    item.chmod(0o444)
+    _fail_midway(monkeypatch, repo, trial)
+    item.chmod(mode)
+    assert one_retry().removed is removed
 
 
 @pytest.mark.parametrize("name", ["new.txt", "tracked.txt", "cache/output.ignored"])
@@ -266,10 +400,14 @@ def test_retry_preserves_changes_in_leftover(repo: pathlib.Path, monkeypatch: py
     _fail_midway(monkeypatch, repo, trial)
     (trial.path / ".gitignore").unlink()
     item = trial.path / name
-    item.write_text("後発", encoding="utf-8")
+    if name == "tracked.txt":
+        _overwrite_keeping_size_and_time(item)
+    else:
+        item.write_text("後発", encoding="utf-8")
+    later = item.read_bytes()
     assert not one_retry().removed
     assert not trial_worktree.finish(trial.id, discard=True).removed
-    assert item.read_text(encoding="utf-8") == "後発"
+    assert item.read_bytes() == later
     item.unlink()
     assert one_retry().removed
     assert_removed(repo, trial)
@@ -349,7 +487,7 @@ def test_retry_checks_deinitialized_submodule_files(repo, submodule_trial, sweep
 
 
 @pytest.mark.parametrize("sweep", [False, True])
-@pytest.mark.parametrize("case", ["unchanged", "overwrite", "new"])
+@pytest.mark.parametrize("case", ["unchanged", "overwrite", "replace", "new"])
 def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_are_lost(repo, monkeypatch, sweep, case):
     (repo / ".gitignore").write_text("cache/\n", encoding="utf-8")
     git_repository.commit_all(repo, "ignore cache")
@@ -357,8 +495,16 @@ def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_
     _fail_midway(monkeypatch, repo, trial)
     (trial.path / ".gitignore").unlink()
     item = trial.path / "cache" / ("new" if case == "new" else "output.ignored")
-    if case != "unchanged":
+    if case == "new":
         item.write_text("後発", encoding="utf-8")
+    elif case == "overwrite":
+        item.write_bytes(b"x" * item.stat().st_size)
+    elif case == "replace":
+        replacement = item.with_name("replacement")
+        shutil.copy2(item, replacement)
+        _overwrite_keeping_size_and_time(replacement)
+        replacement.replace(item)
+    later = item.read_bytes() if case != "unchanged" else b""
 
     result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
     if case == "unchanged":
@@ -366,7 +512,7 @@ def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_
         assert_removed(repo, trial)
     else:
         assert not result.removed
-        assert item.read_text(encoding="utf-8") == "後発"
+        assert item.read_bytes() == later
 
 
 def test_ignored_junction_keeps_its_target(repo, tmp_path):

@@ -133,7 +133,7 @@ def _run_launcher(
     arguments: list[str] | None = None,
     self_update_exit: int = 0,
     run_exit: int = 0,
-    process_loop: bool = False,
+    skip_uv_update: bool = False,
     self_update_message: str = "",
     installer_exit: int | None = None,
     python_upgrade_exit: int = 0,
@@ -200,9 +200,9 @@ def _run_launcher(
             "XDG_STATE_HOME": str(home / ".local/state"),
         }
     )
-    environment.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
-    if process_loop:
-        environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
+    environment.pop("UPDATE_DOTFILES_SKIP_UV_UPDATE", None)
+    if skip_uv_update:
+        environment["UPDATE_DOTFILES_SKIP_UV_UPDATE"] = "1"
     bash = shutil.which("bash")
     assert bash is not None
     result = subprocess.run(  # noqa: S603
@@ -324,14 +324,14 @@ def test_python_upgrade_failure_continues_with_existing_python(tmp_path: pathlib
 
 @pytest.mark.parametrize("run_exit", [0, 23])
 @_LINUX_ONLY
-def test_process_loop_skips_self_update_and_preserves_run_exit(tmp_path: pathlib.Path, run_exit: int) -> None:
+def test_skip_mark_omits_self_update_and_preserves_run_exit(tmp_path: pathlib.Path, run_exit: int) -> None:
     result, calls = _run_launcher(
         tmp_path,
         native_uv=True,
         path_uv=True,
         self_update_exit=9,
         run_exit=run_exit,
-        process_loop=True,
+        skip_uv_update=True,
     )
 
     assert result.returncode == run_exit
@@ -379,7 +379,7 @@ def test_logs_public_launcher_reads_saved_log_without_writing_state(
         monkeypatch.setenv(variable, str(tmp_path / variable))
     monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", os.environ["LOCALAPPDATA"])
     monkeypatch.setenv("UV_PYTHON", sys.executable)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    monkeypatch.delenv("UPDATE_DOTFILES_SKIP_UV_UPDATE", raising=False)
     state_dir = pathlib.Path(platformdirs.user_state_dir("agent-toolkit", appauthor=False))
     assert state_dir.is_relative_to(tmp_path)
     state_dir.mkdir(parents=True)
@@ -409,6 +409,8 @@ def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, vers
     environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
     if version != "current":
+        # 公開済みの旧バッチは、前の名前の印で自己更新を省く。 pyfltr: allow-comment(外部制約)
+        environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
         environment.pop("UV_FROZEN", None)
         environment.pop("UV_LOCKED", None)
     home = tmp_path / "home"
@@ -446,7 +448,7 @@ def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, vers
         encoding="utf-8",
     )
     environment.update(
-        {"HOME": str(home), "USERPROFILE": str(home), "UV_PYTHON": sys.executable, "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1"}
+        {"HOME": str(home), "USERPROFILE": str(home), "UV_PYTHON": sys.executable, "UPDATE_DOTFILES_SKIP_UV_UPDATE": "1"}
     )
     environment.update(PRUNE_PROBE_PYTHON=sys.executable, PRUNE_PROBE_SCRIPT=str(prune_probe))
     command = ["cmd.exe", "/d", "/c", str(launcher)] if os.name == "nt" else [str(launcher)]
@@ -506,7 +508,7 @@ def test_launcher_runs_cleanup_after_continued_failures_only(tmp_path: pathlib.P
             "LOCALAPPDATA": str(home / "state"),
             "XDG_STATE_HOME": str(home / "state"),
             "UV_PYTHON": sys.executable,
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+            "UPDATE_DOTFILES_SKIP_UV_UPDATE": "1",
             "PRUNE_PROBE_PYTHON": sys.executable,
             "PRUNE_PROBE_SCRIPT": str(libexec / "prune.py"),
         }
@@ -543,7 +545,7 @@ def test_launcher_leaves_no_ready_mark_when_cleanup_does_not_remove_it(
         "HOME": str(home),
         "PATH": os.environ["PATH"],
         "XDG_STATE_HOME": str(tmp_path / "state"),
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+        "UPDATE_DOTFILES_SKIP_UV_UPDATE": "1",
     }
     result = subprocess.run([_LAUNCHER], env=environment, capture_output=True, encoding="utf-8", timeout=30, check=False)
     assert result.returncode == expected, result.stdout + result.stderr
@@ -587,7 +589,6 @@ def test_launcher_bootstrap_diagnostic_survives_runtime_launch_failure(
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
     assert result.returncode == 19
     assert result.stderr.count("詳細: fixture.log") == 1
@@ -674,7 +675,7 @@ def test_prune_invokes_post_apply_after_successful_update(tmp_path: pathlib.Path
         "PATH": str(path_dir),
         "UV_CALL_LOG": str(tmp_path / "uv-calls"),
         "PRUNE_CALL_LOG": str(tmp_path / "prune-calls"),
-        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+        "UPDATE_DOTFILES_SKIP_UV_UPDATE": "1",
         "UV_RUN_EXIT": str(run_exit),
     }
     environment.pop("CODEX_THREAD_ID", None)
@@ -808,7 +809,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
             "USERPROFILE": str(home),
             "UV_PYTHON": sys.executable,
             "UV_CACHE_DIR": str(tmp_path / "uv-cache"),
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+            "UPDATE_DOTFILES_SKIP_UV_UPDATE": "1",
             "PRUNE_PROBE_PYTHON": sys.executable,
             "PRUNE_PROBE_SCRIPT": str(probe),
             "PYTHONPATH": str(tmp_path / "distribution"),
@@ -893,7 +894,7 @@ def test_public_codex_launcher_uses_native_worker_and_saved_job(
             "HOME": str(home),
             "USERPROFILE": str(home),
             "CODEX_THREAD_ID": "public-job-thread",
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+            "UPDATE_DOTFILES_SKIP_UV_UPDATE": "1",
             "UV_PYTHON": sys.executable,
             "UV_CACHE_DIR": str(tmp_path / "uv-cache"),
         }

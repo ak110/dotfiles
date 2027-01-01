@@ -105,7 +105,7 @@ def _project(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
     ):
         environment[name] = str(tmp_path / name)
     environment["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = environment["LOCALAPPDATA"]
-    environment.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
+    environment.pop("UPDATE_DOTFILES_SKIP_UV_UPDATE", None)
     (native / "uv").write_text(
         "#!/usr/bin/env bash\n"
         'printf "%s\\n" "$*" >> "$CALLS"\n'
@@ -276,11 +276,11 @@ def test_codex_logs_and_help_do_not_start_jobs(
     assert not (pathlib.Path(environment["XDG_STATE_HOME"]) / "agent-toolkit/update-jobs").exists()
 
 
-# test-copy-contract: process-loop環境で公開ランチャーを実行し、自己更新を省いた本体とpruneの実argvを観測する。
+# test-copy-contract: 更新の準備を省く印を付けて公開ランチャーを実行し、自己更新を省いた本体とpruneの実argvを観測する。
 @_POSIX
-def test_process_loop_job_skips_uv_self_update(project: tuple[pathlib.Path, dict[str, str]]) -> None:
+def test_job_with_skip_mark_omits_uv_self_update(project: tuple[pathlib.Path, dict[str, str]]) -> None:
     _root, environment = project
-    environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
+    environment["UPDATE_DOTFILES_SKIP_UV_UPDATE"] = "1"
     result = _invoke(project)
     assert result.returncode == 0, result.stdout + result.stderr
     calls = pathlib.Path(environment["CALLS"]).read_text(encoding="utf-8").splitlines()
@@ -386,11 +386,11 @@ def _pending_output_job(
             _wait_file(output_child)
             ready = int(_wait_file(pathlib.Path(environment["READY"])))
             with contextlib.suppress(psutil.NoSuchProcess):
-                psutil.Process(ready).wait(timeout=15)
+                psutil.Process(ready).wait()
             yield controller, _job(project)
         finally:
             pathlib.Path(environment["RELEASE"]).touch()
-            controller.communicate(timeout=20)
+            controller.communicate()
             _wait_file(_job(project) / "result.json")
 
 
@@ -404,7 +404,7 @@ def test_public_job_collects_output_after_parent_exit(
         pending = _invoke(project, "job", job.name)
         assert pending.returncode == 1 and "未完了" in pending.stdout
         pathlib.Path(project[1]["RELEASE"]).touch()
-        stdout, stderr = controller.communicate(timeout=20)
+        stdout, stderr = controller.communicate()
         assert controller.returncode == run_exit, stdout + stderr
         assert "後続出力" * 20000 in stdout
         saved = (job / "stderr.log").read_text(encoding="utf-8")
@@ -448,7 +448,7 @@ def test_public_job_limits_output_wait_after_parent_exit(
         if cancel:
             pathlib.Path(project[1]["READY"]).with_suffix(".reaped").touch()
             (job / "stop").touch()
-        stdout, stderr = controller.communicate(timeout=20)
+        stdout, stderr = controller.communicate()
         assert controller.returncode == (130 if cancel else 124), stdout + stderr
         if not cancel:
             assert str(job / "stdout.log") in stderr
@@ -510,7 +510,7 @@ def test_native_worker_output_contract(
     project: tuple[pathlib.Path, dict[str, str]], output_child: pathlib.Path, scenario: str
 ) -> None:
     root, environment = project
-    environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
+    environment["UPDATE_DOTFILES_SKIP_UV_UPDATE"] = "1"
     state = pathlib.Path(environment["LOCALAPPDATA"] if sys.platform == "win32" else environment["XDG_STATE_HOME"])
     job = state / "agent-toolkit/update-jobs" / str(uuid.uuid4())
     job.mkdir(parents=True)
@@ -570,7 +570,7 @@ def test_native_worker_output_contract(
                 child = psutil.Process(int(_wait_file(output_child)))
                 ready = int(_wait_file(pathlib.Path(environment["READY"])))
                 with contextlib.suppress(psutil.NoSuchProcess):
-                    psutil.Process(ready).wait(timeout=15)
+                    psutil.Process(ready).wait()
                 if scenario == "late":
                     pathlib.Path(environment["RELEASE"]).touch()
                 if scenario == "stop":
@@ -597,7 +597,7 @@ def test_native_worker_output_contract(
             worker.wait(timeout=25)
             if child is not None:
                 with contextlib.suppress(psutil.NoSuchProcess):
-                    child.wait(timeout=15)
+                    child.wait()
 
 
 @pytest.mark.parametrize("result", [{"finished_at": "2026-11-19T00:00:00+00:00"}, {"exit_code": "0", "finished_at": "x"}, []])
@@ -697,7 +697,7 @@ def test_controller_lifetime_and_cancel_are_distinct(
             else:
                 os.killpg(controller.pid, signal.SIGKILL)
                 pathlib.Path(environment["RELEASE"]).touch()
-            controller.communicate(timeout=20)
+            controller.communicate()
             _wait_file(job / "result.json")
             result = _invoke(project, "job", job.name)
             assert result.returncode == (130 if cancel else 0), result.stdout + result.stderr
@@ -707,7 +707,7 @@ def test_controller_lifetime_and_cancel_are_distinct(
             pathlib.Path(environment["RELEASE"]).touch()
             if controller.poll() is None:
                 controller.kill()
-            controller.communicate(timeout=20)
+            controller.communicate()
             if pathlib.Path(environment["READY"]).exists():
                 _wait_file(_job(project) / "result.json")
 

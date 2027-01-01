@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, claude_options, state
+from agent_toolkit._agents_server import child_environment, claude, claude_options, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import plugin_environment
 from agent_toolkit._testing.agents_server_support import (
@@ -75,8 +75,7 @@ def _lightweight_environment(launch_kind: str) -> dict[str, str]:
         "CLAUDE_CODE_PROMPT_CACHE_TTL": "5m",
         "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
         "UV_THREADPOOL_SIZE": "4",
-        "RAYON_NUM_THREADS": "2",
-        "RIPGREP_THREADS": "2",
+        **child_environment.THREAD_LIMITS,
     }
 
 

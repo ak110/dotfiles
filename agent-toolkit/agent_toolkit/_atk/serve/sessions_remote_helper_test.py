@@ -1,6 +1,5 @@
 import base64
 import dataclasses
-import importlib.util
 import io
 import json
 import os
@@ -513,11 +512,7 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
     _age(record)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
-    helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
-    spec = importlib.util.spec_from_file_location("_atk_serve_sessions_remote_helper_under_test", helper_path)
-    assert spec is not None and spec.loader is not None
-    helper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(helper)
+    helper = _load_remote_helper()
 
     def no_watch() -> tuple[None, typing.Any]:
         return None, None
@@ -551,11 +546,7 @@ def test_remote_helper_gives_root_rows_the_first_message_as_title(
     )
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
-    helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
-    spec = importlib.util.spec_from_file_location("_atk_serve_sessions_remote_helper_under_test", helper_path)
-    assert spec is not None and spec.loader is not None
-    helper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(helper)
+    helper = _load_remote_helper()
     monkeypatch.setattr(helper, "_agent_listing", lambda: [{"id": "root-session", "engine": "claude", "children": []}])
 
     payload = helper._agents_payload()
@@ -565,11 +556,7 @@ def test_remote_helper_gives_root_rows_the_first_message_as_title(
 
 
 def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeypatch: pytest.MonkeyPatch) -> None:
-    helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
-    spec = importlib.util.spec_from_file_location("_atk_serve_sessions_remote_helper_under_test", helper_path)
-    assert spec is not None and spec.loader is not None
-    helper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(helper)
+    helper = _load_remote_helper()
     answered = threading.Event()
 
     class Output(io.StringIO):

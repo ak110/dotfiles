@@ -1,6 +1,4 @@
-import contextlib
 import pathlib
-import typing
 
 import pytest
 
@@ -8,7 +6,6 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state
 from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment
 from agent_toolkit._atk.wi import uwi as wi_uwi
 from agent_toolkit._testing import wi_entry_files as wi_files
@@ -25,7 +22,6 @@ async def test_transition_routes_forward_only_supported_explicit_states(
     other = wi_files.write_awi(tmp_path, "other.md", state="inbox")
     unchanged = other.read_bytes()
     for action, initial, expected in (
-        ("start-processing", "hold", "processing"),
         ("return-to-inbox", "rejected", "inbox"),
         ("adopt", "hold", "adopted"),
         ("reject", "hold", "rejected"),
@@ -57,14 +53,7 @@ async def test_answer_and_remove_apis_target_state_and_keep_legacy_resolution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
+    _disable_wi_git(monkeypatch)
     wi_files.write_uwi(tmp_path, "answer-state.md", state="inbox", answer=wi_uwi.ANSWER_MARKER)
     wi_files.write_uwi(tmp_path, "answer-legacy.md", state="processing", answer=wi_uwi.ANSWER_MARKER)
     for filename, state_name in (

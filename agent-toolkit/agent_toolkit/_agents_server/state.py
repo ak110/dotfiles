@@ -45,16 +45,15 @@ DEFAULT_KILL_TIMEOUT = delivery_uncertainty.DEFAULT_KILL_TIMEOUT
 # Codexの応答ストリームの無応答上限300秒の2回分を超えた再試行を、一時的な切断と区別する。
 # pyfltr: allow-comment(判断の理由)
 API_RETRY_NOTICE_SECONDS = 600.0
-HOST_BACKGROUND_THRESHOLD_SECONDS = 120.0
+# 委譲元が起動の失敗を短時間で受け取れるよう、起動の成否はこの秒数までに確定させる。 pyfltr: allow-comment(判断の理由)
+START_RESULT_DEADLINE_SECONDS = 120.0
 # バックエンドがセッションの初期化を完了するまでagents_serverが待つ上限秒数と、同じ候補で試みる回数。
 # Claude Codeの記録では、`start`の呼び出しから起動された子セッションの記録の先頭エントリまでの
 # 経過が233件中232件で47.65秒以内に収まり、残る1件が604.22秒だった。
-# 同じ母集団のうち7件は初期化が到達せず、ホストがMCPツール呼び出しを1800.5秒で打ち切っていた。
+# 同じ母集団のうち7件は初期化が到達せず、起動を待つ呼び出しが1800.5秒で打ち切られていた。
 # 1回の上限は観測の上位側の47.65秒を含む値とし、回数との積へ起動直後の可用性失敗を待つ上限
 # （`_agents_server/manager.py`のSTART_AVAILABILITY_TIMEOUT）を直列に加えた和が
-# HOST_BACKGROUND_THRESHOLD_SECONDSを下回るように選ぶ。
-# この関係が成立しなくなると、初期化の失敗が確定する前にホストがツール呼び出しを背景へ移し、
-# 委譲元は`start`の失敗を受け取らないまま待機へ進む。
+# START_RESULT_DEADLINE_SECONDSを下回るように選ぶ。
 # 監査記録は`docs/development/audit-records-agents-server.md`の
 # 「agent-toolkit/agent_toolkit/_agents_server/state.py：セッション初期化の待機上限：2026年9月11日」にある。
 # pyfltr: allow-comment(判断の理由)

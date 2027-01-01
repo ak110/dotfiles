@@ -461,6 +461,9 @@ class _UnreadableGitProcess:
     def cwd(self) -> str:
         raise psutil.AccessDenied(self.pid)
 
+    def cmdline(self) -> list[str]:
+        return ["git", "status"]
+
 
 def _assert_saved_changes_survive_gc(
     local: pathlib.Path, tmp_path: pathlib.Path, *, untracked_name: str = "untracked.txt"

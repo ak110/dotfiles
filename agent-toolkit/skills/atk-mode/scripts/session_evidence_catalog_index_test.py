@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import pathlib
@@ -65,12 +66,13 @@ def test_catalog_reuses_saved_record_values_and_follows_rewrites(
 ) -> None:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     root = tmp_path / "records"
+    written = datetime.datetime.fromisoformat(_TIMESTAMP).timestamp()
     for identity in (_PARENT, _CHILD):
-        os.utime(_record(root, runtime, identity), (0, 0))
+        os.utime(_record(root, runtime, identity), (written, written))
     first = _catalog(root, runtime, capsys)
     assert first[-1]["parent_record_count"] == 2
     assert _catalog(root, runtime, capsys) == first
-    os.utime(_record(root, runtime, _PARENT, _CHILD), (1, 1))
+    os.utime(_record(root, runtime, _PARENT, _CHILD), (written + 1, written + 1))
     events = _catalog(root, runtime, capsys)
     parents = [(event["session_id"], event["descendant_count"]) for event in events if event["kind"] == "catalog-parent"]
     assert parents == [(_PARENT, 1)]

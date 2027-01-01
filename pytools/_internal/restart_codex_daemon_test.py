@@ -38,9 +38,13 @@ def _daemon(monkeypatch: pytest.MonkeyPatch, verdict: str, *, started_at: float 
     monkeypatch.setattr(codex_daemon_clients, "judge", lambda: judgement)
 
 
-def test_daemon_older_than_the_installation_is_restarted(monkeypatch: pytest.MonkeyPatch, restarts: list[float]) -> None:
+def test_daemon_older_than_the_installation_is_restarted(
+    monkeypatch: pytest.MonkeyPatch, restarts: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
     _daemon(monkeypatch, "no-clients")
-    outcome = restart_codex_daemon.run()
+    with caplog.at_level("INFO"):
+        outcome = restart_codex_daemon.run()
+    assert [message for message in caplog.messages if "停止と起動（" in message]
     assert outcome.changed and not outcome.notices
     assert restarts == [120.0]
 

@@ -308,13 +308,11 @@ def test_question_without_subject_passes_without_blocking(tmp_path: pathlib.Path
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "request_user_input", "request_user_input_async"])
-@pytest.mark.parametrize("old_wait", [False, True])
 def test_clear_policy_correction_permits_wi_and_commit(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tool: str,
-    old_wait: bool,
 ) -> None:
     monkeypatch.setattr(session_state, "state_path", lambda sid, *, state_root=None: (state_root or tmp_path) / f"{sid}.json")
     monkeypatch.setattr(hook, "_record_activity", lambda *_args, **_kwargs: None)
@@ -326,10 +324,6 @@ def test_clear_policy_correction_permits_wi_and_commit(
     if tool == "AskUserQuestion":
         question = f"確認区分: 要件: 適用先\n{question}"
     answer = "適用先をCLIに限定して"
-    if old_wait:
-        session_state.update_state(
-            session, lambda state: state | {"policy_reapproval": {"owner": session, "waits": {"": None}}}
-        )
 
     def invoke(entry: str, event: str, **payload: object) -> dict:
         data = {"cwd": str(tmp_path), "session_id": session, "hook_event_name": event, **host, **payload}
@@ -338,34 +332,33 @@ def test_clear_policy_correction_permits_wi_and_commit(
             assert hook.main([entry]) == 0
         return json.loads(capsys.readouterr().out or "{}")
 
-    if not old_wait:
-        labels = ["合っている", "直したい点・追加の考えがある"]
-        item = (
-            {"title": question, "options": labels}
-            if tool == "request_user_input_async"
-            else {
-                "header": "認識合わせ",
-                "question": question,
-                "options": [{"label": label} for label in labels],
-                "id": "scope",
-            }
+    labels = ["合っている", "直したい点・追加の考えがある"]
+    item = (
+        {"title": question, "options": labels}
+        if tool == "request_user_input_async"
+        else {
+            "header": "認識合わせ",
+            "question": question,
+            "options": [{"label": label} for label in labels],
+            "id": "scope",
+        }
+    )
+    asked = {"tool_name": tool, "tool_use_id": "first", "tool_input": {"questions": [item]}}
+    if tool == "AskUserQuestion":
+        _allow_ask_user(session)
+    delivery = invoke("pretooluse", "PreToolUse", **asked)
+    assert delivery.get("hookSpecificOutput", {}).get("permissionDecision") != "deny", delivery
+    if tool == "request_user_input_async":
+        invoke("posttooluse", "PostToolUse", **asked, tool_response={})
+        reply = [{"questionItemId": json.dumps([tool, "first", 0]), "answer": answer}]
+        invoke(
+            "user_prompt_submit",
+            "UserPromptSubmit",
+            prompt=f"<send_user_message_question_reply>{json.dumps(reply)}</send_user_message_question_reply>",
         )
-        asked = {"tool_name": tool, "tool_use_id": "first", "tool_input": {"questions": [item]}}
-        if tool == "AskUserQuestion":
-            _allow_ask_user(session)
-        delivery = invoke("pretooluse", "PreToolUse", **asked)
-        assert delivery.get("hookSpecificOutput", {}).get("permissionDecision") != "deny", delivery
-        if tool == "request_user_input_async":
-            invoke("posttooluse", "PostToolUse", **asked, tool_response={})
-            reply = [{"questionItemId": json.dumps([tool, "first", 0]), "answer": answer}]
-            invoke(
-                "user_prompt_submit",
-                "UserPromptSubmit",
-                prompt=f"<send_user_message_question_reply>{json.dumps(reply)}</send_user_message_question_reply>",
-            )
-        else:
-            answers = {"scope": {"answers": [answer]}} if host else {question: answer}
-            invoke("posttooluse", "PostToolUse", **asked, tool_response={"answers": answers})
+    else:
+        answers = {"scope": {"answers": [answer]}} if host else {question: answer}
+        invoke("posttooluse", "PostToolUse", **asked, tool_response={"answers": answers})
 
     for command in ("atk wi add --body-file=draft.md", "git commit -m test"):
         output = invoke("pretooluse", "PreToolUse", tool_name=shell, tool_input={"command": command})

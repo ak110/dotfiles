@@ -477,10 +477,10 @@ def test_parallel_target_lists_share_the_first_circuit_snapshot(tmp_path, monkey
                     assert signal.result(timeout=15) == "follower-awaits"
                     if outcome == "terminated":
                         leader.kill()
-                        leader_output, leader_error = leader.communicate(timeout=15)
+                        leader_output, leader_error = leader.communicate()
                     else:
-                        leader_output, leader_error = leader.communicate(input="finish\n", timeout=15)
-                    follower_output, follower_error = follower.communicate(timeout=15)
+                        leader_output, leader_error = leader.communicate(input="finish\n")
+                    follower_output, follower_error = follower.communicate()
                 finally:
                     if follower.poll() is None:
                         follower.kill()

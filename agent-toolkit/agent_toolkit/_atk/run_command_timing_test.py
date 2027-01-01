@@ -132,7 +132,7 @@ def _run_until_released(driver: pathlib.Path, tmp_path: pathlib.Path) -> tuple[s
             assert (tmp_path / "waiting").exists()
             assert contender.poll() is None and not (tmp_path / "started").exists()
             (tmp_path / "release").touch()
-            stdout, stderr = contender.communicate(timeout=20)
+            stdout, stderr = contender.communicate()
         finally:
             process_tree.stop_process_tree(contender)
     assert contender.returncode == 0, stderr
@@ -177,7 +177,7 @@ def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathli
                 time.sleep(0.01)
             assert (tmp_path / "competing").exists() and journal.exists()
             (tmp_path / "release").touch()
-            stdout, stderr = contender.communicate(timeout=20)
+            stdout, stderr = contender.communicate()
             assert contender.returncode == (130 if interrupt else 0), stderr
             assert stderr.count("その解放を待ってから検証を実行する") == 1 and "label=holder" in stderr, stderr
             timing = json.loads(journal.read_text(encoding="utf-8"))

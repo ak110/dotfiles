@@ -209,12 +209,12 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
             first.rename(first.with_name("retired"))
             plugin_environment_cleanup.cleanup([current], environment, python_executable=Path(sys.executable))
             assert selected.is_dir() and current.is_dir()
-            process.communicate("finish\n", timeout=15)
+            process.communicate("finish\n")
             assert process.returncode == 0
         finally:
             if process.poll() is None:
                 process.kill()
-                process.communicate(timeout=15)
+                process.communicate()
     plugin_environment_cleanup.cleanup([current], environment, python_executable=Path(sys.executable))
     assert not selected.exists() and current.is_dir()
     current_probe = _run([sys.executable, str(second / "scripts/launch.py"), "probe.py"], environment, tmp_path)

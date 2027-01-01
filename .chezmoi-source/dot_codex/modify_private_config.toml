@@ -27,7 +27,7 @@
        工程ごとのeffort指定は利用する。理由と適用範囲はdocs/development/operations-codex.md「Codexの実験的コンテキスト管理」にある。 */ -}}
 {{- $config = setValueAtPath "features.context_management.experimental_mode" false $config -}}
 {{- $config = setValueAtPath "features.reasoning_effort_override" true $config -}}
-{{- /* process-wiの並列レーンを制約しないためのスレッド上限。 */ -}}
+{{- /* 1つの会話の中で使う組み込みの委譲を、既定の上限で止めないためのスレッド上限。 */ -}}
 {{- $config = setValueAtPath "agents.max_concurrent_threads_per_session" 100 $config -}}
 {{- /* 委譲先のモデルは工程側が選ぶため、ユーザー設定の固定値を残さない。 */ -}}
 {{- $config = deleteValueAtPath "agents.default_subagent_model" $config -}}

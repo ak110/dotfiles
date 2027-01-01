@@ -89,10 +89,10 @@ def _credit_connections(monkeypatch):
 @pytest.mark.usefixtures("_credit_connections")
 def test_fixed_connection_order_and_payg_budget(monkeypatch):
     assert config_module.connection_order("claude", "cli") == ("subscription",)
-    assert config_module.connection_order("claude", "orchestrate") == ("subscription",)
+    assert config_module.connection_order("claude", "orchestrate") == ("credits", "subscription")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
     assert config_module.connection_order("codex", "cli") == ("subscription",)
-    assert config_module.connection_order("codex", "orchestrate") == ("subscription",)
+    assert config_module.connection_order("codex", "orchestrate") == ("credits", "subscription")
     assert config_module.connection_order("codex", "delegate") == ("credits", "subscription")
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
@@ -101,9 +101,9 @@ def test_fixed_connection_order_and_payg_budget(monkeypatch):
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     assert config_module.connection_order("claude", "cli") == ("payg", "subscription")
     assert config_module.connection_order("codex", "cli") == ("payg", "subscription")
-    assert config_module.connection_order("claude", "orchestrate") == ("subscription", "payg")
+    assert config_module.connection_order("claude", "orchestrate") == ("credits", "subscription", "payg")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
-    assert config_module.connection_order("codex", "orchestrate") == ("subscription", "payg")
+    assert config_module.connection_order("codex", "orchestrate") == ("credits", "subscription", "payg")
     assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
 
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 12.0)
@@ -217,7 +217,7 @@ def test_explicit_claude_payg_checks_budget_and_does_not_select_credits(monkeypa
         claude_connection.configured_connection("credits", interactive=True)
 
 
-def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
+def test_codex_credits_lead_every_order_except_cli_sessions(monkeypatch):
     from agent_toolkit._atk import codex_connection
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "credits-only")
@@ -230,8 +230,13 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
         ("subscription", "openai"),
         ("payg", "paid"),
     )
-    for role in ("cli", "orchestrate"):
-        assert "credits" not in dict(codex_connection.provider_entries(role))
+    assert codex_connection.provider_entries("orchestrate") == codex_connection.provider_entries("delegate")
+    assert "credits" not in dict(codex_connection.provider_entries("cli"))
+    run_skill, _ = codex_connection.orchestrator_providers({}, role="orchestrate")
+    assert run_skill == (("payg", "paid"),)
+    for cli in (False, True):
+        assert codex_connection.outside_order("credits-only", "orchestrate", subscription_provider=None, cli=cli) is cli
+        assert not codex_connection.outside_order("paid", "orchestrate", subscription_provider=None, cli=cli)
     assert codex_connection.configured_provider("credits") == "credits-only"
     assert codex_connection.recorded_explicit_kind("credits-only", None) == "credits"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "openai")
@@ -296,3 +301,24 @@ def test_codex_providers_that_cannot_be_used_are_not_saved(tmp_path, capsys, sav
         assert (_main(tmp_path, "config", "set", key, value) == 0) is accepted
         assert ("config.toml" in capsys.readouterr().err) is not accepted
     assert config_module.resolve_mutable_setting(key) == (value if accepted else saved.get(key, ""))
+
+
+@pytest.mark.parametrize("only_in_catalog", [False, True], ids=["契約外のモデル", "クレジットの一覧だけにあるモデル"])
+def test_cli_candidates_exclude_models_only_credits_can_use(monkeypatch, only_in_catalog):
+    from agent_toolkit._atk import config_resolution, config_stage_models, orchestrator
+
+    only_credits, covered = "claude:fable/high", "claude:opus/high"
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test\n")
+    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda _engine: frozenset({"credits", "subscription"}))
+    monkeypatch.setattr(
+        config_resolution, "subscription_covers_model", lambda _engine, model: only_in_catalog or model != "fable"
+    )
+    if only_in_catalog:
+        catalogs = {"credits": {"fable": None, "opus": None}, "subscription": {"opus": None}}
+        monkeypatch.setattr(config_stage_models, "connection_catalog", lambda _engine, kind, **_kwargs: catalogs.get(kind))
+    config_module.save_mutable_settings({"orchestrate_models": f"{only_credits},{covered},codex:luna/low"})
+    monkeypatch.setattr(config_module, "resolve_available_catalog", lambda candidates: (candidates, {}))
+    delegated = config_module.parse_unresolved_model_candidates("orchestrate", launch_kind="delegate")
+    run_skill = orchestrator.resolve_specs(rerun_action="再実行する", raise_error=True)
+    assert [model for engine, model, _ in delegated if engine == "claude"] == ["fable", "opus"]
+    assert [model for engine, model, _ in run_skill if engine == "claude"] == ["opus"]

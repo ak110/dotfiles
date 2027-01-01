@@ -21,7 +21,7 @@ from pyfltr.command import execution_slot
 from agent_toolkit._atk import managed_temp, outcome, verification_failures, verification_inputs, verification_pyfltr
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._atk.verification_inputs import verification_input_attributes
-from agent_toolkit._common import delegated_session, module_launch, process_tree, short_pytest, slot_wait_notice
+from agent_toolkit._common import delegated_session, module_launch, open_files, process_tree, short_pytest, slot_wait_notice
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.inherited_venv import strip_distribution_pythonpath, strip_inherited_venv
 from agent_toolkit._common.rejection import Check
@@ -689,14 +689,11 @@ def _family_waiting_for_slot(pid: int) -> bool:
     pyfltr: allow-comment(判断の理由)
     """
     family = [pid, *(child.pid for child in process_tree.collect_descendants(pid))]
-    for member in family:
-        try:
-            for opened in psutil.Process(member).open_files():
-                if pathlib.Path(opened.path).name.startswith("execution.wait-"):
-                    return True
-        except psutil.Error, OSError:
-            continue
-    return False
+    try:
+        found = open_files.paths(family)
+    except psutil.Error, OSError, subprocess.SubprocessError:
+        return False
+    return any(pathlib.Path(name).name.startswith("execution.wait-") for names in found.values() for name in names)
 
 
 def _wait_processing(
@@ -792,6 +789,8 @@ def _execute(
         if capture_inputs and git_head is not None and git_status == []
         else (None, None if not capture_inputs else "作業ツリーがcleanでない")
     )
+    if inputs is not None:
+        inputs.read_contents()
     stdout_path: pathlib.Path | None = None
     stderr_path: pathlib.Path | None = None
     child_exit_code: int | None = None
@@ -888,14 +887,10 @@ def _execute(
         conditions if git_head is not None and git_status == [] and _git_state(cwd) == (git_head, []) else None
     )
     metadata["verification_inputs_version"] = verification_inputs.VERSION if capture_inputs else None
-    if child_exit_code == 0 and inputs is not None:
-        after, after_failure = verification_inputs.identify(argv, cwd)
-        if after is None:
-            inputs, inputs_failure = None, f"実行後に{after_failure}"
-        elif after != inputs:
-            changed = sorted(key for key in set(inputs) | set(after) if inputs.get(key) != after.get(key))
-            inputs, inputs_failure = None, "実行の前後で検証入力が変わった: " + ", ".join(changed[:5])
-    metadata["verification_inputs"] = inputs if child_exit_code == 0 else None
+    attributes: verification_inputs.Attributes | None = None
+    if child_exit_code is not None and not timed_out and inputs is not None:
+        attributes, inputs_failure = verification_inputs.after_run(inputs, argv, cwd)
+    metadata["verification_inputs"] = attributes if child_exit_code == 0 else None
     if capture_inputs and child_exit_code == 0 and inputs_failure is not None:
         metadata["verification_inputs_failure"] = inputs_failure
     metadata["wrapper_exit_code"] = wrapper_exit_code

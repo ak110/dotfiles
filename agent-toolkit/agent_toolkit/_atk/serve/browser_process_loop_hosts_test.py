@@ -7,6 +7,7 @@ import pathlib
 import re
 import shutil
 import typing
+from collections.abc import Awaitable, Callable
 
 import playwright.async_api
 import pytest
@@ -38,6 +39,30 @@ def _places(*hosts: str | None) -> tuple[RunningPlace, ...]:
     return tuple(RunningPlace(host, f"user@{host or 'serve'}") for host in hosts if host is not None)
 
 
+def _remote_records(
+    monkeypatch: pytest.MonkeyPatch,
+    places: Callable[[bool], tuple[RunningPlace, ...]],
+    records: pathlib.Path | dict[str, tuple[pathlib.Path, list[str]]],
+    *,
+    respond: Callable[[str, str, dict[str, typing.Any]], Awaitable[dict[str, typing.Any] | None]] | None = None,
+) -> None:
+    async def running_places(_context: object, local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return places(local_running)
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if respond is not None:
+            answer = await respond(host, op, args)
+            if answer is not None:
+                return answer
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        directory = records if isinstance(records, pathlib.Path) else records[host][0]
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+
+
 async def _open_log(page: playwright.async_api.Page, port: int, *, start: datetime.datetime | None = None) -> None:
     await page.clock.install(time=start)
     await page.goto(f"http://127.0.0.1:{port}/process-loop")
@@ -57,18 +82,17 @@ async def test_remote_supervisor_shows_status_without_host_name(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     operations = wi_operations.Operations(tmp_path / "notes")
 
-    async def running_places(_context: object, local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+    def places(local_running: bool) -> tuple[RunningPlace, ...]:
         assert local_running is False
         return _places("scorpionfish04")
 
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    async def respond(host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
         assert host == "scorpionfish04"
         if op == process_loop_remote.STATUS:
             return {"status": host_status.collect(operations.private_notes, remote, args["at"])}
-        return process_loop_remote.payload(op, args, directory=remote)
+        return None
 
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, places, remote, respond=respond)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 360, "height": 640})
@@ -137,16 +161,7 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     current: dict[str, str | None] = {"host": "host-a"}
 
-    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
-        return _places(current["host"])
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
-        if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"]}}
-        return process_loop_remote.payload(op, args, directory=hosts[host][0])
-
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places(current["host"]), hosts)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -184,16 +199,7 @@ async def test_utterances_of_the_new_host_show_before_its_status_replaces_the_ke
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     current = "host-a"
 
-    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
-        return _places(current)
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
-        if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"]}}
-        return process_loop_remote.payload(op, args, directory=hosts[host][0])
-
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places(current), hosts)
     expect = playwright.async_api.expect
     app = typing.cast(quart.Quart, _app(tmp_path))
     store = retained.for_app(app)
@@ -231,16 +237,12 @@ async def test_kept_place_is_shown_but_not_used_as_a_destination(
     hosts = {"host-a": _host_records(tmp_path, "host-a", 7, 2), "host-b": _host_records(tmp_path, "host-b", 1, 3)}
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
 
-    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
-        return _places("host-a", "host-b")
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    async def respond(host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
         if op == process_loop_remote.STATUS:
             return {"status": {"at": args["at"], "actions": {"スーパーバイザーの停止": False}}}
-        return process_loop_remote.payload(op, args, directory=hosts[host][0])
+        return None
 
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places("host-a", "host-b"), hosts, respond=respond)
     expect = playwright.async_api.expect
     app = typing.cast(quart.Quart, _app(tmp_path))
     statuses = asyncio.Event()
@@ -296,19 +298,15 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
     accepted = asyncio.Event()
     release = asyncio.Event()
 
-    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
-        return _places(current["host"])
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    async def respond(host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
             row = host_status.collect(operations.private_notes, directory, args["at"])
             row["orchestrator_status"] = {"host-a": "動作中", "host-b": "停止", "host-c": None}[host]
             return {"status": row}
-        return process_loop_remote.payload(op, args, directory=directory)
+        return None
 
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places(current["host"]), hosts, respond=respond)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -363,17 +361,13 @@ async def test_failed_older_page_is_not_retried_for_the_next_host(
     operations = wi_operations.Operations(tmp_path / "notes")
     current = {"host": "host-a"}
 
-    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
-        return _places(current["host"])
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    async def respond(host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
             return {"status": host_status.collect(operations.private_notes, directory, args["at"])}
-        return process_loop_remote.payload(op, args, directory=directory)
+        return None
 
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places(current["host"]), hosts, respond=respond)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -421,10 +415,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
     b_accepted = asyncio.Event()
     release_b = asyncio.Event()
 
-    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
-        return _places(current["status"])
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    async def respond(host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
             row = host_status.collect(operations.private_notes, directory, args["at"])
@@ -433,10 +424,9 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         if host == "host-b" and op == process_loop_remote.TRANSCRIPT and hold_b.is_set():
             b_accepted.set()
             await release_b.wait()
-        return process_loop_remote.payload(op, args, directory=directory)
+        return None
 
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places(current["status"]), hosts, respond=respond)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -503,17 +493,13 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
     (hosts["aki@euryale"][0] / "judgment.json").write_text(json.dumps(reason), encoding="utf-8")
     running = [RunningPlace("aki@euryale", "aki@euryale"), RunningPlace("stheno", "ms@STHENO")]
 
-    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
-        return tuple(running)
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    async def respond(host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
         if op == process_loop_remote.STATUS:
             display = {"aki@euryale": "動作中", "stheno": "待機中"}[host]
             return {"status": {"at": args["at"], "orchestrator_status": display, "actions": {"スーパーバイザーの停止": False}}}
-        return process_loop_remote.payload(op, args, directory=hosts[host][0])
+        return None
 
-    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: tuple(running), hosts, respond=respond)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -616,17 +602,12 @@ async def test_log_says_it_is_being_read_until_the_first_utterances_arrive(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     release = asyncio.Event()
 
-    async def places(*_args: object) -> tuple[RunningPlace, ...]:
-        return _places("remote")
+    async def respond(_host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
+        if op != process_loop_remote.STATUS:
+            await release.wait()
+        return None
 
-    async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
-        if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"]}}
-        await release.wait()
-        return process_loop_remote.payload(op, args, directory=directory)
-
-    monkeypatch.setattr(process_loop_remote, "running_places", places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places("remote"), directory, respond=respond)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -682,20 +663,16 @@ async def test_history_warns_when_only_history_reads_fail(
     (directory / "judgment.json").write_text(json.dumps(reason), encoding="utf-8")
     failing = False
 
-    async def places(*_args: object) -> tuple[RunningPlace, ...]:
-        return _places("remote")
-
-    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    async def respond(host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
         if op == process_loop_remote.STATUS:
             return {"status": {"at": args["at"], "orchestrator_status": "動作中", "actions": {"スーパーバイザーの停止": False}}}
         if failing and op in {process_loop_remote.REPORTS, process_loop_remote.DIRECTIVES, process_loop_remote.TRANSCRIPT}:
             raise OSError("取得失敗")
-        return process_loop_remote.payload(op, args, directory=directory)
+        return None
 
     start = datetime.datetime(2026, 12, 30, 5, tzinfo=datetime.UTC)
     monkeypatch.setattr(process_loop_status, "clock", start.timestamp)
-    monkeypatch.setattr(process_loop_remote, "running_places", places)
-    monkeypatch.setattr(process_loop_remote, "read", read)
+    _remote_records(monkeypatch, lambda _: _places("remote"), directory, respond=respond)
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
     expect = playwright.async_api.expect

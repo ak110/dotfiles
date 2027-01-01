@@ -31,9 +31,6 @@ _STATUS_FILTERS = {"all", "active", "processable", *wi_constants.WI_STATES}
 _ANSWERED_FILTERS = {"all", "yes", "no"}
 
 
-_PLAN_FILTERS = {"all", "normal", "plan"}
-
-
 _PERIOD_FILTERS = {"all", *_wi_operations.PERIOD_WEEKS}
 
 
@@ -187,8 +184,6 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("priorityはall、high、normal、lowで指定してください")
     if filters.get("cooldown", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("cooldownが不正です")
-    if filters.get("plan", "all") not in _PLAN_FILTERS:
-        raise _wi_operations.WebApiInputError("planが不正です")
     if filters.get("period", "all") not in _PERIOD_FILTERS:
         raise _wi_operations.WebApiInputError("periodが不正です")
     _entry_page(filters)
@@ -304,7 +299,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             "merge_pending",
             "priority",
             "cooldown",
-            "plan",
             "period",
             "page",
             "target_repo",
@@ -671,7 +665,6 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         return quart.jsonify(changed=changed, entry=saved)
 
     transition_specs = {
-        "start-processing": {"filenames", "target_repo", "state"},
         "return-to-inbox": {"filenames", "target_repo", "state"},
         "hold": {"filenames", "target_repo", "state"},
         "unhold": {"filenames", "target_repo"},

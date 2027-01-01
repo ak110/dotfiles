@@ -126,7 +126,7 @@ export function entrySelectionFromUrl() {
   return filename ? {filename} : null;
 }
 
-const CONDITION_CONTROLS = {
+export const CONDITION_CONTROLS = {
   type: 'kind-filter', status: 'state-filter', period: 'period-filter', answered: 'answer-filter',
   target_repo: 'target-filter', target_branch: 'target-branch-filter', source: 'source-filter',
   merge_pending: 'merge-pending-filter', cooldown: 'cooldown-filter', priority: 'priority-filter'
@@ -292,11 +292,10 @@ function showEntry(entry, shown) {
 
 const PERIOD_LABELS = {'2w': '直近2週間', '4w': '直近4週間', '8w': '直近8週間'};
 
-function hasNonStateFilters() {
-  const query = buildQuery();
-  return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
-    query.has('target_repo') || query.has('target_branch') || query.has('source') ||
-    query.has('merge_pending') || query.has('cooldown') || query.has('priority');
+function otherConditions(query) {
+  return Object.keys(CONDITION_CONTROLS).filter(name =>
+    name !== 'status' && name !== 'period' && query.has(name) &&
+    (LOADED_CONDITIONS.has(name) || query.get(name) !== 'all'));
 }
 
 let emptyClearable = false;
@@ -330,7 +329,7 @@ function emptyState() {
   if (wiState.displayMode === 'waiting') return {message: '判断待ちの質問と、未確認の報告・返事はありません。'};
   const query = buildQuery();
   const period = PERIOD_LABELS[query.get('period')];
-  if (hasNonStateFilters() || !['active', 'all'].includes(query.get('status'))) {
+  if (query.has('q') || otherConditions(query).length || !['active', 'all'].includes(query.get('status'))) {
     return {period, message: '条件に一致する項目はありません。', action: 'empty-clear-button'};
   }
   if (query.get('status') === 'active') {
@@ -389,21 +388,13 @@ export function buildQuery(page = wiState.currentPage, mode = wiState.displayMod
   if (mode === 'normal') {
     return new URLSearchParams({view: 'normal', type: 'all', status: 'active', answered: 'all', page: String(page)});
   }
-  parameters.set('type', byId('kind-filter').value);
-  parameters.set('status', byId('state-filter').value);
-  parameters.set('answered', byId('answer-filter').value);
-  parameters.set('period', byId('period-filter').value);
-  if (byId('merge-pending-filter').value !== 'all') parameters.set('merge_pending', byId('merge-pending-filter').value);
-  if (byId('cooldown-filter').value !== 'all') parameters.set('cooldown', byId('cooldown-filter').value);
-  if (byId('priority-filter').value !== 'all') parameters.set('priority', byId('priority-filter').value);
-  const source = byId('source-filter').value;
-  const values = {
-    target_repo: byId('target-filter').value,
-    target_branch: byId('target-branch-filter').value,
-    source: source === 'all' ? '' : source,
-    q: byId('search-input').value.trim()
-  };
-  Object.entries(values).forEach(([name, value]) => { if (value) parameters.set(name, value); });
+  for (const [name, id] of Object.entries(CONDITION_CONTROLS)) {
+    const {value} = byId(id);
+    if (['type', 'status', 'answered', 'period'].includes(name) ||
+        (value && (value !== 'all' || LOADED_CONDITIONS.has(name)))) parameters.set(name, value);
+  }
+  const text = byId('search-input').value.trim();
+  if (text) parameters.set('q', text);
   parameters.set('page', String(page));
   return parameters;
 }
@@ -417,14 +408,10 @@ function renderEffectiveConditions() {
     if (state !== 'all') labels.push(`state: ${stateLabel(state)}`);
     if (period) labels.push(period);
   }
-  for (const [key, label] of [['type', 'type'], ['answered', 'answered'],
-    ['target_repo', 'target_repo'], ['target_branch', 'target_branch'], ['source', 'source'],
-    ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown'], ['priority', 'priority']]) {
-    const value = query.get(key);
-    if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
-      const displayValue = key === 'target_repo' ? byId('target-filter').selectedOptions[0].textContent : value;
-      labels.push(`${label}: ${displayValue}`);
-    }
+  for (const key of otherConditions(query)) {
+    const label = key === 'merge_pending' ? 'merge_branch' : key;
+    const value = key === 'target_repo' ? byId(CONDITION_CONTROLS[key]).selectedOptions[0].textContent : query.get(key);
+    labels.push(`${label}: ${value}`);
   }
   const status = byId('wi-effective-conditions');
   status.textContent = labels.join('、');

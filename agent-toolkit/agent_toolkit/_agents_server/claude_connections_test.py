@@ -566,7 +566,7 @@ async def test_slow_mcp_recovery_keeps_start_budget_and_updates_show(
     client = _DelayedMcpClient()
     monkeypatch.setattr(
         state,
-        "HOST_BACKGROUND_THRESHOLD_SECONDS",
+        "START_RESULT_DEADLINE_SECONDS",
         state.SESSION_INITIALIZATION_TIMEOUT * state.SESSION_INITIALIZATION_ATTEMPTS
         + server_manager.START_AVAILABILITY_TIMEOUT,
     )

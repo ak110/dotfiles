@@ -100,6 +100,7 @@ def continuation_prompt(
     supplement: str | None = None,
     cwd: object = "",
     followups: Sequence[str] = (),
+    include_review_list: bool = True,
 ) -> str:
     first_line = launch_prompt.split("\n", 1)[0]
     documents = task_documents.find_task_documents(first_line)
@@ -215,7 +216,7 @@ def continuation_prompt(
     )
     body = "\n".join([contract.instruction, *named_input_lines(inputs)])
     breakage = ""
-    if review_round is not None:
+    if review_round is not None and include_review_list:
         given = {**_launch_inputs(launch_prompt, documents[0]), **params}
         breakage = review_breakage.section(documents[0].name, given, cwd, shown=launch_prompt)
     attached = "\n\n".join(filter(None, (supplement, breakage)))
@@ -237,26 +238,11 @@ def _review_round(value: str) -> int:
 
 def _check_review_responses(launch_prompt: str, document: pathlib.Path, review_round: int | None, cwd: object) -> None:
     inputs = _launch_inputs(launch_prompt, document)
-    if plan := inputs.get("計画"):
-        try:
-            first = pathlib.Path(json.loads(plan)[0] if plan.lstrip().startswith("[") else plan)
-        except ValueError, TypeError, IndexError, KeyError:
-            return
-        if not first.is_absolute():
-            return
-        table = first.with_suffix(".exec-review.tsv")
-        try:
-            table.stat()
-        except FileNotFoundError:
-            return
-    elif inputs.get("CI記録"):
-        oid = _review_series_oid(inputs.get("修正系列の開始時のHEAD", ""), cwd)
-        table = table_inputs.find_ci_review_table(oid, home=storage_locations.home())
-        if table is None:
-            return
-    else:
+    if not inputs.get("CI記録"):
         return
-    table_inputs.require_recheck_responses(table, review_round)
+    oid = _review_series_oid(inputs.get("修正系列の開始時のHEAD", ""), cwd)
+    if (table := table_inputs.find_ci_review_table(oid, home=storage_locations.home())) is not None:
+        table_inputs.require_recheck_responses(table, review_round)
 
 
 def _launch_inputs(launch_prompt: str, document: pathlib.Path) -> dict[str, str]:

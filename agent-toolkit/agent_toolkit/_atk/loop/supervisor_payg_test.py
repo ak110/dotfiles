@@ -135,6 +135,17 @@ def test_quota_stop_keeps_its_own_handling(supervisor: sv.Supervisor, ops: FakeO
     assert ops.arguments[-1]["payg_only_engines"] == ["codex"]
 
 
+def test_spent_credits_keep_the_subscription_and_pause_only_when_repeated(tmp_path: pathlib.Path) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    quota = quota_failure.Failure(quota_failure.CREDIT_SHORTAGE, engine="codex")
+    for index in range(sv.FAILURE_LIMIT):
+        assert not _paused(supervisor)
+        _stop(supervisor, ops, NOW + index * _STEP, engine="codex", connection="credits", quota=quota)
+        assert not ops.rejected() and not ops.rejected(stop_reasons.PAYG)
+    assert _paused(supervisor)
+
+
 def test_request_seen_with_a_changed_choice_keeps_only_the_common_engines(
     supervisor: sv.Supervisor, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:

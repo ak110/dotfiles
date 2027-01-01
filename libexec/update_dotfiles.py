@@ -418,7 +418,7 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
 
 
 def _run_post_update(no_sudo: bool) -> int:
-    if not sys.stdin.isatty() or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1":
+    if not sys.stdin.isatty():
         return 0
     script = update_dotfiles_runtime.DOTFILES_ROOT / "libexec" / "update_dotfiles.py"
     argv = [os.environ.get("UV") or "uv", "run", "--no-project", "--script", str(script), "_post-update"]
@@ -495,6 +495,7 @@ def main(argv: list[str] | None = None) -> int:
             update_dotfiles_runtime.logger.info(
                 "%sroot=%s%s", _START_MESSAGE, update_dotfiles_runtime.DOTFILES_ROOT, request_note
             )
+            update_dotfiles_runtime.log_host_load("開始時")
             if log_handler is None:
                 update_dotfiles_runtime.continue_after_failure(
                     "永続ログの開始",

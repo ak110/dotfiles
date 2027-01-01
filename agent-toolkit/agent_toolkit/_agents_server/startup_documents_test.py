@@ -18,7 +18,6 @@ from agent_toolkit._testing.agents_server_support import (
     _observed_input_params,
     _recording_candidates,
 )
-from agent_toolkit._testing.launch_requests_support import _prepare_exec_review_plan
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -73,7 +72,6 @@ async def _delivered(
 async def test_role_launch_delivers_contract_and_declared_document(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    _prepare_exec_review_plan(tmp_path)
     prompt = await _delivered(monkeypatch, tmp_path, "exec-review")
     declared = set(_declared_documents("exec-review"))
     assert declared

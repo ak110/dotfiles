@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import contextvars
 import functools
-import json
 import logging
 import os
 import pathlib
@@ -54,9 +53,7 @@ from agent_toolkit._common.send_to_user import (
 lazy from agent_toolkit._agents_server import runner_wait
 lazy from agent_toolkit._atk import child_atk
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
-lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import completion_exit, send_misdetection, sent_warnings
-lazy from agent_toolkit._common.operation_approvals import request_display
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
@@ -164,7 +161,7 @@ _MAIN_INSTRUCTIONS = (
     "引数は`atk agents <操作> --help`で確かめる。\n"
     "Codexで、シェルの`atk agents`がサンドボックスの`Read-only file system`で失敗し、承認も求められない時は、"
     "保存先を変えて試さず、同じ引数をこのサーバーの`atk_agents`へ渡す。\n"
-    "このサーバーのほかのツールは、会話そのものに作用する操作（操作の承認、ユーザー画面への表示、圧縮、変更の反映）だけを行う。"
+    "このサーバーのほかのツールは、会話そのものに作用する操作（ユーザー画面への表示、圧縮、変更の反映）だけを行う。"
 )
 
 
@@ -191,6 +188,11 @@ _REMOVED_TOOLS = {
 
 def removed_tool(name: str) -> ActionableError | None:
     """更新の前から開いている会話は、以前のツールの一覧を持ち続ける。 pyfltr: allow-comment(外部制約)"""
+    if name == "permissions":
+        return ActionableError(
+            Check.MISTAKE.explain("MCPの`permissions`はなくなったため、何も実行していません"),
+            next_action="質問のUWIで承認を得たら、WIを引き受けた担当が、止められた操作をそのまま1回実行する",
+        )
     if (command := _REMOVED_TOOLS.get(name)) is None:
         return None
     return ActionableError(
@@ -331,68 +333,6 @@ async def send_to_user(
         if unrelayed:
             result["guidance"] = "\n".join(unrelayed)
     return result
-
-
-@mcp.tool(
-    name="permissions",
-    title="操作権限の状態・要求・取消",
-    description=(
-        "操作の承認をユーザーが決めた範囲に限って準備・引き継ぎ・取消し、承認の範囲を超える操作を防ぐ。"
-        "listで入力本文を除く一覧、getとrequest_idで1要求の全文を得る。"
-        "prepare/adopt/revokeは要求の準備・子からの引き継ぎ・取消。承認や回答は書き込まない。scopeはonceかcount:N。"
-    ),
-    annotations=ToolAnnotations(destructive_hint=True),
-)
-async def permissions(
-    action: Annotated[
-        Literal["list", "get", "prepare", "adopt", "revoke"],
-        Field(description="一覧・詳細取得・要求準備・所有子からの引き継ぎ・取消を選ぶ。承認は書き込まない"),
-    ] = "list",
-    request_id: Annotated[str | None, Field(description="list以外で対象とする要求ID")] = None,
-    source_session: Annotated[
-        str | None, Field(description="adoptで拒否を引き継ぐ、現在のManagerが所有する子のセッションID")
-    ] = None,
-    scope: Annotated[str | None, Field(description="prepareで表示する試行範囲。onceまたはcount:N")] = None,
-) -> dict[str, Any]:
-    conversation = direct_context.caller()
-    identifier = conversation.launcher_session_id()
-    if identifier is None:
-        raise ValueError("呼出元会話を解決できない")
-    if action == "list":
-        if any(value is not None for value in (request_id, source_session, scope)):
-            raise ValueError(Check.MISTAKE.explain("listはaction以外の入力を受け取らない"))
-        return dict(await run_file_operation(operation_permissions.permission_status, identifier))
-    if not request_id:
-        raise ValueError(Check.MISTAKE.explain("request_idが必要"))
-    if action != "prepare" and scope is not None:
-        raise ValueError(Check.MISTAKE.explain("scopeはprepareだけに指定する"))
-    if action != "adopt" and source_session is not None:
-        raise ValueError(Check.MISTAKE.explain("source_sessionはadoptだけに指定する"))
-    if action == "get":
-        return dict(await run_file_operation(operation_permissions.permission_status, identifier, request_id=request_id))
-    if action == "prepare":
-        request = await run_file_operation(
-            operation_permissions.prepare_request,
-            identifier,
-            request_id,
-            scope="once" if scope is None else scope,
-        )
-    elif action == "adopt":
-        owned = await direct_context.current().listing(include_terminated=True)
-        if source_session is None or not any(child["session_id"] == source_session for child in owned["sessions"]):
-            raise ValueError(Check.OWNER.explain("source_sessionが現在のManagerの所有する子ではない"))
-        request = await run_file_operation(operation_permissions.adopt_request, identifier, source_session, request_id)
-    elif action == "revoke":
-        return await run_file_operation(operation_permissions.revoke_permission, identifier, request_id)
-    else:
-        raise ValueError(Check.MISTAKE.explain("actionはlist、get、prepare、adopt、revokeだけを指定する"))
-    if request is None:
-        raise ValueError(Check.OWNER.explain("要求が存在しないか、指定した範囲で準備・引き継ぎできない"))
-    display = request_display(request)
-    status = await run_file_operation(operation_permissions.permission_status, identifier, request_id=request["request_id"])
-    if status["legacy_answers"]:
-        display += "\n既存UWIの回答原文と出所:\n" + json.dumps(status["legacy_answers"], ensure_ascii=False, indent=2)
-    return {"request": request, "display": display}
 
 
 @mcp.tool(

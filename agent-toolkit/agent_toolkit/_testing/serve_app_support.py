@@ -1,17 +1,12 @@
-import contextlib
 import datetime
 import pathlib
 import subprocess
 import typing
 
-import pytest
-
 from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import state
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_path
-from agent_toolkit._testing.serve_support import _patch_batch_repo_operations
 
 
 def _fixed_path(root: pathlib.Path, filename: str) -> pathlib.Path:
@@ -86,18 +81,6 @@ _SINGLE_SHOW_TEXT = (
     "## target_repo: github.com/example/foo\n"
     "### keep.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n取り込む本文  \n"
 )
-
-
-def _patch_single_add_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    _patch_batch_repo_operations(monkeypatch)
 
 
 def _serve_app(root: pathlib.Path) -> typing.Any:

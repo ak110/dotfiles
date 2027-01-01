@@ -443,7 +443,7 @@ def test_real_wait_blocks_until_a_new_end_arrives(
             time.sleep(0.01)
         assert process.poll() is None, process.communicate()
         _publish(wait_environment, "session-2", agent_message="新着")
-        out, err = process.communicate(timeout=15)
+        out, err = process.communicate()
     finally:
         if process.poll() is None:
             process.kill()

@@ -64,7 +64,7 @@ REPLY_NEXT_ACTIONS = {
     "reply_handoff_required": (
         "前任には未配送。`atk agents start --handoff-from <前任のID> --handoff-record-only`に"
         "元の入力を本文として添えて後任を起動し、後任の最初のターンへ届ける。"
-        "起動応答を失ったら、前任の`atk agents show`が返すhandoff_request_idを`atk agents start-status`で照会する。"
+        "起動の応答を失いうる時は`atk agents start-submit`で起動し、同じ要求IDを`atk agents start-status`で照会する。"
         "起動の処理が打ち切られた要求は、照会の時に後任の候補の状態からstartedかfailedへ確定する。"
         "pending・unknown（成否不明）の間は後任起動も配送も繰り返さない。"
         "交代のfailedを確認して再起動するときは、そのIDを`--handoff-retry-failed`で指定する"

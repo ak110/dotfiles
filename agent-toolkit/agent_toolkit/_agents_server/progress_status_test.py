@@ -192,25 +192,32 @@ def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypat
     assert report.sessions == [{"model": "model", "session_id": lane[1], "seconds_since_activity": 1880}]
 
 
+_DOTFILES_REPO = "github.com/ak110/dotfiles"
+
+
+def _dotfiles_checkout(tmp_path: pathlib.Path, branch: str) -> pathlib.Path:
+    return git_repository.init_repository(
+        tmp_path / "dotfiles",
+        origin=f"https://{_DOTFILES_REPO}.git",
+        initial_branch=branch,
+        files={
+            "libexec/update_dotfiles.py": "",
+            "agent-toolkit/.claude-plugin/plugin.json": '{"version":"1.2.3"}',
+            "agent-toolkit/agent_toolkit/__init__.py": "",
+        },
+    )
+
+
 @pytest.mark.parametrize("branch", ["develop", "master"])
 def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch):
-    repo_id = "github.com/ak110/dotfiles"
-    checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch=branch)
+    checkout = _dotfiles_checkout(tmp_path, branch)
     _setup_notes(tmp_path)
-    for relative, text in (
-        ("libexec/update_dotfiles.py", ""),
-        ("agent-toolkit/.claude-plugin/plugin.json", '{"version":"1.2.3"}'),
-        ("agent-toolkit/agent_toolkit/__init__.py", ""),
-    ):
-        path = checkout / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
     published = git_repository.commit_all(checkout, "publish")
     git_repository.run_git(checkout, "update-ref", f"refs/remotes/origin/{branch}", published)
     git_repository.run_git(checkout, "branch", f"--set-upstream-to=origin/{branch}", branch)
     monkeypatch.setenv(
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
-        json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
+        json.dumps({_DOTFILES_REPO: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
     )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", "true")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
@@ -235,24 +242,14 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     ("service", "unit", "covered"), [("false", True, False), ("true", False, True), (None, False, False), (None, True, True)]
 )
 def test_dotfiles_status_checks_atk_serve_only_where_it_is_resident(tmp_path, monkeypatch, capsys, service, unit, covered):
-    repo_id = "github.com/ak110/dotfiles"
-    checkout = git_repository.init_repository(
-        tmp_path / "dotfiles",
-        origin=f"https://{repo_id}.git",
-        initial_branch="develop",
-        files={
-            "libexec/update_dotfiles.py": "",
-            "agent-toolkit/.claude-plugin/plugin.json": '{"version":"1.2.3"}',
-            "agent-toolkit/agent_toolkit/__init__.py": "",
-        },
-        commit_message="publish",
-    )
+    checkout = _dotfiles_checkout(tmp_path, "develop")
+    git_repository.commit_all(checkout, "publish")
     _setup_notes(tmp_path)
     git_repository.run_git(checkout, "update-ref", "refs/remotes/origin/develop", "HEAD")
     git_repository.run_git(checkout, "branch", "--set-upstream-to=origin/develop", "develop")
     monkeypatch.setenv(
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
-        json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
+        json.dumps({_DOTFILES_REPO: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
     )
     monkeypatch.setenv("AI_AGENT", "1")
     if service is None:
@@ -276,17 +273,8 @@ def test_dotfiles_status_checks_atk_serve_only_where_it_is_resident(tmp_path, mo
 
 @pytest.mark.parametrize("checkout_ahead", [False, True])
 def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys, checkout_ahead):
-    repo_id = "github.com/ak110/dotfiles"
-    checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch="develop")
+    checkout = _dotfiles_checkout(tmp_path, "develop")
     _setup_notes(tmp_path)
-    for relative, text in (
-        ("libexec/update_dotfiles.py", ""),
-        ("agent-toolkit/.claude-plugin/plugin.json", '{"version":"1.2.3"}'),
-        ("agent-toolkit/agent_toolkit/__init__.py", ""),
-    ):
-        path = checkout / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
     applied = git_repository.commit_all(checkout, "applied")
     (checkout / "next.txt").write_text("next", encoding="utf-8")
     pending = git_repository.commit_all(checkout, "pending")
@@ -300,7 +288,7 @@ def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, 
         git_repository.run_git(checkout, "reset", "-q", "--hard", applied)
     monkeypatch.setenv(
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
-        json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
+        json.dumps({_DOTFILES_REPO: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
     )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_SERVICE", "true")
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")

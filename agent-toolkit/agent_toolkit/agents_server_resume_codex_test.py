@@ -10,7 +10,8 @@ import pytest
 
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import codex_protocol, shared_layout, shared_roots, state, wait_targets
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
+from agent_toolkit._common import file_lock, session_registry, state_paths
 from agent_toolkit._testing import agents_wait_support, legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     _await_state,
@@ -19,6 +20,19 @@ from agent_toolkit._testing.agents_server_resume_support import (
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 from agent_toolkit._testing.agents_server_support import install_backend
+
+
+def _held(lock: pathlib.Path) -> bool:
+    try:
+        with lock.open("r+b") as handle:
+            try:
+                file_lock.acquire_lock(handle, blocking=False)
+            except OSError:
+                return True
+            file_lock.release_lock(handle)
+    except FileNotFoundError:
+        pass
+    return False
 
 
 @pytest.mark.asyncio
@@ -151,10 +165,7 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
             "AGENT_TOOLKIT_DELEGATED_SESSION",
             "AGENT_TOOLKIT_STATUS_HOST_SESSION",
             "CODEX_THREAD_ID",
-            "AI_AGENT",
-            "CODEX_CI",
-            "CLAUDECODE",
-            "CURSOR_AGENT",
+            *AGENT_ENVIRONMENT_VARIABLES,
         ):
             environment.pop(name, None)
         environment.update(
@@ -179,11 +190,14 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await _await_state(
-                lambda: wait_targets.active_targets("root", "root.json", isolated_state) or process.returncode is not None
-            )
+            lock = shared_layout.status_directory("root", isolated_state) / "wait-locks" / "root.json.lock"
+
+            def targets() -> set[str]:
+                return wait_targets.read_wait_targets("root", "root.json", isolated_state)[0]
+
+            await _await_state(lambda: _held(lock) and targets() or process.returncode is not None)
             assert process.returncode is None, "子の待機中に公開CLIが終了した"
-            assert wait_targets.active_targets("root", "root.json", isolated_state) == {session.session_id}
+            assert targets() == {session.session_id}
             assert session_registry.resolve(child).state is session_registry.Resolution.RUNNING
             assert session.awaiting_auto_resume and not session.result_available
             assert not (shared_layout.results_directory("root", isolated_state) / f"{session.session_id}.json").exists()

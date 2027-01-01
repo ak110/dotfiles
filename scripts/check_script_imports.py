@@ -121,6 +121,7 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
     search_paths = list(dict.fromkeys((entry_path.parent, scripts_root))) if scripts_root is not None else [entry_path.parent]
     sources = {entry_path: text}
     imports: dict[pathlib.Path, tuple[syntax.ImportReference, ...]] = {}
+    unresolved: set[tuple[pathlib.Path, str]] = set()
     queued = [entry_path]
     scheduled = {entry_path}
     problems: list[str] = []
@@ -146,27 +147,22 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
         added_paths = [path for path in inserted_paths if path not in search_paths]
         search_paths.extend(added_paths)
 
-        for unresolved_references in imports.values() if added_paths else (references,):
-            for reference in unresolved_references:
+        if added_paths:
+            unresolved.clear()
+        for path, candidates in imports.items() if added_paths else ((source_path, references),):
+            for reference in candidates:
                 top_level = reference.name.partition(".")[0]
                 if top_level in sys.stdlib_module_names or top_level in dependencies:
                     continue
                 resolved = syntax.resolved_files(reference, search_paths)
                 if resolved is None:
+                    unresolved.add((path, top_level))
                     continue
                 for module_path in resolved:
                     if module_path not in scheduled:
                         scheduled.add(module_path)
                         queued.append(module_path)
 
-    unresolved: set[tuple[pathlib.Path, str]] = set()
-    for source_path, references in imports.items():
-        for reference in references:
-            top_level = reference.name.partition(".")[0]
-            if top_level in sys.stdlib_module_names or top_level in dependencies:
-                continue
-            if syntax.resolved_files(reference, search_paths) is None:
-                unresolved.add((source_path, top_level))
     problems.extend(
         _problem(
             entry_path,

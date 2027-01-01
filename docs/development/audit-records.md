@@ -20,7 +20,6 @@ H2見出しは`<索引元のパス>：<節名>：<日付>`の形で書き、索�
 - [agents_server](audit-records-agents-server.md)
 - [Antigravity](audit-records-antigravity.md)
 - [フックの起動と終了](audit-records-hooks-lifecycle.md)
-- [WIとレビュー表](audit-records-wi.md)
 - [CIの状態とログ](audit-records-commit-ci.md)
 - [観測と実行結果](audit-records-investigation.md)
 - [Git識別子と履歴](audit-records-commit-history.md)

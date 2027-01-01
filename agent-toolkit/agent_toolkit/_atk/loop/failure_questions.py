@@ -1,18 +1,21 @@
 import datetime
+import json
 import pathlib
 import socket
 import textwrap
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, Literal
 
 from agent_toolkit._atk.loop import children, failure_kinds
-from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_body, uwi_scan, uwi_thread
+from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, sync, uwi_body, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import operation_approvals, plugin_manifest
+from agent_toolkit._common import display_time, operation_approvals, payg_budget, plugin_manifest, usage_settings
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _CAUSE_CHARS = 300
+_RAISE_CHOICE = "上げる"
+_KEEP_CHOICE = "上げない"
 
 
 def _repository() -> str:
@@ -52,6 +55,59 @@ def _action_lines(first_step: str, ctx: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _budget_arguments(budget: Mapping[str, Any]) -> list[str]:
+    return ["temporary", "set", "claude_payg_weekly_budget_usd", str(budget["amount"]), "--until", budget["until"]]
+
+
+def _budget_message(host: str, proposal: str, budget: Mapping[str, Any]) -> str:
+    from agent_toolkit._atk import config_approvals
+
+    operation = config_approvals.normalize(_budget_arguments(budget))
+    if operation is None:
+        raise ValueError("週予算の一時指定を解析できません")
+    shared = ""
+    if budgets := operation.get("shared_budgets"):
+        names = "、".join(f"`{key}`（{value}）" for key, value in budgets.items())
+        shared = f"\n\n一時指定しているほかの週予算の期限も、同じ日時に変わります: {names}"
+    question = uwi_thread.QuestionInput(
+        question=f"{host}のprocess-loopを、Claudeの週予算を{budget['amount']}ドルに上げて再開しますか？",
+        choices=(
+            uwi_thread.Choice(
+                config_approvals.ALLOW_CHOICE,
+                "数分で再開します。ほかの文を書き足すと、許可とは扱わず、止まったままになります。",
+            ),
+            uwi_thread.Choice(config_approvals.DENY_CHOICE, "利用枠の回復を待ちます。"),
+        ),
+        body=(
+            f"従量課金の今週の上限: {budget['limit']:g}ドル → {budget['amount']}ドル"
+            f"（{display_time.format_display_iso(budget['until'])}まで）\n\n"
+            f"今週の使用額: {budget['used']:.2f}ドル（実行中の作業の見込みを含む）\n\n"
+            "再開に要る最小の額です。作業が続くとまた足りなくなり、次の依頼が届くことがあります。"
+            f"余裕を持たせるなら、「{config_approvals.DENY_CHOICE}」と答え、設定画面の「一時指定」で{host}のClaudeの週予算を上げてください。{shared}"
+        ),
+    )
+    request = json.dumps(config_approvals.build_request(operation), ensure_ascii=False)
+    return uwi_thread.question_message(question, frontmatter={"permission_request": request, "proposal_id": proposal})
+
+
+def _shared_budget_message(host: str, proposal: str, budget: Mapping[str, Any]) -> str:
+    question = uwi_thread.QuestionInput(
+        question=f"{host}のprocess-loopがClaudeの週予算の不足で止まっています。設定画面でアカウントの週予算を上げますか？",
+        choices=(
+            uwi_thread.Choice(_RAISE_CHOICE, "設定画面で上げると、数分で再開します。この回答だけでは上限は変わりません。"),
+            uwi_thread.Choice(_KEEP_CHOICE, "利用枠の回復を待ちます。"),
+        ),
+        body=(
+            f"再開に要る額: {budget['amount']}ドル以上（今の上限は{budget['limit']:g}ドル）\n\n"
+            f"今週の使用額: {budget['used']:.2f}ドル（実行中の作業の見込みを含む）\n\n"
+            f"同じ従量課金アカウントを使う別の端末の上限も足りないため、{host}の設定だけを変えても再開しません。"
+            "要る額はこの質問を出した時のもので、作業が続くと増えるため、余裕を持たせて上げてください。\n\n"
+            "再開すると、この質問は自動で閉じます。"
+        ),
+    )
+    return uwi_thread.question_message(question, frontmatter={"proposal_id": proposal})
+
+
 def open_question(
     notes: pathlib.Path,
     proposal: str,
@@ -63,20 +119,8 @@ def open_question(
         return saved
     host = socket.gethostname()
     if context and (budget := context.get("weekly_budget")):
-        from agent_toolkit._atk import config_approvals
-
-        arguments = ["temporary", "set", "claude_payg_weekly_budget_usd", str(budget["amount"]), "--until", budget["until"]]
-        operation = config_approvals.normalize(arguments)
-        if operation is None:
-            raise ValueError("週予算の一時指定を解析できません")
-        message = config_approvals.render_message(
-            config_approvals.build_request(operation),
-            command=config_approvals.command_text(arguments),
-            reason=f"{host}で{title}。オーケストレーターが配分を見直す1回分の見込みを含む今週の上限です。"
-            "すぐに再開したい場合は、このホストで管理者が上のコマンドを実行してください。",
-            proposal=proposal,
-        )
-        return _store(notes, proposal, message)
+        message = _shared_budget_message if budget["shared"] else _budget_message
+        return _store(notes, proposal, message(host, proposal, budget))
     ctx = context or {}
     kind = failure_kinds.KINDS[ctx["kind"]]
     cause, first_step = kind.explain(str(ctx.get("cause") or "不明"))
@@ -113,7 +157,7 @@ def _store(notes: pathlib.Path, proposal: str, message: str) -> str:
 
 
 def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> bool:
-    """ユーザーが承認以外を答えていた時だけ偽を返す（断った依頼を、金額を変えて聞き直さないため）。
+    """ユーザーが承認か「上げる」以外を答えていた時だけ偽を返す（断った依頼を、金額を変えて聞き直さないため）。
     pyfltr: allow-comment(判断の理由)
     """
     name = name or add_drafts.registered_filename(notes, proposal)
@@ -123,10 +167,10 @@ def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> bool
     if not path.exists():
         return True
     text = path.read_text(encoding="utf-8")
-    parsed = frontmatter.parse_frontmatter(text)
-    if not parsed or parsed[0].get("proposal_id") != proposal or parsed[0].get("type") != "uwi":
-        raise ValueError(f"復旧した失敗とUWIの記録が一致しません: {name}")
+    parsed = _parse(text, proposal, name)
     if uwi_scan.is_uwi_answered(text):
+        if layout.entry_state_of(path, text) == "inbox":
+            _finish_answered(notes, name, text, *parsed)
         return _approved(*parsed)
     if layout.entry_state_of(path, text) != "inbox":
         return True
@@ -144,15 +188,110 @@ def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> bool
         latest = frontmatter.parse_frontmatter(layout.entry_path(notes, name).read_text(encoding="utf-8"))
         if latest is None or not uwi_scan.is_uwi_answered(frontmatter.serialize_frontmatter(*latest)):
             raise
-        return _approved(*latest)
+        return close_question(notes, proposal, name)
     return True
 
 
-def _approved(metadata: Mapping[str, Any], body: str) -> bool:
+def apply_budget(
+    notes: pathlib.Path, budget: Mapping[str, Any], before_apply: Callable[[], None]
+) -> Literal["applied", "declined", "outdated"] | None:
+    """`declined`は「許可する」だけの回答でない時、`outdated`は依頼の後に一時指定が変わり、許可された変更と同じ変更にならない
+    時に返す。 pyfltr: allow-comment(判断の理由)
+    """
+    from agent_toolkit._atk import config_approvals, config_resolution, config_usage_view
+
+    name, proposal = str(budget["uwi"]), str(budget["proposal"])
+    path = layout.entry_path(notes, name)
+    if not path.exists() or not uwi_scan.is_uwi_answered(path.read_text(encoding="utf-8")):
+        return None
+    # 取り消しや訂正が別の端末にだけある間に、古い許可で課金の上限を上げない。 pyfltr: allow-comment(判断の理由)
+    with sync.DEFAULT_STORAGE.mutation(notes):
+        metadata, body = _parse(layout.entry_path(notes, name).read_text(encoding="utf-8"), proposal, name)
+    if not _approved(metadata, body):
+        close_question(notes, proposal, name)
+        return "declined"
+    operation = config_approvals.normalize(_budget_arguments(budget))
+    request = operation_approvals.parse_request(metadata.get("permission_request"))
+    if operation is None or request is None or request["tool_input"] != operation:
+        return "outdated"
+    key, until = operation["key"], operation["until"]
+    budgets = operation.get("shared_budgets", {})
+
+    def settle_until(values: Mapping[str, str], shared_until: str | None) -> str:
+        limit = payg_budget.parse_budget(config_resolution.resolve_mutable_setting(key))
+        if limit is None or limit >= budget["amount"]:
+            raise _AlreadyRaised
+        others = values.keys() - {key} - budgets.keys()
+        if others and shared_until is not None and usage_settings.deadline(shared_until) < usage_settings.deadline(until):
+            return shared_until
+        return until
+
+    before_apply()
+    try:
+        changed = config_usage_view.update_temporary(
+            key,
+            operation["value"],
+            until,
+            approved_budgets=config_approvals.BudgetApproval(budgets, operation.get("previous_until")),
+            settle_until=settle_until,
+        )
+    except _AlreadyRaised:
+        return None
+    if changed is not None:
+        print(f"一時指定の期限を{until}に変えた（元の期限: {changed[0] or 'なし'}、対象: {'、'.join(changed[1])}）", flush=True)
+    return "applied"
+
+
+class _AlreadyRaised(Exception):
+    pass
+
+
+def _parse(text: str, proposal: str, name: str) -> tuple[dict[str, Any], str]:
+    parsed = frontmatter.parse_frontmatter(text)
+    if not parsed or parsed[0].get("proposal_id") != proposal or parsed[0].get("type") != "uwi":
+        raise ValueError(f"復旧した失敗とUWIの記録が一致しません: {name}")
+    return parsed
+
+
+def _finish_answered(notes: pathlib.Path, name: str, text: str, metadata: Mapping[str, Any], body: str) -> None:
+    """選択肢のほかに書かれた文は、読んで扱う担当に残す。 pyfltr: allow-comment(判断の理由)"""
+    from agent_toolkit._atk import config_approvals
+
     parts = uwi_body.approval_parts(body)
-    if parts is None:
-        return False
-    question, answer, choices = parts
-    current = {key: value for key, value in metadata.items() if key != "operation_approval"}
-    operation_approvals.bind_answer(current, question, answer, choices=choices)
-    return "operation_approval" in current
+    post = uwi_thread.last_user_post(text)
+    choices = (
+        (config_approvals.ALLOW_CHOICE, config_approvals.DENY_CHOICE)
+        if "permission_request" in metadata
+        else (_RAISE_CHOICE, _KEEP_CHOICE)
+    )
+    if parts is None or post is None or parts.answer.strip() not in choices:
+        return
+    reason = "依頼を出したprocess-loopが回答を確かめ、この依頼を終えた"
+    transitions.transition_entries(
+        notes,
+        filenames=[name],
+        action="adopt",
+        target_repo=_repository(),
+        now=datetime.datetime.now(datetime.UTC),
+        actor_is_agent=True,
+        answer_dispositions=json.dumps({name: {"reason": reason, "post": post.id}}, ensure_ascii=False),
+    )
+
+
+def _approved(metadata: Mapping[str, Any], body: str) -> bool:
+    """本文は照合用の記録でなく読みやすい文で書くため、`operation_approvals`の照合を使わず、許可した金額が問いにあることを見る。
+    pyfltr: allow-comment(判断の理由)
+    """
+    from agent_toolkit._atk import config_approvals
+
+    request = operation_approvals.parse_request(metadata.get("permission_request"))
+    parts = uwi_body.approval_parts(body)
+    if "permission_request" not in metadata:
+        return parts is not None and parts.answer.strip() == _RAISE_CHOICE
+    return (
+        request is not None
+        and parts is not None
+        and parts.answer.strip() == config_approvals.ALLOW_CHOICE
+        and (parts.choices or []).count(config_approvals.ALLOW_CHOICE) == 1
+        and f"{request['tool_input'].get('value')}ドル" in parts.question
+    )

@@ -173,6 +173,12 @@ def _stage_distribution_name(repository: Path, name: str) -> None:
     git_repository.run_git(repository, "add", "pyproject.toml")
 
 
+def _run_unreleased(capsys: pytest.CaptureFixture[str]) -> tuple[int | str | None, str]:
+    with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+        main()
+    return exc_info.value.code, capsys.readouterr().out
+
+
 class TestMainSmoke:
     @pytest.mark.parametrize(
         ("repository", "base", "partial", "missing"),
@@ -221,10 +227,8 @@ class TestMainSmoke:
                     httpx.Response(200, headers={"Docker-Content-Digest": _DIGEST}) if image else httpx.Response(404)
                 )
         requests = _mock_publications(monkeypatch, repository, responses)
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 0
-        output = capsys.readouterr().out
+        code, output = _run_unreleased(capsys)
+        assert code == 0
         assert f"部分公開 {partial}:" in output
         assert f"公開済みタグ: {base}" in output
         assert "not yet distributed" in output and "new change" in output and "shipped" not in output
@@ -281,23 +285,21 @@ class TestMainSmoke:
                     status, headers={"Docker-Content-Digest": _DIGEST}
                 )
         requests = _mock_publications(monkeypatch, repository, responses)
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        output = capsys.readouterr().out
+        code, output = _run_unreleased(capsys)
         pypi = [url for _, url in requests if url.startswith("https://pypi.org/")]
         assert git_repository.run_git(tmp_path, "show-ref").stdout == refs
         if state in {"missing", "sdist-missing", "image-missing"}:
-            assert exc_info.value.code == 0 and pypi == [new_url, old_url]
+            assert code == 0 and pypi == [new_url, old_url]
             missing = "GHCR v2.0.0" if state == "image-missing" else f"PyPI {new_name}"
             assert f"部分公開 v2.0.0: 不足 {missing}" in output
             assert "公開済みタグ: v1.0.0" in output
             assert "new distribution" in output and "later change" in output
         elif state == "complete":
-            assert exc_info.value.code == 0 and pypi == [new_url]
+            assert code == 0 and pypi == [new_url]
             assert "公開済みタグ: v2.0.0" in output and "later change" in output
             assert "new distribution" not in output
         else:
-            assert exc_info.value.code == 1 and pypi == [new_url]
+            assert code == 1 and pypi == [new_url]
             assert "リリース要否は未判定" in caplog.text
             assert all(text not in output for text in ("初回公開", "公開済みタグ:", "未リリースコミット ("))
 
@@ -325,10 +327,8 @@ class TestMainSmoke:
         (tmp_path / "pyproject.toml").write_text("[project]\nname = 'pytilpack2'\n", encoding="utf-8")
         url = "https://api.github.com/repos/ak110/pytilpack/releases/tags/v2.0.0"
         requests = _mock_publications(monkeypatch, "pytilpack", {url: httpx.Response(200, json=_released("v2.0.0"))})
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        output = capsys.readouterr().out
-        assert exc_info.value.code == 1 and requests == [("GET", url)]
+        code, output = _run_unreleased(capsys)
+        assert code == 1 and requests == [("GET", url)]
         assert "未確認 PyPI" in output and "リリース要否は未判定" in caplog.text
         assert all(text not in output for text in ("初回公開", "公開済みタグ:", "未リリースコミット ("))
 
@@ -366,10 +366,8 @@ class TestMainSmoke:
             repository,
             {f"https://api.github.com/repos/ak110/{repository}/releases/tags/v2.0.0": httpx.Response(200, json=data)},
         )
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 0
-        output = capsys.readouterr().out
+        code, output = _run_unreleased(capsys)
+        assert code == 0
         if published:
             assert "公開済みタグ: v2.0.0" in output and "未リリースコミット無し" in output
             assert "部分公開" not in output
@@ -401,13 +399,11 @@ class TestMainSmoke:
                 f"https://pypi.org/pypi/pytilpack/{tag[1:]}/json": httpx.Response(200, json={"urls": files}),
             },
         )
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 0
-        value = capsys.readouterr().out
+        code, output = _run_unreleased(capsys)
+        assert code == 0
         missing = "GitHub Release" if state in {"draft", "prerelease"} else "PyPI pytilpack"
-        assert f"部分公開 {tag}: 不足 {missing}" in value
-        assert "初回公開" not in value and "tagged change" in value
+        assert f"部分公開 {tag}: 不足 {missing}" in output
+        assert "初回公開" not in output and "tagged change" in output
 
     @pytest.mark.parametrize(("old_status", "new_status"), [(404, 404), (404, 200), (404, 502), (502, 404), (200, 404)])
     def test_no_tags_distinguishes_first_release_from_unconfirmed(
@@ -431,18 +427,16 @@ class TestMainSmoke:
                 "https://pypi.org/pypi/pytilpack2/json": httpx.Response(new_status, json={"urls": []}),
             },
         )
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
+        code, output = _run_unreleased(capsys)
         unavailable = old_status != 404 or new_status != 404
-        assert exc_info.value.code == int(unavailable)
+        assert code == int(unavailable)
         if old_status == 404:
             assert requests[-1] == ("GET", "https://pypi.org/pypi/pytilpack2/json")
-        captured = capsys.readouterr()
         if unavailable:
             assert "要否は未判定" in caplog.text
-            assert "初回公開" not in captured.out and "未リリースコミット無し" not in captured.out
+            assert "初回公開" not in output and "未リリースコミット無し" not in output
         else:
-            assert "初回公開" in captured.out and "init" in captured.out
+            assert "初回公開" in output and "init" in output
 
     def test_incomplete_lookup_does_not_omit_tagged_changes(self, tmp_path, monkeypatch, capsys, caplog) -> None:
         setup_git_repo(tmp_path)
@@ -460,13 +454,11 @@ class TestMainSmoke:
                 "https://pypi.org/pypi/pytilpack/1.54.5/json": httpx.Response(503),
             },
         )
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 1
-        captured = capsys.readouterr()
-        assert "確認済み GitHub Release" in captured.out and "未確認 PyPI pytilpack（HTTP 503）" in captured.out
+        code, output = _run_unreleased(capsys)
+        assert code == 1
+        assert "確認済み GitHub Release" in output and "未確認 PyPI pytilpack（HTTP 503）" in output
         assert "要否は未判定" in caplog.text
-        assert "公開済みタグ:" not in captured.out and "未リリースコミット (" not in captured.out
+        assert "公開済みタグ:" not in output and "未リリースコミット (" not in output
 
     @pytest.mark.parametrize("tag_state", ["remote-only", "synced", "unreachable"])
     def test_unreleased_uses_reachable_remote_tag(self, tmp_path, monkeypatch, capsys, tag_state) -> None:
@@ -500,10 +492,8 @@ class TestMainSmoke:
             },
             tag_source=remote,
         )
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 0
-        output = capsys.readouterr().out
+        code, output = _run_unreleased(capsys)
+        assert code == 0
         assert "公開済みタグ: v1.1.0" in output and "未リリースコミット無し" in output
         assert "second distributed" not in output
         assert git_repository.run_git(local, "show-ref", "--tags").stdout == refs
@@ -515,11 +505,9 @@ class TestMainSmoke:
         git_repository.run_git(tmp_path, "tag", "v1.0.0")
         monkeypatch.chdir(tmp_path)
         requests = _mock_publications(monkeypatch, "pytilpack", {}, tag_source=tmp_path / "missing")
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 1 and not requests
+        code, output = _run_unreleased(capsys)
+        assert code == 1 and not requests
         assert "履歴を確認できません" in caplog.text
-        output = capsys.readouterr().out
         assert "公開済みタグ:" not in output and "未リリースコミット (" not in output
 
     @pytest.mark.parametrize("movement", ["unchanged", "fast-forward", "checkout"])
@@ -558,14 +546,12 @@ class TestMainSmoke:
             },
             before_response=change_head,
         )
-        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
-            main()
-        output = capsys.readouterr().out
+        code, output = _run_unreleased(capsys)
         if movement == "unchanged":
-            assert exc_info.value.code == 0
+            assert code == 0
             assert "公開済みタグ: v1.1.0" in output and "未リリースコミット無し" in output
         else:
-            assert exc_info.value.code == 1
+            assert code == 1
             assert "照会中にHEADが移動しました" in caplog.text and "要否は未判定" in caplog.text
             assert "公開済みタグ:" not in output and "未リリースコミット (" not in output
         assert git_repository.run_git(tmp_path, "show-ref", "--tags").stdout == refs

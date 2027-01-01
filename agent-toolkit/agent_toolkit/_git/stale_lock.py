@@ -65,6 +65,7 @@ def _stem(value: str) -> str:
 class ProcessInfo:
     pid: int
     name: str
+    argv: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -359,12 +360,28 @@ def scan_git_processes(
                 env.pop(name, None)
             env["GIT_OPTIONAL_LOCKS"] = "0"
             if _operates_on(target, argv, process.cwd(), probe_cwd, env, process.environ()):
-                found.append(ProcessInfo(process.pid, process.info.get("name") or "git"))
+                found.append(ProcessInfo(process.pid, process.info.get("name") or "git", tuple(argv)))
         except psutil.NoSuchProcess, psutil.ZombieProcess:
             continue
-        except psutil.AccessDenied, OSError, IndexError, subprocess.SubprocessError:
+        except psutil.AccessDenied:
+            if not _exiting(process):
+                return ProcessScan(tuple(found), True)
+        except OSError, IndexError, subprocess.SubprocessError:
             return ProcessScan(tuple(found), True)
     return ProcessScan(tuple(found), False)
+
+
+def _exiting(process: psutil.Process) -> bool:
+    """Linuxは、終了の途中でメモリを手放したプロセスの環境変数を、権限がない時と同じ失敗で返す。
+    そのプロセスはもうファイルを変えず、コマンドラインも空になる。他者のプロセスのコマンドラインは空にならない。
+    pyfltr: allow-comment(外部制約)
+    """
+    try:
+        return not process.cmdline()
+    except psutil.NoSuchProcess:
+        return True
+    except psutil.Error, OSError:
+        return False
 
 
 def resolve_target(cwd: pathlib.Path | str | None) -> Target | None:

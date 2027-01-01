@@ -594,29 +594,31 @@ def test_reset_choice_reads_the_current_weekly_window(monkeypatch, auto_reset, c
     assert choice == (None if expected is None else ("reserve-test", window_end, expected))
 
 
+@pytest.mark.parametrize("stage", ["execute", "orchestrate"])
 @pytest.mark.parametrize(("reserve", "used", "reason"), [(5, 95, "閾値=95%"), (None, 100, codex_reserve.LIMIT_REASON_PREFIX)])
-def test_credit_shortage_applies_subscription_start_block(monkeypatch, reserve, used, reason) -> None:
+def test_credit_shortage_applies_subscription_start_block(monkeypatch, stage, reserve, used, reason) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "prepaid")
     _account_settings(codex_auto_reset="false")
     limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
     _record(used)
-    assert launch_models.connection("codex", "execute", "gpt-test", None) == "credits"
-    assert codex_weekly_reserve.start_block("execute") is None
+    assert launch_models.connection("codex", stage, "gpt-test", None) == "credits"
+    assert codex_weekly_reserve.start_block(stage) is None
     try:
         api_credits.record_shortage("codex")
-        assert launch_models.connection("codex", "execute", "gpt-test", None) == "subscription"
-        blocked = codex_weekly_reserve.start_block("execute")
+        assert launch_models.connection("codex", stage, "gpt-test", None) == "subscription"
+        blocked = codex_weekly_reserve.start_block(stage)
         assert blocked is not None and reason in blocked.reason
     finally:
         api_credits.clear()
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["execute", "orchestrate"])
 @pytest.mark.parametrize(
     ("shortage", "reserve", "used", "provider"),
     [(True, 5, 95, None), (True, None, 100, None), (True, 5, 90, "openai"), (False, 5, 95, "paid-a")],
 )
-async def test_shortage_during_provider_selection(monkeypatch, tmp_path, shortage, reserve, used, provider):
+async def test_shortage_during_provider_selection(monkeypatch, tmp_path, stage, shortage, reserve, used, provider):
     candidates = [("codex", "gpt-test", "high"), ("claude", "fallback", "medium")]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "paid-a")
@@ -637,7 +639,7 @@ async def test_shortage_during_provider_selection(monkeypatch, tmp_path, shortag
     try:
         async with _manager_with_fake("claude") as (root, _), backend_with_client(monkeypatch, client, root) as backend:
             _install_backend(root, "codex", backend)
-            result = await root.start("execute", "作業", str(tmp_path))
+            result = await root.start(stage, "作業", str(tmp_path))
             assert result["engine"] == ("codex" if provider else "claude")
             assert [p["modelProvider"] for method, p in client.requests if method == "thread/start"] == (
                 [provider] if provider else []

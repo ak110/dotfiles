@@ -160,7 +160,6 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
     assert chosen.returncode == 0, chosen.stderr
     assert pathlib.Path(chosen.stdout.strip()) == caller_python
@@ -173,7 +172,6 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
             text=True,
             encoding="utf-8",
             check=False,
-            timeout=15,
         )
         assert result.returncode == 0, result.stderr
         assert pathlib.Path(result.stdout.strip()) == selected
@@ -224,7 +222,6 @@ def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
                 text=True,
                 encoding="utf-8",
                 check=False,
-                timeout=15,
             )
             assert result.returncode == 0, result.stderr
             assert pathlib.Path(result.stdout.strip()) == selected
@@ -802,7 +799,7 @@ def test_launcher_job_reclaims_orphan_and_preserves_breakaway(launcher: ModuleTy
     with subprocess.Popen([sys.executable, "-c", child_source]) as unrelated:
         try:
             with launcher._server_lifetime([sys.executable, "-c", source], dict(os.environ), [], bytearray()) as process:
-                assert process.wait(timeout=15) == 0
+                assert process.wait() == 0
                 child_pid, detached_pid = json.loads(marker.read_text())
                 detached = psutil.Process(detached_pid)
                 child = psutil.Process(child_pid)

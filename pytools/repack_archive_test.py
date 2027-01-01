@@ -205,33 +205,22 @@ class TestProcessArchive:
 
         assert _zip_entries(tmp_path / "book.zip") == expected
 
-    def test_flatten_single_root(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize(
+        ("files", "expected"),
+        [
+            pytest.param({"sub/01.txt": b"1", "sub/02.txt": b"2"}, {"01.txt", "02.txt"}, id="single-root"),
+            pytest.param({"a/b/c/01.txt": b"1", "a/b/c/02.txt": b"2"}, {"01.txt", "02.txt"}, id="nested-single-root"),
+            pytest.param({"foo/foo/bar.txt": b"data"}, {"bar.txt"}, id="name-collision"),
+            pytest.param({"a/01.txt": b"1", "b/02.txt": b"2"}, {"a/01.txt", "b/02.txt"}, id="multiple-roots"),
+        ],
+    )
+    def test_flatten_zip_roots(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, bytes], expected: set[str]
+    ) -> None:
         archive = tmp_path / "foo.zip"
-        _make_zip(
-            archive,
-            {
-                "sub/01.txt": b"1",
-                "sub/02.txt": b"2",
-            },
-        )
-        exit_code = _run_main(monkeypatch, ["--no-trash", str(archive)])
-        assert exit_code == 0
-        entries = _zip_entries(tmp_path / "foo.zip")
-        assert entries == {"01.txt", "02.txt"}
-
-    def test_flatten_nested_single_root(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        archive = tmp_path / "foo.zip"
-        _make_zip(
-            archive,
-            {
-                "a/b/c/01.txt": b"1",
-                "a/b/c/02.txt": b"2",
-            },
-        )
-        exit_code = _run_main(monkeypatch, ["--no-trash", str(archive)])
-        assert exit_code == 0
-        entries = _zip_entries(tmp_path / "foo.zip")
-        assert entries == {"01.txt", "02.txt"}
+        _make_zip(archive, files)
+        assert _run_main(monkeypatch, ["--no-trash", str(archive)]) == 0
+        assert _zip_entries(archive) == expected
 
     def test_flatten_empty_sibling_after_ignore(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         archive = tmp_path / "foo.zip"
@@ -250,33 +239,6 @@ class TestProcessArchive:
         assert exit_code == 0
         entries = _zip_entries(tmp_path / "foo.zip")
         assert entries == {"001.txt"}
-
-    def test_flatten_name_collision(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        archive = tmp_path / "foo.zip"
-        _make_zip(
-            archive,
-            {
-                "foo/foo/bar.txt": b"data",
-            },
-        )
-        exit_code = _run_main(monkeypatch, ["--no-trash", str(archive)])
-        assert exit_code == 0
-        entries = _zip_entries(tmp_path / "foo.zip")
-        assert entries == {"bar.txt"}
-
-    def test_multiple_roots_preserved(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        archive = tmp_path / "foo.zip"
-        _make_zip(
-            archive,
-            {
-                "a/01.txt": b"1",
-                "b/02.txt": b"2",
-            },
-        )
-        exit_code = _run_main(monkeypatch, ["--no-trash", str(archive)])
-        assert exit_code == 0
-        entries = _zip_entries(tmp_path / "foo.zip")
-        assert entries == {"a/01.txt", "b/02.txt"}
 
     def test_rename_rules_apply_to_archive_stem(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         pattern_file = tmp_path / "rules.txt"

@@ -51,7 +51,6 @@ _SESSION = "b498ad4e-08cd-40b5-991f-3498c7d702d6"
 
 @pytest.fixture(name="caller", autouse=True)
 def _caller(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> str:
-    monkeypatch.setenv("AGENT_TOOLKIT_STATE_DIR", str(tmp_path / "state"))
     for name in (*delegated_session.CURRENT_CONVERSATION_ENVS, "AGENT_TOOLKIT_OWNER_SESSION"):
         monkeypatch.delenv(name, raising=False)
     identifier = str(uuid.uuid4())

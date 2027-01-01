@@ -180,27 +180,45 @@ def test_note_file_preserves_utf8_text(tmp_path: pathlib.Path, monkeypatch: pyte
     assert _wi_entries.entry_state_of(entry) == "adopted"
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_note_and_reply_files_keep_separate_messages(tmp_path: pathlib.Path, encoding: str) -> None:
+    from agent_toolkit._atk.wi import cli
+
+    parser = atk._build_parser()  # noqa: SLF001
+    note = tmp_path / "note.txt"
+    reply = tmp_path / "reply.txt"
+    note.write_text("メモ", encoding=encoding)
+    reply.write_text("返信", encoding=encoding)
+    args = parser.parse_args(["wi", "adopt", "entry.md", "--note-file", str(note), "--reply-file", str(reply)])
+    cli.prepare_args(args, parser)
+    assert (args.note, args.reply) == ("メモ", "返信")
+
+
+@pytest.mark.parametrize("option", ["--note-file", "--reply-file"])
 @pytest.mark.parametrize("invalid_bytes", (None, b"\xff"))
-def test_note_file_read_error_precedes_environment_changes(
+def test_message_file_read_error_precedes_environment_changes(
     tmp_path: pathlib.Path,
+    option: str,
     invalid_bytes: bytes | None,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    note_file = tmp_path / "note.txt"
+    source = tmp_path / "note.txt"
     if invalid_bytes is not None:
-        note_file.write_bytes(invalid_bytes)
+        source.write_bytes(invalid_bytes)
 
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "reject", "entry.md", "--note-file", str(note_file)], home=tmp_path)
+        atk.main(["wi", "reject", "entry.md", option, str(source)], home=tmp_path)
 
     assert exc_info.value.code == 2
     assert not (tmp_path / "private-notes").exists()
     message = capsys.readouterr().err
-    assert f"--note-fileをUTF-8として読み込めません: {note_file}:" in message
+    assert f"{option}をUTF-8として読み込めません: {source}:" in message
     cause = "Errno 2" if invalid_bytes is None else "invalid start byte"
     assert cause in message
     assert "対象ファイルの存在・読取権限・UTF-8の文字コードを確認" in message
-    assert message.count("同じ--note-file付きコマンドを再実行してください") == 1
+    assert ("うっかり防止の検査" in message) == (invalid_bytes is not None)
+    retry = "同じ--note-file付き" if option == "--note-file" else "同じ"
+    assert message.count(f"{retry}コマンドを再実行してください") == 1
 
 
 @pytest.mark.parametrize(

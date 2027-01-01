@@ -4,26 +4,23 @@ import datetime
 import json
 import os
 import pathlib
+from typing import Literal
 
 import pytest
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, lane_result
 from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline, snapshot
 from agent_toolkit._common import state_paths
 
 NOW = 1_796_640_000
 LANE = "lane-20261207-100000-001"
 HEAD = "a" * 40
-PLAN = "/plans/plan.md"
+WI = "20261207-100000-001.md"
 
 
-def _report(reports: pathlib.Path, offset: int, phase: str, review: str | None = None, *, merge: bool = True) -> None:
-    payload: dict[str, object] = {"lane_id": LANE, "phase": phase, "head": HEAD, "summary": "要約"}
-    if review is not None:
-        payload["review"] = {"verdict": "pass", "record": review, "head": HEAD}
-    if phase == "plan_ready":
-        payload.update({"plan_files": [PLAN], "merge": merge})
-    (reports / f"{LANE}-{(NOW - offset) * 1_000_000_000}-{phase}.json").write_text(json.dumps(payload), encoding="utf-8")
+def _report(reports: pathlib.Path, offset: int, phase: Literal["integrated", "submitted"]) -> None:
+    result = lane_result.LaneResult(lane_id=LANE, phase=phase, head=HEAD)
+    (reports / f"{LANE}-{(NOW - offset) * 1_000_000_000}-{phase}.json").write_text(result.model_dump_json(), encoding="utf-8")
 
 
 def _verification(record: dict[str, object], key: str, run: str, offset: int, exit_code: int, **measured: object) -> None:
@@ -54,7 +51,7 @@ def _return_body(remaining: int = 0) -> str:
 
 def _review_session(rounds: int) -> dict:
     return {
-        "prompt": f"次の文書の手順を実行せよ。\n入力:\n計画: {PLAN}\n対象HEAD: {HEAD}\nround: 1",
+        "prompt": f"次の文書の手順を実行せよ。\n入力:\nWI記録: {WI}\n対象HEAD: {HEAD}\nround: 1",
         "task_role": "exec-review.subagent.md",
         "status": "completed",
         "turn_seq": rounds,
@@ -75,11 +72,11 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dic
         "record_path": str(record_path),
         "lane_started_at": datetime.datetime.fromtimestamp(NOW - 10_800, tz=datetime.UTC).isoformat(),
     }
-    _report(reports, 10_200, "plan_ready")
-    _report(reports, 8_100, "integration_ready", review="/reviews/r1.md")
-    _report(reports, 3_600, "integration_ready", review="/reviews/r2.md")
+    _report(reports, 10_200, "submitted")
+    _report(reports, 8_100, "submitted")
+    _report(reports, 3_600, "submitted")
     _report(reports, 1_200, "integrated")
-    (reports / f"{LANE}-extra-{(NOW - 60) * 1_000_000_000}-plan_ready.json").write_text("{}", encoding="utf-8")
+    (reports / f"{LANE}-extra-{(NOW - 60) * 1_000_000_000}-submitted.json").write_text("{}", encoding="utf-8")
     _verification(record, "verification-0-aaaa", "atk-command-1", 7_000, 1)
     _verification(record, "verification-0-aaaa", "atk-command-2", 2_400, 0)
     _verification(record, "verification-project-0-bbbb", "atk-command-3", 2_000, 0)
@@ -95,9 +92,9 @@ def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, m
 
     assert [(stage["phase"], stage["at"]) for stage in timeline["stages"]] == [
         ("started", NOW - 10_800),
-        ("plan_ready", NOW - 10_200),
-        ("integration_ready", NOW - 8_100),
-        ("integration_ready", NOW - 3_600),
+        ("submitted", NOW - 10_200),
+        ("submitted", NOW - 8_100),
+        ("submitted", NOW - 3_600),
         ("integrated", NOW - 1_200),
     ]
     assert [stage["since_previous_seconds"] for stage in timeline["stages"]] == [None, 600, 2_100, 4_500, 2_400]
@@ -201,12 +198,12 @@ def test_reviews_of_runner_agents_are_counted_once(tmp_path: pathlib.Path, monke
 def test_snapshot_counts_long_formal_review_originals(tmp_path, monkeypatch, problem):
     record, record_path = _setup(tmp_path, monkeypatch)
     reports = lane_timeline.lane_result.reports_directory(record_path)
-    for path in reports.glob("*-integration_ready.json"):
+    for path in reports.glob("*-submitted.json"):
         path.unlink()
     monkeypatch.setattr("agent_toolkit._atk.managed_temp.find_session_temp", lambda _session: tmp_path)
     short, long = (tmp_path / f"original-{n}.md" for n in (1, 2))
     short.write_text(_return_body(1), encoding="utf-8")
-    _report(reports, 600, "integration_ready", review=str(long))
+    _report(reports, 600, "submitted")
     readers = {"files": {f"docs/{i:04}.md": {"sessions": ["reviewer"]} for i in range(600)}, "external": {}}
     base = _return_body()
     if problem == "missing":
@@ -234,8 +231,8 @@ def test_review_counts_formal_results_of_every_conversation(tmp_path, monkeypatc
     directory = lane_timeline.lane_result.reports_directory(record_path)
     for path in directory.glob("*.json"):
         path.unlink()
-    _report(directory, 10_200, "plan_ready", merge=False)
-    _report(directory, 3_600, "integration_ready", review="/reviews/r3.md", merge=False)
+    _report(directory, 10_200, "submitted")
+    _report(directory, 3_600, "submitted")
     formal = _review_session(3)
     formal["final_responses"] = [[round_number, _return_body(3 - round_number)] for round_number in range(1, 4)]
     sessions = [("review", formal), ("review", formal)]
@@ -251,14 +248,13 @@ def test_review_counts_formal_results_of_every_conversation(tmp_path, monkeypatc
     assert timeline["review_count"] == 4
 
 
-@pytest.mark.parametrize("merge", [False, True])
 @pytest.mark.parametrize("file_result", [False, True])
-def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, merge, file_result):
+def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, file_result):
     record, record_path = _setup(tmp_path, monkeypatch)
     directory = lane_timeline.lane_result.reports_directory(record_path)
     for path in directory.glob("*.json"):
         path.unlink()
-    _report(directory, 10_200, "plan_ready", merge=merge)
+    _report(directory, 10_200, "submitted")
     original = tmp_path / "original.md"
     monkeypatch.setattr("agent_toolkit._atk.managed_temp.find_session_temp", lambda _session: tmp_path)
     report_body = f"状態: completed\nレビュー結果のファイル: {original}"

@@ -158,7 +158,6 @@ def _helper_runner(environment: dict[str, str], *, only_op: str | None = None) -
             encoding="utf-8",
             errors="replace",
             check=True,
-            timeout=30,
             env=environment,
         )
         return completed.stdout

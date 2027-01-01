@@ -36,7 +36,6 @@ def _host(monkeypatch: pytest.MonkeyPatch) -> _Host:
     monkeypatch.setattr(winutils, "read_git_install_path", lambda: _INSTALL)
     monkeypatch.setattr(setup_git_windows.psutil, "process_iter", lambda: host.processes)
     monkeypatch.setattr(setup_git_windows.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     return host
 
 
@@ -89,12 +88,8 @@ def test_nothing_is_shown_without_update(
     assert not host.upgrades()
 
 
-@pytest.mark.parametrize("mode", ["pipe", "process-loop"])
-def test_unattended_run_only_reports_command(host: _Host, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    if mode == "pipe":
-        monkeypatch.setattr(setup_git_windows.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
-    else:
-        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+def test_unattended_run_only_reports_command(host: _Host, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup_git_windows.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
 
     (notice,) = setup_git_windows.run().notices
 

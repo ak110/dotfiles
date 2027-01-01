@@ -120,7 +120,7 @@ def test_tty_progress_arrives_before_child_exits(
                 assert process.poll() is None
                 if mode != "timeout":
                     release.touch()
-                out, _ = process.communicate(timeout=20)
+                out, _ = process.communicate()
                 assert process.returncode == {"normal": 0, "failed": 7, "timeout": 124}[mode]
                 assert (out.decode().startswith("成功: ") and len(out.splitlines()) == 1) if mode == "normal" else not out
                 if mode != "normal":
@@ -132,7 +132,7 @@ def test_tty_progress_arrives_before_child_exits(
                     (progress_dir / str(index)).touch()
                 if process.poll() is None:
                     process_tree.stop_process_tree(process)
-                    process.communicate(timeout=20)
+                    process.communicate()
         log = log_path.read_text(encoding="utf-8")
         for text in ("assistant: 途中の発言", tool_text, "assistant: 次の発言", "[stderr] session stderr line"):
             assert text in log

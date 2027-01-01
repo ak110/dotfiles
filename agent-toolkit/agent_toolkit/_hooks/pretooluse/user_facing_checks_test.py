@@ -87,7 +87,7 @@ def test_ask_user_question_allowed_with_approved_review_and_consumed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    env = {**_env(tmp_path), "AGENT_TOOLKIT_STATE_DIR": str(tmp_path / "state")}
+    env = _env(tmp_path)
     sid = "reviewed-session"
     _record_review_agent(tmp_path, sid, "判定: ask_user\n理由: 外部仕様の方針確認のため出してよい。")
 
@@ -114,7 +114,7 @@ def test_ask_user_question_allowed_once_with_unavailable_reason(
         )
     assert exited.value.code == 0
 
-    env = {**_env(tmp_path), "AGENT_TOOLKIT_STATE_DIR": str(tmp_path / "state")}
+    env = _env(tmp_path)
     first = _run(_question_payload(sid), env_overrides=env)
     assert first.returncode == 0
     first_out = json.loads(first.stdout)["hookSpecificOutput"] if first.stdout.strip() else {}
@@ -130,7 +130,6 @@ def test_antigravity_ask_question_is_blocked_without_review(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    monkeypatch.setenv("AGENT_TOOLKIT_STATE_DIR", str(tmp_path / "state"))
     payload = {
         "conversationId": "agy-unreviewed-session",
         "workspacePaths": [str(tmp_path)],
@@ -150,7 +149,7 @@ def test_ask_user_question_blocked_when_latest_review_is_not_ask_user_despite_ol
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, latest_verdict: str
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    env = {**_env(tmp_path), "AGENT_TOOLKIT_STATE_DIR": str(tmp_path / "state")}
+    env = _env(tmp_path)
     sid = f"latest-{latest_verdict}-session"
     _record_review_agent(tmp_path, sid, "判定: ask_user\n理由: 古いUWIの合格。", conv_id="0c9b4a1e-3333-4333-8444-555566667771")
     _record_review_agent(
@@ -176,7 +175,7 @@ def test_ask_user_question_allows_second_approval_from_same_review_agent(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    env = {**_env(tmp_path), "AGENT_TOOLKIT_STATE_DIR": str(tmp_path / "state")}
+    env = _env(tmp_path)
     sid = "same-agent-recheck-session"
     conv_id = "0c9b4a1e-4444-4333-8444-555566667777"
     _record_review_agent(tmp_path, sid, "判定: ask_user\n理由: 1問目は出してよい。", conv_id=conv_id)
@@ -214,7 +213,7 @@ def test_ask_user_question_picks_latest_verdict_time_across_review_agents_and_ig
     import os
 
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    env = {**_env(tmp_path), "AGENT_TOOLKIT_STATE_DIR": str(tmp_path / "state")}
+    env = _env(tmp_path)
     sid = "multi-agent-order-session"
     conv_a = "0c9b4a1e-5555-4333-8444-555566667771"
     conv_b = "0c9b4a1e-5555-4333-8444-555566667772"
@@ -270,7 +269,7 @@ def test_ask_user_question_does_not_reuse_child_subagent_review_approval(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    env = {**_env(tmp_path), "AGENT_TOOLKIT_STATE_DIR": str(tmp_path / "state")}
+    env = _env(tmp_path)
     parent_sid = "parent-conversation"
     child_sid = "child-subagent"
     conv_id = "0c9b4a1e-7777-4333-8444-555566667777"
@@ -293,7 +292,7 @@ def test_ask_user_question_matches_review_role_by_task_role_regardless_of_label(
     import os
 
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
-    env = {**_env(tmp_path), "AGENT_TOOLKIT_STATE_DIR": str(tmp_path / "state")}
+    env = _env(tmp_path)
     sid = "custom-label-session"
     conv_ok = "0c9b4a1e-8888-4333-8444-555566667771"
     conv_ng = "0c9b4a1e-8888-4333-8444-555566667772"

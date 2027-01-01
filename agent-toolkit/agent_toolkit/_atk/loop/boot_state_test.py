@@ -9,14 +9,13 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import boot_state, children, release_items, runner, snapshot, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops, _started  # noqa: F401
 from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import agents_db, private_notes, state_paths
 from agent_toolkit._testing import agent_rows
 from agent_toolkit._testing.lane_support import hold_leases
-from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
+from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes, unavailable_resources
 from agent_toolkit._testing.runner_support import add_child, add_failed_start
 
 _NOW = 1_796_640_000
@@ -43,8 +42,7 @@ def _answer(monkeypatch: pytest.MonkeyPatch, stdout: str, returncode: int = 0) -
 def _case(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path]:
     notes = init_notes(tmp_path, _NOW)
     directory = setup_supervisor_and_lanes(tmp_path, _NOW, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     _answer(monkeypatch, json.dumps({"sessions": _SESSIONS}))
     return directory, notes
 
@@ -71,7 +69,7 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
     assert parts["処理量とキュー"].startswith("- 処理量(3時間): ")
     lanes = parts["レーン"]
     assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes
-    assert "integration_ready" in lanes and "段階: 作業中" in lanes
+    assert "submitted" in lanes and "段階: 作業中" in lanes
     assert "他のセッションが所有するWIを含む" in lanes
     assert "lane-03" not in lanes, "回収を終えた登録は載せない"
     assert "- lane-01の担当: worker-1（claude/opus/medium、completed、結果は未回収）" in parts["担当"]

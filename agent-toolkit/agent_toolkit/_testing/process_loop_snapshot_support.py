@@ -8,9 +8,14 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
+
+
+def unavailable_resources(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
 
 
 def git(repo: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> None:
@@ -225,9 +230,9 @@ def setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: py
         "ready": True,
     }
     (lanes_dir / "lane-01.json").write_text(json.dumps(active_record), encoding="utf-8")
-    (reports_dir / f"lane-01-{(now - 2400) * 1_000_000_000}-integration_ready.json").write_text("{}", encoding="utf-8")
-    (reports_dir / f"lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json").write_text("{}", encoding="utf-8")
-    (reports_dir / f"lane-01-extra-{(now - 10) * 1_000_000_000}-plan_ready.json").write_text("{}", encoding="utf-8")
+    (reports_dir / f"lane-01-{(now - 2400) * 1_000_000_000}-submitted.json").write_text("{}", encoding="utf-8")
+    (reports_dir / f"lane-01-{(now - 300) * 1_000_000_000}-submitted.json").write_text("{}", encoding="utf-8")
+    (reports_dir / f"lane-01-extra-{(now - 10) * 1_000_000_000}-submitted.json").write_text("{}", encoding="utf-8")
 
     finalized_record = {
         "lane": "lane-02",

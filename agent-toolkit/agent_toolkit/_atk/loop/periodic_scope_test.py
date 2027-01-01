@@ -35,6 +35,7 @@ def test_every_job_decides_where_it_runs() -> None:
         "glatasks": periodic.Scope.PUBLISHING,
         "followup": periodic.Scope.REPOSITORY,
         "upstream": periodic.Scope.REPOSITORY,
+        "dependency-update": periodic.Scope.REPOSITORY,
         "session-review": periodic.Scope.PLACE,
         "efficiency": periodic.Scope.PUBLISHING_OR_PRESSED,
     }

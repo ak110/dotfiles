@@ -14,7 +14,7 @@ _ALERTS_TEST = (
 
 
 def _repo(tmp_path: pathlib.Path, files: dict[str, str]) -> tuple[pathlib.Path, str]:
-    repo = init_repository(tmp_path / "repo", files={"pkg/__init__.py": "", **files}, commit_message="init")
+    repo = init_repository(tmp_path / "repo", files={"pkg/__init__.py": "", **files})
     return repo, commit_all(repo, "base")
 
 

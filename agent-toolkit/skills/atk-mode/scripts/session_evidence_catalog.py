@@ -15,7 +15,7 @@ from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.record_metadata_scan import _scan_record_metadata
 from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import is_codex_event
-from agent_toolkit._common.session_record_paths import RecordLocator
+from agent_toolkit._common.session_record_paths import RecordLocator, codex_session_id
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_detail import _grep_collection_events
 from session_evidence_extract import (
@@ -43,6 +43,7 @@ from session_evidence_stats import (
     _add_tokens,
     _stats_summary_data,
 )
+from session_evidence_text_scan import touches_period
 from session_evidence_tool_calls import (
     _sorted_tool_call_events,
     _tool_call_events,
@@ -195,7 +196,7 @@ def _workflow_evidence(item: _CollectedRecord) -> tuple[str, dict[str, Any] | st
             and (
                 _skill_modes.PROCESS_WI in text
                 or _skill_modes.PROCESS_WI_LAUNCH_MARKER in text
-                or _skill_modes.entry_launch("process-loop", free_text=False) in text
+                or _skill_modes.ORCHESTRATOR_BOOT_PROMPT in text
                 or text.strip() == "/process-wi"
                 or _ENTRY_PROCESS_WI.match(text) is not None
             )
@@ -261,28 +262,56 @@ def _catalog_scan(
         return _error_event(
             f"カタログルートから{runtime}記録を判別できない: {resolved_root}", next_action=_CATALOG_ROOT_NEXT_ACTION
         )
+    if runtime == "claude" and not any(path.parent == resolved_root for path in paths):
+        return _error_event(
+            f"カタログルートの直下に会話の記録がない: {resolved_root}",
+            next_action="1つのプロジェクトを調べる時は`--catalog-claude-project`へ`~/.claude/projects/<プロジェクト>`の絶対パスを渡す。"
+            "全部のプロジェクトを語句で探す時は`--scan-all --grep '<正規表現>' --since '<開始の時刻>'`を使う",
+        )
     loaded: dict[str, _CollectedRecord] = {}
     path_items: dict[Path, _CollectedRecord] = {}
     metadata: dict[str, _record_metadata_index.RecordSummary] = {}
     unresolved_loads = 0
     unresolved = []
-    summaries = _record_metadata_index.summaries(resolved_root, runtime, paths)
+    tree = launch_tree.current()
+    pending = []
+    outside: dict[str, Path] = {}
+    outside_subagents: dict[Path, list[Path]] = {}
     for path in paths:
-        meta = summaries[path]
-        if meta.failure is not None:
-            unresolved_loads += 1
-            identity = f"claude:{path.parent.parent.name}/{path.stem}" if path.parent.name == "subagents" else str(path)
-            unresolved.append(_UnresolvedRecord(identity, 0, reason=meta.failure.reason, failure_line=meta.failure.line))
-            if meta.failure.line is None:
-                continue
-        if meta.runtime != runtime:
+        try:
+            selected = touches_period(path, path.stat(), since, boundary)
+        except OSError:
+            selected = True
+        if selected:
+            pending.append(path)
             continue
-        session_id = path.stem if runtime == "claude" else meta.thread_id or path.stem.removeprefix("rollout-")
-        item = _CollectedRecord(session_id, path, [], runtime, None, None, None, "main")
-        loaded.setdefault(session_id, item)
-        metadata.setdefault(session_id, meta)
-        path_items[path.resolve()] = item
-    if not loaded:
+        outside.setdefault(path.stem if runtime == "claude" else codex_session_id(path), path)
+        outside_subagents.setdefault(path.parent, []).append(path)
+    searched = set(pending)
+    while pending:
+        related: dict[Path, None] = {}
+        for path, meta in _record_metadata_index.summaries(resolved_root, runtime, pending, existing=paths).items():
+            if meta.failure is not None:
+                unresolved_loads += 1
+                identity = f"claude:{path.parent.parent.name}/{path.stem}" if path.parent.name == "subagents" else str(path)
+                unresolved.append(_UnresolvedRecord(identity, 0, reason=meta.failure.reason, failure_line=meta.failure.line))
+                if meta.failure.line is None:
+                    continue
+            if meta.runtime != runtime:
+                continue
+            session_id = path.stem if runtime == "claude" else meta.thread_id or path.stem.removeprefix("rollout-")
+            item = _CollectedRecord(session_id, path, [], runtime, None, None, None, "main")
+            loaded.setdefault(session_id, item)
+            metadata.setdefault(session_id, meta)
+            path_items[path.resolve()] = item
+            for child_id, _line in launch_tree.child_references(tree, session_id, meta.child_references):
+                if child_id in outside:
+                    related[outside[child_id]] = None
+            if runtime == "claude":
+                related.update(dict.fromkeys(outside_subagents.get(path.with_suffix("") / "subagents", ())))
+        pending = [path for path in related if path not in searched]
+        searched.update(pending)
+    if searched and not loaded and (unresolved or not outside):
         return _error_event(
             f"カタログルートから{runtime}記録を判別できない: {resolved_root}", next_action=_CATALOG_ROOT_NEXT_ACTION
         )
@@ -294,7 +323,8 @@ def _catalog_scan(
     for path, child in path_items.items():
         by_directory.setdefault(path.parent, []).append(child)
     locator = RecordLocator()
-    tree = launch_tree.current()
+    if tree is not None:
+        referenced.update(session_id for session_id in loaded if tree.parent(session_id) in outside)
     for session_id, item in list(loaded.items()):
         for child_id, source_line in launch_tree.child_references(tree, session_id, metadata[session_id].child_references):
             if child_id not in loaded and (agy_child := _catalog_agy_child(child_id, locator)) is not None:

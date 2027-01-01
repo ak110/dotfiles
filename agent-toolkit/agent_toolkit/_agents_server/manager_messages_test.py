@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import pathlib
 
 import pytest
@@ -561,8 +560,6 @@ async def test_send_message_includes_stopped_previous_result(tmp_path: pathlib.P
 @pytest.mark.parametrize(
     ("case", "rejected"),
     [
-        ("plan", True),
-        ("plans", True),
         ("ci-short", True),
         ("ci-long", True),
         ("ci-full", True),
@@ -573,11 +570,9 @@ async def test_send_message_includes_stopped_previous_result(tmp_path: pathlib.P
         ("ci-refname", True),
         ("ci-missing", False),
         ("ci-answered", False),
-        ("old-round", False),
-        ("own-record", False),
-        ("other-track", False),
-        ("answered", False),
-        ("missing", False),
+        ("ci-old-round", False),
+        ("ci-own-record", False),
+        ("ci-other-track", False),
         ("direct", False),
     ],
 )
@@ -587,57 +582,48 @@ async def test_rereview_delivery_waits_for_previous_findings(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    plan = tmp_path / "first plan.md"
-    second = tmp_path / "second plan.md"
     role = launch_requests.resolve_task_document_path("exec-review")
-    plan.write_text("# 計画\n", encoding="utf-8")
-    second.write_text("# 計画\n", encoding="utf-8")
-    inputs = f"レビュー基準: 計画\n計画: {plan}"
-    table = plan.with_suffix(".exec-review.tsv")
     cwd = tmp_path
     config = tmp_path / ".claude"
-    if case == "plans":
-        inputs = f"レビュー基準: 計画\n計画: {json.dumps([str(plan), str(second)])}"
-    elif case.startswith("ci-") or case == "direct":
-        new_directory = case in {"ci-new", "ci-new-answered", "ci-dual"}
-        if new_directory:
-            config = tmp_path / "custom-claude"
-            monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-        plans = config / ("wi-processing-lists" if new_directory else "plans")
-        plans.mkdir(parents=True, exist_ok=True)
-        if case.startswith("ci-"):
-            cwd = git_repository.init_repository(tmp_path / "repo", commit_message="対象の基点")
-            full = git_repository.git_output(cwd, "rev-parse", "HEAD")
-            short = git_repository.git_output(cwd, "rev-parse", "--short=7", "HEAD")
-            supplied = {"ci-long": full[: len(short) + 1], "ci-full": full, "ci-unresolved": "0" * len(full)}.get(case, short)
-            if case == "ci-refname":
-                supplied = "0" * 7
-                git_repository.run_git(cwd, "branch", supplied)
-            inputs = f"レビュー基準: CI記録\nCI記録: 修正結果\n修正系列の開始時のHEAD: {supplied}"
-            table = plans / f"ci-{short}.exec-review.tsv"
-            if case == "ci-dual":
-                old_table = config / "plans" / table.name
-                review_table.init(old_table)
-        else:
-            inputs = "レビュー基準: WI\nWI記録: 20261127-120000-001.md\n開始時のHEAD: abc1234"
-            table = plans / "wi-abc1234-20261127-120000-001.exec-review.tsv"
+    new_directory = case in {"ci-new", "ci-new-answered", "ci-dual"}
+    if new_directory:
+        config = tmp_path / "custom-claude"
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    plans = config / ("wi-processing-lists" if new_directory else "plans")
+    plans.mkdir(parents=True, exist_ok=True)
+    if case == "direct":
+        inputs = "レビュー基準: WI\nWI記録: 20261127-120000-001.md\n開始時のHEAD: abc1234"
+        table = plans / "wi-abc1234-20261127-120000-001.exec-review.tsv"
+    else:
+        cwd = git_repository.init_repository(tmp_path / "repo", commit_message="対象の基点")
+        full = git_repository.git_output(cwd, "rev-parse", "HEAD")
+        short = git_repository.git_output(cwd, "rev-parse", "--short=7", "HEAD")
+        supplied = {"ci-long": full[: len(short) + 1], "ci-full": full, "ci-unresolved": "0" * len(full)}.get(case, short)
+        if case == "ci-refname":
+            supplied = "0" * 7
+            git_repository.run_git(cwd, "branch", supplied)
+        inputs = f"レビュー基準: CI記録\nCI記録: 修正結果\n修正系列の開始時のHEAD: {supplied}"
+        table = plans / f"ci-{short}.exec-review.tsv"
+        if case == "ci-dual":
+            old_table = config / "plans" / table.name
+            review_table.init(old_table)
     invalid_oid = case in {"ci-unresolved", "ci-refname"}
-    if case not in {"missing", "ci-missing"} and not invalid_oid:
+    if case != "ci-missing" and not invalid_oid:
         review_table.init(table)
-        issue_round = "1" if case == "old-round" else "2"
-        track = "independent" if case == "other-track" else "exec-review"
-        location = "担当の記録: 受入結果" if case == "own-record" else "module.py:10"
-        review_table.add(table, issue_round, track, location, "指摘", "詳細" if case == "own-record" else "")
-        if case in {"answered", "ci-answered", "ci-new-answered", "old-round"}:
-            if case == "old-round":
+        issue_round = "1" if case == "ci-old-round" else "2"
+        track = "independent" if case == "ci-other-track" else "exec-review"
+        location = "担当の記録: 受入結果" if case == "ci-own-record" else "module.py:10"
+        review_table.add(table, issue_round, track, location, "指摘", "詳細" if case == "ci-own-record" else "")
+        if case in {"ci-answered", "ci-new-answered", "ci-old-round"}:
+            if case == "ci-old-round":
                 review_table.add(table, "2", "exec-review", "module.py:11", "指摘")
-            row_id = 2 if case == "old-round" else 1
+            row_id = 2 if case == "ci-old-round" else 1
             review_table.record_decision(table, row_id, repair_decision("不採用", scope="通常利用での実害"))
             review_table.respond(
                 table,
                 "2",
                 "exec-review",
-                "module.py:11" if case == "old-round" else location,
+                "module.py:11" if case == "ci-old-round" else location,
                 "指摘",
                 "",
                 review_bodies.reason_body("契約と一致する"),
@@ -673,6 +659,18 @@ async def test_rereview_delivery_waits_for_previous_findings(
             assert backend.send_calls == 1
 
 
+def _ci_review(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, str]:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    repo = git_repository.init_repository(tmp_path / "repo", commit_message="対象の基点")
+    short = git_repository.git_output(repo, "rev-parse", "--short=7", "HEAD")
+    plans = tmp_path / ".claude" / "plans"
+    plans.mkdir(parents=True)
+    inputs = f"レビュー基準: CI記録\nCI記録: 修正結果\n修正系列の開始時のHEAD: {short}"
+    return repo, plans / f"ci-{short}.exec-review.tsv", inputs
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "text,has_table,answered,rejected",
@@ -685,20 +683,18 @@ async def test_rereview_delivery_waits_for_previous_findings(
         ("再レビューしてください", False, False, False),
     ],
 )
-async def test_freeform_review_respects_unanswered_rows(tmp_path, text, has_table, answered, rejected):
+async def test_freeform_review_respects_unanswered_rows(tmp_path, monkeypatch, text, has_table, answered, rejected):
     role = launch_requests.resolve_task_document_path("exec-review")
-    plan = tmp_path / "plan.md"
-    plan.touch()
-    table = plan.with_suffix(".exec-review.tsv")
+    repo, table, inputs = _ci_review(tmp_path, monkeypatch)
     if has_table:
         review_table.init(table)
         review_table.add(table, "2", "exec-review", "module.py:10", "指摘")
         if answered:
             review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
             review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("契約に一致"))
-    prompt = f"`{role}`の手順を実行せよ\n入力:\n計画: {plan}\n"
+    prompt = f"`{role}`の手順を実行せよ\n入力:\n{inputs}\n"
     async with _manager_with_fake("codex") as (manager, backend):
-        session = await backend.start(prompt, str(tmp_path), "direct", "high")
+        session = await backend.start(prompt, str(repo), "direct", "high")
         session.prompt = prompt
         if rejected:
             with pytest.raises(ActionableError, match="未応答の指摘が1件") as error:
@@ -715,11 +711,9 @@ async def test_freeform_review_respects_unanswered_rows(tmp_path, text, has_tabl
 @pytest.mark.asyncio
 @pytest.mark.parametrize("instructed", [True, False])
 @pytest.mark.parametrize("answered", [True, False])
-async def test_freeform_launched_reviewer_receives_rereview(tmp_path, instructed, answered):
+async def test_freeform_launched_reviewer_receives_rereview(tmp_path, monkeypatch, instructed, answered):
     role = launch_requests.resolve_task_document_path("exec-review")
-    plan = tmp_path / "plan.md"
-    plan.touch()
-    table = plan.with_suffix(".exec-review.tsv")
+    repo, table, inputs = _ci_review(tmp_path, monkeypatch)
     review_table.init(table)
     review_table.add(table, "2", "exec-review", "module.py:10", "指摘")
     if answered:
@@ -727,11 +721,11 @@ async def test_freeform_launched_reviewer_receives_rereview(tmp_path, instructed
         review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("契約に一致"))
     prompt = (
         f"実行レビュー担当として、次の役割文書の手順を全文読んで実行せよ: {role}（週次枠の枯渇のため自由本文で起動している）\n"
-        f"入力:\nレビュー基準: 計画\n計画: {plan}\n\n補足:\n- WIの原本は計画の付属記録にある\n- 差分の範囲を判定する\n"
+        f"入力:\n{inputs}\n\n補足:\n- WIの原本は付属の記録にある\n- 差分の範囲を判定する\n"
         '<atk-auto source="agents-server" kind="work-contract">\n継続なら既存の引き継ぎ記録を読む。\n</atk-auto>\n'
     )
     async with _manager_with_fake("codex") as (manager, backend):
-        session = await backend.start(prompt, str(tmp_path), "direct", "high")
+        session = await backend.start(prompt, str(repo), "direct", "high")
         session.prompt = prompt
 
         async def send() -> None:

@@ -146,7 +146,7 @@ def test_session_hooks_are_dropped_with_their_variables(tmp_path: pathlib.Path, 
     if filtered_by == "atk":
         environment = commit_hook_environment.atk_environment(["wi", "pull"], inherited)
     else:
-        environment = mcp_environment.shared_service_environment(inherited, retained=())
+        environment = mcp_environment.agent_process_environment(inherited, retained=())
 
     assert environment.get("GIT_CONFIG_PARAMETERS") == "'color.ui'='never'"
     subprocess.run(command, env=environment, capture_output=True, check=True)

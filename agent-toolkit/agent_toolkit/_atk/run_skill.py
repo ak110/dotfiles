@@ -1,8 +1,3 @@
-"""子セッションには`atk wi process-loop`用の環境印を渡さない。
-その印は対話型のCLI本体を停止させる終了工程をStopの条件にするフックを有効にし、自ら最終応答で終わる非対話セッションを時
-間上限まで終われなくするためである。 pyfltr: allow-comment(判断の理由)
-"""
-
 from __future__ import annotations
 
 import argparse

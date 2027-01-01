@@ -17,7 +17,6 @@ from agent_toolkit._atk import (
     lane_merge_queue,
     lane_records,
     lane_result,
-    status_resources,
     worktree_usage,
 )
 from agent_toolkit._atk.loop import retired_lane_metrics, runner, snapshot
@@ -28,16 +27,14 @@ from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_c
 from agent_toolkit._testing.lane_support import _invoke
 from agent_toolkit._testing.process_flow_support import _add_awi, _create_lane, _Flow, _implement
 from agent_toolkit._testing.process_flow_support import _flow as _flow
-from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.process_loop_snapshot_support import git, unavailable_resources, write_wi
 
 _WI = "20261207-100000-001.md"
 _OTHER_LANE = "lane-02"
 pytestmark = pytest.mark.usefixtures("own_process_tree", "leaf_git_commands")
 
 
-def _reports(
-    record: dict[str, Any], path: pathlib.Path, supervisor: pathlib.Path, now: int, head: str, plan: pathlib.Path
-) -> list[pathlib.Path]:
+def _reports(record: dict[str, Any], path: pathlib.Path, supervisor: pathlib.Path, now: int, head: str) -> list[pathlib.Path]:
     lane_id = record["lane"]
     directory = lane_result.reports_directory(path)
     directory.mkdir(exist_ok=True)
@@ -46,14 +43,12 @@ def _reports(
         written.unlink()
     result = []
     for offset, phase, fields in [
-        (1000, "plan_ready", {"plan_files": [str(plan)], "merge": True}),
-        (500, "integration_ready", {"review": {"verdict": "pass", "record": "/reviews/verified.md", "head": head}}),
+        (1000, "submitted", {}),
+        (500, "submitted", {}),
         (100, "integrated", {"integrated_head": record["integration"]["integrated_head"]}),
     ]:
         report = directory / f"{lane_id}-{(now - offset) * 1_000_000_000}-{phase}.json"
-        report.write_text(
-            json.dumps({"lane_id": lane_id, "phase": phase, "head": head, "summary": "試験", **fields}), encoding="utf-8"
-        )
+        report.write_text(json.dumps({"lane_id": lane_id, "phase": phase, "head": head, **fields}), encoding="utf-8")
         (supervisor / "events" / f"{offset}.md").write_text(f"報告: {report}\n", encoding="utf-8")
         result.append(report)
     return result
@@ -80,7 +75,7 @@ def _verification(record: dict[str, Any], now: int) -> pathlib.Path:
     return root
 
 
-def _review(state_root: pathlib.Path, lane_id: str, head: str, plan: pathlib.Path) -> None:
+def _review(state_root: pathlib.Path, lane_id: str, head: str) -> None:
     directory = session_launchers.registry_directory(state_root)
     directory.mkdir(parents=True, exist_ok=True)
 
@@ -100,7 +95,7 @@ def _review(state_root: pathlib.Path, lane_id: str, head: str, plan: pathlib.Pat
         "review-worker",
         {
             session_launchers.LAUNCHER_KEY: "lane-worker",
-            "prompt": f"入力:\n計画: {plan}\n対象HEAD: {head}\nround: 1",
+            "prompt": f"入力:\nWI記録: {_WI}\n対象HEAD: {head}\nround: 1",
             "task_role": "exec-review.subagent.md",
             "status": "completed",
             "turn_seq": 2,
@@ -164,8 +159,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     )
     monkeypatch.setattr(runner, "root", lambda: supervisor)
     monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda _home=None: notes)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     _repo, result, worktree, head = _finalize_lane_for_cleanup(
         tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み成果"
@@ -189,8 +183,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
             "integrated_head": record["integration"]["integrated_head"],
         }
     lane_records.save(path, record)
-    plan = tmp_path / "plan.md"
-    reports = _reports(record, path, supervisor, now, head, plan)
+    reports = _reports(record, path, supervisor, now, head)
     if route in {"same-second", "same-second-ambiguous"}:
         accepted = _accept_same_second_report(monkeypatch, path, reports[-1], now)
         if route == "same-second":
@@ -204,7 +197,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
         reports[-1].write_text(json.dumps(older), encoding="utf-8")
     evidence = _verification(record, now)
     summary_dir = state / "retired-lane-metrics"
-    _review(state, lane_id, head, plan)
+    _review(state, lane_id, head)
     current = path.with_name(f"{_OTHER_LANE}.json")
     real_write = atomic_file.atomic_write
     real_retire = lane_records.retire_record
@@ -357,8 +350,7 @@ def _retired_rows(flow: _Flow) -> list[dict[str, Any]]:
 def test_every_way_of_delivering_a_lane_keeps_its_values_after_cleanup(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, phase: str, remade_before_entering: bool
 ) -> None:
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")

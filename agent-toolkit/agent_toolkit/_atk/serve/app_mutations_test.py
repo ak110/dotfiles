@@ -35,6 +35,7 @@ from agent_toolkit._testing.serve_support import (
     AWI_TEXT,
     UNANSWERED_UWI_TEXT,
     _disable_wi_git,
+    _patch_batch_repo_operations,
     make_inbox_and_processing,
 )
 
@@ -119,7 +120,6 @@ async def test_only_server_failures_of_mutations_become_operation_candidates(
             {"filename": "question.md", "state": "inbox", "answer": "その対応で問題無い", "expected_content": _REBASE_UWI},
         ),
         ("post", "/api/sync", None),
-        ("post", "/api/entries/start-processing", {"filenames": ["entry.md"]}),
         ("post", "/api/entries/return-to-inbox", {"filenames": ["working.md"]}),
         ("post", "/api/entries/hold", {"filenames": ["entry.md"]}),
         ("post", "/api/entries/unhold", {"filenames": ["held.md"]}),
@@ -285,13 +285,7 @@ async def test_answer_api_returns_saved_post_approval_state(
     saved_state: str,
 ) -> None:
 
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _patch_batch_repo_operations(monkeypatch)
     content = (
         f"---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\n{question_metadata}\n---\n\n"
         "## 質問\n\n実施済みの対応を承認しますか。\n\n## 回答\n\n"
@@ -541,13 +535,7 @@ async def test_web_input_error_response_keeps_next_action_from_any_validation(tm
 
 @pytest.mark.asyncio
 async def test_answer_api_clears_previously_saved_answer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _patch_batch_repo_operations(monkeypatch)
     path = _fixed_path(tmp_path, "clear-answer.md")
     unanswered = (
         "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\n---\n\n"

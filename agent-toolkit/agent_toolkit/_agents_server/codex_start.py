@@ -288,6 +288,9 @@ class CodexStartMixin:
         params: dict[str, Any] = {**start_params, "config": config}
         if profile != "full":
             params = startup_features.codex_thread_config(params)
+            # Codexは再開時に開始時の協調ツールの設定を引き継ぐ。再開時にも無効にすると、以前の会話で起動した子を待てなくなる。
+            # pyfltr: allow-comment(外部制約)
+            params["config"]["agents"] = {"enabled": False}
         params.update(await run_file_operation(codex_instruction_fields, launch_kind))
         try:
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
@@ -346,7 +349,7 @@ class CodexStartMixin:
                             )
                         failures.append(f"{selection.primary}: 試していない。{skipped}")
                     for candidate in order:
-                        if candidate == selection.primary and selection.subscription and role == "delegate":
+                        if candidate == selection.primary and selection.subscription:
                             await codex_weekly_reserve.check_subscription()
                         try:
                             tier = await _current_service_tier(

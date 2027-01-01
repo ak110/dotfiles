@@ -81,7 +81,9 @@ description: >
 期間（`exclude-newer`）と除外（`exclude-newer-package`）は2か所にある。
 プロジェクトの解決では`pyproject.toml`の`[tool.uv]`、ランチャーの解決では`agent-toolkit/scripts/launch.py`冒頭の`[tool.uv]`が別々に定める。
 公開直後の自作パッケージのバージョンへ上げるときは、両方の除外を確かめる。
-GitHub Actionsのハッシュピンだけなら `make update-actions` を使い、それ以外はスコープ外の差分混入を防ぐため `Makefile` の `update` と子targetが依頼対象を含むときだけ `make update` を候補にする。
+日々の一括更新は、process-loopの定期の仕事が`make update`で行い、合格した差分をマージキューへ渡す（`operate-ak110-projects`「依存の一括更新」）。
+担当が依存を名指しして更新する時は、関係のない差分を混ぜないよう、対象を含む最も小さい`Makefile`のターゲットを選ぶ（GitHub Actionsのハッシュピンだけなら`make update-actions`）。
+更新の対象に含まれないロックファイルの日付だけを理由に`make update`を実行しない。
 両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact` へ進み、Rustのロックは `Cargo.toml` 制約内で更新してfmt・clippy・testを実行する。
 通信・通知・認証・保存を任せる依存のメジャーバージョンを上げる時は、既定の時限の変化で処理が止まるのを防ぐため、使用箇所と既定値を比べ直す。
 比べる一覧は`docs/development/audit-records-dependencies.md`「実行時の動きを任せる仕組みと公式ガイドの比較：2026年12月24日」にある。
@@ -142,7 +144,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop`の先端から始める。
 `atk lane create`は手元の`develop`を使うので、遅れていれば`git merge --ff-only origin/develop`で進めてから作る。
-手元が先行している時は、未プッシュの取り込みを失わないよう戻さず、その先端から作る。
+手元が先行している時（リリースの採番を戻す途中など）は、戻さずにその先端から作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
 

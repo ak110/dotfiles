@@ -16,7 +16,7 @@ CIが成功した`develop`のコミットを起点に`release/<名前>`を作り
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 オーケストレーターはprocess-wiを進めるメインを指し、公開を委譲するときは公開担当に本書の工程1から8を割り当てる。
 process-loop（`atk wi process-loop run`）では、緊急便はオーケストレーターが公開担当を起動する。
-統合先へのリリースの取り込みとそのプッシュは途中の許可制にせず、`merge-pr`手順5の2が今の値と比べる許可の条件を公開担当の起動時の入力で渡す（定時便は`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」）。
+統合先へのリリースの取り込みとそのプッシュは途中の許可制にせず、`merge-pr`手順5の2の条件を満たせば進める（定時便は`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの範囲」）。
 ブランチの設計と便の締切の根拠は`docs/development/design-release.md`にある。
 
 ## 便
@@ -138,7 +138,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含め、`投稿先と目的`へ上記の読み手を渡す）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完成条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
-6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
+6. PRの完全なURLと工程1の候補の完全OID、含めてよい統合先HEADのOID（受けたとき）を渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、リリースブランチの削除、`master`のCIと配布物のReleaseの検収まで行う。
    - 完成条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk run-script merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. `.claude/skills/develop-dotfiles/references/verification-publishing.md`「一時ブランチの片付け」を行い、利用環境へ反映する。

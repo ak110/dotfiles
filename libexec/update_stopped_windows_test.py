@@ -116,7 +116,7 @@ def test_launcher_resumes_on_exit_paths(tmp_path: pathlib.Path, route: str, stop
     launcher = _launcher(tmp_path, bootstrap)
     environment = _environment(tmp_path, *(["DesktopCommanderBridge"] if stopped else []))
     environment.pop("CODEX_THREAD_ID", None)
-    environment.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
+    environment.pop("UPDATE_DOTFILES_SKIP_UV_UPDATE", None)
     if route == "job-bootstrap":
         environment["CODEX_THREAD_ID"] = "fixture"
     result = subprocess.run(
@@ -314,11 +314,11 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
     )
     launcher = _copy_launcher(tmp_path)
     environment = _environment(tmp_path)
-    for key in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "UPDATE_DOTFILES_BOOTSTRAP_REPORT"):
+    for key in ("CODEX_THREAD_ID", "UPDATE_DOTFILES_SKIP_UV_UPDATE", "UPDATE_DOTFILES_BOOTSTRAP_REPORT"):
         environment.pop(key, None)
     environment.update(OUTCOME=outcome, FIXTURE_PYTHON=sys.executable)
     if outcome == "job-dispatch":
-        environment.update(CODEX_THREAD_ID="fixture", AGENT_TOOLKIT_PROCESS_LOOP_SESSION="1")
+        environment.update(CODEX_THREAD_ID="fixture", UPDATE_DOTFILES_SKIP_UV_UPDATE="1")
     uv = tmp_path / "home" / ".local" / "bin" / "uv.exe"
     uv.parent.mkdir(parents=True)
     shutil.copy2(body_exe, uv)

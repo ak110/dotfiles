@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     plugin_root,
     progress_history,
+    review_breakage,
     session_handoff,
     state,
     tool_arguments,
@@ -25,7 +26,7 @@ from agent_toolkit._atk import managed_temp, review_table
 from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing import agent_calls, manager_conversation
-from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
+from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session
 from agent_toolkit._testing.agents_server_support import (
     _complete,
     _manager_with_fake,
@@ -37,6 +38,11 @@ from agent_toolkit._testing.helpers import delivery_payload
 from agent_toolkit._testing.plugin_root_support import forget_own_use
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+@pytest.fixture(autouse=True)
+def _no_breakage_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(review_breakage, "section", lambda *_args, **_kwargs: "")
 
 
 def _shown_commands(message: str, session_id: str, replaced: dict[str, str]) -> list[dict[str, Any]]:
@@ -56,7 +62,6 @@ def _shown_commands(message: str, session_id: str, replaced: dict[str, str]) -> 
 async def test_new_request_and_handoff_preserve_required_context(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    _write_review_plan(tmp_path)
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
@@ -89,7 +94,7 @@ async def test_new_request_and_handoff_preserve_required_context(
         assert previous_contract is not None and successor_contract is not None and previous_contract != successor_contract
         assert successor_contract.read_bytes() == previous_contract.read_bytes()
         assert str(previous_contract) not in received
-        assert "レビュー基準: 計画" in received
+        assert "WI記録: 記録なし" in received
         assert "追加要求: 新しい文書の差分も確認する" in received
         await agent_operations.send_message(successor["session_id"], instruction="再レビューせよ", extra_params={"round": "2"})
         assert delivery_payload(backend.prompts[-1]) == "再レビューせよ\nround: 2"
@@ -334,7 +339,6 @@ async def test_continuation_input_errors_return_reason_and_next_action(
 async def test_exec_review_start_delivers_verification_return_without_handoff_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, rereview: bool
 ) -> None:
-    _write_review_plan(tmp_path)
     _recording_candidates(monkeypatch)
     init_repository(tmp_path)
     target_head = commit_all(tmp_path, "実行レビュー対象")
@@ -361,7 +365,6 @@ async def test_exec_review_start_delivers_verification_return_without_handoff_re
 async def test_exec_review_short_target_head_is_replaced_on_start_and_rereview(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    _write_review_plan(tmp_path)
     init_repository(tmp_path)
     first = commit_all(tmp_path, "初回")
     second = commit_all(tmp_path, "修正")

@@ -72,7 +72,6 @@ if TYPE_CHECKING:
     from agent_toolkit._atk import config_usage, run_skill_batch_evidence
     from agent_toolkit._atk.loop import snapshot
     from agent_toolkit._atk.serve import wi_operations
-    from agent_toolkit._atk.wi import operation_permissions
     from agent_toolkit._common import operation_approvals, session_review_storage
 
     def _reject_unknown_fields(
@@ -84,7 +83,6 @@ if TYPE_CHECKING:
     ) -> None:
         config_usage.ResolvedStage(stage="x", candidates="x")  # ty: ignore[missing-typed-dict-key]
         summary["misspelled"]  # ty: ignore[invalid-typed-dict-key]
-        operation_permissions.permission_status("session")["missing_status"]  # ty: ignore[invalid-typed-dict-key]
         result["misspelled"]  # ty: ignore[invalid-typed-dict-key]
         interruption["misspelled"]  # ty: ignore[invalid-typed-dict-key]
         approval["state"] = "unknown-approval"  # ty: ignore[invalid-assignment]
@@ -103,7 +101,6 @@ def test_review_snapshot_keeps_all_saved_fields(monkeypatch: pytest.MonkeyPatch)
     from agent_toolkit._atk import wait_ci_forge
     from agent_toolkit._atk.loop.snapshot import Snapshot
     from agent_toolkit._atk.serve import usage_routes
-    from agent_toolkit._atk.wi.operation_permissions import permission_status
 
     def _internal_records(snapshot: Snapshot, history: throughput.History) -> None:
         snapshot["neglect"] = {"neglected": []}  # ty: ignore[missing-typed-dict-key]
@@ -112,4 +109,3 @@ def test_review_snapshot_keeps_all_saved_fields(monkeypatch: pytest.MonkeyPatch)
         wait_ci_forge.gh_job_list("repo", {}, 1)[0]["database"]  # ty: ignore[invalid-typed-dict-key]
         wait_ci_forge.glab_job_list("repo", {}, 1)[0]["allowed"]  # ty: ignore[invalid-typed-dict-key]
         _pending: usage_routes._RemoteUsage = {"pending": True, "usage": {}}  # ty: ignore[invalid-assignment]
-        permission_status("s", request_id="r")["approvals"][0]["requests"]  # ty: ignore[invalid-typed-dict-key]

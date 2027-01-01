@@ -34,6 +34,7 @@ WI_PRIORITIES: tuple[Priority, ...] = ("high", "normal", "low")
 WI_KINDS = ("feature", "bug")
 
 PERIODIC_FOLLOWUP_SOURCE = "periodic-followup"
+DEPENDENCY_UPDATE_SOURCE = "dependency-update"
 SURPLUS_SOURCE = "surplus-improvement"
 
 HISTORY_NAME = "history.md"

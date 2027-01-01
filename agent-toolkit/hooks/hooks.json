@@ -54,7 +54,7 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "*",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",

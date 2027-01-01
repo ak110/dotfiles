@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES, WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_add_support import (
     _add_body_input_args,
     _choice_argv,
@@ -294,8 +295,7 @@ def test_add_accepts_reserved_user_comment_heading_outside_agent_environment(
     repo = tmp_path / "myrepo"
     repo.mkdir()
     _patch_add_git(monkeypatch, repo)
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     body = "本文\n\n## ユーザーコメント\n\nユーザーの記入"
     argv = _add_body_input_args(monkeypatch, tmp_path, body, input_kind)
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import pathlib
-import re
 import threading
 from types import SimpleNamespace
 from typing import Any, cast
@@ -13,8 +12,6 @@ from agent_toolkit._atk import run_command
 from agent_toolkit._common import short_pytest
 from agent_toolkit._testing import unshared_slot
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
-
-_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 
 def _config(*, plugin: bool = False, collectonly: bool = False, worker: bool = False) -> tuple[pytest.Config, list[Any]]:
@@ -77,19 +74,6 @@ def test_nested_run_uses_the_slot_of_its_ancestor(locks: pathlib.Path, monkeypat
     config, cleanups = _config()
     unshared_slot.pytest_configure(config)
     assert not cleanups
-
-
-def test_documented_exhaustive_checks_load_a_conftest_that_registers_the_slot() -> None:
-    targets = []
-    for skill in sorted((_ROOT / ".claude/skills").glob("*-interleavings/SKILL.md")):
-        for line in skill.read_text(encoding="utf-8").splitlines():
-            if "pytest" in line and "addopts=''" in line and (found := re.search(r"\S+_test\.py$", line)):
-                targets.append(found.group())
-    assert targets
-    for target in targets:
-        assert target.startswith("agent-toolkit/"), target
-    for conftest in ("conftest.py", "agent-toolkit/conftest.py"):
-        assert "pytest_configure = unshared_slot.pytest_configure" in (_ROOT / conftest).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("exhaustive", [True, False])

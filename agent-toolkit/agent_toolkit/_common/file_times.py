@@ -16,6 +16,12 @@ def settled(*stamps_ns: int, read_started_ns: int) -> bool:
     return not any(_maybe_after(stamp, read_started_ns) for stamp in stamps_ns)
 
 
+def settles_at(stamp_ns: int) -> int:
+    if stamp_ns % _SECOND_NS == 0:
+        return stamp_ns + _SECOND_NS
+    return stamp_ns + _CLOCK_TICK_NS + 1
+
+
 def _maybe_after(stamp_ns: int, moment_ns: int) -> bool:
     # ext3などは更新時刻を1秒刻みで残し、秒未満を切り捨てる。
     # FATの2秒刻みは、状態と記録の置き場所に使わないため見分けない。 pyfltr: allow-comment(外部制約)

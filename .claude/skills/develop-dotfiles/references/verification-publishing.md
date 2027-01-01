@@ -36,7 +36,7 @@
 Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有フィクスチャを変え、同じ結果を手元で観測できない時は、公開ブランチへ反映する前に認可済みの候補ブランチの既存CIでWindows側を確かめ、合否もそこで確定する。
 Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/SKILL.md`「プラットフォーム分岐の検証」に従う。
 
-プッシュできない実装担当は、レビューの前にWindows実機を使うかを決める（`pytest.mark.windows`の試験かWindows固有の分岐を変え、接続を認可されたホストがある時は実機を勧める）。
+実装担当は、レビューの前にWindows実機を使うかを決める（`pytest.mark.windows`の試験かWindows固有の分岐を変え、接続を認可されたホストがある時は実機を勧める）。
 使う時は、検証するコミットを`git bundle`で渡し、Windows上の一時領域の複製のHEADが検証するコミットと一致することを確かめ、`uv sync --frozen`の後に変更した試験だけを実行し、自分の複製とバンドルを片付ける。
 使わない時はWindows未検証を検証結果に明記する。
 
@@ -107,9 +107,16 @@ git -C <REPO> push --force-with-lease=refs/heads/<ブランチ>:<先端の完全
 2. 工程`chores_fast`の担当に、本書「取り消しの手順」を渡して起動する。
    競合や手順にない事態で止まったら、自分で引き取る。
    「実行レビューが要る」と返ったら、`atk wi start-processing <取り消しのWI>`で自分の担当にしてから、`exec-review`にWIとブランチを渡す。
-   合格したら`atk wi return-to-inbox <取り消しのWI>`で戻し、手順5から自分で続ける。
+   合格したら`atk wi return-to-inbox <取り消しのWI>`で戻し、「取り消しの手順」の手順5から自分で続ける。
    不合格なら、取り消しのWIを`atk wi reject`で終え、追加修正へ進む。
-3. 結果を`atk wi show <取り消しのWI>`で5分ごとに見る（マージキュー担当からの知らせは、復旧の担当には届かない）。
+3. 結果が出るまで、次のコマンドを1回だけバックグラウンドで動かして待つ（マージキュー担当からの知らせは、復旧の担当には届かない）。
+   上限の時間で切れたら、同じコマンドで待ち直す。
+
+   ```sh
+   until atk wi show <取り消しのWI> | grep -qE '^state: (adopted|rejected)|^## 列から戻した変更'; do sleep 60; done
+   ```
+
+   終わったら`atk wi show <取り消しのWI>`で結果を見る。
    - 採用済み: 取り消しが`develop`に入った。
      対象のWIの全部に`## 取り消した変更（<取り消しのWI>）`があることを確かめ、なければ`.claude/skills/develop-dotfiles/references/merge-queue.md`「取り消しが入った時」を自分で行う。
      それから復旧を報告する。

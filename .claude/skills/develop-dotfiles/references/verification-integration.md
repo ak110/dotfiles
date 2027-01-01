@@ -46,7 +46,9 @@ uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_tool
 
 ## 統合時の検証の実装と観測
 
-`統合時の検証`は、`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration <統合先の完全OID>`である。
+`統合時の検証`は、`scripts/pyfltr_precommit.py --integration <統合先の完全OID>`である。
+通常は、マージキューの検証（`scripts/merge_queue_verify.py`）が最後に呼ぶ。
+`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`は、マージキューの設定を外してレーンがその場で取り込む時だけ使う。
 
 次の全部を満たすHEADでは、使った成功記録を1行で示し、CIが実行しないチェックだけを確かめて終わる。
 

@@ -131,8 +131,13 @@ async def test_new_assets_arrive_behind_the_last_content(browser, tmp_path, monk
             await page.evaluate("fetch('/api/branches').then(response => response.text())")
             assert await page.evaluate("window.newerAssets === undefined")
             answers.arriving.clear()
-            await dialog.locator("#create-content").fill("")
-            await page.evaluate("setTimeout(() => document.dispatchEvent(new Event('visibilitychange')))")
+            # 書きかけが消えた画面は、先に届いた更新の知らせでもすぐに読み直す。分けて操作すると、次の操作の前に画面が替わりうる。
+            # pyfltr: allow-comment(判断の理由)
+            await dialog.locator("#create-content").evaluate("""field => {
+                field.value = "";
+                field.dispatchEvent(new Event("input", {bubbles: true}));
+                setTimeout(() => document.dispatchEvent(new Event("visibilitychange")));
+            }""")
             await page.wait_for_function("() => window.newerAssets === true")
             await _expect(page.get_by_text("表示する項目")).to_be_visible()
         finally:

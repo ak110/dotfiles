@@ -28,8 +28,6 @@ const AUDIT_ITEM = /^- \[audit-\d+\] .*$/gm;
 const AUDIT_QUIET = "伝言は無い。";
 const ITEM = /^- /m;
 
-const USER_INSTRUCTION = /^- \[msg-[^\]]+\] ユーザーの指示（[^）]*）: ([\s\S]*?)(?=\n {2}- (?:受領時の操作: |(?:前のバージョンが残した)?続けて守る指示。|送り手の注記|\[msg-)|\n- \[|\n<\/|$(?![\s\S]))/gm;
-
 const USER_WI = /^- \[(?:awi|uwi)-[^\]]+\] ユーザーが([AU]WI \S+?\.md)（[^）]*）(を登録した|にコメントした|に回答した)。/gm;
 
 function renderEvents(events) {
@@ -60,12 +58,8 @@ function renderEvents(events) {
     }
     if (event.kind === "injected") {
       const said = event.text ?? "";
-      const texts = [
-        ...Array.from(said.matchAll(USER_INSTRUCTION), ([, text]) => text),
-        ...Array.from(said.matchAll(USER_WI), ([, wi, action]) => wi + action),
-      ];
-      for (const text of texts) {
-        fragment.append(renderSessionEvent({kind: "user", text, timestamp: event.timestamp}, rendered++, {
+      for (const [, wi, action] of said.matchAll(USER_WI)) {
+        fragment.append(renderSessionEvent({kind: "user", text: wi + action, timestamp: event.timestamp}, rendered++, {
           formatTime: formatDisplayTime,
           scope: transcript,
         }));

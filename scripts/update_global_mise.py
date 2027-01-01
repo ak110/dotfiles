@@ -37,6 +37,9 @@ def update(root: Path) -> None:
         isolated_config = temporary / "user-config"
         isolated_config.mkdir()
         environment["MISE_CONFIG_DIR"] = str(isolated_config)
+        # 配布する設定は自動削除を止めるため、ここで戻さないと、設定から外したツールの項目が残り続ける。
+        # pyfltr: allow-comment(判断の理由)
+        environment["MISE_LOCKFILE_AUTO_PRUNE"] = "true"
         process_tree.run_with_timeout(["mise", "trust", str(configuration)], env=environment, check=True, timeout=60)
         for arguments in (
             ["upgrade", "--bump", "dotnet"],

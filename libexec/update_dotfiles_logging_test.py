@@ -52,6 +52,17 @@ def test_persistent_log_redacts_only_saved_diagnostic() -> None:
     assert "[REDACTED]" in saved
 
 
+@pytest.mark.parametrize("load", [(12.5, 4), None])
+def test_saved_log_records_host_load_when_available(monkeypatch: pytest.MonkeyPatch, load: tuple[float, int] | None) -> None:
+    monkeypatch.setattr(update_dotfiles_runtime.status_resources, "load_pressure", lambda: load)
+    monkeypatch.setattr(update_dotfiles.update_dotfiles_stages, "run_stages", lambda *_args, **_kwargs: 0)
+    assert update_dotfiles.main([]) == 0
+    saved = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
+    loads = [line.partition("INFO ")[2] for line in saved.splitlines() if "ホストの負荷" in line]
+    expected = [f"ホストの負荷（{moment}）: 直近1分のload average 12.50、CPU数 4" for moment in ("開始時", "終了時")]
+    assert loads == (expected if load else [])
+
+
 def test_main_closes_persistent_log_when_start_record_is_interrupted(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
@@ -146,7 +157,6 @@ def test_update_logs_retains_path_limit_diagnostics_without_requesting_retry(
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
     monkeypatch.setattr(update_dotfiles.update_dotfiles_stages, "run_stages", lambda *_args, **_kwargs: 0)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     child = r"""
 import os
 import pathlib

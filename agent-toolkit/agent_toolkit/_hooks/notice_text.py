@@ -78,7 +78,7 @@ COMPLETION_REPORT_MISSING = NoticeText(
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、同時に動かす人数の上限に数えられない。",
     "同じ依頼を`atk agents start`で出してください。"
-    "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
+    "満員で断られたら、応答が示す方法で空きを待ってから頼み直します。"
     "`Agent`で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",
 )
@@ -86,7 +86,7 @@ NATIVE_AGENT_LAUNCH = NoticeText(
     "組み込みの委譲（`invoke_subagent`・`run_workflow`）で担当を起動しようとした。"
     "この担当は、同時に動かす人数の上限に数えられず、利用枠と工程別のモデルの選択も通らない。",
     "同じ依頼を`atk agents start`（役割があるものは`--role <役割名>`）で出してください。"
-    "満員で断られたら、`atk agents wait`で空きを待ってから頼み直します。"
+    "満員で断られたら、応答が示す方法で空きを待ってから頼み直します。"
     "組み込みの委譲で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
     "当たる時は、`invoke_subagent`の`Prompt`か`run_workflow`の`Description`に`Agentを使う理由: <理由>`の行を足して"
     "出し直してください。",
@@ -101,8 +101,6 @@ SHELL_CHAIN_NOT_EXECUTED = (
     "連結した他のコマンドも実行されていない。"
     "分割して再実行する場合は、前段が作るはずだったファイルの有無を確認してから後段を実行してください。"
 )
-_UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
-_UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
 HOOK_OUTPUT_OVER_LIMIT_BODY = "フックの出力上限を超過。"
 HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "セッションIDが無いため詳細を保存できなかった。"
 HOOK_OUTPUT_PATH_TOO_LONG_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細の保存先パスが長すぎるため参照を返せなかった。"
@@ -200,7 +198,8 @@ RECORDS_SCANNED = NoticeText(
     "blocked: 全部の会話の記録を読む走査は、数分かかって時間切れになりやすい。",
     "ユーザーの発話は、`atk run-script session-review-evidence -- --scan-all --user-events --user-match-fixed '<語句>'`"
     "（正規表現なら`--user-match-regex`）で、索引から数秒で探せます。"
-    "ほかの内容は、`find <記録の親ディレクトリ> -name '*.jsonl' -mmin -<分>`などで更新の新しい記録に絞ってから探してください。"
+    "ほかの内容は、`atk run-script session-review-evidence -- --scan-all --grep '<正規表現>' --since '<開始の時刻>'`で探し、"
+    "期間を絞るほど速くなります。"
     "全部の走査が要るなら、同じコマンドをもう一度実行すれば動きます（この案内は1つの会話で1回だけ出ます）。",
 )
 PROCESS_SEARCH_MATCHES_SELF = NoticeText(
@@ -446,11 +445,12 @@ ASSEMBLY: dict[str, str] = {
     "してください。",
     "PERMISSION_DENIAL_GUIDANCE": " 必須の検査・レビュー・監視を省く承認はユーザーへ求めず、検査を保つ方法を選んでください。"
     "誤拒否の疑いは、同書「偽陽性と判断できる拒否への対応」に従ってください。",
-    "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告し、"
-    "拒否に依存しない作業は続けてください。"
-    "権限境界の逸脱を防ぐため、自分では再試行をしないでください。"
-    "重複確認を防ぐため、質問は、自律モードで処理中のWIを持つ時だけ、"
-    "同書「自律モードで承認を待つWI」に従って登録してください。",
+    "PERMISSION_DENIAL_GUIDANCE_2": " 自律モードで処理中のWIを持つ時は、"
+    "同書「偽陽性と判断できる拒否への対応」に従い、別の案・記録・質問UWIまで自分で進めてください。"
+    "ほかの時は、拒否の対象・操作・診断と必要な認可を委譲元へ報告し、自分では質問しないでください。"
+    "どちらでも、拒否に依存しない作業は続けてください。"
+    "権限境界の逸脱を防ぐため、承認の前は再試行をしないでください。"
+    "承認の後は、そのWIを引き受けた担当が1回だけ実行します。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",
     "PERMISSION_DENIAL_BODY_WITH_TOOL": "前の`{tool_name}`の呼び出しをホストが拒否した（この呼び出しへの拒否ではない）。",
     "PERMISSION_DENIAL_CANCELLED_BODY": "同じ応答の別のツール入力が変わったため、ホストがツール呼び出しの判定を取り消した。",

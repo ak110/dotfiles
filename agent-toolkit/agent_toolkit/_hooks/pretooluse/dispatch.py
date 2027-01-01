@@ -7,7 +7,6 @@ lazy import dataclasses
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference, resend_guidance
-lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import (
     commit_hook_environment,
     config_confirmations,
@@ -141,14 +140,6 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         for check in checks:
             if protection := check(tool_name, tool_input, str(payload.get("cwd", ""))):
                 decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
-        if decision.block is None and not decision.allow and not is_codex:
-            authorization = operation_permissions.pretooluse(payload)
-            if authorization is not None:
-                decision = dataclasses.replace(
-                    decision,
-                    allow=authorization.allow,
-                    notices=decision.notices + ((authorization.context,) if authorization.context else ()),
-                )
         if warning := delivered_repost_gate.pretooluse_notice(payload, session_id):
             pending_notices.append(warning)
         if policy := provisional.changes(session_id, actor, payload, "pretooluse"):

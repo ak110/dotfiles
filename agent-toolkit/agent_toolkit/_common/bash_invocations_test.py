@@ -176,17 +176,17 @@ def test_time_option_terminator_preserves_arguments(prefix: str) -> None:
     ["$COMMAND > /fixed/output.md", "> /fixed/output.md", "A=1 > /fixed/output.md"],
     ids=["unknown-command", "redirect-only", "assignment-only"],
 )
-def test_effects_keep_static_outputs_of_unknown_executions(command: str) -> None:
+def test_effects_keep_fixed_destinations_of_unknown_executions(command: str) -> None:
     assert not extract_bash_invocations(command)
     effects = extract_bash_effects(command)
     assert [item.execution_known for item in effects] == [False]
-    assert effects[0].static_outputs[0] == "/fixed/output.md"
+    assert effects[0].variable_outputs[0] == "/fixed/output.md"
 
 
 def test_static_shell_body_is_parsed_even_with_unknown_positional_arguments() -> None:
     invocations = extract_bash_invocations("sh -c 'printf x > /fixed/output.md; cat /fixed/input.md' name \"$ARG\"")
     assert [item.segment.tokens[0] for item in invocations] == ["printf", "cat"]
-    assert invocations[0].static_outputs[0] == "/fixed/output.md"
+    assert invocations[0].variable_outputs[0] == "/fixed/output.md"
 
     unknown = extract_bash_invocations('sh -c "$BODY"')
     assert [item.segment.tokens[0] for item in unknown] == ["sh"]

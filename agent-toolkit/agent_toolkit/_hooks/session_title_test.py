@@ -52,7 +52,6 @@ def test_command_hooks_name_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session = "title-test"
-    session_state.update_state(session, lambda state: {**state, "current_plan_file_path": "C:\\plans\\18-1921_画像整理.md"})
     if not manual:
         launch = {"source": "run-skill", "skill": f"agent-toolkit:{skill}", "arguments": arguments}
         monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(launch, ensure_ascii=False))

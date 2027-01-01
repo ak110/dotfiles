@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit import atk  # noqa: E402
 from agent_toolkit._atk import output_file
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit.atk_test import (
     _FIXED_TIMESTAMP,
     _setup_notes,
@@ -256,8 +257,7 @@ class TestGrepInvalidRegex:
     ) -> None:
         _setup_notes(tmp_path)
         monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-        for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-            monkeypatch.delenv(name, raising=False)
+        clear_agent_environment(monkeypatch)
         invalid = "(?P<" + "x-" * (26 * 1024) + ">a)"
         code, stdout, ordinary = _run_wi(["grep", invalid], tmp_path, capsys)
         assert (code, stdout) == (2, "")

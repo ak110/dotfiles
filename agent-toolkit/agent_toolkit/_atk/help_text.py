@@ -379,7 +379,6 @@ class JapaneseHelpFormatter(argparse.HelpFormatter):
 
 
 _MCP_ONLY_AGENTS_OPERATIONS = (
-    "permissions",
     "send_to_user",
     "compact_conversation",
     "apply_runtime_changes",

@@ -160,21 +160,6 @@ CHECKS = (
         ),
     ),
     Check(
-        "operation-approval",
-        targets=(
-            f"{_ATK}/wi/operation_permissions.py",
-            "agent-toolkit/agent_toolkit/_common/operation_approvals.py",
-            "agent-toolkit/agent_toolkit/_common/session_state.py",
-            f"{_ATK}/wi/operation_permissions_interleaving_test.py",
-        ),
-        candidate=(
-            Run(
-                (f"{_ATK}/wi/operation_permissions_interleaving_test.py",),
-                ("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS", "all"),
-            ),
-        ),
-    ),
-    Check(
         "process-loop-supervisor",
         targets=(
             f"{_ATK}/loop/audit_requests.py",

@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import pathlib
 import shlex
@@ -73,7 +74,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             return _run_windows() if wanted else post_apply_outcome.PostApplyOutcome(changed=service.unregister_task())
         if not wanted:
             return _remove_linux_service()
-        with service.operation():
+        with contextlib.ExitStack() as stack:
+            with log_format.timed(logger, "ほかのサービス操作の終了待ち"):
+                stack.enter_context(service.operation())
             return _run_linux()
     except ActionableError as error:
         return post_apply_outcome.PostApplyOutcome(failure=error.reason, next_action=error.next_action)
@@ -101,6 +104,7 @@ def _remove_linux_service() -> post_apply_outcome.PostApplyOutcome:
     )
 
 
+@log_format.timed(logger, "サービスを使う端末の確認")
 def _left_alone(config: serve_config.ServeConfig, *, after_stop: str) -> bool:
     if service_state.stopped_by() == "user":
         logger.info(log_format.format_status("atk-serve", "`atk serve stop`で止めてあるため、起動しない"))
@@ -135,13 +139,15 @@ def _run_windows() -> post_apply_outcome.PostApplyOutcome:
     address = config.host, config.port
     if service.launching() and not service_state.is_stopped():
         # ログオン時の起動がまだ待受の前なら、終わりを待ってから比べる。 pyfltr: allow-comment(判断の理由)
-        running = _wait_for_generation(address, generation, accept_other=True)
+        running, _ = _wait_for_generation(address, generation, accept_other=True)
         if running is not None and running.generation == generation:
             return post_apply_outcome.PostApplyOutcome(changed=changed)
-    if not service.restart_for_update():
+    with log_format.timed(logger, "サービスの再起動"):
+        restarted = service.restart_for_update()
+    if not restarted:
         _left_alone(config, after_stop="`atk serve start`")
         return post_apply_outcome.PostApplyOutcome(changed=changed)
-    running = _wait_for_generation(address, generation)
+    running, _ = _wait_for_generation(address, generation)
     if running is None or running.generation != generation:
         return post_apply_outcome.PostApplyOutcome(
             changed=True,
@@ -205,13 +211,15 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
     # 文書やほかのツールだけの更新で画面を止めないよう、コミットでなく中身の世代を比べる。
     # 世代を返さないサービスは、作業ツリーから直接動く古いバージョンなので起動し直す。
     # pyfltr: allow-comment(判断の理由)
-    generation = published_distribution.serving_generation(
-        published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
-    )
+    with log_format.timed(logger, "配布物の世代の確認"):
+        generation = published_distribution.serving_generation(
+            published_distribution.serving_root((dotfiles / "agent-toolkit").resolve())
+        )
     address = _serve_address()
     if address is not None and _left_alone(serve_config.ServeConfig(*address), after_stop="`update-dotfiles`"):
         return _linux_outcome(changed, legacy_failure, None)
-    running = service_versions.serve_identity(*address) if address is not None else None
+    with log_format.timed(logger, "稼働中のサービスへの照会"):
+        running = service_versions.serve_identity(*address) if address is not None else None
     code_changed = running is not None and running.generation != generation
     reasons = [
         reason
@@ -230,14 +238,18 @@ def _run_linux() -> post_apply_outcome.PostApplyOutcome:
                 stale = "atk serveの待ち受け先を設定から決められず、起動を確かめられない"
         elif unit_changed or running is None:
             crash = systemd_user_unit.watch_start(_SERVICE_UNIT, "atk-serve")
-            running = _wait_for_generation(address, generation, accept_other=not reasons, crash=crash)
+            running, failed = _wait_for_generation(address, generation, accept_other=not reasons, crash=crash)
             if not reasons and running is not None and running.generation != generation:
                 # 起動の途中で上の照会に答えなかったサーバーが、公開前のバージョンだった。 pyfltr: allow-comment(判断の理由)
                 changed |= _apply_unit(launcher, ["コード更新"])
                 crash = systemd_user_unit.watch_start(_SERVICE_UNIT, "atk-serve")
-                running = _wait_for_generation(address, generation, crash=crash)
-            if running is None or running.generation != generation:
-                stale = (running is None and crash()) or _stale_message(running, generation)
+                running, failed = _wait_for_generation(address, generation, crash=crash)
+            if running is None:
+                stale = failed
+                if stale is None:
+                    _warn_unconfirmed()
+            elif running.generation != generation:
+                stale = _stale_message(running, generation)
             else:
                 logger.info(log_format.format_status("atk-serve", f"稼働確認: {_SERVICE_UNIT}"))
     except systemd_user_unit.UserManagerUnavailableError as error:
@@ -268,6 +280,7 @@ def _serve_address() -> tuple[str, int] | None:
     return config.host, config.port
 
 
+@log_format.timed(logger, "ユニットの反映と再起動")
 def _apply_unit(launcher: pathlib.Path, reasons: list[str]) -> bool:
     return systemd_user_unit.setup(
         unit_path=_unit_path(),
@@ -281,19 +294,36 @@ def _apply_unit(launcher: pathlib.Path, reasons: list[str]) -> bool:
     )
 
 
+@log_format.timed(logger, "新しいバージョンの起動の確認")
 def _wait_for_generation(
     address: tuple[str, int],
     generation: str,
     *,
     accept_other: bool = False,
     crash: Callable[[], str | None] | None = None,
-) -> service_versions.ServeIdentity | None:
+) -> tuple[service_versions.ServeIdentity | None, str | None]:
     deadline = time.monotonic() + _IDENTITY_WAIT_SECONDS
     while (running := service_versions.serve_identity(*address)) is None or running.generation != generation:
-        if time.monotonic() >= deadline or (accept_other and running is not None) or (crash is not None and crash()):
+        if accept_other and running is not None:
+            break
+        if crash is not None and (failed := crash()) is not None:
+            return running, failed
+        if time.monotonic() >= deadline:
             break
         time.sleep(_IDENTITY_POLL_SECONDS)
-    return running
+    return running, None
+
+
+def _warn_unconfirmed() -> None:
+    logger.warning(
+        log_format.format_status(
+            "atk-serve",
+            f"{int(_IDENTITY_WAIT_SECONDS)}秒待っても応答がなく、新しいバージョンで動いたことを確かめていない"
+            "（起動には失敗していない）。しばらくしてから`atk serve versions`で確かめ、"
+            "応答がなければ`systemctl --user status atk-serve.service`で状態を見る",
+        ),
+        extra=log_format.SHOW,
+    )
 
 
 def _stale_message(running: service_versions.ServeIdentity | None, generation: str) -> str:

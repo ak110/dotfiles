@@ -54,10 +54,7 @@ def independent_api_auth(provider: dict[str, Any]) -> bool:
 
 
 def ordered_entries(role: str) -> tuple[tuple[connection_limit.ConnectionKind, str], ...]:
-    entries = codex_connection.provider_entries(role)
-    if role == "delegate":
-        return api_credits.order(entries, lambda item: item[0], engine="codex")
-    return entries
+    return api_credits.order(codex_connection.provider_entries(role), lambda item: item[0], engine="codex")
 
 
 class NoAvailableProvider(ValueError):

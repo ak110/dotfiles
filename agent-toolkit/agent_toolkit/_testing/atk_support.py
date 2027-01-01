@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
 from agent_toolkit._common import codex_models
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing import wi_bodies as _wi_bodies
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
 
 _GitCall = dict[str, Any]
@@ -70,8 +71,7 @@ def _isolate_agent_and_managed_temp_environment(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-app-data"))

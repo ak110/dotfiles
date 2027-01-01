@@ -109,10 +109,11 @@ class Commands:
                 return
             result = CommandResult(True, "コマンドが結果を残さずに2回続けて終わった。")
         elif result is CommandState.RUNNING:
-            if now - run["at"] < COMMAND_TIMEOUT_SECONDS:
+            limit = periodic.timeout_of(key, COMMAND_TIMEOUT_SECONDS)
+            if now - run["at"] < limit:
                 return
             self.ops.stop_command(run["id"])
-            result = CommandResult(True, f"コマンドが{int(COMMAND_TIMEOUT_SECONDS // 60)}分で終わらず打ち切った。")
+            result = CommandResult(True, f"コマンドが{int(limit // 60)}分で終わらず打ち切った。")
         assert isinstance(result, CommandResult)
         self._finish_command(key, result)
 

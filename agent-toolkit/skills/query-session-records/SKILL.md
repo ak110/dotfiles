@@ -46,6 +46,14 @@ atk run-script session-review-evidence -- --scan-all --user-events --since '<開
 
 語句と期間は、少なくとも一方を付ける。
 
+発話に限らず、担当の発言・ツールの入力と結果も含めて全会話（委譲先を含む）から語句を探す時は、次を使う。
+開始の時刻より後に更新された記録だけを読むので、期間を絞るほど速い。
+結果の`path`と`line`が、記録のファイルと行番号を示す。
+
+```sh
+atk run-script session-review-evidence -- --scan-all --grep '<正規表現>' --since '<開始の時刻>' --observation-boundary '<終了の時刻>'
+```
+
 会話IDか担当のIDが分からない時は、次のように探す。
 
 - 今の会話と同じルートの担当は`atk agents list`で見る。
@@ -103,7 +111,9 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 
 ## 集計値の典拠
 
-週次・期間の費用と効率は`atk run-script cost-metrics -- --since <開始日> --until <終了日>`で調べる（週はローカルの月曜0時起点）。
+process-loopの期間の費用は`atk run-script wi-stage-costs -- period --since <時差つきの開始日時> --until <時差つきの終了日時> --table`で調べる。
+これに入らない対話などの会話も含む1台分の費用は、`atk run-script cost-metrics -- --since <開始日> --until <終了日>`で調べる（週はローカルの月曜0時起点）。
+process-loopが2か所以上で動く時は、別の場所で同じ期間を`period --summary`で集計したJSONを`--remote`に渡して合計する（1か所だけの値を全体の値として答えない）。
 個別のトークンと所要時間は`atk run-script session-review-evidence -- --transcript <記録の絶対パス> --stats`で調べる。
 実支払額とAPI単価換算の見積額は分ける。
 

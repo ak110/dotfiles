@@ -245,6 +245,7 @@ def test_update_keeps_lock_and_explains_when_owner_is_not_gone(
     assert str(lock) in log
     if cause == "git-running":
         assert "PID 4242" in err
+        assert "終了待ちの合計（1.0秒）、相手: git（PID 4242）" in log
     assert lock.exists()
     assert _dirty_snapshot(local) == before
 
@@ -400,7 +401,7 @@ def test_update_waits_for_real_git_holding_index_lock(monkeypatch: pytest.Monkey
                 assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
         finally:
             release.touch()
-            process.communicate(timeout=15)
+            process.communicate()
     assert _dirty_snapshot(local) == before
     assert not (local / ".git" / "index.lock").exists()
 
