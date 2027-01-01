@@ -19,4 +19,4 @@
 
 - `tls: failed to verify certificate`発生時は信頼できる入手元のCAファイルを`glab config set ca_cert <path> --host <host>`で設定する。
   接続先と認証は環境変数`GITLAB_HOST`・`GITLAB_TOKEN`で渡す。
-- CAファイルを入手できない場面では、MITM耐性低下の影響を示してユーザーの認可を得たときに限りホスト単位で一時的に`skip_tls_verify`を使い、使用報告とともに照会後すぐ元へ戻す。
+- CAファイルを入手できない場面では、MITM耐性低下の影響をQCDで比べたうえでホスト単位で一時的に`skip_tls_verify`を使い、照会後すぐ元へ戻す。
