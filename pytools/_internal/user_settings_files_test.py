@@ -99,10 +99,10 @@ _CASES = (
     ),
     _Case(
         "vscode",
-        "vscode/settings.json",
+        ".vscode-server/data/Machine/settings.json",
         '{"editor.tabSize": 2}',
-        lambda home: update_vscode_settings._apply({"files.eol": "\n"}, home / "vscode/settings.json"),
-        output="vscode/settings.json",
+        lambda home: update_vscode_settings.run(home=home, is_windows=False),
+        output=".vscode-server/data/Machine/settings.json",
     ),
     _Case(
         "gemini",
@@ -299,10 +299,7 @@ def test_concurrent_save_is_not_overwritten(
             case.run(home)
     else:
         result = case.run(home)
-        if case.name == "vscode":
-            assert result is None
-        else:
-            assert isinstance(result, post_apply_outcome.PostApplyOutcome) and result.failure
+        assert isinstance(result, post_apply_outcome.PostApplyOutcome) and result.failure and result.next_action
     assert target.read_bytes() == b"concurrent"
 
 

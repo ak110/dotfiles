@@ -163,8 +163,7 @@ class TestExplicitUpstreamIntegration:
 
     def test_shared_config_pull_refreshes_wi(self, tmp_path, capsys):
         _, local, _ = self._make_remote_and_clones(tmp_path)
-        with _wi_sync.repo_lock(local):
-            assert config_shared_migration._sync(local, local / "config.json")
+        assert not config_shared_migration.update_shared_settings(local / "config.json", lambda current: current)
         assert (local / "queue.md").read_text(encoding="utf-8") == "updated\n"
         assert _wi_sync.pulled_recently(local)
         background_sync.prepare_read(local, skip=True, force=False)

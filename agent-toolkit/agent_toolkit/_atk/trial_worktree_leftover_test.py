@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Callable
 
 import pytest
 
@@ -13,9 +14,11 @@ from agent_toolkit._atk import trial_git, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import process_identity
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.trial_worktree_support import assert_removed, one_retry, target, wait_gone
+from agent_toolkit._testing.trial_worktree_support import SUBMODULE, assert_removed, one_retry, target, wait_gone
+from agent_toolkit._testing.trial_worktree_support import add_submodule_fixture as add_submodule_fixture
 from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture
 from agent_toolkit._testing.trial_worktree_support import scan_processes_fixture as scan_processes_fixture
+from agent_toolkit._testing.trial_worktree_support import template_fixture as template_fixture
 
 pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
 
@@ -124,20 +127,16 @@ def test_ref_made_outside_after_discard_was_recorded_does_not_hold_the_trial(rep
     assert result.removed, result.reason
 
 
-_SUBMODULE = ("-c", "protocol.file.allow=always", "submodule")
-
-
-def _with_submodule(repo: pathlib.Path, origin: pathlib.Path) -> trial_registry.Trial:
-    git_repository.init_repository(origin, files={"sub.txt": "initial"}, commit_message="initial")
-    git_repository.run_git(repo, *_SUBMODULE, "add", str(origin), "sub")
-    git_repository.commit_all(repo, "add submodule")
+@pytest.fixture(name="submodule_trial")
+def _submodule_trial_fixture(repo: pathlib.Path, add_submodule: Callable[[str], None]) -> trial_registry.Trial:
+    add_submodule("sub")
     trial = trial_worktree.create(repo, target(), branch=True)
-    git_repository.run_git(trial.path, *_SUBMODULE, "update", "--init", "sub")
+    git_repository.run_git(trial.path, *SUBMODULE, "update", "--init", "sub")
     return trial
 
 
-def test_integrated_submodule_commit_is_kept_until_pushed(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    trial = _with_submodule(repo, tmp_path / "sub-origin")
+def test_integrated_submodule_commit_is_kept_until_pushed(repo: pathlib.Path, submodule_trial: trial_registry.Trial) -> None:
+    trial = submodule_trial
     sub = trial.path / "sub"
     (sub / "sub.txt").write_text("未プッシュ", encoding="utf-8")
     left = git_repository.commit_all(sub, "未プッシュ")
@@ -152,9 +151,9 @@ def test_integrated_submodule_commit_is_kept_until_pushed(repo: pathlib.Path, tm
 
 
 def test_unchanged_submodule_absent_from_its_origin_branches_does_not_hold_the_trial(
-    repo: pathlib.Path, tmp_path: pathlib.Path
+    submodule_trial: trial_registry.Trial,
 ) -> None:
-    trial = _with_submodule(repo, tmp_path / "sub-origin")
+    trial = submodule_trial
     sub = trial.path / "sub"
     for ref in git_repository.git_output(sub, "for-each-ref", "--format=%(refname)").splitlines():
         git_repository.run_git(sub, "update-ref", "--no-deref", "-d", ref)
@@ -163,8 +162,8 @@ def test_unchanged_submodule_absent_from_its_origin_branches_does_not_hold_the_t
 
 
 @pytest.mark.parametrize("branch", [False, True])
-def test_commit_only_in_a_submodule_is_kept_until_discarded(repo: pathlib.Path, tmp_path: pathlib.Path, branch: bool) -> None:
-    trial = _with_submodule(repo, tmp_path / "sub-origin")
+def test_commit_only_in_a_submodule_is_kept_until_discarded(submodule_trial: trial_registry.Trial, branch: bool) -> None:
+    trial = submodule_trial
     sub = trial.path / "sub"
     start = git_repository.git_output(sub, "rev-parse", "HEAD")
     if branch:
@@ -181,8 +180,10 @@ def test_commit_only_in_a_submodule_is_kept_until_discarded(repo: pathlib.Path, 
 
 
 @pytest.mark.parametrize("case", ["clean", "changed", "missing", "recorded"])
-def test_deinitialized_submodule_keeps_local_history(repo: pathlib.Path, tmp_path: pathlib.Path, case: str) -> None:
-    trial = _with_submodule(repo, tmp_path / "origin")
+def test_deinitialized_submodule_keeps_local_history(
+    repo: pathlib.Path, submodule_trial: trial_registry.Trial, case: str
+) -> None:
+    trial = submodule_trial
     sub = trial.path / "sub"
     admin = pathlib.Path(git_repository.git_output(sub, "rev-parse", "--absolute-git-dir"))
     start = git_repository.git_output(sub, "rev-parse", "HEAD")
@@ -191,7 +192,7 @@ def test_deinitialized_submodule_keeps_local_history(repo: pathlib.Path, tmp_pat
         (sub / "sub.txt").write_text("成果", encoding="utf-8")
         left = git_repository.commit_all(sub, "成果")
         git_repository.run_git(sub, "checkout", "--detach", start)
-    git_repository.run_git(trial.path, *_SUBMODULE, "deinit", "sub")
+    git_repository.run_git(trial.path, *SUBMODULE, "deinit", "sub")
     result = trial_worktree.finish(trial.id)
     if left is not None:
         assert not result.removed and left in result.reason
@@ -324,9 +325,9 @@ def test_held_disposable_trial_is_removed_only_after_seven_days(repo: pathlib.Pa
 
 @pytest.mark.parametrize("sweep", [False, True])
 @pytest.mark.parametrize("case", ["unchanged", "overwrite", "nested"])
-def test_retry_checks_deinitialized_submodule_files(repo, tmp_path, sweep, case):
-    trial = _with_submodule(repo, tmp_path / "origin")
-    git_repository.run_git(trial.path, *_SUBMODULE, "deinit", "sub")
+def test_retry_checks_deinitialized_submodule_files(repo, submodule_trial, sweep, case):
+    trial = submodule_trial
+    git_repository.run_git(trial.path, *SUBMODULE, "deinit", "sub")
     sub = trial.path / "sub"
     (sub / "dir").mkdir()
     note = sub / "note"

@@ -27,11 +27,8 @@ _usage_basis: contextvars.ContextVar[dict[str, typing.Any] | None] = contextvars
 
 @contextlib.contextmanager
 def reuse_process_observation() -> Generator[None]:
-    token = _process_snapshot.set({})
-    try:
+    with _process_snapshot.set({}):
         yield
-    finally:
-        _process_snapshot.reset(token)
 
 
 def usage_details() -> str:

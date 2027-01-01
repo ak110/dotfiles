@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import pytilpack.jsonc
 
+from pytools._internal import common
 from pytools._internal import update_vscode_settings as mod
 
 _MARKDOWN_STYLE_URL = mod._MARKDOWN_STYLE_URL  # noqa: SLF001  # 本番URLとのSSOT保持のため直接参照
@@ -69,13 +70,6 @@ class TestSettingsPath:
 
 
 class TestApply:
-    def test_creates_new_file(self, tmp_path: Path) -> None:
-        target = _make_settings_dir(tmp_path, is_windows=False)
-        assert mod.run(hostname="test", is_windows=False, home=tmp_path).changed is True
-        result = json.loads(target.read_text(encoding="utf-8"))
-        assert "workbench.colorCustomizations" in result
-        assert "activityBar.background" in result["workbench.colorCustomizations"]
-
     def test_preserves_existing_keys(self, tmp_path: Path) -> None:
         target = _make_settings_dir(tmp_path, is_windows=False)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +204,7 @@ class TestJsoncCommentPreservation:
         )
         target.write_text(existing_text, encoding="utf-8")
 
-        mod._apply(managed, target)  # noqa: SLF001
+        common.apply_managed_settings(target, managed)
 
         text = target.read_text(encoding="utf-8")
         assert "// ユーザーコメント" in text
@@ -226,7 +220,7 @@ class TestJsoncCommentPreservation:
         existing_text = '\ufeff{\n  // ユーザーコメント\n  "editor.fontSize": 14\n}\n'
         target.write_text(existing_text, encoding="utf-8")
 
-        mod._apply(managed, target)  # noqa: SLF001
+        common.apply_managed_settings(target, managed)
 
         text = target.read_text(encoding="utf-8")
         assert text.startswith("\ufeff") and "// ユーザーコメント" in text
@@ -240,61 +234,9 @@ class TestJsoncCommentPreservation:
         target = _make_settings_dir(tmp_path, is_windows=False)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-        assert mod._apply({"a": 1}, target)  # noqa: SLF001
+        assert common.apply_managed_settings(target, {"a": 1})
         assert target.read_text(encoding="utf-8").startswith("\ufeff") == bool(content)
         assert json.loads(target.read_bytes()) == {"a": 1}
-
-
-class TestBuildManagedSettings:
-    def test_user_scope_contains_all_keys(self, tmp_path: Path) -> None:
-        target = _make_settings_dir(tmp_path, is_windows=True)
-        (tmp_path / "Code").mkdir(exist_ok=True)
-        mod.run(hostname="test", is_windows=True, environ={"APPDATA": str(tmp_path)})
-        result = json.loads(target.read_text(encoding="utf-8"))
-        assert "workbench.colorCustomizations" in result
-        assert "activityBar.background" in result["workbench.colorCustomizations"]
-        assert "markdown.styles" in result
-        assert "markdown-pdf.styles" in result
-
-    def test_machine_scope_excludes_markdown_styles(self, tmp_path: Path) -> None:
-        target = _make_settings_dir(tmp_path, is_windows=False)
-        mod.run(hostname="test", is_windows=False, home=tmp_path)
-        result = json.loads(target.read_text(encoding="utf-8"))
-        assert "markdown.styles" not in result
-        assert "workbench.colorCustomizations" in result
-        assert "markdown-pdf.styles" in result
-
-    def test_markdown_pdf_styles_points_to_share_vscode(self, tmp_path: Path) -> None:
-        target = _make_settings_dir(tmp_path, is_windows=True)
-        if target.exists():
-            target.unlink()
-        mod.run(hostname="test", is_windows=True, environ={"APPDATA": str(tmp_path)})
-        result = json.loads(target.read_text(encoding="utf-8"))
-        assert any("share/vscode/markdown-pdf.css" in p for p in result["markdown-pdf.styles"])
-
-        target = _make_settings_dir(tmp_path, is_windows=False)
-        if target.exists():
-            target.unlink()
-        mod.run(hostname="test", is_windows=False, home=tmp_path)
-        result = json.loads(target.read_text(encoding="utf-8"))
-        assert any("share/vscode/markdown-pdf.css" in p for p in result["markdown-pdf.styles"])
-
-    def test_css_paths_use_posix_separators(self, tmp_path: Path) -> None:
-        target = _make_settings_dir(tmp_path, is_windows=True)
-        if target.exists():
-            target.unlink()
-        mod.run(hostname="test", is_windows=True, environ={"APPDATA": str(tmp_path)})
-        result = json.loads(target.read_text(encoding="utf-8"))
-        for path in result.get("markdown.styles", []) + result["markdown-pdf.styles"]:
-            assert "\\" not in path
-
-        target = _make_settings_dir(tmp_path, is_windows=False)
-        if target.exists():
-            target.unlink()
-        mod.run(hostname="test", is_windows=False, home=tmp_path)
-        result = json.loads(target.read_text(encoding="utf-8"))
-        for path in result.get("markdown.styles", []) + result["markdown-pdf.styles"]:
-            assert "\\" not in path
 
 
 class TestRun:
@@ -302,22 +244,23 @@ class TestRun:
         monkeypatch.setattr(mod, "_settings_path", lambda **_kwargs: None)
         assert mod.run().changed is False
 
-    def test_user_scope_writes_markdown_styles(self, tmp_path: Path) -> None:
+    def test_user_scope_creates_settings(self, tmp_path: Path) -> None:
         target = _make_settings_dir(tmp_path, is_windows=True)
-        (tmp_path / "Code").mkdir(exist_ok=True)
         assert mod.run(hostname="test", is_windows=True, environ={"APPDATA": str(tmp_path)}).changed is True
         result = json.loads(target.read_text(encoding="utf-8"))
-        assert "workbench.colorCustomizations" in result
+        assert "activityBar.background" in result["workbench.colorCustomizations"]
         assert result["markdown.styles"] == [_MARKDOWN_STYLE_URL]
-        assert "markdown-pdf.styles" in result
+        assert any("share/vscode/markdown-pdf.css" in path for path in result["markdown-pdf.styles"])
+        assert all("\\" not in path for path in result["markdown-pdf.styles"])
 
-    def test_machine_scope_skips_markdown_styles(self, tmp_path: Path) -> None:
+    def test_machine_scope_creates_settings_without_markdown_styles(self, tmp_path: Path) -> None:
         target = _make_settings_dir(tmp_path, is_windows=False)
         assert mod.run(hostname="test", is_windows=False, home=tmp_path).changed is True
         result = json.loads(target.read_text(encoding="utf-8"))
+        assert "activityBar.background" in result["workbench.colorCustomizations"]
         assert "markdown.styles" not in result
-        assert "workbench.colorCustomizations" in result
-        assert "markdown-pdf.styles" in result
+        assert any("share/vscode/markdown-pdf.css" in path for path in result["markdown-pdf.styles"])
+        assert all("\\" not in path for path in result["markdown-pdf.styles"])
 
     def test_machine_scope_removes_legacy_markdown_styles(self, tmp_path: Path) -> None:
         target = _make_settings_dir(tmp_path, is_windows=False)
@@ -334,7 +277,7 @@ class TestRun:
 def test_boolean_setting_replaces_numeric_value(tmp_path: Path) -> None:
     target = tmp_path / "settings.json"
     target.write_bytes(b'{"flag": 1}')
-    assert mod._apply({"flag": True}, target)  # noqa: SLF001
+    assert common.apply_managed_settings(target, {"flag": True})
     assert json.loads(target.read_bytes())["flag"] is True
 
 

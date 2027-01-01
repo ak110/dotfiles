@@ -418,10 +418,6 @@ _EMPTY_ON_GIT_FAILURE: dict[tuple[str, str], str] = {
         "saved_private_terms",
     ): "語を読めない時は、公開の検査が未検査として伝える",
     (
-        "agent-toolkit/agent_toolkit/_atk/config_shared_migration.py",
-        "_sync",
-    ): "オフラインを許す移行だけが、共有先へ未達と記録して続ける",
-    (
         "agent-toolkit/agent_toolkit/_atk/git_sync_diagnostics.py",
         "_joins_unrelated_histories",
     ): "リベース中の案内の選択だけに使う",

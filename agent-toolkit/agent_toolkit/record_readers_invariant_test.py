@@ -365,7 +365,7 @@ def _slim_cost(path: pathlib.Path, directory: pathlib.Path) -> session_cost.Fami
     records = session_cost_slim.SlimRecordStore(directory).records(str(path))
     assert records is not None
     entries = [record.entry for record in records]
-    return session_cost_records.estimate_detail_cost("claude", path, entries, include_descendants=False)
+    return session_cost_records.estimate_detail_family("claude", path, entries, include_descendants=False).cost
 
 
 def _itemized_usd(path: pathlib.Path) -> float:

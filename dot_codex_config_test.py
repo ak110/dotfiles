@@ -320,16 +320,24 @@ def test_config_template_disables_experimental_context_management(existing: str)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="親の終了で届く信号はLinuxだけの機能")
-@pytest.mark.parametrize("option", ["-c", "-lc"])
+# `-u`のログインシェルは、`/etc/profile`が未設定の変数を使うホストでは、bashが`BASH_ENV`を読まずに続けるため、組から除く。
+# pyfltr: allow-comment(外部制約)
 @pytest.mark.parametrize(
-    ("flags", "command"),
+    ("option", "flags", "command"),
     [
-        (["-e"], "false; echo continued"),
-        (["-u"], 'echo "$missing"'),
-        (["-o", "pipefail"], "false | true"),
-        (["-O", "failglob"], 'echo "$HOME"/*.missing'),
-        (["+B"], '[[ "{a,b}" != "$(echo {a,b})" ]]'),
-        (["-eu", "-o", "pipefail"], """bash -c '[[ $- == *e* || $- == *u* || -o pipefail || -v BASH_ENV ]]'"""),
+        *(
+            (option, flags, command)
+            for option in ("-c", "-lc")
+            for flags, command in (
+                (["-e"], "false; echo continued"),
+                (["-o", "pipefail"], "false | true"),
+                (["-O", "failglob"], 'echo "$HOME"/*.missing'),
+                (["+B"], '[[ "{a,b}" != "$(echo {a,b})" ]]'),
+                (["-eo", "pipefail"], """bash -c '[[ $- == *e* || -o pipefail || -v BASH_ENV ]]'"""),
+            )
+        ),
+        ("-c", ["-u"], 'echo "$missing"'),
+        ("-c", ["-eu", "-o", "pipefail"], """bash -c '[[ $- == *e* || $- == *u* || -o pipefail || -v BASH_ENV ]]'"""),
     ],
 )
 def test_clearing_parent_death_signal_preserves_bash_options(

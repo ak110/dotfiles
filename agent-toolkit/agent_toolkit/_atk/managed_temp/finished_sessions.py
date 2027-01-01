@@ -47,13 +47,6 @@ _COMPLETED_BATCH_STATUSES = frozenset({"completed", "resolved"})
 SessionAreas = Callable[[], dict[pathlib.Path, str]]
 
 
-def registered_sessions() -> dict[pathlib.Path, str]:
-    try:
-        return {creation.session_temp_path(session_id): session_id for session_id in registry_index.conversation_entries()}
-    except OSError, ValueError:
-        return {}
-
-
 def _root_process_alive(session_id: str | None) -> bool | None:
     identity = session_activity.recorded_root_process(session_id) if session_id else None
     if identity is None:

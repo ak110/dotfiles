@@ -63,6 +63,18 @@ def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _top_lane(session_id: str, sessions: dict[str, _Session]) -> str | None:
+    top: str | None = None
+    seen: set[str] = set()
+    item = sessions.get(session_id)
+    while item is not None and item.session_id not in seen:
+        seen.add(item.session_id)
+        if item.role == _LANE_ROLE:
+            top = item.session_id
+        item = sessions.get(item.launcher) if item.launcher else None
+    return top
+
+
 def _outside(session_id: str, sessions: dict[str, _Session], anchors: set[str]) -> bool:
     """起動元をたどって、スーパーバイザーの配下でない会話（process-loopの外の対話など）に着くか。
 
@@ -188,8 +200,9 @@ def period_price(
                     outside_sessions.add(sid)
             continue
         role = "オーケストレーター" if sid in roots else item.role if item else None
-        shares = method_shares(sid, sessions, merge_shares)
-        kinds = kind_shares(sid, sessions, surplus)
+        top = _top_lane(sid, sessions)
+        shares = method_shares(top, merge_shares)
+        kinds = kind_shares(top, surplus)
         models_seen: set[str] = set()
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)
@@ -308,27 +321,26 @@ def _cost_gap(cost: dict[str, Any]) -> bool:
     return bool(cost.get("registration_gap") or cost.get("missing_sessions") or cost.get("pruned"))
 
 
-def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list[str]:
-    """週枠ごとに、目標の件数を1週間続けられる1件あたりの費用と、期間の実績を並べる。
-
-    枠の大きさは期間の費用と消費から求めるため、契約を変えた後も値を直さずに使える。
-    pyfltr: allow-comment(判断の理由)
-    """
+def _spent_by_quota(api_cost: dict[str, Any]) -> dict[str, float]:
     spent: dict[str, float] = collections.defaultdict(float)
     for model, stats in api_cost["by_model"].items():
-        bucket = _quota_bucket_for_model(str(model))
-        if bucket:
+        if bucket := _quota_bucket_for_model(str(model)):
             spent[bucket] += stats.get("known_usd", 0.0)
-    adopted = None if _cost_gap(api_cost) else _all_adopted(api_cost)
-    used_by_bucket = {bucket: weekly_used.get(bucket, 0.0) for bucket in spent}
-    limits = {
-        bucket: usd / used_by_bucket[bucket] * 100 / WEEKLY_TARGET for bucket, usd in spent.items() if used_by_bucket[bucket]
-    }
+    return dict(spent)
 
+
+def _quota_table(
+    spent: dict[str, float],
+    used_by_bucket: dict[str, float],
+    limits: dict[str, float | None],
+    adopted: int | None,
+    *,
+    cost_gap: bool,
+) -> list[str]:
     def row(name: str, used: str, usd: float, limit: float | None) -> str:
-        if _cost_gap(api_cost):
+        if cost_gap:
             limit = None
-        actual = usd / adopted if adopted else None
+        actual = usd / adopted if adopted and not cost_gap else None
         cells = [
             used,
             f"{usd:.2f}",
@@ -338,11 +350,16 @@ def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list
         ]
         return f"| {name} | {' | '.join(cells)} |"
 
-    rows = [
-        row(bucket, f"{used_by_bucket[bucket]:.1f}%" if used_by_bucket[bucket] else "不明", usd, limits.get(bucket))
-        for bucket, usd in sorted(spent.items(), key=lambda item: -item[1])
+    total_limit = sum(value for value in limits.values() if value is not None)
+    return [
+        QUOTA_HEADER,
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        *(
+            row(bucket, f"{used_by_bucket[bucket]:.1f}%" if used_by_bucket[bucket] else "不明", usd, limits.get(bucket))
+            for bucket, usd in sorted(spent.items(), key=lambda item: -item[1])
+        ),
+        row("合計", "", sum(spent.values()), total_limit or None),
     ]
-    return [*rows, row("合計", "", sum(spent.values()), sum(limits.values()) or None)]
 
 
 def _all_adopted(api_cost: dict[str, Any]) -> int | None:
@@ -360,10 +377,6 @@ def place_summary(
     until: datetime.datetime,
 ) -> dict[str, Any]:
     """別の場所の集計へ`--remote`で渡す、この場所の費用・利用枠の消費・採用。 pyfltr: allow-comment(判断の理由)"""
-    spent: dict[str, float] = collections.defaultdict(float)
-    for model, stats in api_cost["by_model"].items():
-        if bucket := _quota_bucket_for_model(str(model)):
-            spent[bucket] += stats.get("known_usd", 0.0)
     return {
         "kind": PLACE_KIND,
         "registration_gap": api_cost.get("registration_gap", False),
@@ -374,7 +387,7 @@ def place_summary(
         "until": until.isoformat(),
         "known_usd": api_cost["known_usd"],
         "outside_usd": api_cost.get("outside_usd", 0.0),
-        "usd_by_quota": dict(spent),
+        "usd_by_quota": _spent_by_quota(api_cost),
         "weekly_quota_percent_by_account": by_account,
         "adopted_wis": None
         if api_cost["adopted"] is None
@@ -434,25 +447,8 @@ def _places_lines(api_cost: dict[str, Any], places: list[dict[str, Any]], exclud
     if adopted is None:
         adopted = _all_adopted(api_cost)
     gaps = [place["host"] for place in places if place.get("registration_gap")]
-    cost_gap = any(_cost_gap(place) for place in places)
-    complete = not excluded and not cost_gap
     total = sum(place["known_usd"] for place in places)
-
-    def row(name: str, used: str, usd: float, limit: float | None) -> str:
-        if cost_gap:
-            limit = None
-        actual = usd / adopted if adopted and complete else None
-        cells = [
-            used,
-            f"{usd:.2f}",
-            "不明" if limit is None else f"{limit:.2f}",
-            "不明" if actual is None else f"{actual:.2f}",
-            f"{actual / limit:.1f}倍" if actual is not None and limit else "不明",
-        ]
-        return f"| {name} | {' | '.join(cells)} |"
-
-    known_limits = [value for value in limits.values() if value is not None]
-    lines = [
+    return [
         f"合計（API換算、{len(places)}か所）: {total:.2f}ドル、採用: {'不明' if adopted is None else adopted}件"
         + (f"（受け取れない場所{len(excluded)}か所の分を含まない。採用1件あたりと倍率は不明）" if excluded else "")
         + (
@@ -474,15 +470,10 @@ def _places_lines(api_cost: dict[str, Any], places: list[dict[str, Any]], exclud
         *(f"| {host} | 受け取れない（{reason}） | 不明 |" for host, reason in excluded.items()),
         f"| 合計 | {total:.2f} |  |",
         "",
-        QUOTA_HEADER,
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
-        *(
-            row(bucket, f"{used_by_bucket[bucket]:.1f}%" if used_by_bucket[bucket] else "不明", usd, limits.get(bucket))
-            for bucket, usd in sorted(spent.items(), key=lambda item: -item[1])
+        *_quota_table(
+            spent, used_by_bucket, limits, None if excluded else adopted, cost_gap=any(_cost_gap(place) for place in places)
         ),
-        row("合計", "", sum(spent.values()), sum(known_limits) or None),
     ]
-    return lines
 
 
 def cost_table(
@@ -538,12 +529,11 @@ def cost_table(
             f"以下の表は、この場所（{places[0]['host']}）の分である。",
         ]
     else:
-        lines += [
-            "",
-            QUOTA_HEADER,
-            "| --- | ---: | ---: | ---: | ---: | ---: |",
-            *_quota_rows(api_cost, weekly_used),
-        ]
+        spent = _spent_by_quota(api_cost)
+        used = {bucket: weekly_used.get(bucket, 0.0) for bucket in spent}
+        # 枠の大きさは期間の費用と消費から求めるため、契約を変えた後も値を直さずに使える。 pyfltr: allow-comment(判断の理由)
+        limits = {bucket: usd / used[bucket] * 100 / WEEKLY_TARGET if used[bucket] else None for bucket, usd in spent.items()}
+        lines += ["", *_quota_table(spent, used, limits, adopted, cost_gap=gap)]
     lines += ["", *method_table(api_cost["methods"], known, WEEKLY_TARGET)]
     lines += ["", "| 役割 | ドル | 割合 | 採用1件あたりドル |", "| --- | ---: | ---: | ---: |"]
     for role, usd in sorted(api_cost["known_usd_by_role"].items(), key=lambda item: -item[1]):

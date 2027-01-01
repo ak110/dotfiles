@@ -322,9 +322,7 @@ class CodexNotificationsMixin:
                 resume_waits.clear_overload_resume(session)
             # Codexの中のスレッドと自分宛ての送信は、次のターンへ引き継がないため、先に処置する。
             # pyfltr: allow-comment(判断の理由)
-            unfinished_inside = bool(session.codex_live_subagent_thread_ids) or (
-                session.codex_self_message_observed and not session.codex_self_message_repair_consumed
-            )
+            unfinished_inside = bool(session.codex_live_subagent_thread_ids) or session.needs_codex_self_message_repair
             if session.repeated_lines.stopping:
                 repeated_output.end_turn(session)
             elif session.interrupt_requested or changed is not None:

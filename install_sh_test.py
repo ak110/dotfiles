@@ -19,6 +19,7 @@ from pytools._internal import codex_plugin_manifests
 REPO_ROOT = pathlib.Path(__file__).resolve().parent
 INSTALL_SH = REPO_ROOT / "install.sh"
 _INSTALL_TIMEOUT_SECONDS = 240
+_FAKE_COMMANDS = ("claude", "agy", "herdr", "codex", "npm", "mise", "systemctl")
 
 
 def _run_install_sh(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -93,6 +94,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     _write_fake_npm(local_bin / "npm")
     _write_fake_mise(local_bin / "mise")
     _write_fake_systemctl(local_bin / "systemctl")
+    fakes = {path: path.read_bytes() for path in map(local_bin.joinpath, _FAKE_COMMANDS)}
 
     constraints = tmp_path / "constraints.txt"
     versions = _write_locked_constraints(constraints, uv_bin)
@@ -134,6 +136,9 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
         f"install.shが終了コード{completed.returncode}で失敗した。"
         f"\n標準出力末尾: {completed.stdout[-2500:]}\n標準エラー末尾: {completed.stderr[-2500:]}"
     )
+
+    replaced = [path.name for path, content in fakes.items() if path.read_bytes() != content]
+    assert not replaced, f"偽の実行ファイルを、外部から取得した本物が置き換えた: {replaced}"
 
     rules_dir = fake_home / ".claude" / "rules"
     assert (rules_dir / "agent-toolkit-personal" / "myprojects-common.md").exists(), (
@@ -268,8 +273,13 @@ def _write_fake_npm(path: pathlib.Path) -> None:
 
 
 def _write_fake_mise(path: pathlib.Path) -> None:
+    """更新の処理は、バージョンを読めないか公開中の最新より古い`mise`を、公式のインストーラーで置き換える。 pyfltr: allow-comment(連動先)"""
     path.write_text(
-        '#!/bin/sh\nif [ "$1" = "ls" ]; then\n    printf \'%s\\n\' \'{"node":[{"version":"lts"}]}\'\nfi\nexit 0\n',
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        "--version) echo '9999.1.1 linux-x64 (9999-01-01)' ;;\n"
+        """ls) printf '%s\\n' '{"node":[{"version":"lts"}]}' ;;\n"""
+        "esac\n",
         encoding="utf-8",
     )
     path.chmod(0o755)

@@ -17,6 +17,7 @@ pyfltr: allow-comment(判断の理由)
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import os
@@ -144,7 +145,7 @@ class AgentsOperations:
             if not agents_db.is_agent_id(replaces):
                 self._take_over_children(replaces)
         launched, policies = self._launch_policies
-        return supervisor_records.Launch(**vars(launch), policies=policies if launched == key else None)
+        return dataclasses.replace(launch, policies=policies) if launched == key and policies is not None else launch
 
     def _discard(self, predecessor: str) -> None:
         if self._inert(predecessor):
@@ -164,7 +165,7 @@ class AgentsOperations:
         return None
 
     def launch_status(self, key: str) -> supervisor_records.Launch:
-        return supervisor_records.Launch(**vars(launches.settled(self.supervisor_id, key)))
+        return launches.settled(self.supervisor_id, key)
 
     def withdraw(self, key: str, reason: str) -> bool:
         return launches.withdraw(self.supervisor_id, key, reason)

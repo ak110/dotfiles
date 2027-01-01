@@ -89,8 +89,6 @@ logger = logging.getLogger(__name__)
 
 _UPDATE_LOG_PATH = update_log.LOG_PATH
 _UPDATE_RUN_ID_ENV = "UPDATE_DOTFILES_RUN_ID"
-_UPDATE_LOG_MAX_BYTES = 2 * 1024 * 1024
-_UPDATE_LOG_BACKUP_COUNT = 3
 
 _RUNNING_NOTICE_SECONDS = 60.0
 
@@ -152,14 +150,14 @@ def _configure_logging() -> Generator[update_log.ProcessSafeRotatingFileHandler 
             _UPDATE_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
             file_handler = update_log.ProcessSafeRotatingFileHandler(
                 _UPDATE_LOG_PATH,
-                max_bytes=_UPDATE_LOG_MAX_BYTES,
-                backup_count=_UPDATE_LOG_BACKUP_COUNT,
+                max_bytes=update_log.MAX_BYTES,
+                backup_count=update_log.BACKUP_COUNT,
                 encoding="utf-8",
                 diagnostic_hint=(
                     ""
                     if _UPDATE_RUN_ID_ENV in os.environ
                     else f"  post-applyの永続ログ: {_UPDATE_LOG_PATH}（run={run_id}、"
-                    f"世代移動後は .1 から .{_UPDATE_LOG_BACKUP_COUNT}）"
+                    f"世代移動後は .1 から .{update_log.BACKUP_COUNT}）"
                 ),
             )
         except OSError as error:

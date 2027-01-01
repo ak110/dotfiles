@@ -15,7 +15,7 @@ import yaml
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 _WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
-_FLAGS = {"rust-lint": "RUST", "browser-e2e-shards": "BROWSER", "interleaving": "INTERLEAVINGS"}
+_FLAGS = {"browser-e2e-shards": "BROWSER", "interleaving": "INTERLEAVINGS"}
 
 
 def _workflow(name: str) -> dict[str, Any]:
@@ -28,16 +28,15 @@ def test_required_result_accepts_only_unselected_skips(
     jobs = _workflow("common-checks.yaml")["jobs"]["required"]["needs"]
     assert set(_FLAGS) <= set(jobs)
     monkeypatch.setenv("SCOPE_REASON", "変更領域: 文書")
-    for rust, browser, interleavings in itertools.product(["true", "false", ""], ["true", "false", ""], ["", "git-sync"]):
-        monkeypatch.setenv("RUST", rust)
+    for browser, interleavings in itertools.product(["true", "false", ""], ["", "git-sync"]):
         monkeypatch.setenv("BROWSER", browser)
         monkeypatch.setenv("INTERLEAVINGS", interleavings)
         unselected = {
             name
             for name, off in {
-                "rust-lint": rust == "false",
                 "browser-e2e-shards": browser == "false",
                 "interleaving": interleavings == "",
+                "candidate-scope": True,
             }.items()
             if off
         }
@@ -64,7 +63,17 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
     assert entry["common-checks"]["with"]["compare_base"] == outputs.format("compare_base")
     assert entry["compare-base-lint"]["with"]["compare_base"] == outputs.format("lint_base")
     base = "${{ inputs.compare_base }}"
-    assert _workflow("common-checks.yaml")["jobs"]["python-lint"]["with"]["compare_base"] == base
+    common = _workflow("common-checks.yaml")["jobs"]
+    assert common["python-lint"]["with"]["compare_base"] == (
+        "${{ inputs.compare_base || needs.candidate-scope.outputs.compare_base }}"
+    )
+    # 統合候補の比較元と総当たり試験は、`common-ci-owner`と同じ方法で決める。 pyfltr: allow-comment(連動先)
+    scope = common["candidate-scope"]
+    assert scope["outputs"]["compare_base"] == owner["outputs"]["compare_base"]
+    assert scope["outputs"]["interleavings"] == owner["outputs"]["interleavings"]
+    for name in ("scope", "interleavings"):
+        ours, theirs = (next(step for step in job["steps"] if step.get("id") == name) for job in (scope, owner))
+        assert ours["run"].replace("refs/remotes/origin/develop", '"$BASE"') == theirs["run"]
 
     steps = _workflow("python-lint.yaml")["jobs"]["python-lint-other"]["steps"]
     lint = next(step for step in steps if step.get("id") == "pyfltr")
@@ -87,15 +96,22 @@ def test_owner_reads_the_names_shown_by_the_workflows() -> None:
     assert declaration == (
         "${{ steps.interleavings.outputs.names == '' && ' interleaving' || '' }}"
         "${{ env.REQUIRED == 'false' && ' required' || '' }}"
+        "${{ !startsWith(github.ref, 'refs/heads/ci-candidate/') && ' candidate-scope' || '' }}"
     )
     # 名前を書き足さないと、そのジョブを飛ばしたrunの結果が再利用されず、
     # `develop`と`master`へのプッシュのたびに全部のジョブが動く。
     # Rust・ブラウザー・Windowsなどのジョブは、このステップが動くrunでは飛ばない。 pyfltr: allow-comment(判断の理由)
+    always = {
+        "inputs.rust != 'false'",
+        "inputs.browser != 'false'",
+        "inputs.platform != 'false'",
+        "inputs.platform != 'false' || inputs.rust != 'false'",
+        "${{ !failure() && !cancelled() }}",
+    }
     conditional = {
         job.get("name", key)
         for key, job in _workflow("common-checks.yaml")["jobs"].items()
-        if "if" in job
-        and job["if"] not in {"inputs.rust != 'false'", "inputs.browser != 'false'", "inputs.platform != 'false'"}
+        if "if" in job and job["if"] not in always
     }
     assert set(re.findall(r"&& ' ([^']+)' ", declaration)) == conditional, "ci.yamlのステップの「飛ばすjob:」に書く名前を直す"
 

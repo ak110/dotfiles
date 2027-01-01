@@ -16,7 +16,6 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _PS = shutil.which("powershell.exe") or shutil.which("pwsh")
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellが利用できない")
 def test_stage_command_line_quotes_empty_quotes_and_trailing_backslash() -> None:
     assert _PS is not None
@@ -205,7 +204,6 @@ def test_stage_timeout_diagnostic_preserves_outputs_and_owned_targets(tmp_path, 
     assert "TREE_READY=False" in diagnostic
 
 
-@pytest.mark.linux_vm
 def test_stage_classification(tmp_path: pathlib.Path) -> None:
     result = _run_stage(
         tmp_path,
@@ -225,7 +223,6 @@ def test_stage_classification(tmp_path: pathlib.Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.linux_vm
 def test_stage_timeout_and_unknown_ownership(tmp_path: pathlib.Path) -> None:
     result = _run_stage(
         tmp_path,
@@ -239,7 +236,6 @@ def test_stage_timeout_and_unknown_ownership(tmp_path: pathlib.Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.linux_vm
 def test_install_stage_retries_once_only_after_recoverable_failure(tmp_path: pathlib.Path) -> None:
     result = _run_stage(
         tmp_path,
@@ -256,7 +252,6 @@ def test_install_stage_retries_once_only_after_recoverable_failure(tmp_path: pat
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.linux_vm
 def test_install_stage_does_not_retry_if_stop_and_dispose_fail(tmp_path: pathlib.Path) -> None:
     result = _run_stage(
         tmp_path,
@@ -375,7 +370,6 @@ def _run_exact_python_bootstrap(
     )
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 @pytest.mark.parametrize("probe", ["ready", "missing", "alias"])
 def test_bootstrap_does_not_reinstall_resolvable_exact_python(
@@ -431,7 +425,6 @@ def test_bootstrap_does_not_reinstall_resolvable_exact_python(
         assert "os error 5" in result.stderr
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 def test_report_only_recovers_diagnostic_when_runtime_did_not_start(tmp_path: pathlib.Path) -> None:
     directory = tmp_path / "agent-toolkit"
@@ -456,7 +449,6 @@ def test_report_only_recovers_diagnostic_when_runtime_did_not_start(tmp_path: pa
     assert not report.exists()
 
 
-@pytest.mark.linux_vm
 def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(_ROOT / "libexec"))
     runtime = importlib.import_module("update_dotfiles_runtime")
@@ -481,7 +473,6 @@ def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, m
     assert not report.exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 @pytest.mark.parametrize("outcome", ["success", "failure", "interrupted"])
 def test_bootstrap_keeps_desktop_commander_running(
@@ -552,7 +543,6 @@ function Invoke-UpdateInstallStage {
         assert "DesktopCommanderBridgeを再開しました" in result.stderr
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_resume(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -597,7 +587,6 @@ def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_r
     assert (tmp_path / "dotfiles" / "update-stopped" / "media-remote").exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 @pytest.mark.parametrize("case", ["resumed", "other-process", "stopped-by-user"])
 def test_bootstrap_stops_atk_serve_only_while_python_is_replaced(
@@ -689,7 +678,6 @@ function Start-ScheduledTask {
     assert not (tmp_path / "dotfiles" / "update-stopped" / "atk-serve").exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(os.name == "nt" or _PS is None, reason="POSIXの代役でpowershell.exeの起動を受けるPowerShellが必要")
 def test_bootstrap_installs_and_reinstalls_uv_as_managed_install(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

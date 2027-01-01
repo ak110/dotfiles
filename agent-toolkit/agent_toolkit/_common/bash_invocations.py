@@ -35,6 +35,7 @@ class _BashOutput(enum.Enum):
 
 
 type _OutputTarget = str | int | _BashOutput
+type _OutputPair = tuple[_OutputTarget, _OutputTarget]
 type _Conditions = frozenset[object]
 
 
@@ -66,11 +67,11 @@ class _StdinText:
 class BashInvocation:
     segment: ExecutionSegment
     arguments_known: bool
-    outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    outputs: _OutputPair = (1, 2)
     background: bool = False
     captured: bool = False
     static_tokens: tuple[str, ...] = ()
-    static_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    static_outputs: _OutputPair = (1, 2)
     cwd_scope: tuple[object, ...] = ()
     inline_input: bool = False
     execution_known: bool = True
@@ -78,10 +79,10 @@ class BashInvocation:
     environment_assignments: tuple[str, ...] = ()
 
     variable_tokens: tuple[str, ...] = ()
-    variable_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    variable_outputs: _OutputPair = (1, 2)
     assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
-    outputs_without_pipes: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    outputs_without_pipes: _OutputPair = (1, 2)
     stdin_text: str | None = None
 
     stdin_expands: bool = False
@@ -234,19 +235,15 @@ def _parsed(command: str) -> tuple[BashInvocation, ...] | None:
 @functools.lru_cache(maxsize=256)
 def _cached_bash_invocations(command: str) -> tuple[tuple[BashInvocation, ...] | None, tuple[str, ...]]:
     unread: list[str] = []
-    functions = _FUNCTIONS.set({})
-    collected = _UNREAD.set(unread)
-    try:
-        tokens = bash_tokens(command)
-        invocations, end = _bash_command_list(tokens, 0)
-        if end != len(tokens):
+    with _FUNCTIONS.set({}), _UNREAD.set(unread):
+        try:
+            tokens = bash_tokens(command)
+            invocations, end = _bash_command_list(tokens, 0)
+            if end != len(tokens):
+                return None, (command,)
+            return tuple(_resolve_path_variables(invocations) if "$" in command else invocations), tuple(unread)
+        except ValueError:
             return None, (command,)
-        return tuple(_resolve_path_variables(invocations) if "$" in command else invocations), tuple(unread)
-    except ValueError:
-        return None, (command,)
-    finally:
-        _UNREAD.reset(collected)
-        _FUNCTIONS.reset(functions)
 
 
 def _forget_modified_variables(tokens: tuple[str, ...], values: dict[str, str]) -> None:
@@ -315,13 +312,8 @@ def bash_reference_words(command: str) -> tuple[str | None, ...]:
         tokens = bash_tokens(pending.pop())
         sources: list[str] = []
         replacements: dict[int, str | None] = {}
-        token = _REFERENCE_SOURCES.set(sources)
-        replacing = _REFERENCE_REPLACEMENTS.set(replacements)
-        try:
+        with _REFERENCE_SOURCES.set(sources), _REFERENCE_REPLACEMENTS.set(replacements):
             _, end = _bash_command_list(tokens, 0)
-        finally:
-            _REFERENCE_REPLACEMENTS.reset(replacing)
-            _REFERENCE_SOURCES.reset(token)
         if end != len(tokens):
             raise ValueError("本文全体の参照候補を確定できない")
         for item in tokens:
@@ -721,11 +713,8 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
 
 def _define_function(tokens: Sequence[BashToken], start: int, body: int) -> int:
     functions = _FUNCTIONS.get()
-    token = _FUNCTIONS.set(None)
-    try:
+    with _FUNCTIONS.set(None):
         _, end = _bash_command_list(tokens, body + 1, ")" if tokens[body].value == "(" else "}")
-    finally:
-        _FUNCTIONS.reset(token)
     if functions is not None:
         name = tokens[start + (tokens[start].value == "function")].value
         functions[name] = *functions.get(name, ()), (tokens, body)
@@ -740,15 +729,12 @@ def _function_invocations(name: str) -> list[BashInvocation] | None:
     if functions is None or name not in functions:
         return None
     # 本体の中の同じ名前は読まず、自分を呼ぶ関数でも終わるようにする。 pyfltr: allow-comment(判断の理由)
-    token = _FUNCTIONS.set({key: value for key, value in functions.items() if key != name})
-    result: list[BashInvocation] = []
-    try:
+    with _FUNCTIONS.set({key: value for key, value in functions.items() if key != name}):
+        result: list[BashInvocation] = []
         for tokens, body in functions[name]:
             subshell = tokens[body].value == "("
             found, _ = _bash_command_list(tokens, body + 1, ")" if subshell else "}")
             result.extend(_subshell(found) if subshell else _conditional(found, frozenset({object()})))
-    finally:
-        _FUNCTIONS.reset(token)
     return result
 
 
@@ -822,9 +808,7 @@ def _subshell(invocations: list[BashInvocation], scope: object | None = None) ->
     return _isolated_cwd_scope(_conditional(invocations, frozenset({object()})), scope)
 
 
-def _bash_output_targets(
-    redirects: Sequence[tuple[str, BashToken]], separator: str, *, coprocess: bool = False
-) -> tuple[_OutputTarget, _OutputTarget]:
+def _bash_output_targets(redirects: Sequence[tuple[str, BashToken]], separator: str, *, coprocess: bool = False) -> _OutputPair:
     outputs: dict[int, _OutputTarget] = {1: _BashOutput.PIPE if coprocess or separator in PIPE_SEPARATORS else 1, 2: 2}
     for raw, operand in redirects:
         operator = raw.lstrip("0123456789")
@@ -847,35 +831,29 @@ def _bash_output_targets(
 
 def _inherit_bash_outputs(
     invocation: BashInvocation,
-    outputs: tuple[_OutputTarget, _OutputTarget],
-    static_outputs: tuple[_OutputTarget, _OutputTarget],
-    variable_outputs: tuple[_OutputTarget, _OutputTarget],
-    outputs_without_pipes: tuple[_OutputTarget, _OutputTarget],
+    outputs: _OutputPair,
+    static_outputs: _OutputPair,
+    variable_outputs: _OutputPair,
+    outputs_without_pipes: _OutputPair,
     connection: StdoutConnection | None,
 ) -> BashInvocation:
+    def inherit(inner: _OutputPair, outer: _OutputPair) -> _OutputPair:
+        stdout, stderr = inner
+
+        def resolve(value: _OutputTarget) -> _OutputTarget:
+            if isinstance(value, int) and not (invocation.captured and value == 1):
+                return outer[value - 1]
+            return value
+
+        return resolve(stdout), resolve(stderr)
+
     inherits_stdout = invocation.variable_outputs[0] == 1 and not invocation.captured
-    inherited = tuple(
-        outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.outputs
-    )
-    static_inherited = tuple(
-        static_outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.static_outputs
-    )
-    variable_inherited = tuple(
-        variable_outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.variable_outputs
-    )
-    inherited_without_pipes = tuple(
-        outputs_without_pipes[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
-        for value in invocation.outputs_without_pipes
-    )
     return dataclasses.replace(
         invocation,
-        outputs=(inherited[0], inherited[1]),
-        static_outputs=(static_inherited[0], static_inherited[1]),
-        variable_outputs=(variable_inherited[0], variable_inherited[1]),
-        outputs_without_pipes=(inherited_without_pipes[0], inherited_without_pipes[1]),
+        outputs=inherit(invocation.outputs, outputs),
+        static_outputs=inherit(invocation.static_outputs, static_outputs),
+        variable_outputs=inherit(invocation.variable_outputs, variable_outputs),
+        outputs_without_pipes=inherit(invocation.outputs_without_pipes, outputs_without_pipes),
         stdout_connection=connection if inherits_stdout else invocation.stdout_connection,
         stdout_conditions=frozenset() if inherits_stdout else invocation.stdout_conditions,
     )

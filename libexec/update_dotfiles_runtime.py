@@ -23,11 +23,7 @@ DOTFILES_ROOT = SOURCE_ROOT
 
 LOCK_PATH = pathlib.Path(platformdirs.user_state_dir("agent-toolkit", appauthor=False)) / "locks" / "update-dotfiles.lock"
 
-LOG_PATH = pathlib.Path(platformdirs.user_state_dir("agent-toolkit", appauthor=False)) / "update-dotfiles.log"
-
-_LOG_MAX_BYTES = 2 * 1024 * 1024
-
-LOG_BACKUP_COUNT = 3
+LOG_PATH = update_log.LOG_PATH
 
 _RUN_ID_ENV = "UPDATE_DOTFILES_RUN_ID"
 
@@ -98,8 +94,8 @@ def configure_persistent_log(run_id: str) -> Generator[logging.Handler | None]:
         LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         handler = update_log.ProcessSafeRotatingFileHandler(
             LOG_PATH,
-            max_bytes=_LOG_MAX_BYTES,
-            backup_count=LOG_BACKUP_COUNT,
+            max_bytes=update_log.MAX_BYTES,
+            backup_count=update_log.BACKUP_COUNT,
             encoding="utf-8",
         )
     except OSError as error:
@@ -187,7 +183,9 @@ def finish(returncode: int) -> int:
     if returncode != 0:
         stage = f"{current_stage_title}（exit={returncode}）の" if current_stage_title and not last_stderr_tail else ""
         print(f"次の操作: {stage}失敗理由を確認し、update-dotfilesを再実行してください。", file=sys.stderr)
-    if parent_log_saved or (current_run_id and update_log.has_step_diagnostic(LOG_PATH, LOG_BACKUP_COUNT, current_run_id)):
+    if parent_log_saved or (
+        current_run_id and update_log.has_step_diagnostic(LOG_PATH, update_log.BACKUP_COUNT, current_run_id)
+    ):
         print(f"更新の永続ログ: {LOG_PATH}", file=sys.stderr)
         print("診断の詳細は update-dotfiles logs で直近1回の実行ログを表示して確認できる。", file=sys.stderr)
     return returncode

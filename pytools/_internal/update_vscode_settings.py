@@ -1,5 +1,4 @@
 import collections.abc
-import copy
 import hashlib
 import logging
 import os
@@ -35,7 +34,7 @@ def run(
         return post_apply_outcome.PostApplyOutcome()
     managed = _build_managed_settings(hostname=hostname, is_user_scope=win)
     legacy_keys: tuple[str, ...] = () if win else _LEGACY_KEYS_FOR_MACHINE_SCOPE
-    changed = _apply(managed, settings_path, legacy_keys=legacy_keys)
+    changed = common.apply_managed_settings(settings_path, managed, legacy_keys=legacy_keys)
     if changed is None:
         return post_apply_outcome.PostApplyOutcome(
             failure=f"{log_format.home_short(settings_path)} の書き込みに失敗",
@@ -116,27 +115,3 @@ def _build_managed_settings(*, hostname: str | None = None, is_user_scope: bool)
     if is_user_scope:
         settings["markdown.styles"] = [_MARKDOWN_STYLE_URL]
     return settings
-
-
-def _apply(managed: dict, settings_path: Path, *, legacy_keys: tuple[str, ...] = ()) -> bool | None:
-    source, data = common.read_settings(settings_path)
-    original = copy.deepcopy(data)
-
-    for key in legacy_keys:
-        data.pop(key, None)
-
-    for key, value in managed.items():
-        if isinstance(value, dict) and isinstance(data.get(key), dict):
-            data[key].update(value)
-        else:
-            data[key] = value
-
-    short = log_format.home_short(settings_path)
-    if common.json_values_equal(data, original):
-        logger.info(log_format.format_status(short, "変更なし"))
-        return False
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    if not common.write_settings_hybrid(settings_path, original, data, source=source, preserve_bom=True, tag=short):
-        return None
-    logger.info(log_format.format_status(short, "更新しました"))
-    return True

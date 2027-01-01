@@ -257,7 +257,7 @@ def test_parent_locates_saved_child_warning_across_retries(
             if fault == "child-report-rename":
                 child_fault.setattr(os, "replace", fail_rename)
             if fault == "child-log-rename":
-                child_fault.setattr(post_apply, "_UPDATE_LOG_MAX_BYTES", 1)
+                child_fault.setattr(post_apply.update_log, "MAX_BYTES", 1)
             for _ in range(2):
                 with pytest.raises(SystemExit) as child:
                     post_apply.main(runner=runner)
@@ -285,13 +285,13 @@ def test_update_parent_and_post_apply_child_can_rotate_the_same_log(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
-    monkeypatch.setattr(update_dotfiles_runtime, "_LOG_MAX_BYTES", 512)
+    monkeypatch.setattr(update_dotfiles_runtime.update_log, "MAX_BYTES", 512)
     writer = tmp_path / "post_apply_writer.py"
     writer.write_text(
         "import logging, pathlib, sys\n"
         "from pytools import post_apply\n"
         "post_apply._UPDATE_LOG_PATH = pathlib.Path(sys.argv[1])\n"
-        "post_apply._UPDATE_LOG_MAX_BYTES = 512\n"
+        "post_apply.update_log.MAX_BYTES = 512\n"
         "post_apply.sync_report.REPORT_PATH = pathlib.Path(sys.argv[2])\n"
         "def run():\n"
         "    for number in range(3):\n"

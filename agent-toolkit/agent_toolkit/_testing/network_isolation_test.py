@@ -16,7 +16,6 @@ def test_prefix_is_empty_outside_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     assert network_isolation.prefix() == []
 
 
-@pytest.mark.linux_vm
 @pytest.mark.parametrize("workers", [0, 2])
 def test_browser_run_sees_only_the_loopback(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, workers: int) -> None:
     monkeypatch.delenv(network_isolation.ISOLATED_ENV, raising=False)

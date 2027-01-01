@@ -100,15 +100,7 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
         original[key] = restored
     else:
         original.pop(key, None)
-    for name in (
-        HOOKS_ENV,
-        _CLAUDE_ROOT_ENV,
-        _CLAUDE_UV_ENV,
-        _CLAUDE_CACHE_ENV,
-        _CLAUDE_NATIVE_ENV,
-        _CLAUDE_PYTHON_ENV,
-        _CLAUDE_PREPARED_ENV,
-    ):
+    for name in CLAUDE_EXPORTS:
         original.pop(name, None)
     return original
 

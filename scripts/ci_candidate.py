@@ -342,8 +342,9 @@ def _waiting_priority(repository: str, deadline: float) -> str | None:
         jobs = json.loads(
             _run("gh", "run", "view", str(run["databaseId"]), "--repo", repository, "--json", "jobs", deadline=deadline)
         )["jobs"]
-        # 最初の数件のジョブが終わるまで、残りのジョブは一覧に出ない。 pyfltr: allow-comment(外部制約)
-        expanded = any(job["name"].startswith("common-checks / ") for job in jobs)
+        # 最初の数件のジョブが終わるまで、残りのジョブは一覧に出ない。
+        # 静的検査は、統合候補では比較元を決めるジョブを待ち、ほかのジョブより後に始まる。 pyfltr: allow-comment(外部制約)
+        expanded = any(job["name"].startswith("common-checks / python-lint / ") for job in jobs)
         if not expanded or any(job["status"] == "queued" for job in jobs):
             return f"始まっていないジョブがある: {run['url']}"
     if queue and all(run["status"] == "completed" for run in queue):
@@ -518,9 +519,7 @@ def _needs_platform_job(root: pathlib.Path, path: str) -> bool:
     if "_test" not in path.rsplit("/", 1)[-1] or not path.endswith(".py") or not (root / path).is_file():
         return False
     text = (root / path).read_text(encoding="utf-8")
-    return any(name in text for name in ("linux_vm", "installer_runners")) or (
-        "mark.windows" in text and _WINDOWS_ONLY.search(text) is not None
-    )
+    return "mark.windows" in text and _WINDOWS_ONLY.search(text) is not None
 
 
 def _remote_heads(pattern: str) -> dict[str, str]:

@@ -173,6 +173,7 @@ def test_queue_candidate_does_not_wait_for_priority_runs(tmp_path: pathlib.Path,
 
 _FIRST = "common-ci-owner"
 _LATER = "common-checks / test-linux"
+_LINT = "common-checks / python-lint / python-lint-other (3.15)"
 
 
 @pytest.mark.parametrize(
@@ -182,7 +183,8 @@ _LATER = "common-checks / test-linux"
         ("ci-candidate/a", "queue", "queued", 0, [], True, True),
         ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "in_progress")], True, True),
         ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "completed")], True, True),
-        ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "completed"), (_LATER, "in_progress")], True, False),
+        ("ci-candidate/a", "queue", "in_progress", 0, [(_FIRST, "completed"), (_LATER, "in_progress")], True, True),
+        ("ci-candidate/a", "queue", "in_progress", 0, [(_LATER, "in_progress"), (_LINT, "in_progress")], True, False),
         ("release/2026-12-27-02", "便を採番する", "in_progress", 0, [(_LATER, "queued")], False, True),
         ("ci-candidate/b", "別のレーン", "queued", 0, [(_LATER, "queued")], True, False),
         ("develop", "queue", "queued", 0, [(_LATER, "queued")], True, False),
@@ -480,8 +482,6 @@ def test_only_successful_candidate_runs_are_reused(
         ("agent-toolkit/agent_toolkit/_atk/lane.py", "", False),
         ("docs/development/note.md", "", False),
         ("some_test.py", "import pytest\n", False),
-        ("some_test.py", "@pytest.mark.linux_vm\n", True),
-        ("some_test.py", "@pytest.mark.parametrize('kind', installer_runners())\n", True),
         ("some_test.py", "@pytest.mark.windows\n", False),
         ("some_test.py", '@pytest.mark.windows\n@pytest.mark.skipif(os.name != "nt", reason="")\n', True),
         ("agent-toolkit/agent_toolkit/_agents_server/codex_rpc_test.py", "", True),

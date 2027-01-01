@@ -833,7 +833,6 @@ def test_alert_log_guidance_uses_shared_commands(monkeypatch: pytest.MonkeyPatch
     assert forge_cli.failure_next_action(forge, repository, "24", prefer_environment=True) in result[0].body
 
 
-@pytest.mark.linux_vm
 @pytest.mark.usefixtures("api_branch_heads")
 @pytest.mark.parametrize("selection", ["identifier", "ssh", "environment", "explicit", "override"])
 @pytest.mark.timeout(60)

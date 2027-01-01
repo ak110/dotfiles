@@ -504,6 +504,30 @@ def _edit_settings(source: str, original: dict, data: dict, owned: tuple[str, ..
     return edited
 
 
+def apply_managed_settings(settings_path: Path, managed: dict, *, legacy_keys: tuple[str, ...] = ()) -> bool | None:
+    source, original = read_settings(settings_path)
+    data = original.copy()
+
+    for key in legacy_keys:
+        data.pop(key, None)
+
+    for key, value in managed.items():
+        if isinstance(value, dict) and isinstance(data.get(key), dict):
+            data[key] = data[key] | value
+        else:
+            data[key] = value
+
+    short = log_format.home_short(settings_path)
+    if json_values_equal(data, original):
+        logger.info(log_format.format_status(short, "変更なし"))
+        return False
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if not write_settings_hybrid(settings_path, original, data, source=source, preserve_bom=True, tag=short):
+        return None
+    logger.info(log_format.format_status(short, "更新しました"))
+    return True
+
+
 def write_settings_hybrid(
     path: Path,
     original: dict,

@@ -68,10 +68,10 @@ def test_edits_are_inspected_only_for_files_within_the_limit(tmp_path: pathlib.P
 
     (tmp_path / "ok.py").write_text("old\n", encoding="utf-8")
     images = [tool_input.materialize(edit) for edit in _edits("ok.py", tmp_path)]
-    assert [image and image.after_image for image in images] == ["new\n"] * 3
+    assert images == ["new\n"] * 3
 
     written, *updated = [tool_input.materialize(edit) for edit in _edits("missing.py", tmp_path)]
-    assert written is not None and written.after_image == "new\n"
+    assert written == "new\n"
     assert updated == [None, None]
 
 
