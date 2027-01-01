@@ -16,6 +16,9 @@ dependencies = [
     "filelock>=3.30",
     "holidays",
     "httpx",
+    # hypercorn 0.19.0〜0.19.2は停止時にgraceful_timeoutより前にserver.close_clients()で全接続を閉じるため、
+    # 停止中の503応答とSSEの終端が届かない。graceful_timeout中に進行中リクエストの応答送信が通るバージョンが出たら外す。
+    "hypercorn<0.19",
     "libarchive-c",
     "markdown-it-py[linkify]>=4.0.0",
     "mcp>=2.0.0,<3",
@@ -103,7 +106,7 @@ dev = [
     "pytest-asyncio>=1.0",
     "pytest-timeout>=2",
     "pytest-xdist>=3.8.0",
-    "ty>=1.0,<1.1",
+    "ty>=1.0",
     "types-PyYAML",
 ]
 

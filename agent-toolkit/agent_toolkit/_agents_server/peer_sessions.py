@@ -15,7 +15,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import service_state, state
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
-from agent_toolkit._common import agents_db, display_time, task_documents, usage_settings
+from agent_toolkit._common import agents_db, agents_db_storage, display_time, task_documents, usage_settings
 
 _CODEC = service_state._StateCodec()
 _LOG = logging.getLogger("agent-toolkit.agents-server.peer-sessions")
@@ -184,19 +184,13 @@ def _lane_agents(
     connection.create_function("recent", 1, recent, deterministic=True)
     connection.create_function("matches_lane", 1, matches_lane, deterministic=True)
     return connection.execute(
-        """
-        WITH legacy AS (SELECT value FROM json_each(:legacy)), versions(id, fields) AS (
-          SELECT id, json_extract(resume,'$.fields') FROM agents
-            WHERE instr(resume,'exec.subagent.md') OR instr(resume,'exec-review.subagent.md')
-          UNION ALL
-          SELECT agent_id, json_extract(body,'$.previous.resume.fields') FROM messages
-            WHERE kind='replace' AND (instr(body,'exec.subagent.md') OR instr(body,'exec-review.subagent.md'))
-        ), candidates AS (
-          SELECT id, json_extract(fields,'$.task_role.value') AS role, fields FROM versions
-            WHERE recent(json_extract(fields,'$.created_at.value'))
+        f"""
+        WITH legacy AS (SELECT value FROM json_each(:legacy)),
+        versions(id,role,created,cwd,prompt) AS MATERIALIZED ({agents_db_storage.LANE_RECORDS}),
+        candidates AS (
+          SELECT * FROM versions WHERE recent(created)
         ), workers AS (
-          SELECT id FROM candidates WHERE role='exec.subagent.md'
-            AND matches_lane(json_extract(fields,'$.prompt.value'))
+          SELECT id FROM candidates WHERE role='exec.subagent.md' AND matches_lane(prompt)
         ), parents AS (
           SELECT conv_id FROM conversations WHERE agent_id IN workers
           UNION ALL SELECT conv_id FROM agents WHERE id IN workers
@@ -204,14 +198,14 @@ def _lane_agents(
         ), reviews AS (
           SELECT c.id FROM candidates c JOIN agents a ON a.id=c.id
           WHERE c.role='exec-review.subagent.md' AND (a.launcher IN parents
-            OR (:tree AND (a.launcher IS NULL OR in_tree(json_extract(c.fields,'$.cwd.value')))))
+            OR (:tree AND (a.launcher IS NULL OR in_tree(c.cwd))))
         )
         SELECT id, launcher, owner_root, resume, row FROM agents
         WHERE resume IS NOT NULL AND (
           id IN workers OR id IN reviews
           OR conv_id IN legacy OR id IN (SELECT agent_id FROM conversations WHERE conv_id IN legacy)
         ) ORDER BY created_at
-        """,
+        """,  # noqa: S608 -- 展開するのは定数
         {"tree": root is not None, "legacy": json.dumps(sorted(legacy))},
     ).fetchall()
 

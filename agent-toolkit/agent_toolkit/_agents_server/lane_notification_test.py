@@ -166,7 +166,12 @@ def test_failed_or_pending_delivery_preserves_the_claim(
         assert notice["status"] == "届かなかった" and "atk agents send-message" in notice["next_action"]
         assert "後任を確認" in notice["next_action"] and "着手" in notice["next_action"]
     else:
-        assert notice["status"] == "判定不能" and f"atk agents show {worker} --delivery-id" in notice["next_action"]
+        action = notice["next_action"]
+        query = f"atk agents show {worker} --delivery-id {send.call_args.kwargs['delivery_id']}"
+        assert notice["status"] == "判定不能" and query in action
+        assert ("次のターン" in action) == (delivery == "queued")
+        if delivery == "queued":
+            assert action.index("返却") < action.index(query)
         assert "到達" in notice["reason"] and ("保存済み" in notice["reason"]) == (delivery in {"queued", "reply_queued"})
         if delivery == "unknown":
             assert "受信記録を確認" in notice["next_action"] and "着手" in notice["next_action"]

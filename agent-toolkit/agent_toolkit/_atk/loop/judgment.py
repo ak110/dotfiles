@@ -28,7 +28,6 @@ _WRITTEN_WI = re.compile(r"(?<![0-9-])[0-9]{8}-[0-9]{6}-[0-9]{3,}(?![0-9])")
 _SHORT_WI = re.compile(r"(?<![0-9-])[0-9]{6}-[0-9]{3,}(?![0-9-])")
 _SHORT_WI_DAYS = 14
 _STALE_SECONDS = 24 * 3600.0
-SURVEY_PART = "調査"
 _LANE = re.compile(r"(?:improvement-)?lane-[0-9]{2}(?=-)")
 
 
@@ -123,24 +122,15 @@ def join_parts(parts: Mapping[str, str]) -> str:
     return "\n\n".join(f"【{name}】\n{body}" if name else body for name, body in parts.items())
 
 
-def arrangements(reason: LaneReason) -> dict[str, str]:
-    """終わった調査の記録は、次の調査を頼む時だけ使い、件数が増え続ける。 pyfltr: allow-comment(判断の理由)"""
-    return {name: body for name, body in parts_of(reason).items() if not name.startswith(SURVEY_PART)}
-
-
 def ended_parts(reason: LaneReason, private_notes: pathlib.Path) -> list[tuple[str, list[str]]]:
-    parts = arrangements(reason)
+    parts = parts_of(reason)
     ended = ended_references("\n".join(parts.values()), private_notes, agents=("done", "closed"))
     found = [(name, [item for item in ended if item.removesuffix(".md") in body]) for name, body in parts.items()]
     return [(name, items) for name, items in found if items]
 
 
 def stale_parts(reason: LaneReason, now: float) -> list[tuple[str, float]]:
-    return [
-        (name or "名前なし", now - at)
-        for name, at in part_times(reason).items()
-        if now - at >= _STALE_SECONDS and not name.startswith(SURVEY_PART)
-    ]
+    return [(name or "名前なし", now - at) for name, at in part_times(reason).items() if now - at >= _STALE_SECONDS]
 
 
 def ended_references(

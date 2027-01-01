@@ -199,6 +199,11 @@ def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]
             "reason": reason,
             "next_action": f"割当と着手は有効。{action}",
         }
+    if delivery == "queued":
+        unconfirmed["next_action"] = (
+            "今のターンが終わると、次のターンで通知を渡す。すぐに照会せず別の仕事を進め、"
+            f"担当の返却で追加分の処置を確認する。判断できない時は{check}"
+        )
     saved = delivery in {"queued", "reply_queued"}
     return {**unconfirmed, "reason": "保存済み・到達未確認" if saved else "到達未確認"}
 

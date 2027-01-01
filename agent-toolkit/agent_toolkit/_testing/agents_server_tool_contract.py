@@ -12,7 +12,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "required": ["targets"],
             "type": "object",
         },
-        "output_schema": {"additionalProperties": True, "title": "apply_runtime_changesDictOutput", "type": "object"},
+        "output_schema": {"additionalProperties": True, "type": "object"},
     },
     "atk_agents": {
         "annotations": {"destructive_hint": True},
@@ -24,12 +24,12 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "required": ["args", "cwd"],
             "type": "object",
         },
-        "output_schema": {"additionalProperties": True, "title": "atk_agentsDictOutput", "type": "object"},
+        "output_schema": {"additionalProperties": True, "type": "object"},
     },
     "compact_conversation": {
         "annotations": {"destructive_hint": False},
         "input_schema": {"properties": {"resume": {"default": False, "type": "boolean"}}, "type": "object"},
-        "output_schema": {"additionalProperties": True, "title": "compact_conversationDictOutput", "type": "object"},
+        "output_schema": {"additionalProperties": True, "type": "object"},
     },
     "send_to_user": {
         "annotations": {"destructive_hint": False},
@@ -48,7 +48,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             },
             "type": "object",
         },
-        "output_schema": {"additionalProperties": True, "title": "send_to_userDictOutput", "type": "object"},
+        "output_schema": {"additionalProperties": True, "type": "object"},
     },
 }
 

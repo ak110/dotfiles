@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import io
 import pathlib
+import subprocess
+from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_records, publisher, worktree_usage
-from agent_toolkit._atk.loop import dependency_update, periodic_commands
+from agent_toolkit import wait_ci
+from agent_toolkit._atk import lane_merge_queue, lane_records, publisher, wait_ci_failed_tests, worktree_usage
+from agent_toolkit._atk.loop import children, dependency_update, periodic_commands
 from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     NOW,
     REPO,
@@ -15,10 +20,12 @@ from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     _context,
     _worktree,
 )
+from agent_toolkit._atk.wait_ci_records import JobRecord
 from agent_toolkit._atk.wi import constants, frontmatter
 from agent_toolkit._common import private_notes, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.wait_ci_support import _run
 
 pytestmark = [pytest.mark.cpu_limit(4.0, reason="実Gitで更新・プッシュ・取り込みまでを試す。")]
 
@@ -26,6 +33,11 @@ _CHANGES = "git config --file uv.lock package.version 2"
 _NO_CHANGE = "git status"
 _BREAKS = "git no-such-command"
 _DAY = dependency_update.INTERVAL_SECONDS
+
+
+def _command_table(command: str, name: str, *, reflect: str) -> str:
+    head = "| プロジェクト | 一括更新コマンド | 手元への反映コマンド | リリース |\n| --- | --- | --- | --- |\n"
+    return head + f"| `example/none` | 対象外 | なし | 対象外 |\n| `{name}` | `{command}` | {reflect} | 対象 |\n"
 
 
 class _Loop:
@@ -36,9 +48,7 @@ class _Loop:
     def register(self, command: str, name: str = "example/app", *, reflect: str = "なし") -> None:
         skill = self.home / ".agents/skills/operate-ak110-projects/SKILL.md"
         skill.parent.mkdir(parents=True, exist_ok=True)
-        head = "| プロジェクト | 一括更新コマンド | 手元への反映コマンド | リリース |\n| --- | --- | --- | --- |\n"
-        rows = f"| `example/none` | 対象外 | なし | 対象外 |\n| `{name}` | `{command}` | {reflect} | 対象 |\n"
-        skill.write_text(head + rows, encoding="utf-8")
+        skill.write_text(_command_table(command, name, reflect=reflect), encoding="utf-8")
 
     def work(self, *, state: str = "processing") -> None:
         path = self.context.notes / "2026/12/20261201-000000-001.md"
@@ -145,7 +155,7 @@ def test_a_checkout_that_cannot_advance_names_the_skipped_reflection(loop: _Loop
 
     def diverged(*args) -> None:
         wait(*args)
-        git(loop.worktree, "commit", "--allow-empty", "-m", "更新中のコミット")
+        (loop.worktree / "uv.lock").write_text("ローカルの未追跡ファイル", encoding="utf-8")
 
     monkeypatch.setattr(dependency_update, "_wait_ci", diverged)
     result = periodic_commands.execute("dependency-update", loop.context)
@@ -205,10 +215,11 @@ def test_work_ready_in_the_inbox_is_enough(loop: _Loop, monkeypatch: pytest.Monk
         "{table}| `example/new` | `make update` | 対象 |\n",
     ],
 )
-def test_an_unreadable_list_is_handed_over(loop: _Loop, broken: str) -> None:
-    path = loop.home / ".agents/skills/operate-ak110-projects/SKILL.md"
-    path.write_text(broken.format(table=path.read_text(encoding="utf-8")), encoding="utf-8")
-    result = periodic_commands.execute("dependency-update", loop.context)
+def test_an_unreadable_list_is_handed_over(context: periodic_commands.Context, broken: str) -> None:
+    path = storage_locations.home() / ".agents/skills/operate-ak110-projects/SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(broken.format(table=_command_table(_CHANGES, "example/app", reflect="なし")), encoding="utf-8")
+    result = periodic_commands.execute("dependency-update", context)
     assert result.handoff and "一括更新コマンド" in result.text
 
 
@@ -244,6 +255,84 @@ def test_repeated_failures_are_filed_once_and_land_nothing(loop: _Loop, broken: 
     assert loop.run(closed + 1800) == "", "据え置いた直後に、同じ更新を始めない"
     loop.run(closed + _DAY)
     assert loop.version() == "2" and set(loop.branches()) == {"develop"}
+
+
+@pytest.mark.parametrize("registered", ["now", "before proposal_id"])
+def test_only_awis_filed_by_the_job_hold_back_the_next_update(loop: _Loop, registered: str) -> None:
+    loop.register(_BREAKS)
+    loop.run()
+    loop.run(NOW + 1800)
+    ((own, data, body),) = loop.filed()
+    follow_up = own.with_name("20261202-000000-001.md")
+    shared = f"target_repo: {REPO}\ntype: awi\nstate: inbox\nsource: {data['source']}\norigin_awi:\n- "
+    write_wi(follow_up, frontmatter=shared + own.name, body="# 据え置いた依存の上限を外す")
+    data["origin_awi"] = ["20261203-000000-001.md"]
+    if registered == "now":
+        body = "\n# 担当が書き直した題名\n"
+    else:
+        del data["proposal_id"]
+    own.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
+    loop.register(_CHANGES)
+    closed = NOW + 3 * _DAY
+    assert loop.run(closed) == "", "別の依頼を足した後も、登録したAWIが終わるまで始めない"
+    own.unlink()
+    (loop.context.notes / "2026/12/20261201-000000-001.md").unlink()
+    assert "取り込んだ" in loop.run(closed + _DAY), "後続のAWIだけが残る時は、それを処理するAWIとして更新する"
+
+
+@pytest.mark.parametrize("outcome", ["failure", "timeout", "missing"])
+def test_ci_handoff_keeps_each_failed_job_outside_the_excerpt(
+    loop: _Loop, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    loop.ci(passes=False)
+    assert "もう一度試す" in loop.run()
+    before = loop.branches()["develop"]
+    url = f"https://{REPO}/actions/runs/42"
+    jobs: list[JobRecord] = [
+        JobRecord(
+            name=f"test-{i}", status="completed", conclusion="failure", databaseId=i, url=f"{url}/job/{i}", allowFailure=False
+        )
+        for i in (11, 12)
+    ]
+    calls: list[list[str]] = []
+    poll = wait_ci.wait_for_ci
+
+    def simulate(sha, timeout, interval, grace, *args: Any, **kwargs: Any) -> int:
+        missing = outcome == "missing" and len(calls) == 3
+        final = outcome == "failure" and len(calls) == 2
+        run = _run(
+            db_id=42, head_sha=sha, status="completed" if final else "in_progress", conclusion="failure" if final else None
+        )
+        run["url"] = url
+        return poll(
+            sha,
+            timeout if final or missing else 0,
+            interval,
+            0,
+            *args,
+            **kwargs,
+            run_list_fn=lambda _: [_run(db_id=43, head_sha=sha)] if missing else [run],
+            job_list_fn=lambda _: [] if missing else jobs[: len(calls)],
+        )
+
+    def wait(args, **_kwargs: Any):
+        calls.append(args)
+        assert len(calls) <= 3
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = wait_ci.main(args[3:])
+        return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
+
+    monkeypatch.setattr(children, "atk", wait)
+    monkeypatch.setattr(dependency_update, "monotonic", lambda: len(calls) * 30.0)
+    monkeypatch.setattr(wait_ci, "wait_for_ci", simulate)
+    monkeypatch.setattr(wait_ci_failed_tests, "fetch_with_gh", lambda *_: b"FAILED tests.py::test_" + b"x" * 3000)
+    assert "AWIを登録した" in loop.run(NOW + 1800)
+    ((_, _, body),) = loop.filed()
+    assert all(f"{url}/job/{i}" in body for i in (11, 12))
+    assert ("未確定" in body) == (outcome != "failure")
+    assert loop.branches()["develop"] == before
+    assert len(calls) == (2 if outcome == "failure" else 3)
+    assert [float(args[args.index("--timeout") + 1]) for args in calls] == [2700, 2670, 2640][: len(calls)]
 
 
 def test_a_success_clears_the_failure_count(loop: _Loop) -> None:
@@ -283,6 +372,62 @@ def test_a_target_that_moved_during_ci_is_retried_without_a_failure(loop: _Loop,
         assert "見送った" in loop.run() and "見送った" in loop.run(NOW + 1800)
     loop.run(NOW + 3600)
     assert loop.version() == "2" and not loop.filed()
+
+
+def test_local_integration_during_ci_waits_for_publication(loop: _Loop, monkeypatch: pytest.MonkeyPatch) -> None:
+    before = loop.branches()["develop"]
+    wait = dependency_update._wait_ci
+
+    def integrate(*args) -> None:
+        wait(*args)
+        git(loop.worktree, "commit", "--allow-empty", "-m", "検証中に取り込んだ変更")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dependency_update, "_wait_ci", integrate)
+        assert "見送った" in loop.run()
+    assert loop.branches()["develop"] == before
+    state = dependency_update.read_state(loop.context.directory)[REPO]
+    assert state["failures"] == state["at"] == 0
+    local = git_repository.git_output(loop.worktree, "rev-parse", "HEAD")
+    git(loop.worktree, "push", "origin", "develop")
+    assert "取り込んだ" in loop.run(NOW + 1800)
+    assert git_repository.git_output(loop.worktree, "rev-parse", "HEAD^") == local
+    assert git_repository.git_output(loop.worktree, "rev-parse", "HEAD") == loop.branches()["develop"]
+    assert loop.version() == "2"
+
+
+def test_only_publication_through_checkout_holds_the_lane_lock(loop: _Loop, monkeypatch: pytest.MonkeyPatch) -> None:
+    locked, run, wait = lane_records.target_locked, lane_records.git, dependency_update._wait_ci
+    events = []
+    common = lane_records.common(loop.worktree)
+
+    @contextlib.contextmanager
+    def observe(record, branch):
+        with locked(record, branch):
+            if record["common_dir"] == common and branch == "develop":
+                events.append("lock")
+                yield
+                events.append("unlock")
+            else:
+                yield
+
+    def ci(*args):
+        events.append("ci")
+        wait(*args)
+
+    def command(tree, *argv):
+        result = run(tree, *argv)
+        if argv[0] == "push" and argv[-1].endswith(":refs/heads/develop"):
+            events.append("push")
+        if argv[:2] == ("merge", "--ff-only"):
+            events.append("merge")
+        return result
+
+    monkeypatch.setattr(lane_records, "target_locked", observe)
+    monkeypatch.setattr(lane_records, "git", command)
+    monkeypatch.setattr(dependency_update, "_wait_ci", ci)
+    assert "取り込んだ" in loop.run()
+    assert events == ["ci", "lock", "push", "merge", "unlock"]
 
 
 def test_unpublished_commits_wait_for_their_publication(loop: _Loop) -> None:

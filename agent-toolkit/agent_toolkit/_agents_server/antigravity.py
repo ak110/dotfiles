@@ -218,7 +218,7 @@ class AntigravityManager(CliTurnManager):
                 context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)
             interrupted = session.interrupt_requested
             result = result_values(session, body)
-            if stderr and (error := result["error"]) is not None:
+            if stderr and isinstance(error := result["error"], dict):
                 error["stderr"] = stderr
             finalize_turn(session, result)
             await _record_third_party_limit(session)

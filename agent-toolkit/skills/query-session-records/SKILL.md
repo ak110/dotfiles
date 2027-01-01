@@ -14,6 +14,12 @@ description: >
 
 ## 本文の検索
 
+CodexでSSH越しに長い照会（`atk agents logs --verbose`や`atk run-script`の集計・検索など）をする時は、接続先の`atk`が全文を返す場合に備える。
+接続先では期限を付けて単独で呼び、初回から手元の一時領域に`ssh`の標準出力と診断を別々の新しいファイルに保存する（`ssh <接続先> '<期限付きの照会>' > <出力> 2> <診断>`）。
+直後に終了コードを確認し、保存先の案内が返ったら、接続先のそのファイルから同じ方法で本文を受け取る。
+終了コード、診断、件数や末尾から完了を確かめてから全文を集計し、判断に要る行だけを会話に出す。
+接続失敗や途中で切れた結果では全件の判定はできない。
+
 WIや投稿の書き手を調べる時は、`private-notes`の`git log -p -- <WIの相対パス>`で対象の文を追加・編集した差分と保存時刻を確かめる。
 UWIの`submitter_session`は回答の通知先で、委譲時は依頼元をたどった大元の会話を指すことがある。
 保存時刻の前後に活動した会話を探す。
@@ -70,14 +76,16 @@ WHERE julianday(a.created_at) >= julianday(:開始)
   AND julianday(a.created_at) < julianday(:終了);
 ```
 
-`conversations`の列は`conv_id`・`agent_id`・`opening_id`だけで、日時の列は`agents`の`created_at`・`updated_at`を使う。
+両表にある`conv_id`は、担当の現在の会話なら`a.conv_id`、交代前も含む登録済みの各会話なら`c.conv_id`を使う。
+会話未登録の担当も`LEFT JOIN`で残り、`c.conv_id`は`NULL`になる。
+`conversations`の列は`conv_id`・`agent_id`・`opening_id`だけなので、日時には`a.created_at`・`a.updated_at`を使う。
 
 候補の依頼を`atk agents show <担当のID>`で確かめる。
 担当の登録と会話の記録のどちらかが欠けた時は、調べたホスト・期間と、特定できた担当・本文まで読めた会話を分けて示す。
 
 IDが分かれば、`atk agents logs <ID>`で記録を直接読む。
 担当のID（`a2-`で始まる）は交代前の会話も含み、会話IDはその会話だけを指す。
-`--since <時刻>`と`--until <時刻>`で範囲を絞る。
+期間を絞る`--since`（開始）と`--until`（終了）は、どちらも秒と時差を含む日時を取る（例: `2027-01-01T21:52:00+09:00`）。
 応答だけを読むなら`--responses`、操作と結果も読むなら`--verbose`を足す。
 
 Claude Code・Codexの会話IDから本文を検索・集計する時は`atk run-script session-review-evidence`を使う。
@@ -107,7 +115,8 @@ atk run-script session-review-evidence -- --scan-claude-projects ~/.claude/proje
 
 記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
 
-巨大なJSONLは件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
+`--grep`で一致した件数だけを調べる時は`--summary-only`を付ける。
+本文を数件読む時は`--grep`で検索し、`保存先:`が示されたらそのファイルから必要な行だけを読む。
 
 ## 集計値の典拠
 

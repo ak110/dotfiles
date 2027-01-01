@@ -41,7 +41,7 @@ chezmoi = "latest"
 # `latest`のような曖昧なバージョン指定の解決でmise.lockの確定バージョンより優先されるため、
 # バージョンを明示してこの解決経路を通さない。バージョンの更新は`make update`が`mise upgrade --bump`で行う。
 {{ if eq $mode "full" }}
-dotnet = "11.0.100"
+dotnet = "11.0.101"
 {{ end }}
 fzf = "latest"
 {{ if eq $mode "full" }}

@@ -153,7 +153,10 @@ def _add_wi_add_parser(sub: Any) -> None:
         ),
     )
     add.add_argument(
-        "--from-wi", action="append", metavar="WI", help="派生元のAWI・UWI名（複数指定可）。元がない時はnone。回答待ちとは別。"
+        "--from-wi",
+        action="append",
+        metavar="WI",
+        help="派生元のAWI・UWI名。WIごとに--from-wiを付ける。元がない時はnone。回答待ちとは別。",
     )
     add.add_argument(
         "--distinct-from",
@@ -363,7 +366,9 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         default=None,
         help=('置き換える本文か、--appendで足す本文のファイル。マージ指定を解くには、frontmatterにmerge_branch: ""を書く。'),
     )
-    edit.add_argument("--from-wi", action="append", metavar="WI", help="--appendと一緒に派生元を追加する（複数指定可）。")
+    edit.add_argument(
+        "--from-wi", action="append", metavar="WI", help="--appendと一緒に派生元を追加する。WIごとに--from-wiを付ける。"
+    )
     edit.add_argument(
         "--append",
         action="store_true",

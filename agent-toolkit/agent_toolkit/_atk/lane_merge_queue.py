@@ -551,15 +551,23 @@ def _delete_branch(tree: pathlib.Path, item: Entry) -> str | None:
 
 
 def advance_checkout(tree: pathlib.Path, base_branch: str) -> str | None:
-    checkout = next((path for path, branch in lane_records.worktrees(tree).items() if branch == base_branch), None)
-    if checkout is None:
-        return None
-    target = pathlib.Path(checkout)
     try:
-        with lane_records.target_locked({"common_dir": lane_records.common(target)}, base_branch):
-            tip = _fetch_base(target, base_branch)
-            if not lane_records.is_ancestor(target, tip, "HEAD"):
-                lane_records.git(target, "merge", "--ff-only", tip)
+        with lane_records.target_locked({"common_dir": lane_records.common(tree)}, base_branch):
+            return advance_checkout_locked(tree, base_branch)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"{tree}の{base_branch}を進められない（公開は済んでいる）: {error}"
+
+
+def advance_checkout_locked(tree: pathlib.Path, base_branch: str) -> str | None:
+    target = tree
+    try:
+        checkout = next((path for path, branch in lane_records.worktrees(tree).items() if branch == base_branch), None)
+        if checkout is None:
+            return None
+        target = pathlib.Path(checkout)
+        tip = _fetch_base(target, base_branch)
+        if not lane_records.is_ancestor(target, tip, "HEAD"):
+            lane_records.git(target, "merge", "--ff-only", tip)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return f"{target}の{base_branch}を進められない（公開は済んでいる）: {error}"
     return None

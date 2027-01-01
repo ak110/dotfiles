@@ -18,8 +18,16 @@ import shlex
 import subprocess
 import typing
 from collections.abc import Callable, Iterable, Mapping
+from time import monotonic
 
-from agent_toolkit._atk import config_repositories, lane_merge_queue, lane_records, managed_temp, trial_worktree
+from agent_toolkit._atk import (
+    config_repositories,
+    lane_merge_queue,
+    lane_records,
+    managed_temp,
+    trial_worktree,
+    wait_ci_records,
+)
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import add as wi_add
@@ -41,6 +49,9 @@ _HOLD = (
     "上げない依存は、更新コマンドの対象から外す設定を理由とともに入れる（WIに書くだけでは、次の一括更新がまた上げて失敗する）。"
     "このWIが終わるまで、このリポジトリの一括更新は始まらない。上流の対応を待つ時も、外す設定を先に取り込んでこのWIを終える。"
 )
+_HANDOFF_TITLE = "# 依存をまとめて更新する"
+_FAILURE_TITLE = "# 失敗が続く依存の一括更新を、直すか据え置く"
+_PROPOSAL_PREFIX = f"{wi_constants.DEPENDENCY_UPDATE_SOURCE}/"
 _FILE = "dependency-updates.json"
 _SKILL = ".agents/skills/operate-ak110-projects/SKILL.md"
 _COLUMN = "一括更新コマンド"
@@ -58,9 +69,10 @@ type Atk = Callable[[list[str], float], subprocess.CompletedProcess[str]]
 
 
 class UpdateError(Exception):
-    def __init__(self, reason: str, *, commit: str | None = None) -> None:
+    def __init__(self, reason: str, *, commit: str | None = None, ci: str = "") -> None:
         super().__init__(reason)
         self.commit = commit
+        self.ci = ci
 
 
 class MovedError(Exception):
@@ -128,7 +140,15 @@ def _record(
 
 
 def _own(row: entry_index.IndexedEntry) -> bool:
-    return row.metadata.get("source") == wi_constants.DEPENDENCY_UPDATE_SOURCE
+    """担当がこの仕事のAWIから作った後続も`source`が同じになるため、登録の時に付けた`proposal_id`で見分ける。
+
+    `proposal_id`を付ける前のバージョンが登録したAWIは、題名で見分ける。 pyfltr: allow-comment(判断の理由)
+    """
+    if str(row.metadata.get("proposal_id")).startswith(_PROPOSAL_PREFIX):
+        return True
+    return row.metadata.get("source") == wi_constants.DEPENDENCY_UPDATE_SOURCE and row.body.lstrip().startswith(
+        (_HANDOFF_TITLE, _FAILURE_TITLE)
+    )
 
 
 def due(
@@ -210,11 +230,8 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
         raise ValueError("統合先のブランチを決められない")
     base = _fetch(source, branch)
     queued = publication_scope.merge_queue_of(target.repo) is not None
-    local = f"refs/heads/{branch}"
-    if not queued and lane_records.git(source, "for-each-ref", "--format=%(objectname)", local):
-        ahead = lane_records.git(source, "rev-list", "--count", f"{base}..{local}")
-        if ahead != "0":
-            raise MovedError(f"公開前の変更が手元に{ahead}件ある")
+    if not queued:
+        _check_local(source, branch, base)
     _delete_leftovers(source)
     with _tree(source, target.repo, base) as tree:
         _run_command(tree, target.command, log, _UPDATE_SECONDS)
@@ -229,9 +246,12 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
         _wait_ci(target.repo, commit, atk, log)
         if queued:
             return CommandResult(False, _hand_off(notes, target, at, tree, base, commit))
-        _land(tree, branch, base, commit)
+        # CI中にレーンが進むため、手元を確かめ直してから反映まで同じ排他を取る。 pyfltr: allow-comment(判断の理由)
+        with lane_records.target_locked({"common_dir": lane_records.common(source)}, branch):
+            _check_local(source, branch, base)
+            _land(tree, branch, base, commit)
+            problem = lane_merge_queue.advance_checkout_locked(source, branch)
     _clean_up(source)
-    problem = lane_merge_queue.advance_checkout(source, branch)
     if problem is None:
         problem = _reflect(source, target.reflect, log)
     elif target.reflect is not None:
@@ -312,14 +332,58 @@ def _run_command(tree: pathlib.Path, command: str, log: pathlib.Path, timeout: f
 
 def _wait_ci(repo: str, commit: str, atk: Atk, log: pathlib.Path) -> None:
     args = ["run-script", "wait-ci", "--", "--wait-sha", commit, "--repo", repo.partition("/")[2], "--forge", "github"]
-    args += ["--ref", f"refs/heads/{CI_BRANCH}", "--registration-grace", "300", "--timeout", str(_CI_SECONDS)]
-    result = atk(args, _CI_SECONDS + 300.0)
-    if result.returncode:
+    record = managed_temp.create_managed_temp("dependency-ci") / "failures.json"
+    args += ["--ref", f"refs/heads/{CI_BRANCH}", "--failure-record", str(record)]
+    start = monotonic()
+    elapsed = 0.0
+    failures: set[str] = set()
+    resuming = False
+    complete = False
+    while elapsed < _CI_SECONDS:
+        remaining = _CI_SECONDS - elapsed
+        limits = ["--registration-grace", str(max(0, 300 - elapsed)), "--timeout", str(remaining)]
+        try:
+            result = atk([*args, *limits], remaining + 300.0)
+        except subprocess.TimeoutExpired:
+            reason = "wait-ciの応答が時限内に届かなかった"
+            break
+        if result.returncode == 0:
+            if resuming:
+                reason = "失敗を確認した後の再照会でwait-ciが終了0を返した"
+                break
+            return
+        reason = f"wait-ciの終了{result.returncode}"
+        output = result.stdout
+        if saved := re.match(r"保存先: (.+)", output):
+            try:
+                output = pathlib.Path(saved[1]).read_text(encoding="utf-8")
+            except OSError as error:
+                reason += f"、失敗一覧を読めない: {error}"
+                break
         with log.open("a", encoding="utf-8") as stream:
-            stream.write(f"\n{result.stdout}\n{result.stderr}")
-        raise UpdateError(
-            f"更新したコミット{commit[:10]}のCIが合格しなかった（wait-ciの終了{result.returncode}）", commit=commit
-        )
+            stream.write(f"\n{output}\n{result.stderr}")
+        failures.update(line for line in output.splitlines() if line.startswith(("run ", "job ")))
+        if result.returncode != wait_ci_records.EXIT_NEW_FAILURE:
+            complete = result.returncode == wait_ci_records.EXIT_CI_FAILED
+            break
+        resuming = True
+        elapsed = monotonic() - start
+    else:
+        reason = "CIの待機時限に達した"
+    summary = ""
+    if failures:
+        summary = "確認した失敗:\n\n```text\n" + diagnostic_excerpt("\n".join(sorted(failures))) + "\n```\n\n"
+    if not complete:
+        summary += "CIの結果は未確定。上のコミットの実行一覧と各ジョブの最終結果をGitHub Actionsで確認する。\n\n"
+    raise UpdateError(f"更新したコミット{commit[:10]}のCIが合格しなかった（{reason}）", commit=commit, ci=summary)
+
+
+def _check_local(source: pathlib.Path, branch: str, base: str) -> None:
+    local = f"refs/heads/{branch}"
+    if lane_records.git(source, "for-each-ref", "--format=%(objectname)", local):
+        ahead = lane_records.git(source, "rev-list", "--count", f"{base}..{local}")
+        if ahead != "0":
+            raise MovedError(f"公開前の変更が手元に{ahead}件ある")
 
 
 def _land(tree: pathlib.Path, branch: str, base: str, commit: str) -> None:
@@ -341,7 +405,7 @@ def _hand_off(notes: pathlib.Path, target: Target, at: datetime.datetime, tree: 
     files = lane_records.git(tree, "diff", "--name-only", base, commit).splitlines()
     listed = "\n".join(f"- `{name}`" for name in files)
     body = (
-        "# 依存をまとめて更新する\n\n"
+        f"{_HANDOFF_TITLE}\n\n"
         "日々の一括更新を、検証に合格した形で統合先へ入れる。\n\n"
         "## 反映内容と反映先\n\n"
         f"`{target.command}`で更新した次のファイルを、マージキューから統合先へ入れる。\n\n{listed}\n\n"
@@ -362,7 +426,7 @@ def _failure_body(target: Target, failed: UpdateError, log: pathlib.Path) -> str
         f"更新したコミット: `{failed.commit}`（一時ブランチ`{CI_BRANCH}`。次の一括更新で消える）\n\n" if failed.commit else ""
     )
     return (
-        "# 失敗が続く依存の一括更新を、直すか据え置く\n\n"
+        f"{_FAILURE_TITLE}\n\n"
         "依存の一括更新が止まったままにならないようにする。\n\n"
         "## 反映内容と反映先\n\n"
         f"`{target.command}`を作業ツリーで実行して失敗を再現し、"
@@ -370,7 +434,7 @@ def _failure_body(target: Target, failed: UpdateError, log: pathlib.Path) -> str
         f"{_HOLD}更新できた分は同じ変更で取り込む。\n\n"
         "## 調査結果と判断根拠\n\n"
         f"process-loopの定期の仕事`dependency-update`が{FAILURE_LIMIT}回続けて失敗した。最後の理由: {failed}\n\n"
-        f"{kept}最後の出力の末尾（全文は`{log}`、7日で消える）:\n\n```text\n{output}\n```\n\n"
+        f"{kept}{failed.ci}最後の出力の末尾（全文は`{log}`、7日で消える）:\n\n```text\n{output}\n```\n\n"
         "## 完成条件\n\n一括更新が終了0で終わって検証に合格する（上げない依存があれば、更新の対象から外す設定を入れた後の結果で確かめる）。\n"
     )
 
@@ -381,6 +445,7 @@ def _add(notes: pathlib.Path, target: Target, at: datetime.datetime, body: str, 
     if settings is not None:
         lines.append(f"target_branch: {settings.default_branch}")
     lines += [f"source: {wi_constants.DEPENDENCY_UPDATE_SOURCE}", "kind: feature"]
+    lines.append(f"proposal_id: {_PROPOSAL_PREFIX}{target.repo}/{at.timestamp():.0f}")
     if merge_branch is not None:
         lines.append(f"merge_branch: {merge_branch}")
     wi_add.add_entries(

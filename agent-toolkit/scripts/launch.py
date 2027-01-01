@@ -6,6 +6,9 @@
 #     "cryptography>=50.0.2",
 #     "fido2>=2.3.0",
 #     "filelock>=3.30",
+#     # hypercorn 0.19.0〜0.19.2は停止時にgraceful_timeoutより前にserver.close_clients()で全接続を閉じるため、
+#     # 停止中の503応答とSSEの終端が届かない。graceful_timeout中に進行中リクエストの応答送信が通るバージョンが出たら外す。
+#     "hypercorn<0.19",
 #     "markdown-it-py[linkify]>=4.0.0",
 #     "mcp>=2.0.0,<3",
 #     "mdit-py-plugins>=0.6",

@@ -1,0 +1,24 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      aws-cdk:
+        specifier: 2.1153.0
+        version: 2.1153.0
+
+packages:
+
+  aws-cdk@2.1153.0:
+    resolution: {integrity: sha512-oOHVKMMDnZ6ANjq4wa4QPEXQ60SLo/djBKhNW7gWapHp8E9dGNoCLxal2IKLcwCL1uzKIpraTga/6rL4vfcstw==}
+    engines: {node: '>= 22.0.0'}
+    hasBin: true
+
+snapshots:
+
+  aws-cdk@2.1153.0: {}

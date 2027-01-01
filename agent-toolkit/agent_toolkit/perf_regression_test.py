@@ -1,9 +1,11 @@
+import contextlib
 import dataclasses
 import datetime
 import json
 import os
 import pathlib
 import runpy
+import sqlite3
 import sys
 import time
 from collections.abc import Mapping
@@ -332,6 +334,22 @@ def test_archived_dependency_needs_no_history(tmp_path: pathlib.Path) -> None:
     assert readiness.calculate_readiness(tmp_path, None, snapshot=snapshot).ready == (active.name,)
     assert [entry.path for entry in EntryIndex(tmp_path).scan(WI_STATES)[0]] == [active]
     assert add_drafts.registered_filename(tmp_path, "old") == name
+
+
+def test_query_probe_detects_history_scanned_inside_join() -> None:
+    series = {}
+    for size in (5, 30):
+        with work_probe.counting_queries() as counts, contextlib.closing(sqlite3.connect(":memory:")) as connection:
+            row = connection.execute(
+                """WITH history AS MATERIALIZED (SELECT value AS resume FROM json_each(?))
+                SELECT count(*) FROM history h JOIN history other ON h.resume=other.resume
+                WHERE json_extract(h.resume,'$.role') IS NOT NULL""",
+                (json.dumps([{"role": str(i), "prompt": "a" * 1024} for i in range(size)]),),
+            ).fetchone()
+            assert row[0] == size
+        series[size] = counts
+    assert series[5]["sql_rows"] == series[30]["sql_rows"]
+    assert not work_probe.judge_constant(series).ok
 
 
 @pytest.mark.parametrize("entry", ["reviewed_heads", "agents_list"])

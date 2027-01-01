@@ -1,4 +1,4 @@
-"""長い作業の途中で、繰り返し失敗している試験、放置された作業ツリー、未着手の回答を、主体ごとに30分間隔で調べ、対象を示して通知する。
+"""長い作業の途中で、放置された作業ツリーと未着手の回答を30分間隔で調べ、対象を示して通知する。
 
 機械注入のターン（タスク完了通知など）でも調べる。委譲先を待つ間に届くターンは主に機械注入で、除くと長い待機の間に点検の契機がなくなる。
 見つからない時は何も届けない。
@@ -21,7 +21,7 @@ from agent_toolkit._hooks import notice as _notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
-lazy from agent_toolkit._hooks import notice_render, notice_text, repeated_test_failures
+lazy from agent_toolkit._hooks import notice_render, notice_text
 
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
@@ -81,13 +81,14 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
+    if not is_main_agent_context(payload) or is_delegated(os.environ):
+        return None
     agent_id = resolve_hook_agent_id(payload)
     current_time = time.time() if now is None else now
-    since: float | None = None
     reservation = ""
 
     def update(state: dict) -> dict | None:
-        nonlocal since, reservation
+        nonlocal reservation
         entries = state.get(STATE_KEY)
         entries = dict(entries) if isinstance(entries, dict) else {}
         entry = entries.get(agent_id)
@@ -104,16 +105,15 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
         held_at = _number(entry.get("reserved_at"))
         if held_at is not None and held_at <= current_time < held_at + _RESERVATION_SECONDS:
             return None
-        since = previous
         reservation = uuid.uuid4().hex
         entries[agent_id] = {**entry, "reservation": reservation, "reserved_at": current_time}
         state[STATE_KEY] = entries
         return state
 
-    if not update_state(session_id, update) or since is None:
+    if not update_state(session_id, update) or not reservation:
         return None
     try:
-        text = _render_notice(payload, session_id, agent_id, current_time, since)
+        text = _render_notice(payload, session_id, agent_id, current_time)
     except Exception:
         finish_notice(session_id, agent_id, reservation, checked=False)
         raise
@@ -160,18 +160,12 @@ def finish_notice(session_id: str, agent_id: str, reservation: str, *, checked: 
         raise OSError("進捗点検の時刻を記録できない")
 
 
-def _render_notice(payload: dict, session_id: str, agent_id: str, current_time: float, since: float) -> str:
-    parent_notice = is_main_agent_context(payload) and not is_delegated(os.environ)
-    failures = repeated_test_failures.repeated_failures(payload, since)
-    answered = answered_wi_notice(session_id) if parent_notice else ""
-    orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
+def _render_notice(payload: dict, session_id: str, agent_id: str, current_time: float) -> str:
+    answered = answered_wi_notice(session_id)
+    orphans = _orphan_worktree_notice(payload.get("cwd"), current_time)
     due = str(current_time)
     notices = []
     with _notice.notice_cycle(session_id, _NOTICE_SCOPE, agent_id):
-        if failures:
-            body = notice_render.repeated_test_failures(failures=failures)
-            fix = notice_text.REPEATED_TEST_FAILURES_FIX
-            notices.append(_llm_notice(body, tag="warn", fix=fix, subject="tests", repeat_identity=due))
         if answered:
             fix = notice_text.ANSWERED_UWIS_FIX
             notices.append(_llm_notice(answered, tag="warn", fix=fix, subject="uwis", repeat_identity=due))

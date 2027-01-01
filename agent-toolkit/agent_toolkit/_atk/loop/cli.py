@@ -597,8 +597,6 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
     done = f"段取りの記録{target}を{'消した' if args.clear else '更新した'}（残る部分は{len(parts)}件）"
     if args.clear:
         outcome.report_success(done)
-    elif (part or "").startswith(judgment.SURVEY_PART):
-        outcome.report_success(f"{done}。後任は`--show`で読む")
     else:
         outcome.report_success(f"{done}。後任の起動の依頼に載る")
     if running := judgment.running_agents(text, _own_session()):
@@ -620,6 +618,26 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             next_action="今も当てはまる内容を--partの部分へ移し、--clear --part ''で名前のない段取りを消す",
             source="process-loop-lane-reason",
         )
+    return 0
+
+
+def build_surveys_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--show",
+        metavar="QUERY",
+        help="題材・ラベル・リポジトリ・セッションID・本文に一致する調査の返却全文を一致の強さと新しい順に出す",
+    )
+    parser.add_argument("--query", metavar="QUERY", help="一覧を題材・ラベル・リポジトリ・本文の語で限定する")
+    parser.add_argument("--limit", type=int, default=None, help="表示件数の上限（一覧は既定60主題、--showは既定5件）")
+
+
+def cmd_surveys(args: argparse.Namespace) -> int:
+    from agent_toolkit._atk.loop import surveys  # noqa: PLC0415
+
+    if args.show is not None:
+        print(surveys.format_details(args.show, limit=5 if args.limit is None else args.limit))
+    else:
+        print(surveys.format_summary(query=args.query, limit=60 if args.limit is None else args.limit))
     return 0
 
 
