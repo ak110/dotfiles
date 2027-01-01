@@ -46,8 +46,61 @@ _DOCUMENT_PATH = re.compile(
 """エージェントの手順書（スキルとその参照資料、役割、規範）のパス。 pyfltr: allow-comment(判断の理由)"""
 _SKILL_FILE = re.compile(r"[^/${}]+/(?:SKILL\.md|(?:references|roles)/.+)$")
 _DOCUMENT_SEPARATOR = "\0"
-MANY_DOCUMENTS = "分けられない複数の手順書"
+UNKNOWN_TOOL = "不明な結果"
+BASE_SYSTEM = "起動時の土台（システム等）"
+BASE_PROMPT = "起動時の依頼文"
 _FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])", re.ASCII)
+_BRACE_GROUP = re.compile(r"\{([^{},]+(?:,[^{},]+)+)\}")
+_ATK_AUTO_BLOCK = re.compile(r"<atk-auto\b([^>]*)>(.*?)</atk-auto>", re.DOTALL | re.ASCII)
+_ATK_AUTO_KIND = re.compile(r'\bkind="([^"]+)"', re.ASCII)
+_STARTUP_DOC_PATH = re.compile(r"^資料:\s*(\S+)", re.MULTILINE)
+_SUBCOMMAND_WORD = re.compile(r"^[a-z][a-z0-9_-]{0,31}$", re.ASCII)
+_HEX_OID = re.compile(r"^(?=[0-9a-f]*\d)[0-9a-f]{7,}$", re.ASCII)
+_SUBCOMMAND_COMMANDS = frozenset(
+    {
+        "apt",
+        "atk",
+        "aws",
+        "az",
+        "brew",
+        "cargo",
+        "chezmoi",
+        "docker",
+        "dotnet",
+        "gcloud",
+        "gh",
+        "git",
+        "go",
+        "journalctl",
+        "just",
+        "kubectl",
+        "make",
+        "mise",
+        "npm",
+        "pip",
+        "pnpm",
+        "podman",
+        "pre-commit",
+        "prek",
+        "ruff",
+        "rustup",
+        "systemctl",
+        "terraform",
+        "uv",
+        "yarn",
+    }
+)
+_ATK_TWO_LEVEL = frozenset({"wi", "agents", "config", "lane", "run-script", "review-table"})
+_OPTION_WITH_ARG = frozenset({"-C", "-c", "-f", "-m", "-p", "--cwd", "--config", "--git-dir", "--work-tree", "--directory"})
+_ID_PATTERNS = (
+    re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", re.ASCII),
+    re.compile(r"\d{8}-\d{6}(?:-\d{3,6})?", re.ASCII),
+    re.compile(r"\d{4}-\d{2}-\d{2}(?:[T_-]\d{2}[:-]\d{2}(?:[:-]\d{2})?)?", re.ASCII),
+    re.compile(r"\ba2-[0-9a-fA-F-]+\b", re.ASCII),
+    re.compile(r"(?:^|[-_.])(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{8,}(?=$|[-_.])", re.ASCII),
+    re.compile(r"(?:^|[-_.])(?!(?:[a-z]+\d{1,3})$)(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{8,}(?=$|[-_.])", re.ASCII),
+    re.compile(r"(?:^|[-_])\d{3,}(?=$|[-_])", re.ASCII),
+)
 _HELP_OPTION = re.compile(r"(?:^|\s)--help(?=\s|$)")
 _SILENT = frozenset({"[", "[[", "cd", "echo", "export", "mkdir", "printf", "set", "test", "true"})
 """結果の本文をほとんど増やさない文。区分の判定に使わない。 pyfltr: allow-comment(判断の理由)"""
@@ -65,10 +118,95 @@ _AGENT_STATUS_TOOLS = frozenset({"list", "show", "start_status"})
 _STATUS_ACTIONS = frozenset({"list", "status"})
 
 
-def split_document(use: str) -> tuple[str, str | None]:
-    """応答の費用の区分を、使い道と、手順書の読み取りなら手順書の名前に分ける。 pyfltr: allow-comment(判断の理由)"""
-    kind, separator, document = use.partition(_DOCUMENT_SEPARATOR)
-    return kind, document if separator else None
+def split_use(use: str) -> tuple[str, str | None]:
+    """応答の費用の区分を、使い道と、名前ごとの細目（あれば）に分ける。 pyfltr: allow-comment(判断の理由)"""
+    kind, separator, item = use.partition(_DOCUMENT_SEPARATOR)
+    return kind, item if separator else None
+
+
+def _strip_ids(text: str) -> str:
+    cleaned = text
+    for pattern in _ID_PATTERNS:
+        cleaned = pattern.sub("-", cleaned)
+    cleaned = re.sub(r"[-_]{2,}", "-", cleaned)
+    return cleaned.strip("-_ .")
+
+
+def _normalize_path_name(path: str) -> str:
+    """ファイルパスから日付やIDを除いたファイル名を作る。種類の一覧を先に決めない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    normalized = path.replace("\\", "/").strip().strip("'\"`{}()")
+    if not normalized or normalized == "-":
+        return "標準入力"
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    if not parts:
+        return "ファイル"
+    filename = parts[-1].strip("'\"`{}()")
+    if any(ch in filename for ch in ("$", "*", "?")):
+        _, dot, ext = filename.rpartition(".")
+        clean_ext = ext.strip("'\"`{}()") if dot and re.fullmatch(r"[A-Za-z0-9]{1,8}", ext.strip("'\"`{}()")) else ""
+        return f"変数パス/*.{clean_ext}" if clean_ext else "変数パス"
+    if filename.endswith(".exec-review.tsv"):
+        stem, suffix = filename.removesuffix(".exec-review.tsv"), ".exec-review.tsv"
+    elif "." in filename and not filename.startswith("."):
+        stem, _, ext = filename.rpartition(".")
+        suffix = f".{ext}"
+    else:
+        stem, suffix = filename, ""
+    cleaned_stem = _strip_ids(stem)
+    if not cleaned_stem:
+        for parent in reversed(parts[:-1]):
+            cleaned_parent = _strip_ids(parent.strip("'\"`{}()"))
+            if cleaned_parent and not cleaned_parent.isdigit() and "$" not in cleaned_parent:
+                return f"{cleaned_parent}/*{suffix}"
+        return f"*{suffix}" if suffix else "ファイル"
+    if len(parts) >= 2:
+        parent = parts[-2].strip("'\"`{}()")
+        cleaned_parent = _strip_ids(parent)
+        if cleaned_parent and cleaned_parent != parent and cleaned_stem in {"output", "result", "report", "log", "index"}:
+            return f"{cleaned_parent}/{cleaned_stem}{suffix}"
+    return f"{cleaned_stem}{suffix}"
+
+
+def _tool_use(name: str) -> str:
+    return f"{TOOL}{_DOCUMENT_SEPARATOR}{name}"
+
+
+def _command_item_name(item: BashInvocation) -> str:
+    tokens = item.displayed_tokens or item.variable_tokens
+    if not tokens:
+        return _tool_use(UNKNOWN_TOOL)
+    cmd = PurePosixPath(tokens[0]).name.strip("'\"`")
+    if not cmd or not re.search(r"[A-Za-z0-9]", cmd, re.ASCII) or any(ch in cmd for ch in ("$", "{", "}", " ", "\t")):
+        return _tool_use(UNKNOWN_TOOL)
+    if cmd not in _SUBCOMMAND_COMMANDS:
+        return _tool_use(cmd)
+    words = [cmd]
+    max_words = 2
+    index = 1
+    while index < len(tokens) and len(words) < max_words:
+        token = tokens[index]
+        if token == "--":
+            break
+        if token.startswith("-"):
+            if len(words) > 1:
+                break
+            index += 2 if token in _OPTION_WITH_ARG and "=" not in token else 1
+            continue
+        if _SUBCOMMAND_WORD.fullmatch(token) and not _HEX_OID.fullmatch(token):
+            words.append(token)
+            index += 1
+            if cmd == "atk":
+                if len(words) == 2 and words[1] in _ATK_TWO_LEVEL:
+                    max_words = 3
+                elif words == ["atk", "wi", "process-loop"]:
+                    max_words = 4
+                elif words == ["atk", "wi", "process-loop", "judgment"]:
+                    max_words = 5
+        else:
+            break
+    return _tool_use(" ".join(words))
 
 
 def _document_use(path: str) -> str:
@@ -112,18 +250,22 @@ def _statements(command: str) -> Iterator[tuple[str, BashInvocation]]:
         yield " ".join(source for item in group for source in item.sources), group[0]
 
 
-def _read_use(operands: list[str], source: str) -> str:
-    """表示コマンドが読む資料の区分。 pyfltr: allow-comment(判断の理由)"""
-    return _one_use(_path_uses(operands, source))
+def _expand_braces(path: str) -> list[str]:
+    match = _BRACE_GROUP.search(path)
+    if not match:
+        return [path]
+    prefix, suffix = path[: match.start()], path[match.end() :]
+    return [f"{prefix}{part}{suffix}" for part in match.group(1).split(",")]
 
 
 def _path_uses(paths: list[str], source: str) -> set[str]:
     """読む資料の区分。ファイル名が変数（`$`）のパスは、入力`source`に現れるファイル名で決める。
     pyfltr: allow-comment(判断の理由)
     """
-    if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in paths):
-        paths = _FILE_NAME.findall(source) or paths
-    return {_document_use(path) if _DOCUMENT_PATH.search(path) else TOOL for path in paths}
+    expanded = [item for path in paths for item in _expand_braces(path)]
+    if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in expanded):
+        expanded = [item for path in (_FILE_NAME.findall(source) or expanded) for item in _expand_braces(path)]
+    return {_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path)) for path in expanded}
 
 
 def _cell_path(argument: str) -> str:
@@ -132,24 +274,23 @@ def _cell_path(argument: str) -> str:
     return "".join(part[1:-1] if n % 2 else "$" * bool(re.search(r"\w", part)) for n, part in enumerate(parts))
 
 
-def _one_use(uses: set[str]) -> str:
-    """1つの結果に入った区分。複数の区分の本文は、結果の中の境目が分からないため分けない。
-    pyfltr: allow-comment(判断の理由)
-    """
-    if len(uses) > 1 and all(split_document(use)[0] == DOCUMENT for use in uses):
-        return f"{DOCUMENT}{_DOCUMENT_SEPARATOR}{MANY_DOCUMENTS}"
-    return TOOL if not uses else uses.pop() if len(uses) == 1 else UNSPLIT
+def _split_uses(uses: set[str]) -> tuple[str, ...]:
+    """1つの結果に入った区分群を返す。空なら不明な結果とする。 pyfltr: allow-comment(判断の理由)"""
+    return tuple(sorted(uses)) if uses else (_tool_use(UNKNOWN_TOOL),)
 
 
 def _command_uses(commands: list[str], source: str) -> set[str]:
-    uses = set()
+    uses: set[str] = set()
     for command in commands:
         for statement, item in _statements(command):
             if _HELP_OPTION.search(statement):
                 uses.add(HELP)
             else:
                 operands = read_operands(item)
-                uses.add(TOOL if operands is None else _read_use(operands, source))
+                if operands is None:
+                    uses.add(_command_item_name(item))
+                else:
+                    uses.update(_path_uses(operands, source))
     return uses
 
 
@@ -171,8 +312,8 @@ def _tool_waits(name: str, tool_input: dict[str, Any]) -> bool:
     return "agents" in server and tool in _AGENT_STATUS_TOOLS
 
 
-def _cell_call(source: str) -> tuple[str, bool]:
-    """JavaScriptのセル（Codexの`exec`、Claude Codeの`REPL`）の区分と、待つだけかどうか。
+def _cell_call(source: str) -> tuple[tuple[str, ...], bool]:
+    """JavaScriptのセル（Codexの`exec`、Claude Codeの`REPL`）の区分群と、待つだけかどうか。
     pyfltr: allow-comment(判断の理由)
     """
     literals = _CELL_STRING.findall(source)
@@ -187,26 +328,26 @@ def _cell_call(source: str) -> tuple[str, bool]:
     tools_wait = all(_tool_waits(name, {"chars": typed}) for name in others)
     runs = any(True for command in commands for _ in _statements(command)) or "exec_command" in tools
     waits = tools_wait and not _CELL_FILE.search(source) and (_commands_wait(commands) if runs else bool(others))
-    return _one_use(uses), waits
+    return _split_uses(uses), waits
 
 
-def _call(name: str, tool_input: dict[str, Any]) -> tuple[str, bool]:
-    """ツール呼び出しの結果の区分と、待ち・状態の照会だけかどうか。 pyfltr: allow-comment(判断の理由)"""
+def _call(name: str, tool_input: dict[str, Any]) -> tuple[tuple[str, ...], bool]:
+    """ツール呼び出しの結果の区分群と、待ち・状態の照会だけかどうか。 pyfltr: allow-comment(判断の理由)"""
     if _tool_waits(name, tool_input):
-        return TOOL, True
+        return (_tool_use(name),), True
     if name == "Skill":
-        return _document_use(str(tool_input.get("skill") or "").rpartition(":")[2] + "/SKILL.md"), False
+        return (_document_use(str(tool_input.get("skill") or "").rpartition(":")[2] + "/SKILL.md"),), False
     name, tool_input = normalize_tool_call(name, tool_input)
     if name in {"exec", "REPL"}:
         return _cell_call(str(tool_input.get("input") or tool_input.get("code") or ""))
     if name == "Read":
         path = str(tool_input.get("file_path") or tool_input.get("AbsolutePath") or "")
-        return (_document_use(path) if _DOCUMENT_PATH.search(path) else TOOL), False
+        return ((_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path))),), False
     command = tool_input.get("command") or tool_input.get("cmd")
     command = shlex.join(map(str, command)) if isinstance(command, list) else command
     if not isinstance(command, str):
-        return TOOL, False
-    return _one_use(_command_uses([command], command)), _commands_wait([command])
+        return (_tool_use(name),), False
+    return _split_uses(_command_uses([command], command)), _commands_wait([command])
 
 
 def _calls(entry: dict[str, Any], runtime: str) -> Iterator[tuple[object, str, dict[str, Any]]]:
@@ -286,34 +427,92 @@ def _starts(runtime: str, entries: list[dict[str, Any]], prices: list[session_co
     return [price.index for price in prices]
 
 
+def _base_segments(text: str) -> list[tuple[str, int, int]]:
+    """最初のユーザー発言を`<atk-auto>`の種別ごとと依頼文に分け、(区分, バイト数, 文字数)の組を返す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if not text:
+        return []
+    segments: list[tuple[str, int, int]] = []
+    pos = 0
+    outside: list[str] = []
+    for match in _ATK_AUTO_BLOCK.finditer(text):
+        if match.start() > pos:
+            outside.append(text[pos : match.start()])
+        attrs, body = match.group(1), match.group(2)
+        kind_match = _ATK_AUTO_KIND.search(attrs)
+        kind = kind_match.group(1) if kind_match else "auto"
+        if kind == "startup-document" and (doc_match := _STARTUP_DOC_PATH.search(body)):
+            doc_path = doc_match.group(1)
+            doc_name = (
+                split_use(_document_use(doc_path))[1] if _DOCUMENT_PATH.search(doc_path) else _normalize_path_name(doc_path)
+            )
+            label = f"起動資料:{doc_name}"
+        else:
+            label = f"起動:{kind}"
+        full = match.group(0)
+        segments.append((f"{BASE}{_DOCUMENT_SEPARATOR}{label}", len(full.encode("utf-8", errors="replace")), len(full)))
+        pos = match.end()
+    if pos < len(text):
+        outside.append(text[pos:])
+    rest = "".join(outside).strip()
+    if rest:
+        segments.append((f"{BASE}{_DOCUMENT_SEPARATOR}{BASE_PROMPT}", len(rest.encode("utf-8", errors="replace")), len(rest)))
+    return segments
+
+
 class _Context:
     """会話に残っている内容の並び。区分とトークン数の組を、古い順に持つ。 pyfltr: allow-comment(判断の理由)"""
 
     def __init__(self) -> None:
         self._parts: list[tuple[str, float]] = []
+        self._base_count = 0
         self._output = 0
 
     def compact(self) -> None:
         """圧縮で、起動時の土台だけが残る。圧縮の要約は区分を決められない。 pyfltr: allow-comment(判断の理由)"""
-        self._parts = self._parts[:1]
+        self._parts = self._parts[: self._base_count]
         self._output = 0
 
     def _add(self, use: str, tokens: float) -> None:
         if tokens <= 0:
             return
-        if len(self._parts) > 1 and self._parts[-1][0] == use:
+        if len(self._parts) > self._base_count and self._parts[-1][0] == use:
             tokens += self._parts.pop()[1]
         self._parts.append((use, tokens))
 
-    def advance(self, tokens: dict[str, int], added: list[tuple[str, int]]) -> None:
+    def advance(
+        self, tokens: dict[str, int], added: list[tuple[str, float]], base_text: str = ""
+    ) -> dict[str, tuple[int, int, int]]:
         """応答の入力の大きさに合わせて、前の応答の出力と、その後に加わった本文を並びへ足す。
         pyfltr: allow-comment(判断の理由)
         """
         total = sum(tokens[key] for key in model_pricing.TOKEN_COMPONENTS[:3])
         output, self._output = self._output, tokens["output_tokens"]
         if not self._parts:
-            self._parts = [(BASE, total)]
-            return
+            segments = _base_segments(base_text)
+            base_reads: dict[str, tuple[int, int, int]] = {}
+            if not segments:
+                self._parts = [(f"{BASE}{_DOCUMENT_SEPARATOR}{BASE_SYSTEM}", float(total))]
+                self._base_count = 1
+                return base_reads
+            est = [(use, b / 3.0, chars) for use, b, chars in segments]
+            est_total = sum(t for _, t, _ in est)
+            scale = min(1.0, total / est_total) if est_total > 0 else 0.0
+            assigned = 0.0
+            parts: list[tuple[str, float]] = []
+            for use, t, chars in est:
+                tok = t * scale
+                assigned += tok
+                parts.append((use, tok))
+                prev = base_reads.get(use)
+                base_reads[use] = (1, chars, chars) if prev is None else (prev[0] + 1, prev[1] + chars, max(prev[2], chars))
+            rest_base = max(0.0, total - assigned)
+            if rest_base > 0:
+                parts.insert(0, (f"{BASE}{_DOCUMENT_SEPARATOR}{BASE_SYSTEM}", rest_base))
+            self._parts = parts
+            self._base_count = len(parts)
+            return base_reads
         size = sum(amount for _, amount in added)
         rest = total - sum(amount for _, amount in self._parts)
         if rest >= 0:
@@ -323,14 +522,20 @@ class _Context:
             for use, amount in added:
                 self._add(use, given * amount / size if size else 0)
             self._add(UNSPLIT, rest - own - given)
-            return
+            return {}
         self._add(OUTPUT, output)
         for use, amount in added:
             self._add(use, amount / 4)
-        base = min(self._parts[0][1], total)
-        others = sum(amount for _, amount in self._parts[1:])
+        base_sum = sum(amount for _, amount in self._parts[: self._base_count])
+        base = min(base_sum, total)
+        others = sum(amount for _, amount in self._parts[self._base_count :])
         scale = (total - base) / others if others else 0
-        self._parts = [(BASE, total - others * scale), *((use, amount * scale) for use, amount in self._parts[1:])]
+        base_scale = base / base_sum if base_sum > 0 else 0.0
+        self._parts = [
+            *((use, amount * base_scale) for use, amount in self._parts[: self._base_count]),
+            *((use, amount * scale) for use, amount in self._parts[self._base_count :]),
+        ]
+        return {}
 
     def charge(self, price: session_cost.ResponsePrice) -> dict[str, float]:
         """新しい内容から通常の入力、書込の順に割り当て、残りをキャッシュの読込とする。
@@ -371,58 +576,88 @@ class _Conversation:
 
     def __init__(self, runtime: str) -> None:
         self._runtime = runtime
-        self._results: dict[object, str] = {}
-        self.added: list[tuple[str, int]] = []
+        self._results: dict[object, tuple[str, ...]] = {}
+        self.added: list[tuple[str, float]] = []
+        self.reads: dict[str, list[int]] = {}
+        self.first_user_text: str = ""
         self.waits: list[bool] = []
 
-    def _add(self, use: str, text: str) -> None:
-        if text:
-            self.added.append((use, len(text.encode("utf-8", errors="replace"))))
+    def _add(self, uses: tuple[str, ...], text: str) -> None:
+        if not text:
+            return
+        targets = uses or (_tool_use(UNKNOWN_TOOL),)
+        byte_share = len(text.encode("utf-8", errors="replace")) / len(targets)
+        char_share = max(1, len(text) // len(targets))
+        for use in targets:
+            self.added.append((use, byte_share))
+            stat = self.reads.get(use)
+            if stat is None:
+                self.reads[use] = [1, char_share, char_share]
+            else:
+                stat[0] += 1
+                stat[1] += char_share
+                if char_share > stat[2]:
+                    stat[2] = char_share
 
-    def _add_result(self, use: str, text: str) -> None:
+    def _add_result(self, uses: tuple[str, ...], text: str) -> None:
         """REPLの結果は、実行の番号だけを先に返し、後の`Poll`の結果か添付の`event`で届く。
         pyfltr: allow-comment(判断の理由)
         """
         dispatched = _DISPATCHED.match(text)
         if dispatched:
-            self._results[dispatched[1]] = use
+            self._results[dispatched[1]] = uses
         starts = [0, *(match.start() for match in _EVENT.finditer(text)), len(text)]
         for start, end in itertools.pairwise(starts):
             event = _EVENT.match(text, start)
             evaluated = _EVENT_CELL.search(event[0]) if event else None
-            self._add(self._results.get(evaluated[1], TOOL) if evaluated else use, text[start:end])
+            self._add(self._results.get(evaluated[1], (_tool_use(UNKNOWN_TOOL),)) if evaluated else uses, text[start:end])
 
     def read(self, entry: dict[str, Any]) -> None:
         for call_id, name, tool_input in _calls(entry, self._runtime):
             self._results[call_id], waits = _call(name, tool_input)
             self.waits.append(waits)
         for call_id, text in _tool_output(entry, self._runtime):
-            self._add_result(self._results.get(call_id, TOOL), text)
+            self._add_result(self._results.get(call_id, (_tool_use(UNKNOWN_TOOL),)), text)
         attachment = entry.get("attachment")
         if isinstance(attachment, dict) and attachment.get("type") == "poll_events":
-            self._add_result(TOOL, _text_of(attachment.get("envelopes")))
+            self._add_result((_tool_use(UNKNOWN_TOOL),), _text_of(attachment.get("envelopes")))
         source, text = _said(entry, self._runtime)
-        self._add(self._results.get(source, UNSPLIT), text)
+        if source is None and text and not self.first_user_text:
+            self.first_user_text = text
+        self._add(self._results.get(source, (UNSPLIT,)), text)
 
 
-def response_uses(runtime: str, records: list[_Record], prices: list[session_cost.ResponsePrice]) -> list[dict[str, float]]:
-    """1つの記録の応答ごとに、費用の区分別の額を`prices`と同じ順で返す。費用が不明な応答は空にする。
-
-    区分は`split_document`で使い道と手順書の名前に分ける。 pyfltr: allow-comment(判断の理由)
+def response_uses_and_reads(
+    runtime: str, records: list[_Record], prices: list[session_cost.ResponsePrice]
+) -> tuple[list[dict[str, float]], list[dict[str, tuple[int, int, int]]]]:
+    """1つの記録の応答ごとに、費用の区分別の額と、その応答へ入った読取文字数統計を`prices`と同じ順で返す。
+    pyfltr: allow-comment(判断の理由)
     """
     if not prices:
-        return []
+        return [], []
     starts = _starts(runtime, [record.entry for record in records], prices)
     order = sorted(range(len(prices)), key=starts.__getitem__)
     ends = [*(starts[number] for number in order[1:]), len(records)]
     result: list[dict[str, float]] = [{} for _ in prices]
+    reads_result: list[dict[str, tuple[int, int, int]]] = [{} for _ in prices]
     context = _Context()
     conversation = _Conversation(runtime)
+    for record in records[: starts[order[0]]]:
+        conversation.read(record.entry)
     for number, end in zip(order, ends, strict=True):
         price = prices[number]
         if any(price.tokens.values()):
-            context.advance(price.tokens, conversation.added)
+            base_reads = context.advance(price.tokens, conversation.added, conversation.first_user_text)
+            step_reads: dict[str, tuple[int, int, int]] = dict(base_reads)
+            for use, (cnt, total_c, max_c) in conversation.reads.items():
+                if split_use(use)[0] in {TOOL, DOCUMENT}:
+                    prev = step_reads.get(use)
+                    step_reads[use] = (
+                        (cnt, total_c, max_c) if prev is None else (prev[0] + cnt, prev[1] + total_c, max(prev[2], max_c))
+                    )
+            reads_result[number] = step_reads
             conversation.added = []
+            conversation.reads = {}
             if price.usd is not None:
                 result[number] = context.charge(price)
         conversation.waits = []
@@ -430,7 +665,16 @@ def response_uses(runtime: str, records: list[_Record], prices: list[session_cos
             if _compaction_event(record, "") is not None:
                 context.compact()
                 conversation.added = []
+                conversation.reads = {}
             conversation.read(record.entry)
         if result[number] and conversation.waits and all(conversation.waits):
             result[number] = {WAIT: sum(result[number].values())}
-    return result
+    return result, reads_result
+
+
+def response_uses(runtime: str, records: list[_Record], prices: list[session_cost.ResponsePrice]) -> list[dict[str, float]]:
+    """1つの記録の応答ごとに、費用の区分別の額を`prices`と同じ順で返す。費用が不明な応答は空にする。
+
+    区分は`split_use`で使い道と細目の名前に分ける。 pyfltr: allow-comment(判断の理由)
+    """
+    return response_uses_and_reads(runtime, records, prices)[0]

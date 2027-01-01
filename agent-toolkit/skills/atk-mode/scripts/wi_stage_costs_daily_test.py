@@ -250,3 +250,104 @@ def test_table_separates_surplus_work_and_adds_other_places(
     assert not _rows(without, "全部") and any("there（SSH不通）" in line for line in without)
     assert set(_rows(alone, "余り枠のWI")) == {"合計", "exec"}
     assert set(_rows(alone, "通常のWI")) == {"合計", "exec", "exec-review"}
+
+
+def test_read_items_comparison_merges_places_and_flags_growth() -> None:
+    past1 = (DAY - datetime.timedelta(days=1)).isoformat()
+    past2 = (DAY - datetime.timedelta(days=2)).isoformat()
+    past3 = (DAY - datetime.timedelta(days=3)).isoformat()
+    here = {
+        past3: {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.3, 2, 2000, 1200]],
+        },
+        past2: {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.4, 2, 2400, 1400]],
+        },
+        past1: {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.5, 2, 2600, 1500]],
+        },
+        DAY.isoformat(): {
+            "cells": [["exec", MODEL, "normal", 20.0, 1.0]],
+            "missing": 0,
+            "reads": [
+                ["atk wi process-loop judgment lane-reason", 2.0, 4, 20000, 8000],
+                ["novel-record.md", 1.5, 3, 9000, 5000],
+            ],
+        },
+    }
+    there = {
+        past3: {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.1, 1, 1000, 1000]],
+        },
+        past2: {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.1, 1, 1000, 1000]],
+        },
+        past1: {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.1, 1, 1000, 1000]],
+        },
+        DAY.isoformat(): {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 1.0, 1, 10000, 10000]],
+        },
+    }
+    lines = comparison({"here": here, "there": there}, _adopted(dict.fromkeys(here, {"normal": 5})), DAY, {})
+    lane_line = next(line for line in lines if line.startswith("| atk wi process-loop judgment lane-reason |"))
+    assert "| 3.00 | 0.50 | 6.0倍 | 6,000 | 10,000 | 増えた |" in lane_line
+    novel_line = next(line for line in lines if line.startswith("| novel-record.md |"))
+    assert "| 1.50 | 0.00 | 新規 | 3,000 | 5,000 | 増えた・初めて上位 |" in novel_line
+
+
+def test_read_items_marks_first_time_top_without_doubling() -> None:
+    past = (DAY - datetime.timedelta(days=1)).isoformat()
+    past_reads = [[f"item-{i:02d}.md", float(20 - i), 1, 1000, 1000] for i in range(15)] + [["rising.md", 5.0, 1, 1000, 1000]]
+    now_reads = [[f"item-{i:02d}.md", float(20 - i), 1, 1000, 1000] for i in range(14)] + [
+        ["item-14.md", 5.5, 1, 1000, 1000],
+        ["rising.md", 6.5, 1, 1500, 1500],
+    ]
+    here = {
+        past: {"cells": [["exec", MODEL, "normal", 10.0, 1.0]], "missing": 0, "reads": past_reads},
+        DAY.isoformat(): {"cells": [["exec", MODEL, "normal", 10.0, 1.0]], "missing": 0, "reads": now_reads},
+    }
+    lines = comparison({"here": here}, _adopted(dict.fromkeys(here, {"normal": 5})), DAY, {})
+    rising_line = next(line for line in lines if line.startswith("| rising.md |"))
+    assert "| 6.50 | 5.00 | 1.3倍 | 1,500 | 1,500 | 初めて上位 |" in rising_line
+    steady_line = next(line for line in lines if line.startswith("| item-00.md |"))
+    assert steady_line.endswith("|  |")
+
+
+def test_saved_days_recalculates_existing_days_missing_reads(tmp_path: pathlib.Path) -> None:
+    until = datetime.datetime(2026, 12, 7, 9).astimezone()
+    path = tmp_path / "session-review" / "daily-costs.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps({DAY.isoformat(): {"cells": [["exec", MODEL, "normal", 5.0, 1.0]], "missing": 0}}), encoding="utf-8"
+    )
+    asked: list[datetime.date] = []
+
+    def price(day: datetime.date) -> dict[str, Any]:
+        asked.append(day)
+        return {
+            "pruned": day < DAY,
+            "usd_by_role_model_kind": [],
+            "missing_sessions": ["gone"],
+            "read_items": {"handoff.md": [1.25, 2, 4000, 2500]},
+        }
+
+    updated = saved_days(tmp_path, until, price)
+    assert DAY in asked
+    assert updated[DAY.isoformat()]["cells"] == [["exec", MODEL, "normal", 5.0, 1.0]]
+    assert updated[DAY.isoformat()]["missing"] == 0
+    assert updated[DAY.isoformat()]["reads"] == [["handoff.md", 1.25, 2, 4000, 2500]]
