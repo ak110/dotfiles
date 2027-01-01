@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import io
 import pathlib
+import subprocess
+from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_merge_queue, lane_records, publisher, worktree_usage
-from agent_toolkit._atk.loop import dependency_update, periodic_commands
+from agent_toolkit import wait_ci
+from agent_toolkit._atk import lane_merge_queue, lane_records, publisher, wait_ci_failed_tests, worktree_usage
+from agent_toolkit._atk.loop import children, dependency_update, periodic_commands
 from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     NOW,
     REPO,
@@ -16,10 +20,12 @@ from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     _context,
     _worktree,
 )
+from agent_toolkit._atk.wait_ci_records import JobRecord
 from agent_toolkit._atk.wi import constants, frontmatter
 from agent_toolkit._common import private_notes, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.wait_ci_support import _run
 
 pytestmark = [pytest.mark.cpu_limit(4.0, reason="実Gitで更新・プッシュ・取り込みまでを試す。")]
 
@@ -245,6 +251,61 @@ def test_repeated_failures_are_filed_once_and_land_nothing(loop: _Loop, broken: 
     assert loop.run(closed + 1800) == "", "据え置いた直後に、同じ更新を始めない"
     loop.run(closed + _DAY)
     assert loop.version() == "2" and set(loop.branches()) == {"develop"}
+
+
+@pytest.mark.parametrize("outcome", ["failure", "timeout", "missing"])
+def test_ci_handoff_keeps_each_failed_job_outside_the_excerpt(
+    loop: _Loop, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    loop.ci(passes=False)
+    assert "もう一度試す" in loop.run()
+    before = loop.branches()["develop"]
+    url = f"https://{REPO}/actions/runs/42"
+    jobs: list[JobRecord] = [
+        JobRecord(
+            name=f"test-{i}", status="completed", conclusion="failure", databaseId=i, url=f"{url}/job/{i}", allowFailure=False
+        )
+        for i in (11, 12)
+    ]
+    calls: list[list[str]] = []
+    poll = wait_ci.wait_for_ci
+
+    def simulate(sha, timeout, interval, grace, *args: Any, **kwargs: Any) -> int:
+        missing = outcome == "missing" and len(calls) == 3
+        final = outcome == "failure" and len(calls) == 2
+        run = _run(
+            db_id=42, head_sha=sha, status="completed" if final else "in_progress", conclusion="failure" if final else None
+        )
+        run["url"] = url
+        return poll(
+            sha,
+            timeout if final or missing else 0,
+            interval,
+            0,
+            *args,
+            **kwargs,
+            run_list_fn=lambda _: [_run(db_id=43, head_sha=sha)] if missing else [run],
+            job_list_fn=lambda _: [] if missing else jobs[: len(calls)],
+        )
+
+    def wait(args, **_kwargs: Any):
+        calls.append(args)
+        assert len(calls) <= 3
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = wait_ci.main(args[3:])
+        return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
+
+    monkeypatch.setattr(children, "atk", wait)
+    monkeypatch.setattr(dependency_update, "monotonic", lambda: len(calls) * 30.0)
+    monkeypatch.setattr(wait_ci, "wait_for_ci", simulate)
+    monkeypatch.setattr(wait_ci_failed_tests, "fetch_with_gh", lambda *_: b"FAILED tests.py::test_" + b"x" * 3000)
+    assert "AWIを登録した" in loop.run(NOW + 1800)
+    ((_, _, body),) = loop.filed()
+    assert all(f"{url}/job/{i}" in body for i in (11, 12))
+    assert ("未確定" in body) == (outcome != "failure")
+    assert loop.branches()["develop"] == before
+    assert len(calls) == (2 if outcome == "failure" else 3)
+    assert [float(args[args.index("--timeout") + 1]) for args in calls] == [2700, 2670, 2640][: len(calls)]
 
 
 def test_a_success_clears_the_failure_count(loop: _Loop) -> None:
