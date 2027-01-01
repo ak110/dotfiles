@@ -129,7 +129,7 @@ def test_shallow_checkout_selects_the_same_release_as_the_full_history(
     current = _dated_commit(origin, "candidate", now)
     git(tmp_path, "clone", "-q", "--depth=1", "--branch=ci-candidate/a", origin.as_uri(), str(checkout))
 
-    assert upgrade.select_old_commit(checkout, windows_ci) == release
+    assert upgrade.select_old_commit(checkout, current, windows_ci) == release
     assert git(checkout, "rev-parse", "HEAD") == current
     assert git(checkout, "rev-parse", "--is-shallow-repository") == str(shallow).lower()
 
