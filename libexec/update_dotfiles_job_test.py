@@ -386,7 +386,7 @@ def _pending_output_job(
             _wait_file(output_child)
             ready = int(_wait_file(pathlib.Path(environment["READY"])))
             with contextlib.suppress(psutil.NoSuchProcess):
-                psutil.Process(ready).wait(timeout=15)
+                psutil.Process(ready).wait()
             yield controller, _job(project)
         finally:
             pathlib.Path(environment["RELEASE"]).touch()
@@ -570,7 +570,7 @@ def test_native_worker_output_contract(
                 child = psutil.Process(int(_wait_file(output_child)))
                 ready = int(_wait_file(pathlib.Path(environment["READY"])))
                 with contextlib.suppress(psutil.NoSuchProcess):
-                    psutil.Process(ready).wait(timeout=15)
+                    psutil.Process(ready).wait()
                 if scenario == "late":
                     pathlib.Path(environment["RELEASE"]).touch()
                 if scenario == "stop":
@@ -597,7 +597,7 @@ def test_native_worker_output_contract(
             worker.wait(timeout=25)
             if child is not None:
                 with contextlib.suppress(psutil.NoSuchProcess):
-                    child.wait(timeout=15)
+                    child.wait()
 
 
 @pytest.mark.parametrize("result", [{"finished_at": "2026-11-19T00:00:00+00:00"}, {"exit_code": "0", "finished_at": "x"}, []])

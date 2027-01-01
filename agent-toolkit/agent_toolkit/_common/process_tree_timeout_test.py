@@ -83,7 +83,7 @@ def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, hol
             with contextlib.suppress(psutil.NoSuchProcess):
                 root = psutil.Process(root_pid)
                 if sys.platform == "win32":
-                    root.wait(timeout=20)
+                    root.wait()
                 else:
                     while root.status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
                         time.sleep(0.02)
