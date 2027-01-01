@@ -40,7 +40,8 @@ _VOLATILE = re.compile(
 
 _INLINE_CHARACTERS = 5000
 """2026年12月29日から30日の10回は、9回が3,205〜3,477字、異常の多い1回が6,293字だった。 pyfltr: allow-comment(判断の理由)"""
-_REQUEST = """\
+CLEAN_RESULT = "状態: completed\n異常なし"
+_REQUEST = f"""\
 点検用の内容だけで次を判定する。
 失敗・バージョンの不一致・エラー、前の回にない警告、ツールの更新・導入・移行の延期（新しいものも、続いているものも）、所要時間の顕著な増加（更新した工程の件数の増加で説明できるものは除く）。
 延期には、見送り・保留・スキップと書かれた行を含め、既に最新バージョンの時の省略、使用中のキャッシュの保持、整理の保留、「対応不要」の行は除く。
@@ -48,8 +49,7 @@ _REQUEST = """\
 「前の回から続いている警告・エラーと、更新の延期」にある延期は、前回と同じでも必ず報告する。
 該当があれば、該当行と前の回との差、操作の案内を返す。操作は実行しない。
 該当がなければ、共通の返却書式に代えて次の2行だけをそのまま返す。根拠や確認した値の追記は禁止。
-状態: completed
-異常なし
+{CLEAN_RESULT}
 """
 
 
@@ -114,6 +114,10 @@ def _shown(seen: _Seen) -> str:
 
 def _section(title: str, rows: Sequence[str]) -> str:
     return "\n".join([f"## {title}", "", *(rows or ["なし"])])
+
+
+def is_check(prompt: object) -> bool:
+    return isinstance(prompt, str) and prompt.startswith(_REQUEST + "\n")
 
 
 def request(content: str, path: pathlib.Path) -> str:

@@ -207,11 +207,11 @@ class Wakes(Inbox):
         items = list(st.pending)
         # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。
         # pyfltr: allow-comment(判断の理由)
-        waiting = [item for item in items if _can_wait(item, now)]
+        waiting = [item for item in items if not deliverable(item) or _can_wait(item, now)]
         shown: set[str] = set()
         lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
         audits = [item_line(item) for item in items if "audit" in item]
-        loud = any("audit" in item and not item.get("quiet") and item not in waiting for item in items)
+        loud = any("audit" in item and item not in waiting for item in items)
         passed = scheduled_release.last_cutoff(now) if st.drain is None else None
         cutoff = None
         if passed and (st.cutoff_delivered or 0.0) < passed[0] and publication_scope.release_due_here():

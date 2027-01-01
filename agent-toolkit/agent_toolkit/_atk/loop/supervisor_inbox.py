@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any
 
 import filelock
 
-from agent_toolkit._atk.loop import agent_names, intake_status, message_box, retention, user_awis
+from agent_toolkit._atk.loop import agent_names, intake_status, message_box, retention, update_digest, user_awis
 from agent_toolkit._atk.loop.supervisor_audit import Audits
+from agent_toolkit._atk.loop.supervisor_lines import read_body
 from agent_toolkit._atk.loop.supervisor_records import PendingItem
 from agent_toolkit._atk.wi import provisional, uwi_answers
 from agent_toolkit._common import agents_db, delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
@@ -77,7 +78,7 @@ class Inbox(Audits):
                     "notice": True,
                     "body": self._keep_body(entry["seq"], row.get("notice_path")),
                 }
-                _add_agent_name(item)
+                _add_agent_info(item)
                 _capture_improvements(item, notices=item["body"])
                 st.pending.append(item)
             elif session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
@@ -87,13 +88,13 @@ class Inbox(Audits):
                     "status": row.get("status"),
                     "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
                 }
-                _add_agent_name(item)
                 if isinstance(row.get("next_action"), str) and row["next_action"]:
                     item["next_action"] = row["next_action"]
                 if isinstance(diagnostic := row.get(delivery_diagnostic.JOURNAL_KEY), Mapping) and diagnostic:
                     item["diagnostic"] = dict(diagnostic)
                 if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
                     item["notices"] = notices
+                _add_agent_info(item)
                 _capture_improvements(item, item["body"], notices)
                 st.pending.append(item)
             st.ingested = entry["seq"]
@@ -331,13 +332,21 @@ class Inbox(Audits):
         return str(target)
 
 
-def _add_agent_name(item: PendingItem) -> None:
+def _add_agent_info(item: PendingItem) -> None:
     try:
         row = agents_db.read(str(item.get("session")))
     except OSError, sqlite3.Error:
         return
     if row is not None and row.get("label"):
         item["agent_name"] = agent_names.name(row)
+        if (
+            item.get("status") == "completed"
+            and not {"notices", "diagnostic", "next_action"}.intersection(item)
+            and row.get("turn_seq") == 1
+            and update_digest.is_check(row.get("prompt"))
+            and (read_body(item.get("body")) or "").splitlines() == update_digest.CLEAN_RESULT.splitlines()
+        ):
+            item["quiet"] = True
 
 
 def _capture_improvements(item: PendingItem, result: str | None = None, notices: str | None = None) -> None:
