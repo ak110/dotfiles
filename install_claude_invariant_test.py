@@ -125,8 +125,7 @@ $functions = @(
     @($installer, 'Get-CodexPluginState'),
     @($installer, 'Get-CodexExpectedPluginVersion'),
     @($installer, 'Initialize-CodexMarketplace'),
-    @((Join-Path $Root 'libexec/optimize-power-settings.ps1'), 'Get-UsbSelectiveSuspendIndex'),
-    @((Join-Path $Root 'libexec/desktop_commander_mcp.ps1'), 'Assert-DesktopCommanderMcpMigration')
+    @((Join-Path $Root 'libexec/optimize-power-settings.ps1'), 'Get-UsbSelectiveSuspendIndex')
 )
 foreach ($function in $functions) {
     . ([scriptblock]::Create((Get-FunctionText $function[0] $function[1])))
@@ -214,18 +213,6 @@ Test-Case 'powercfg-failure' '2' {
     try { Get-UsbSelectiveSuspendIndex | Out-Null; '例外にならない' } catch {
         $message = $_.Exception.Message
         if ($message -notmatch '^powercfg /query が失敗しました \(exit=2\)。次の操作:') { "想定外の例外: $message" }
-    }
-}
-Write-Stub 'python' @('>&2 echo python-progress', 'exit /b %STUB_EXIT%')
-foreach ($name in 'store.json', 'master_bearer', 'cookie_secret') { Write-Text "services\mcp-auth-proxy\$name" 'stored' }
-$env:USERPROFILE = $Work
-$env:MCP_PROXY_CONF = Join-Path $Work 'services\mcp-auth-proxy'
-function Get-DesktopCommanderMcpPython { Join-Path $Work 'python.cmd' }
-Test-Case 'mcp-migration-success' '0' { Assert-DesktopCommanderMcpMigration $null }
-Test-Case 'mcp-migration-failure' '1' {
-    try { Assert-DesktopCommanderMcpMigration $null; '例外にならない' } catch {
-        $message = $_.Exception.Message
-        if ($message -notmatch 'store\.json を読み取れません') { "想定外の例外: $message" }
     }
 }
 Test-Case 'uv-success' '0' {

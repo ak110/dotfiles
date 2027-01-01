@@ -27,7 +27,7 @@ PROXY_TASK = "McpAuthProxy"
 TASK_NAMES = (BRIDGE_TASK, PROXY_TASK)
 MODULE = "pytools.desktop_commander_mcp"
 REQUIRED_SETTINGS = ("public_host", "owner_code")
-_MIGRATION_SECRETS = ("master_bearer", "cookie_secret")
+_IMPORTED_SECRETS = ("master_bearer", "cookie_secret")
 _NEXT_ACTION = "問題を解消した後に`update-dotfiles`を再実行する。"
 
 
@@ -55,7 +55,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(launch),))
         with desktop_commander_runtime.update_lock():
             current = _read_tasks()
-            notice = _migration_notice(current)
+            notice = _imported_credentials_notice(current)
             if notice:
                 return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(notice),))
             pythonw, node, gateway, commander = desktop_commander_runtime.prepare(*launch)
@@ -103,15 +103,11 @@ def _prerequisites() -> str | tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     return pathlib.Path(node), supergateway, desktop_commander
 
 
-def _migration_notice(current: dict[str, dict[str, object]]) -> str | None:
+def _imported_credentials_notice(current: dict[str, dict[str, object]]) -> str | None:
     directory = _launch.conf_dir()
-    legacy = (pathlib.Path.home() / "services" / "mcp-auth-proxy").exists() or any(
-        _legacy(name, task) for name, task in current.items()
-    )
-    imported = PROXY_TASK not in current and any((directory / name).exists() for name in (*_MIGRATION_SECRETS, "store.json"))
-    if not legacy and not imported:
+    if PROXY_TASK in current or not any((directory / name).exists() for name in (*_IMPORTED_SECRETS, "store.json")):
         return None
-    missing = [name for name in _MIGRATION_SECRETS if not _has_content(directory / name)]
+    missing = [name for name in _IMPORTED_SECRETS if not _has_content(directory / name)]
     if json_file.read_object(directory / "store.json") is None:
         missing.append("store.json")
     if not missing:
@@ -198,7 +194,7 @@ def _ensure_registered(current: dict[str, dict[str, object]], desired: dict[str,
 def _ensure_task(name: str, current: dict[str, object] | None, desired: dict[str, object]) -> bool:
     marker = marker_path(name)
     if current is not None:
-        if not _managed(name, current) and not _legacy(name, current):
+        if not _managed(name, current):
             raise OSError("同名の別のタスクがあるため登録を見送った")
         if not current["Enabled"]:
             desired = {**desired, "Enabled": False}
@@ -210,18 +206,6 @@ def _ensure_task(name: str, current: dict[str, object] | None, desired: dict[str
     _register(name, desired)
     logger.info(log_format.format_status(_TAG, f"タスクを登録: {name}"))
     return True
-
-
-def needs_shared_tools() -> bool:
-    if desktop_commander_runtime.uses_shared_tools():
-        return True
-    if not host_roles.has_role(host_roles.DESKTOP_COMMANDER_MCP):
-        return False
-    try:
-        bridge = _read_tasks().get(BRIDGE_TASK)
-    except OSError:
-        return True
-    return bridge is not None and not _private_python(str(bridge.get("Execute")))
 
 
 def _private_python(execute: str) -> bool:
@@ -238,21 +222,8 @@ def _managed(name: str, item: dict[str, object]) -> bool:
     return (
         item.get("Owned") is True
         and item.get("Actions") == 1
-        and (
-            pathlib.PureWindowsPath(str(item.get("Execute"))).match("pytools/Scripts/pythonw.exe")
-            or _private_python(str(item.get("Execute")))
-        )
+        and _private_python(str(item.get("Execute")))
         and str(item.get("Arguments")).split()[:3] == ["-m", MODULE, role]
-    )
-
-
-def _legacy(name: str, item: dict[str, object]) -> bool:
-    script = "run_bridge.pyw" if name == BRIDGE_TASK else "run_proxy.pyw"
-    return (
-        item.get("Owned") is True
-        and item.get("Actions") == 1
-        and pathlib.PureWindowsPath(str(item.get("Execute"))).name.lower() == "pythonw.exe"
-        and pathlib.PureWindowsPath(str(item.get("Arguments")).strip('"')).match(f"services/mcp-auth-proxy/{script}")
     )
 
 
@@ -320,7 +291,7 @@ Register-ScheduledTask -TaskName '{name}' -TaskPath '\\' -Action $action -Trigge
 
 
 def _ensure_absent(errors: list[str]) -> bool:
-    for name in (*TASK_NAMES, "desktop-commander-mcp"):
+    for name in TASK_NAMES:
         marker_path(name).unlink(missing_ok=True)
     current = _read_tasks()
     removed = False

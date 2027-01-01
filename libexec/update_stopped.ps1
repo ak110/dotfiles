@@ -52,30 +52,13 @@ function Test-DesktopCommanderMcpRole {
     return $answer -eq 'true'
 }
 
-function Invoke-UpdateMcpMigrationCleanup {
-    $legacy = Join-Path $env:USERPROFILE 'services\mcp-auth-proxy'
-    if (-not (Test-Path -LiteralPath $legacy -PathType Container)) { return }
-    foreach ($scriptName in 'run_bridge.pyw', 'run_proxy.pyw', 'server.py') {
-        if (-not (Test-Path -LiteralPath (Join-Path $legacy $scriptName) -PathType Leaf)) { return }
-    }
-    if (-not (Test-DesktopCommanderMcpReady)) { return }
-    foreach ($directory in $legacy, (Split-Path -Parent $legacy)) {
-        if ((Get-Item -LiteralPath $directory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
-    }
-    if ($env:MCP_PROXY_CONF) {
-        $conf = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:MCP_PROXY_CONF)
-        if ($conf -eq $legacy -or $conf.StartsWith("$legacy\", [StringComparison]::OrdinalIgnoreCase)) { return }
-    }
-    [IO.Directory]::Delete($legacy, $true)
-}
-
 function Invoke-UpdateStoppedResume {
     $result = [pscustomobject]@{ Resumed = @(); Failures = @() }
     $mcpChecked = $false
     foreach ($name in @(Get-UpdateStoppedName)) {
         try {
             switch ($name) {
-                { $_ -in 'desktop-commander-mcp', 'DesktopCommanderBridge', 'McpAuthProxy' } {
+                { $_ -in 'DesktopCommanderBridge', 'McpAuthProxy' } {
                     if ($mcpChecked) { continue }
                     $mcpChecked = $true
                     if (-not (Test-DesktopCommanderMcpRole)) { continue }
@@ -83,13 +66,6 @@ function Invoke-UpdateStoppedResume {
                     $failures = [System.Collections.Generic.List[string]]::new()
                     $result.Resumed += @(Invoke-DesktopCommanderMcpStart -Errors $failures)
                     $result.Failures += $failures.ToArray()
-                    if (-not $failures.Count) {
-                        try {
-                            Invoke-UpdateMcpMigrationCleanup
-                        } catch {
-                            [Console]::Error.WriteLine("旧配置を削除できません: $_。登録と待ち受けを確認し、update-dotfilesを再実行してください。")
-                        }
-                    }
                 }
                 'atk-serve' {
                     if (Invoke-AtkServeServiceStart) { $result.Resumed += 'atk serve' }
