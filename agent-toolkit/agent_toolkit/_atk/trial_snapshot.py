@@ -103,14 +103,25 @@ def require_recorded_indexes(record: registry.Record, admin: pathlib.Path) -> No
     require_recorded(record, _index_fingerprints(admin))
 
 
-def require_recorded_leftover(record: registry.Record) -> None:
+def require_recorded_leftover(record: registry.Record) -> frozenset[str]:
     path, recorded = record.trial.path, record.contents
     if recorded is None:
         raise _changed(record)
+    found = set()
     for item, metadata in _walk(path):
         # Gitの登録が消えた後は無視対象を見分けられないため、どちらの記録とも比べる。 pyfltr: allow-comment(判断の理由)
-        if not any(_fingerprint(path, item, metadata, read=read) in recorded for read in (False, True)):
+        for read in (False, True):
+            if (fingerprint := _fingerprint(path, item, metadata, read=read)) in recorded:
+                found.add(fingerprint)
+                break
+        else:
             raise _changed(record)
+    return frozenset(found)
+
+
+def nothing_removed(record: registry.Record, admin: pathlib.Path) -> bool:
+    lost = local_submodule_commits(record, admin, [], allow_dirty=True)
+    return require_recorded_leftover(record) | lost | _index_fingerprints(admin) == record.contents
 
 
 @dataclasses.dataclass(frozen=True)

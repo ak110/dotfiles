@@ -314,7 +314,7 @@ def _only_registration_left(record: registry.Record, repo: pathlib.Path) -> bool
 def _nothing_removed(record: registry.Record, repo: pathlib.Path) -> bool:
     if not registry.exists(record.trial.path / ".git") or _verify_entry(record, repo, allow_missing=True) is None:
         return False
-    return trial_snapshot.take(record, trial_git.admin_directory(record), allow_dirty=True).state == record.snapshot
+    return trial_snapshot.nothing_removed(record, trial_git.admin_directory(record))
 
 
 def _resume_removal(file: pathlib.Path, record: registry.Record, repo: pathlib.Path, *, discard: bool) -> Result:

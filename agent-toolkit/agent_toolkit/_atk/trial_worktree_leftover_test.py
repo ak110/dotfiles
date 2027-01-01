@@ -279,6 +279,9 @@ def _stop_git_removal(
     for name in ("first", "second"):
         (trial.path / "cache.ignored" / name).mkdir(parents=True)
         (trial.path / "cache.ignored" / name / "output").write_text("生成物", encoding="utf-8")
+    nested = trial.path / "cache.ignored" / "second" / ".git"
+    nested.mkdir()
+    (nested / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     invoke = trial_git.git
 
     def stop(path, *args, **kwargs):
@@ -300,26 +303,26 @@ def _stop_git_removal(
 @pytest.mark.parametrize("sweep", [False, True])
 @pytest.mark.parametrize(
     "removed",
-    [(".git", "tracked.txt"), ("tracked.txt",), ("cache.ignored/first",), ("cache.ignored",), (".",)],
-    ids=["git", "tracked", "ignored-part", "ignored", "all"],
+    [(".git", "tracked.txt"), ("tracked.txt",), (".gitignore",), ("cache.ignored/first",), ("cache.ignored",), (".",)],
+    ids=["git", "tracked", "ignore-rules", "ignored-part", "ignored", "all"],
 )
 def test_retry_finishes_a_git_removal_stopped_before_unregistering(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, removed: tuple[str, ...], sweep: bool
 ) -> None:
     trial = trial_worktree.create(repo, target(), branch=True)
     _stop_git_removal(monkeypatch, trial, *removed, discard=False)
-    kept = trial.path / ".gitignore"
-    if kept.exists():
-        original = kept.read_bytes()
-        for item, restore in (
-            (trial.path / "new.ignored", lambda: (trial.path / "new.ignored").unlink()),
-            (kept, lambda: kept.write_bytes(original)),
-        ):
-            item.write_text("後発", encoding="utf-8")
-            assert not one_retry().removed
-            assert not trial_worktree.finish(trial.id, discard=True).removed
-            assert item.read_text(encoding="utf-8") == "後発"
-            restore()
+    for item in (trial.path / "new.ignored", trial.path / ".gitignore"):
+        if not trial.path.exists():
+            continue
+        original = item.read_bytes() if item.exists() else None
+        item.write_text("後発", encoding="utf-8")
+        assert not one_retry().removed
+        assert not trial_worktree.finish(trial.id, discard=True).removed
+        assert item.read_text(encoding="utf-8") == "後発"
+        if original is None:
+            item.unlink()
+        else:
+            item.write_bytes(original)
     result = one_retry() if sweep else trial_worktree.finish(trial.id)
     assert result.removed, result.reason
     assert_removed(repo, trial)
