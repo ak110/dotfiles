@@ -167,11 +167,6 @@ def render_index(
 
 
 def _page_template(plans_context: serve_plans.PlansContext, base_path: str) -> tuple[str, dict[str, typing.Any]]:
-    local_root_info = plans_context.state.root_info[plans_context.hostname]
-    if len(local_root_info) == 1 and "" in local_root_info:
-        root_dirs: dict[str, typing.Any] = {plans_context.hostname: plans_context.state.host_info[plans_context.hostname]}
-    else:
-        root_dirs = {plans_context.hostname: local_root_info}
     serve_bootstrap = {
         "base_path": base_path,
         "stall_ms": int(_runtime.SSE_STALL_SEC * 1000),
@@ -186,7 +181,7 @@ def _page_template(plans_context: serve_plans.PlansContext, base_path: str) -> t
     }
     plans_bootstrap = {
         "local_host_name": plans_context.hostname,
-        "root_dirs": root_dirs,
+        "root_dirs": {plans_context.hostname: plans_context.state.root_info[plans_context.hostname]},
     }
     body = (
         assets.HTML.replace("__BASE_PATH_HTML__", html.escape(base_path, quote=True))
@@ -352,12 +347,6 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
             return no_store("", "text/plain", status=404)
         watcher.retry()
         return no_store("", "text/plain", status=204)
-
-    @app.get("/api/review-records/host-info")
-    async def plans_host_info() -> quart.Response:
-        async with context.state.lock:
-            snapshot = dict(context.state.host_info)
-        return json_no_store(snapshot)
 
     @app.get("/api/review-records/root-info")
     async def plans_root_info() -> quart.Response:

@@ -72,46 +72,27 @@ function createStream(eventNames, limit) {
   };
 }
 
-let reachable;
-function checkReachable() {
-  reachable ??= fetch(self.location.href, {cache: "no-store"}).then(response => response.ok, () => false).then(ok => {
-    if (!ok) reachable = undefined;
-    return ok;
-  });
-  return reachable;
-}
-
 self.addEventListener("connect", ({ports: [port]}) => {
   let stream;
-  let closed = false;
   function detach() {
-    closed = true;
     const active = stream;
     stream = undefined;
     active?.detach(port);
   }
   port.addEventListener("message", ({data: request}) => {
     if (!Array.isArray(request)) return;
-    const [action, eventNames, limit, encrypted] = request;
+    const [action, eventNames, limit] = request;
     if (action === "close") {
       detach();
       port.close();
     }
     else if (action === "retry") stream?.reconnect();
     else if (action === "subscribe" && !stream && Array.isArray(eventNames) && Number.isFinite(limit) && limit > 0) {
-      if (!encrypted) subscribe(eventNames, limit);
-      else void checkReachable().then(ok => {
-        if (ok) subscribe(eventNames, limit);
-        else if (!closed) port.postMessage(["unsupported", ""]);
-      });
+      shared ??= createStream(eventNames, limit);
+      stream = shared;
+      stream.attach(port);
     }
   });
-  function subscribe(eventNames, limit) {
-    if (closed || stream) return;
-    shared ??= createStream(eventNames, limit);
-    stream = shared;
-    stream.attach(port);
-  }
   port.addEventListener("close", detach, {once: true});
   port.start();
 });

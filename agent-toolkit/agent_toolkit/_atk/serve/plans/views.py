@@ -55,7 +55,6 @@ from agent_toolkit._plan.viewer_files import (
     RootSpec,
     default_root_specs,
     explicit_root_spec,
-    host_info,
     normalize_root_specs,
     resolve_under_root,
     root_info,
@@ -111,7 +110,6 @@ def create_context(
     for host in remote_host_list:
         state.host_status[host] = "connecting"
 
-    state.host_info[resolved_hostname] = host_info(resolved_root)
     state.root_info[resolved_hostname] = {spec.source_id: root_info(spec) for spec in root_specs}
     state.root_status[resolved_hostname] = {
         spec.source_id: root_status(spec.warning or root_warning(spec.path)) for spec in root_specs

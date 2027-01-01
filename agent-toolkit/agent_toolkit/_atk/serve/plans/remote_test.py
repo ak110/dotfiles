@@ -29,8 +29,7 @@ async def test_reconnected_host_notifies_list_and_every_state(tmp_path: pathlib.
         {
             "type": "snapshot",
             "entries": [],
-            "host_info": {"root": "/r"},
-            "root_info": {"new": {"root": "/r"}},
+            "root_info": {"new": {"portable_root": "/r"}},
             "root_status": status,
         }
     )
@@ -38,7 +37,6 @@ async def test_reconnected_host_notifies_list_and_every_state(tmp_path: pathlib.
     assert [item["type"] for item in received] == [
         "host-status",
         "refresh",
-        "host_info_update",
         "root_info_update",
         "root-status",
     ]
@@ -53,7 +51,7 @@ async def test_watch_restores_long_snapshot_and_rpc_response(tmp_path: pathlib.P
     context = _context(tmp_path, remote_hosts=["remote-host"])
     watcher = plans_remote.RemoteWatcher("remote-host", context.state)
     response = {"type": "response", "id": 1, "ok": True, "data": "あ" * 50000}
-    snapshot = {"type": "snapshot", "entries": [], "host_info": {"description": "い" * 50000}}
+    snapshot = {"type": "snapshot", "entries": [], "root_info": {"new": {"portable_root": "い" * 50000}}}
     stream = asyncio.StreamReader(limit=64)
     stream.feed_data((json.dumps(snapshot, ensure_ascii=False) + "\n" + json.dumps(response, ensure_ascii=False)).encode())
     stream.feed_eof()
@@ -63,7 +61,7 @@ async def test_watch_restores_long_snapshot_and_rpc_response(tmp_path: pathlib.P
     await watcher._process_stream(plans_remote._iter_stream_lines(stream))
 
     assert context.state.host_status["remote-host"] == "connected"
-    assert context.state.host_info["remote-host"] == snapshot["host_info"]
+    assert context.state.root_info["remote-host"] == snapshot["root_info"]
     assert future.result() == response
 
 
