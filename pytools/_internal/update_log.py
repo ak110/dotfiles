@@ -9,8 +9,9 @@ import platformdirs
 
 from pytools._internal import log_format
 
-# `libexec/update_dotfiles_runtime.py`の`LOG_PATH`と同じパス。 pyfltr: allow-comment(連動先)
 LOG_PATH = Path(platformdirs.user_state_dir("agent-toolkit", appauthor=False)) / "update-dotfiles.log"
+MAX_BYTES = 2 * 1024 * 1024
+BACKUP_COUNT = 3
 
 RECORD_HEADER = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} run=(\S+) \S+ ")
 STEP_DIAGNOSTIC = "post-apply診断: "

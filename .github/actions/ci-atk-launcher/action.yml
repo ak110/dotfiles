@@ -16,13 +16,16 @@ inputs:
 runs:
   using: composite
   steps:
+    # キャッシュの保存の条件は、ci-rust-lintと同じ。
     - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       with:
         working_directory: ${{ inputs.source }}
+        cache_save: ${{ github.ref == 'refs/heads/master' }}
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: ${{ inputs.source }}/rust/atk-launcher
-        key: atk-launcher
+        shared-key: atk-launcher
+        save-if: ${{ github.ref == 'refs/heads/master' }}
     - name: 配布対象のRust標準ライブラリを準備
       if: runner.os == 'Linux'
       shell: bash

@@ -70,7 +70,6 @@ jobs:
         run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
         with:
-          cache-mise: 'true'
           native: 'true'
       - name: Python 3.15 pytest以外の検査
         id: pyfltr

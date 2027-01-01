@@ -457,11 +457,8 @@ _CANCELLED: contextvars.ContextVar[threading.Event | None] = contextvars.Context
 
 @contextlib.contextmanager
 def cancel_scope(cancelled: threading.Event) -> Generator[None]:
-    token = _CANCELLED.set(cancelled)
-    try:
+    with _CANCELLED.set(cancelled):
         yield
-    finally:
-        _CANCELLED.reset(token)
 
 
 def cancellation_requested() -> bool:

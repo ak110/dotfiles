@@ -223,6 +223,13 @@ def _build_options(
         )
         if isinstance(options["settings"], claude_settings.SettingsFile):
             settings_owner.enter_context(options["settings"])
+        if (
+            not lightweight
+            and profile != "full"
+            and model_type != "orchestrate"
+            and not claude_skills.custom_agents_possible(cwd, options["settings"])
+        ):
+            options["disallowed_tools"].append("Agent")
         result = ClaudeAgentOptions(**options)
         settings_owner.pop_all()
         return result

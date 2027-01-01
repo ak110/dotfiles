@@ -533,28 +533,24 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         utterances_path.write_text(utterances, encoding="utf-8", newline="\n")
     elif not (args.conversation_window or args.conversation_digest):
         utterances_path.unlink(missing_ok=True)
-    conversation_utterances_path = str(utterances_path) if utterances is not None else None
     conversation_bytes = len(conversation_text.encode("utf-8"))
-    if args.conversation_only or args.conversation_window or args.conversation_digest:
-        print(
-            json.dumps(
-                {
-                    "work_dir": str(work_dir),
-                    "conversation_path": str(conversation_path),
-                    "conversation_utterances_path": conversation_utterances_path,
-                    "conversation_utf8_bytes": conversation_bytes,
-                    "conversation_over_budget_bytes": max(0, conversation_bytes - conversation_limit),
-                    "conversation_inline_over_budget_bytes": inline_over_budget,
-                    "conversation_limit_bytes": conversation_limit,
-                    "conversation_window": conversation_window,
-                    "unconfirmed_scope": unresolved,
-                    "partial": any(event["kind"] == "record-gap" for event in unresolved),
-                    "recovered_record_lines": recovered,
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-        )
+    conversation_fields = {
+        "work_dir": str(work_dir),
+        "conversation_path": str(conversation_path),
+        "conversation_utterances_path": str(utterances_path) if utterances is not None else None,
+        "conversation_utf8_bytes": conversation_bytes,
+        "conversation_over_budget_bytes": max(0, conversation_bytes - conversation_limit),
+        "conversation_inline_over_budget_bytes": inline_over_budget,
+        "conversation_limit_bytes": conversation_limit,
+        "conversation_window": conversation_window,
+    }
+    scope_fields = {
+        "unconfirmed_scope": unresolved,
+        "partial": any(event["kind"] == "record-gap" for event in unresolved),
+        "recovered_record_lines": recovered,
+    }
+    if lightweight:
+        print(json.dumps({**conversation_fields, **scope_fields}, ensure_ascii=False, separators=(",", ":")))
         return 0
     comparison_path.write_text(_comparison_document(comparison, detail_command), encoding="utf-8")
     current = now if now is not None else datetime.datetime.now(datetime.UTC)
@@ -665,14 +661,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 "comparison-materials.jsonl",
             )
         },
-        "work_dir": str(work_dir),
-        "conversation_path": str(conversation_path),
-        "conversation_utterances_path": conversation_utterances_path,
-        "conversation_utf8_bytes": conversation_bytes,
-        "conversation_over_budget_bytes": max(0, conversation_bytes - conversation_limit),
-        "conversation_inline_over_budget_bytes": inline_over_budget,
-        "conversation_limit_bytes": conversation_limit,
-        "conversation_window": conversation_window,
+        **conversation_fields,
         "comparison_materials_path": str(comparison_path),
         "candidates_path": str(candidates_path),
         "stats_path": str(stats_path),
@@ -698,9 +687,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
             candidate_id: [filename for filename, _state, _title in records] for candidate_id, records in similar_by_id.items()
         },
         "failure_ledger_skipped": ledger_skipped,
-        "unconfirmed_scope": unresolved,
-        "partial": any(event["kind"] == "record-gap" for event in unresolved),
-        "recovered_record_lines": recovered,
+        **scope_fields,
         "improvement_lines": list(dict.fromkeys(line for event in timeline for line in event.get("reported_improvements", []))),
         "reflection_candidate_lines": list(dict.fromkeys(body for _, _, body in reflection_rows)),
         "elapsed_seconds": total.get("elapsed_seconds"),

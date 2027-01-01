@@ -133,7 +133,12 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
         **dict.fromkeys(platform, "inputs.platform != 'false'"),
         "rust-lint": "inputs.rust != 'false'",
         "browser-e2e-shards": "inputs.browser != 'false'",
-        "interleaving": "inputs.interleavings != ''",
+        "candidate-scope": "inputs.candidate == 'true'",
+        "interleaving": (
+            "${{ !failure() && !cancelled() && "
+            "(inputs.interleavings != '' || needs.candidate-scope.outputs.interleavings != '') }}"
+        ),
+        "python-lint": "${{ !failure() && !cancelled() }}",
         "required": "${{ always() && inputs.required != 'false' }}",
     }
     lint = workflow_jobs(load_workflow_file("python-lint.yaml"))
@@ -279,44 +284,73 @@ def test_update_checks_container_dependencies_after_lock_updates() -> None:
     assert "\t$(MAKE) test" not in commands
 
 
-@pytest.mark.parametrize("scope", ["直下", "toolkit"])
-def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], scope: str) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)["pytest-root" if scope == "直下" else "pytest-toolkit"])
+@pytest.mark.skipif(os.name == "nt", reason="LinuxのCIジョブのbashで検証する")
+@pytest.mark.parametrize(("scope", "label"), [("root", "直下"), ("toolkit", "toolkit")])
+@pytest.mark.parametrize(("pytest_code", "xml", "check_code"), [(0, True, 0), (0, True, 1), (1, True, 0), (2, False, 0)])
+def test_pytest_runs_once_and_saves_results(
+    workflow_data: dict[str, object], tmp_path: Path, scope: str, label: str, pytest_code: int, xml: bool, check_code: int
+) -> None:
+    job = workflow_mapping(workflow_jobs(workflow_data)[f"pytest-{scope}"])
     steps = expanded_workflow_steps(job)
-    names = [step.get("name") for step in steps]
-    pytest_name = f"Python 3.15 pytest {scope}"
-    pytest_index = names.index(pytest_name)
-    assert names.count(pytest_name) == 1
-    pytest_step = steps[pytest_index]
-
-    command = str(pytest_step["run"])
-    assert command.startswith("set -euo pipefail\n")
-    assert 'echo "junit=$junit"' in command and '>> "$GITHUB_OUTPUT"' in command
-    assert command.index("--junitxml=") < command.index('[[ -f "$junit" ]]') < command.index('echo "junit=$junit"')
-    assert '--junitxml="$junit"' in command
-    assert '--test-shard="$TEST_SHARD"' in command
-    assert command.strip().endswith('uv run --frozen python scripts/golden_paths.py check-junit "$junit"')
-    assert pytest_step["id"] == "pytest"
-    annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
+    (index,) = (i for i, step in enumerate(steps) if step.get("name") == f"Python 3.15 pytest {label}")
+    test, annotate, upload = steps[index : index + 3]
+    assert test["id"] == "pytest"
+    assert str(test["run"]).startswith("set -euo pipefail\n")
+    env = workflow_mapping(test["env"])
+    assert env["TEST_SHARD"] == "${{ matrix.shard }}"
+    shards = workflow_mapping(workflow_mapping(job["strategy"])["matrix"])["shard"]
+    assert shards == (["1/1"] if scope == "root" else ["1/4", "2/4", "3/4", "4/4"])
+    shard = "1/1" if scope == "root" else "2/4"
+    artifact = f"pytest-{scope}-junit-{shard.replace('/', '-of-')}"
+    junit = tmp_path / f"{artifact}.xml"
+    output = tmp_path / "output"
+    output.touch()
+    stub = r"""
+    uv() {
+        printf '%s\n' "$*" >> "$RUNNER_TEMP/calls"
+        if [[ "$3" == pytest ]]; then
+            if [[ "$XML" == yes ]]; then touch "${5#--junitxml=}"; fi
+            return "$PYTEST_CODE"
+        fi
+        return "$CHECK_CODE"
+    }
+    """
+    result = subprocess.run(
+        ["bash", "-c", stub + str(test["run"])],
+        env=dict(
+            os.environ,
+            RUNNER_TEMP=str(tmp_path),
+            GITHUB_OUTPUT=str(output),
+            TEST_SHARD=shard,
+            PYTEST_SCOPE=str(env["PYTEST_SCOPE"]),
+            XML="yes" if xml else "no",
+            PYTEST_CODE=str(pytest_code),
+            CHECK_CODE=str(check_code),
+        ),
+        check=False,
+    )
+    assert result.returncode == (pytest_code or check_code)
+    command, *checks = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    prefix = f"run --frozen pytest -v --junitxml={junit} --maxfail=0 --test-shard={shard} "
+    assert command.startswith(prefix)
+    targets = command.removeprefix(prefix)
+    if scope == "root":
+        assert "ci_workflow_test.py" in targets and "agent-toolkit/" not in targets
+        assert "pytools/dirsize_browser_test.py" not in targets
+    else:
+        assert targets == "agent-toolkit"
+    assert checks == ([] if pytest_code else [f"run --frozen python scripts/golden_paths.py check-junit {junit}"])
+    assert output.read_text(encoding="utf-8").splitlines() == ([f"junit={junit}", f"artifact={artifact}"] if xml else [])
     assert "steps.pytest.outputs.junit != ''" in str(annotate["if"])
-    assert "scripts/ci_annotations.py" in str(annotate["run"])
+    assert workflow_mapping(annotate["env"])["JUNIT"] == "${{ steps.pytest.outputs.junit }}"
     assert str(upload["uses"]).startswith("actions/upload-artifact@")
     assert upload["if"] == "${{ !cancelled() && steps.pytest.outputs.junit != '' }}"
-    assert "continue-on-error" not in pytest_step and "continue-on-error" not in upload
-    settings = workflow_mapping(upload["with"])
-    assert settings["path"] == "${{ steps.pytest.outputs.junit }}"
-    assert settings["if-no-files-found"] == "error"
-    if scope == "直下":
-        assert 'junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"' in command
-        assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
-    else:
-        assert "--maxfail=0" in command
-        assert workflow_mapping(workflow_mapping(job["strategy"])["matrix"])["shard"] == ["1/4", "2/4", "3/4", "4/4"]
-
-        assert 'shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"' in command
-        assert 'junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"' in command
-        assert 'echo "artifact=pytest-toolkit-junit-$shard"' in command
-        assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
+    assert "continue-on-error" not in test and "continue-on-error" not in upload
+    assert workflow_mapping(upload["with"]) == {
+        "name": "${{ steps.pytest.outputs.artifact }}",
+        "path": "${{ steps.pytest.outputs.junit }}",
+        "if-no-files-found": "error",
+    }
 
 
 def test_every_junit_xml_is_annotated_on_failure() -> None:
@@ -528,15 +562,41 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # interleavingはcommon-ci-ownerの、skip-checkとresultは他の各ジョブの終了後に、入れ替わりで動く。
+        # interleavingと静的検査はcandidate-scopeの、skip-checkとresultは他の各ジョブの終了後に、入れ替わりで動く。
         # 再利用ワークフローを呼ぶジョブは、実行枠を使わない。 pyfltr: allow-comment(判断の理由)
-        if name in {"interleaving", "skip-check", "result"} or "uses" in job or name.endswith(("-build", "-version")):
+        if (
+            name in {"candidate-scope", "interleaving", "skip-check", "result"}
+            or "uses" in job
+            or name.endswith(("-build", "-version"))
+        ):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
         shards = matrix.get("shard", [""])
         assert isinstance(shards, list)
         count += len(shards)
     assert count < 20
+
+
+def test_only_the_default_branch_saves_caches() -> None:
+    # ほかのブランチが保存した分は互いに読めず、上限の10GBを埋めて、使う分まで追い出す。 pyfltr: allow-comment(外部制約)
+    master = "github.ref == 'refs/heads/master'"
+    settings = {"jdx/mise-action": "cache_save", "Swatinem/rust-cache": "save-if"}
+    files = (*(REPO_ROOT / ".github/workflows").glob("*.yaml"), *(REPO_ROOT / ".github/actions").glob("*/action.yml"))
+    checked = set()
+    for path in files:
+        data = load_workflow_file(str(path))
+        jobs = workflow_jobs(data).values() if "jobs" in data else [data["runs"]]
+        for step in (step for job in jobs if "steps" in (found := workflow_mapping(job)) for step in workflow_steps(found)):
+            action = str(step.get("uses", "")).partition("@")[0]
+            assert action != "actions/cache", f"{path}: 保存の条件を付けられるactions/cache/saveを使う"
+            if action in settings:
+                assert workflow_mapping(step["with"])[settings[action]] == f"${{{{ {master} }}}}", path
+            elif action == "actions/cache/save":
+                assert str(step["if"]).startswith(f"{master} && "), path
+            else:
+                continue
+            checked.add(action)
+    assert checked == {*settings, "actions/cache/save"}
 
 
 def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import time
 import types
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 import pytest
@@ -34,6 +36,19 @@ def _observe_accounts() -> None:
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
+@contextlib.asynccontextmanager
+async def _routing_manager(factory: Callable[[Any], FakeClaudeClient]) -> AsyncGenerator[server_manager.AgentsServerManager]:
+    async with (
+        server_manager.AgentsServerManager() as manager,
+        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
+    ):
+        install_backend(manager, "claude", backend)
+        try:
+            yield manager
+        finally:
+            await manager.close()
+
+
 @pytest.mark.parametrize("unavailable", [False, True])
 @pytest.mark.asyncio
 async def test_delegate_candidate_order_is_fixed_and_kept_on_resume(
@@ -59,25 +74,18 @@ async def test_delegate_candidate_order_is_fixed_and_kept_on_resume(
             ]
         )
 
-    async with (
-        server_manager.AgentsServerManager() as manager,
-        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
-    ):
-        install_backend(manager, "claude", backend)
-        try:
-            started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert options_seen[0].env.get("ANTHROPIC_API_KEY") == "test-api-key"
-            await manager.send_message(started["session_id"], "継続")
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            await manager_conversation.release(manager, started["session_id"])
-            await manager.send_message(started["session_id"], "再開")
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert bool(options_seen[-1].env.get("ANTHROPIC_API_KEY")) is (not unavailable)
-            assert options_seen[-1].resume == started["session_id"]
-            assert options_seen[-1].model == "sonnet" and options_seen[-1].effort == "high"
-        finally:
-            await manager.close()
+    async with _routing_manager(factory) as manager:
+        started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        assert options_seen[0].env.get("ANTHROPIC_API_KEY") == "test-api-key"
+        await manager.send_message(started["session_id"], "継続")
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        await manager_conversation.release(manager, started["session_id"])
+        await manager.send_message(started["session_id"], "再開")
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        assert bool(options_seen[-1].env.get("ANTHROPIC_API_KEY")) is (not unavailable)
+        assert options_seen[-1].resume == started["session_id"]
+        assert options_seen[-1].model == "sonnet" and options_seen[-1].effort == "high"
 
 
 @pytest.mark.parametrize("content", ["AWS_REGION=us-east-1", "# 認証未記入\nAWS_REGION=us-east-1\n"])
@@ -96,18 +104,11 @@ async def test_invalid_env_file_warning_reaches_start_response(
             [[SystemMessage("invalid-env"), AssistantMessage("応答"), ResultMessage("状態: completed\n結果: 完了")]]
         )
 
-    async with (
-        server_manager.AgentsServerManager() as manager,
-        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
-    ):
-        install_backend(manager, "claude", backend)
-        try:
-            started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
-            assert any("claude_credits_env" in item and "設定画面またはatk config set" in item for item in started["warnings"])
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert not options_seen[0].env.get("ANTHROPIC_API_KEY")
-        finally:
-            await manager.close()
+    async with _routing_manager(factory) as manager:
+        started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
+        assert any("claude_credits_env" in item and "設定画面またはatk config set" in item for item in started["warnings"])
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        assert not options_seen[0].env.get("ANTHROPIC_API_KEY")
 
 
 @pytest.mark.parametrize("kind", ["credits", "payg"])
@@ -129,20 +130,13 @@ async def test_single_api_connection_keeps_usage_limit_wait(
         options_seen.append(options)
         return FakeClaudeClient([[SystemMessage("single-api"), ResultMessage("Credit balance is too low", is_error=True)]])
 
-    async with (
-        server_manager.AgentsServerManager() as manager,
-        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
-    ):
-        install_backend(manager, "claude", backend)
-        try:
-            started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
-            assert manager.sessions[started["session_id"]].claude_connection == kind
-            assert started["status"] == "running"
-            shown = await manager_conversation.show(manager, started["session_id"])
-            assert shown["status"] == "running" and manager.sessions[started["session_id"]].awaiting_auto_resume
-            assert len(options_seen) == 1 and options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
-        finally:
-            await manager.close()
+    async with _routing_manager(factory) as manager:
+        started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
+        assert manager.sessions[started["session_id"]].claude_connection == kind
+        assert started["status"] == "running"
+        shown = await manager_conversation.show(manager, started["session_id"])
+        assert shown["status"] == "running" and manager.sessions[started["session_id"]].awaiting_auto_resume
+        assert len(options_seen) == 1 and options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
 
 
 @pytest.mark.asyncio
@@ -163,40 +157,33 @@ async def test_api_credit_exhaustion_moves_to_subscription(
             [[SystemMessage(identifier), AssistantMessage("再開"), ResultMessage("状態: completed\n結果: 完了")]]
         )
 
-    async with (
-        server_manager.AgentsServerManager() as manager,
-        claude_backend.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
-    ):
-        install_backend(manager, "claude", backend)
-        try:
-            started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
-            assert not options_seen[1].env.get("ANTHROPIC_API_KEY")
-            assert options_seen[1].resume == started["session_id"]
-            assert options_seen[1].model == "sonnet" and options_seen[1].effort == "high"
-            await manager_conversation.release(manager, started["session_id"])
-            await manager.send_message(started["session_id"], "残作業")
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
-            assert options_seen[-1].resume == started["session_id"]
-            launches = len(options_seen)
-            fresh = await manager.start("claude:sonnet/high", "新規", str(tmp_path))
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert fresh["session_id"] != started["session_id"]
-            assert len(options_seen) == launches + 1
-            assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
+    async with _routing_manager(factory) as manager:
+        started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
+        assert not options_seen[1].env.get("ANTHROPIC_API_KEY")
+        assert options_seen[1].resume == started["session_id"]
+        assert options_seen[1].model == "sonnet" and options_seen[1].effort == "high"
+        await manager_conversation.release(manager, started["session_id"])
+        await manager.send_message(started["session_id"], "残作業")
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
+        assert options_seen[-1].resume == started["session_id"]
+        launches = len(options_seen)
+        fresh = await manager.start("claude:sonnet/high", "新規", str(tmp_path))
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        assert fresh["session_id"] != started["session_id"]
+        assert len(options_seen) == launches + 1
+        assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
 
-            expired = time.time() + api_credits.CREDIT_SHORTAGE_TTL_SECONDS + 1
-            clock = types.SimpleNamespace(time=lambda: expired)
-            monkeypatch.setattr(api_credits, "time", clock)
-            monkeypatch.setattr(connection_plan, "time", clock)
-            later = await manager.start("claude:sonnet/high", "新規2", str(tmp_path))
-            assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert later["session_id"] != fresh["session_id"]
-            assert options_seen[-1].env["ANTHROPIC_API_KEY"] == "test-api-key"
-        finally:
-            await manager.close()
+        expired = time.time() + api_credits.CREDIT_SHORTAGE_TTL_SECONDS + 1
+        clock = types.SimpleNamespace(time=lambda: expired)
+        monkeypatch.setattr(api_credits, "time", clock)
+        monkeypatch.setattr(connection_plan, "time", clock)
+        later = await manager.start("claude:sonnet/high", "新規2", str(tmp_path))
+        assert (await _wait_until_terminal(manager))["status"] == "completed"
+        assert later["session_id"] != fresh["session_id"]
+        assert options_seen[-1].env["ANTHROPIC_API_KEY"] == "test-api-key"
 
 
 @pytest.mark.asyncio

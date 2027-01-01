@@ -104,7 +104,7 @@ def test_reply_session_and_report_user_reply_include_full_thread(
     )
 
     reply_events = candidates_wi._wi_candidate_events(  # noqa: SLF001
-        _bash_record("atk wi reply 20261227-100000-001.md --body-file reply.md"),
+        candidates_wi._processed_wi_filenames(_bash_record("atk wi reply 20261227-100000-001.md --body-file reply.md")),  # noqa: SLF001
         "reply-only-session",
     )
     assert [e["wi_file"] for e in reply_events] == ["20261227-100000-001.md"]
@@ -113,7 +113,7 @@ def test_reply_session_and_report_user_reply_include_full_thread(
     assert "条件を変えて進めて" in reply_events[0]["text"]
     assert "条件を変更します" in reply_events[0]["text"]
 
-    report_events = candidates_wi._wi_candidate_events([], "report-session")  # noqa: SLF001
+    report_events = candidates_wi._wi_candidate_events(set(), "report-session")  # noqa: SLF001
     assert [e["wi_file"] for e in report_events] == ["20261227-100000-002.md"]
     assert report_events[0]["kind"] == "wi-user-response"
     assert "作業報告本文" in report_events[0]["text"]

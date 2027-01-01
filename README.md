@@ -61,12 +61,6 @@ curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install.sh | 
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/ak110/dotfiles/master/install.ps1 -OutFile install.ps1; ./install.ps1"
 ```
 
-#### 簡易版
-
-```cmd
-winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotfiles --apply && setx PATH "%PATH%;%USERPROFILE%\bin;%USERPROFILE%\.local\bin"
-```
-
 ## 設定（任意）
 
 任意の設定は[dotfilesの任意設定](docs/guide/dotfiles-options.md)、導入や更新の失敗は[導入と更新](docs/guide/installation.md#困った時)を参照する。
