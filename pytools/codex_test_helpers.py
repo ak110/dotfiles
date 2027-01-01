@@ -193,7 +193,7 @@ def _proxy() -> None:
                 wire.send(status)
             agents: dict[str, Any] = {
                 "name": "agents_server",
-                "tools": {"permissions": {"name": "permissions", "inputSchema": {"type": "object"}}},
+                "tools": {"send_to_user": {"name": "send_to_user", "inputSchema": {"type": "object"}}},
             }
             if _MODE == "mcp-unavailable":
                 # 起動に失敗したMCPも一覧に残り、ツールを持たない（Codex 0.170のListMcpServerStatusResponse）。

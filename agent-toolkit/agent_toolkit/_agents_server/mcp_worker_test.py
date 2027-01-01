@@ -19,7 +19,7 @@ from agent_toolkit._testing import helpers
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize("name", sorted(mcp_tools._REMOVED_TOOLS))
+@pytest.mark.parametrize("name", [*sorted(mcp_tools._REMOVED_TOOLS), "permissions"])
 async def test_a_removed_tool_runs_nothing_and_names_its_command(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
@@ -38,7 +38,8 @@ async def test_a_removed_tool_runs_nothing_and_names_its_command(
     [content] = result.content
     assert isinstance(content, TextContent)
     assert "何も実行していません" in content.text
-    assert f"`atk agents {mcp_tools._REMOVED_TOOLS[name]}`" in content.text
+    command = mcp_tools._REMOVED_TOOLS.get(name)
+    assert (f"`atk agents {command}`" if command else "UWI") in content.text
     assert not agents_db.exists()
 
 

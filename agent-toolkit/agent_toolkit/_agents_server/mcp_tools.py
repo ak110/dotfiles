@@ -188,6 +188,11 @@ _REMOVED_TOOLS = {
 
 def removed_tool(name: str) -> ActionableError | None:
     """更新の前から開いている会話は、以前のツールの一覧を持ち続ける。 pyfltr: allow-comment(外部制約)"""
+    if name == "permissions":
+        return ActionableError(
+            Check.MISTAKE.explain("MCPの`permissions`はなくなったため、何も実行していません"),
+            next_action="質問のUWIで承認を得たら、WIを引き受けた担当が、止められた操作をそのまま1回実行する",
+        )
     if (command := _REMOVED_TOOLS.get(name)) is None:
         return None
     return ActionableError(
