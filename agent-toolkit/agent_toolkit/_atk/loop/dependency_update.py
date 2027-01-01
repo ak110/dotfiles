@@ -191,8 +191,8 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
     branch = publication_scope.merge_target(target.repo)
     if branch is None:
         raise ValueError("統合先のブランチを決められない")
-    queued = publication_scope.merge_queue_of(target.repo) is not None
     base = _fetch(source, branch)
+    queued = publication_scope.merge_queue_of(target.repo) is not None
     local = f"refs/heads/{branch}"
     if not queued and lane_records.git(source, "for-each-ref", "--format=%(objectname)", local):
         ahead = lane_records.git(source, "rev-list", "--count", f"{base}..{local}")
@@ -213,8 +213,12 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
         if queued:
             return CommandResult(False, _hand_off(notes, target, at, tree, base, commit))
         _land(tree, branch, base, commit)
-    _delete(source, CI_BRANCH)
-    problem = lane_merge_queue.advance_checkout(source, branch) or _reflect(source, target.reflect, log)
+    _clean_up(source)
+    problem = lane_merge_queue.advance_checkout(source, branch)
+    if problem is None:
+        problem = _reflect(source, target.reflect, log)
+    elif target.reflect is not None:
+        problem += f"。直した後に{source}で`{target.reflect}`を動かす"
     return CommandResult(problem is not None, f"{branch}へ取り込んだ（{commit[:10]}）" + (f"。{problem}" if problem else ""))
 
 
@@ -238,6 +242,12 @@ def _fetch(source: pathlib.Path, branch: str) -> str:
 def _delete(source: pathlib.Path, *branches: str) -> None:
     if branches:
         lane_records.git(source, "push", "--no-verify", "origin", *(f":refs/heads/{branch}" for branch in branches))
+
+
+def _clean_up(source: pathlib.Path) -> None:
+    """取り込みか引き渡しは済んでいるため、消せなくても失敗に数えない。残りは次の回が消す。 pyfltr: allow-comment(判断の理由)"""
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        _delete(source, CI_BRANCH)
 
 
 def _delete_leftovers(source: pathlib.Path) -> None:
@@ -299,8 +309,11 @@ def _land(tree: pathlib.Path, branch: str, base: str, commit: str) -> None:
     ref = f"refs/heads/{branch}"
     try:
         lane_records.git(tree, "push", "--no-verify", f"--force-with-lease={ref}:{base}", "origin", f"{commit}:{ref}")
-    except ValueError:
-        if lane_records.git(tree, "ls-remote", "--refs", "origin", ref).partition("\t")[0] != base:
+    except ValueError, subprocess.SubprocessError:
+        observed = lane_records.git(tree, "ls-remote", "--refs", "origin", ref).partition("\t")[0]
+        if observed == commit:
+            return
+        if observed != base:
             raise MovedError(f"CIを待つ間に{branch}が進んだ") from None
         raise
 
@@ -322,7 +335,7 @@ def _hand_off(notes: pathlib.Path, target: Target, at: datetime.datetime, tree: 
         f"## 実装と検証の結果\n\n先端: {commit}\nCI: 合格（`{CI_BRANCH}`）\n"
     )
     _add(notes, target, at, body, merge_branch=branch)
-    _delete(tree, CI_BRANCH)
+    _clean_up(tree)
     return f"マージキューへ渡した（{commit[:10]}）"
 
 

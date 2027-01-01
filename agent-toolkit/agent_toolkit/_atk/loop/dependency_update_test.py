@@ -123,6 +123,35 @@ def test_a_failed_reflection_is_handed_over_without_repeating_the_update(loop: _
     assert loop.run(NOW + 1800) == ""
 
 
+def test_a_lost_reply_after_landing_still_reflects_the_update(loop: _Loop, monkeypatch: pytest.MonkeyPatch) -> None:
+    loop.register(_CHANGES, reflect="`git config --local example.reflected 1`")
+    run = lane_records.git
+
+    def lost(tree: pathlib.Path, *argv: str) -> str:
+        result = run(tree, *argv)
+        if argv[0] == "push" and (argv[-1].endswith(":refs/heads/develop") or argv[-1].startswith(":refs/heads/ci/")):
+            raise ValueError("応答が届かない")
+        return result
+
+    monkeypatch.setattr(lane_records, "git", lost)
+    assert "developへ取り込んだ" in loop.run()
+    assert git_repository.git_output(loop.worktree, "config", "--local", "example.reflected") == "1"
+    assert dependency_update.read_state(loop.context.directory)[REPO]["failures"] == 0
+
+
+def test_a_checkout_that_cannot_advance_names_the_skipped_reflection(loop: _Loop, monkeypatch: pytest.MonkeyPatch) -> None:
+    loop.register(_CHANGES, reflect="`make restart`")
+    wait = dependency_update._wait_ci
+
+    def diverged(*args) -> None:
+        wait(*args)
+        git(loop.worktree, "commit", "--allow-empty", "-m", "更新中のコミット")
+
+    monkeypatch.setattr(dependency_update, "_wait_ci", diverged)
+    result = periodic_commands.execute("dependency-update", loop.context)
+    assert result.handoff and "進められない" in result.text and "`make restart`を動かす" in result.text
+
+
 def test_an_update_without_changes_also_restarts_the_day(loop: _Loop) -> None:
     loop.register(_NO_CHANGE)
     assert "差分なし" in loop.run()
