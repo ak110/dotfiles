@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import itertools
 import json
 import pathlib
 import sqlite3
@@ -108,6 +109,7 @@ __all__ = [
     "RETENTION",
     "RUN_ENV",
     "RUNNER_ENV_NAMES",
+    "STEERED_RUN",
     "STOPS",
     "State",
     "WITHHELD_ENV",
@@ -141,6 +143,7 @@ __all__ = [
     "has_work",
     "held",
     "hold",
+    "hold_again",
     "insert_message",
     "is_agent_id",
     "is_working",
@@ -166,6 +169,7 @@ __all__ = [
     "public_status",
     "read",
     "receivable",
+    "record_contract",
     "records_conversations",
     "result_waiting",
     "rows",
@@ -179,6 +183,8 @@ __all__ = [
     "setting",
     "settle_unstarted",
     "snapshot",
+    "steer",
+    "steered",
     "stop_requested",
     "stopped_after",
     "submission",
@@ -207,6 +213,10 @@ RUNNER_ENV_NAMES = frozenset({AGENT_ENV, RUN_ENV, REPLACES_ENV, WITHHELD_ENV})
 
 GIVE_WAY_SECONDS = 30.0
 FRESH_RUN = "fresh-"
+STEERED_RUN = f"{FRESH_RUN}steered-"
+"""フックが実行中のターンへ渡した追送を、送り直さずに確かめるランナーの印。
+印のないランナーは、渡した追送をターンの終わりにもう一度渡す。 pyfltr: allow-comment(判断の理由)
+"""
 
 REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close", "effort")
 REFUSAL_PREFIX = "refused:"
@@ -470,9 +480,54 @@ def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> bool:
     with transaction(connection):
         return bool(
             connection.execute(
-                "UPDATE messages SET taken_by=? WHERE id=? AND consumed_at IS NULL", (run_id, message_id)
+                "UPDATE messages SET taken_by=? WHERE id=? AND consumed_at IS NULL AND taken_by IS NOT ?",
+                (run_id, message_id, run_id),
             ).rowcount
         )
+
+
+def steered(connection: sqlite3.Connection, agent_id: str, run_id: str) -> list[sqlite3.Row]:
+    return [
+        row
+        for row in open_requests(connection, agent_id)
+        if row["kind"] == "send"
+        and row["taken_by"] == run_id
+        and json.loads(row["response"] or "{}").get("delivery") == "steered"
+    ]
+
+
+def steer(connection: sqlite3.Connection, agent_id: str, run_id: str, conversation: str) -> list[sqlite3.Row]:
+    """実行中のターンへ渡す追送を、受け付けた順に引き取る。
+
+    止める依頼か交代が残る時は引き取らない。次のターンか後任へ渡るはずの追送が、止まるターンで失われる。
+    届ける途中の追送がある時も、先の指示を追い越さないよう引き取らない。 pyfltr: allow-comment(判断の理由)
+    """
+    with transaction(connection):
+        selected = agent(connection, agent_id)
+        if selected is None or (selected["state"], selected["run_id"], selected["conv_id"]) != ("active", run_id, conversation):
+            return []
+        requests = open_requests(connection, agent_id)
+        given = {row["id"] for row in steered(connection, agent_id, run_id)}
+        waiting = [row for row in requests if row["id"] not in given]
+        if any(row["kind"] in {*OPENINGS, *STOPS} or row["kind"] == "send" and row["taken_by"] is not None for row in waiting):
+            return []
+        found = list(
+            itertools.takewhile(
+                lambda row: row["kind"] == "send" and not json.loads(row["body"]).get("new_assignment"), waiting
+            )
+        )
+        connection.executemany(
+            "UPDATE messages SET taken_by=?, response=? WHERE id=?",
+            [
+                (
+                    run_id,
+                    json.dumps({"delivery": "steered", "label": json.loads(selected["row"]).get("label")}, ensure_ascii=False),
+                    row["id"],
+                )
+                for row in found
+            ],
+        )
+        return found
 
 
 def take_back(connection: sqlite3.Connection, message_id: int, error: Mapping[str, Any]) -> bool:
@@ -489,6 +544,25 @@ def untake(connection: sqlite3.Connection, message_id: int) -> None:
         connection.execute("UPDATE messages SET taken_by=NULL WHERE id=?", (message_id,))
 
 
+def hold_again(connection: sqlite3.Connection, message_id: int) -> None:
+    """`steer`で渡したが読まれなかった追送を、預かりへ戻す。
+
+    渡したという応答を残すと、次のランナーが、止めたターンの続きへ添えて渡す。
+    一度は届いたと答えた印は、後で失った時に送った側へ知らせるために残す。 pyfltr: allow-comment(判断の理由)
+    """
+    with transaction(connection):
+        connection.execute(
+            "UPDATE messages SET taken_by=NULL, response=? WHERE id=?",
+            (json.dumps({"delivery": "queued", "told": "steered"}), message_id),
+        )
+
+
+def record_contract(connection: sqlite3.Connection, message_id: int) -> None:
+    """起動依頼へ反映した追送を、送り直す時にもう一度反映しないための印。 pyfltr: allow-comment(判断の理由)"""
+    with transaction(connection):
+        connection.execute("UPDATE messages SET body=json_set(body, '$.contract_recorded', 1) WHERE id=?", (message_id,))
+
+
 type Answers = Mapping[int, Mapping[str, Any]]
 
 
@@ -498,10 +572,14 @@ def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[st
 
 
 def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
+    """`steer`が書いた応答は上書きしない。上書きすると、ランナーが渡した追送を見失い、担当が終わらない。
+    pyfltr: allow-comment(判断の理由)
+    """
     with transaction(connection):
         return bool(
             connection.execute(
-                "UPDATE messages SET response=? WHERE id=? AND consumed_at IS NULL",
+                "UPDATE messages SET response=? WHERE id=? AND consumed_at IS NULL"
+                " AND json_extract(response, '$.delivery') IS NOT 'steered'",
                 (json.dumps(response, ensure_ascii=False), message_id),
             ).rowcount
         )
@@ -530,7 +608,8 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
     request = message(connection, message_id)
     if request["kind"] != "send" or request["response"] is None:
         return False
-    if json.loads(request["body"]).get("watched") and json.loads(request["response"]).get("delivery") != "steered":
+    earlier = json.loads(request["response"])
+    if json.loads(request["body"]).get("watched") and "steered" not in (earlier.get("delivery"), earlier.get("told")):
         return False
     if (text := agents_replies.undelivered_notice(request, response)) is None:
         return False

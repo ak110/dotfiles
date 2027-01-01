@@ -21,23 +21,48 @@ _PRUNE_BATCH_LIMIT = 5000
 
 
 def command(environment: Mapping[str, str]) -> str:
-    if os.name != "posix":
+    config = _shared_config(environment)
+    if config is None:
         return PLAIN_COMMAND
+    # ControlMasterの常駐プロセスが呼び出し元の作業ツリーをcwdとして保持し、レーン回収を止めないよう`/`へ移る。
+    # pyfltr: allow-comment(判断の理由)
+    return shlex.join(["sh", "-c", f'cd / && exec {_shared_invocation(config)} "$@"', "_"])
+
+
+def reconnect_command(environment: Mapping[str, str]) -> str | None:
+    """`-O stop`は新しい利用だけを断り、その接続で通信中の処理は終わるまで続ける。
+    `ControlPath=none`は、ユーザーの設定が使い回す接続も避ける。 pyfltr: allow-comment(外部制約)
+    """
+    config = _shared_config(environment)
+    if config is None:
+        return None
+    invocation = _shared_invocation(config)
+    stop = f'{invocation} -O stop "$@" </dev/null >/dev/null 2>&1'
+    return shlex.join(["sh", "-c", f'cd / || exit; {stop}; exec {invocation} -o ControlPath=none "$@"', "_"])
+
+
+def _shared_invocation(config: pathlib.Path) -> str:
+    return shlex.join([*_DEFAULT, "-F", str(config)])
+
+
+def _shared_config(environment: Mapping[str, str]) -> pathlib.Path | None:
+    if os.name != "posix":
+        return None
     runtime = _private_runtime(environment)
     if runtime is None:
-        return PLAIN_COMMAND
+        return None
     directory = runtime / "atk-git"
     home = pathlib.Path(storage_locations.environment_directory("HOME", environment) or storage_locations.process_home())
     scope = hashlib.sha256(os.fsencode(home)).hexdigest()[:8]
     if len(os.fsencode(directory / f"{scope}.{'0' * 40}")) > 97:
-        return PLAIN_COMMAND
+        return None
     try:
         directory.mkdir(mode=private_directory.MODE, exist_ok=True)
         if not _private_directory(directory):
-            return PLAIN_COMMAND
+            return None
         config = directory / f"{_CONFIG_PREFIX}{scope}"
         if config.is_symlink():
-            return PLAIN_COMMAND
+            return None
         body = (
             f"Include {_quoted(home / '.ssh' / 'config')}\n"
             "Host *\n"
@@ -56,12 +81,9 @@ def command(environment: Mapping[str, str]) -> str:
                 if config.lstat().st_mtime <= cutoff:
                     os.utime(config, (now, now))
         _prune_stale_configs(directory, config, now=now)
-        # ControlMasterの常駐プロセスが呼び出し元の作業ツリーをcwdとして保持し、レーン回収を止めないよう`/`へ移る。
-        # pyfltr: allow-comment(判断の理由)
-        ssh_invocation = shlex.join([*_DEFAULT, "-F", str(config)])
-        return shlex.join(["sh", "-c", f'cd / && exec {ssh_invocation} "$@"', "_"])
+        return config
     except OSError, ValueError:
-        return PLAIN_COMMAND
+        return None
 
 
 def _prune_stale_configs(

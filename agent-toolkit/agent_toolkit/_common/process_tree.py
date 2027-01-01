@@ -213,6 +213,7 @@ class _OwnedTree:
     ) -> None:
         self._anchors: dict[tuple[int, str | float], psutil.Process] = {}
         self._owned: dict[tuple[int, str | float], psutil.Process] = {}
+        self._childless: set[tuple[int, str | float] | None] = set()
         self.suspended: set[tuple[int, str | float]] = set()
         self.unresolved: list[str] = []
 
@@ -236,13 +237,18 @@ class _OwnedTree:
 
     def _retain(self, process: psutil.Process) -> bool:
         try:
-            retained = self._pins.retain(process)
-            if not retained and sys.platform == "win32":
-                self._unresolve(f"pid {process.pid} の親世代を終了前に保持できなかった")
-            return retained
+            return self._pins.retain(process)
         except (psutil.Error, OSError) as error:
             self._unresolve(f"pid {process.pid} の親世代を保持できない: {type(error).__name__}: {error}")
             return False
+
+    def _unretained(self, process: psutil.Process, childless: bool) -> None:
+        if childless:
+            # 終わったプロセスは子を増やさない。列挙し続けると、同じPIDを再利用した無関係なプロセスの子を数える。
+            # pyfltr: allow-comment(外部制約)
+            self._childless.add(process_scan.key(process))
+            return
+        self._unresolve(f"pid {process.pid} の親世代を終了前に保持できなかった")
 
     def targets(self) -> list[psutil.Process]:
         return list(self._owned.values())
@@ -292,7 +298,8 @@ class _OwnedTree:
 
     def scan(self) -> list[psutil.Process]:
         try:
-            found = process_scan.scan_descendants([*self._anchors.values(), *self._owned.values()], retain=self._retain)
+            parents = [process for key, process in (self._anchors | self._owned).items() if key not in self._childless]
+            found = process_scan.scan_descendants(parents, retain=self._retain, unretained=self._unretained)
         except (psutil.Error, OSError) as error:
             self._unresolve(f"子孫を列挙できない: {type(error).__name__}: {error}")
             return []

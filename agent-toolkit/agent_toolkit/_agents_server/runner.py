@@ -18,6 +18,7 @@ import psutil
 
 from agent_toolkit._agents_server import (
     backends,
+    conversation_inputs,
     logging_config,
     peer_sessions,
     result_projection,
@@ -95,9 +96,19 @@ def _continuation(engine_start: float | None) -> str:
     return f"{_CONTINUE}\n{_REBOOTED}" if _rebooted(engine_start) else _CONTINUE
 
 
+def _without_last(prompts: tuple[str, ...], prompt: str) -> tuple[str, ...]:
+    position = next((index for index in reversed(range(len(prompts))) if prompts[index] == prompt), len(prompts))
+    return prompts[:position] + prompts[position + 1 :]
+
+
 class Runner(RequestHandler):
     def _accept(self) -> None:
-        requests = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.tasks]
+        steered = {row["id"] for row in self._steered()}
+        requests = [
+            row
+            for row in agents_db.open_requests(self.connection, self.agent_id)
+            if row["id"] not in self.tasks and row["id"] not in steered
+        ]
         # 終えた切り替えを開始中とみなすと、後の追送を止める印が残る。 pyfltr: allow-comment(判断の理由)
         switching = self.switching is not None and not self.switching.done()
         starting = switching or any(
@@ -123,7 +134,7 @@ class Runner(RequestHandler):
                     continue
                 case "effort" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
                     work = self._effort(request["id"], body)
-                case "send" if any(map(self._busy, ("interrupt", "close"))):
+                case "send" if steered and self._takes_input() or any(map(self._busy, ("interrupt", "close"))):
                     continue
                 case "send" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
                     if (reason := self._unavailable()) is not None:
@@ -190,6 +201,43 @@ class Runner(RequestHandler):
     def _takes_input(self) -> bool:
         session = self.session
         return session is None or session.terminal or session.awaiting_auto_resume or self._accepts_while_running()
+
+    def _steered(self) -> list[sqlite3.Row]:
+        """`agents_db.steer`が実行中のターンへ渡した追送。 pyfltr: allow-comment(連動先)"""
+        found = [
+            row
+            for row in agents_db.steered(self.connection, self.agent_id, self.run_id)
+            if row["id"] not in self.tasks.keys() | self.answers.keys() | self.unread
+        ]
+        return [] if found and self._accepts_while_running() else found
+
+    async def _settle_steered(self) -> None:
+        """渡しただけの追送は、担当が読む前にターンが終わると失われるため、読んだと確かめてから済みにする。
+        pyfltr: allow-comment(判断の理由)
+        """
+        if not (given := self._steered()):
+            return
+        session = self.session
+        for request in given:
+            if session is not None and request["id"] not in self.steered:
+                self.steered.add(request["id"])
+                await self._record_later(session, [request], json.loads(request["response"]))
+        if not self._takes_input() or self._busy("interrupt") or self._busy("close"):
+            return
+        engine = json.loads(self.agent["row"])["engine"] if session is None else session.engine
+        for request in given:
+            message_id, body = request["id"], json.loads(request["body"])
+            answer = json.loads(request["response"])
+            self.steered.discard(message_id)
+            if await asyncio.to_thread(conversation_inputs.read, engine, self.conv_id or "", message_id) is not False:
+                agents_db.answer(self.connection, message_id, answer)
+                continue
+            if session is not None:
+                session.followup_prompts = _without_last(session.followup_prompts, body["prompt"])
+            if self.closing:
+                agents_db.answer(self.connection, message_id, runner_answers.undelivered(self.agent_id, runner_answers.STOPPED))
+            else:
+                agents_db.hold_again(self.connection, message_id)
 
     async def _recover(self) -> None:
         continuing = self.agent["state"] == "active"
@@ -334,11 +382,13 @@ class Runner(RequestHandler):
         self._dirty = True
 
     async def _step(self) -> bool:
+        await self._settle_steered()
         self._accept()
         if self.session is None and self.manager.sessions and (self.conv_id is None or self._opening()):
             self.conv_id = next(iter(self.manager.sessions))
         self._track_children()
-        await self.manager._process_auto_resume()
+        if not (self._takes_input() and self._steered()):
+            await self.manager._process_auto_resume()
         self.save()
         if any(not task.done() for task in self._all_tasks()):
             return False
@@ -362,6 +412,8 @@ class Runner(RequestHandler):
             # pyfltr: allow-comment(判断の理由)
             await self._confirm_read(session, None if stopped_itself else before)
             return True
+        if self._steered():
+            return False
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:
             if self._continues_turn():
@@ -453,7 +505,7 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
                 for row in agents_db.open_requests(connection, agent_id)
             ):
                 return 0
-            run_id = f"{agents_db.FRESH_RUN}{uuid.uuid4().hex}"
+            run_id = f"{agents_db.STEERED_RUN}{uuid.uuid4().hex}"
             runner: Runner | None = None
             try:
                 # 残りが止まったと確かめるまで前の印を保ち、次のランナーも調べられるようにする。

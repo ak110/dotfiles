@@ -177,6 +177,13 @@ async def test_session_detail_keeps_navigation_and_focus_in_view(screen_harness:
             assert await measure(page.locator("#screen-sessions main"), "element => element.scrollTop") == 0
 
 
+_EVENT_BELOW_TOOLBAR_SCRIPT = """bar => {
+  const bottom = bar.getBoundingClientRect().bottom;
+  return [...document.querySelectorAll('#detail > .event')]
+    .find(event => event.getBoundingClientRect().top >= bottom - 1)?.dataset.eventIndex;
+}"""
+
+
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.timeout(45)
 @pytest.mark.cpu_limit(3.0, reason="Chromiumで1000件以上の表示・検索・リンク復元を操作する")
@@ -217,6 +224,40 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     assert "view=all" in page.url
     await page.get_by_label("会話だけ").check()
     assert "view=" not in page.url
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.timeout(45)
+@pytest.mark.cpu_limit(3.0, reason="Chromiumで240件の記録を2つの幅と2つの表示で開き、発話を続けて移動する")
+async def test_user_navigation_continues_in_order_from_the_middle_of_a_long_session(screen_harness: _ScreenHarness) -> None:
+    (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
+    entries = [
+        {
+            "type": "assistant" if index % 2 else "user",
+            "cwd": "/home/aki/proj",
+            "message": {"content": f"記録の発話 {index}"},
+        }
+        for index in range(240)
+    ]
+    record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
+    page = screen_harness.page
+    url = (
+        screen_harness.base_url
+        + "/sessions?"
+        + urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
+    )
+    toolbar = page.locator("#session-reading")
+    for width, height, suffix in [(1280, 800, ""), (1280, 800, "&view=all"), (390, 844, "")]:
+        async with _at_viewport(page, width, height):
+            await page.goto(url + suffix)
+            await page.locator("#detail > .event").first.wait_for(state="visible")
+            await toolbar.get_by_label("記録内検索").fill("記録の発話 120")
+            await playwright.async_api.expect(page.locator("#session-search-count")).to_have_text("1 / 1件")
+            reached = [await measure(toolbar, _EVENT_BELOW_TOOLBAR_SCRIPT)]
+            for name in ("次の", "次の", "前の", "前の", "前の", "次の"):
+                await toolbar.get_by_role("button", name=f"{name}ユーザー発話").click()
+                reached.append(await measure(toolbar, _EVENT_BELOW_TOOLBAR_SCRIPT))
+            assert reached == ["120", "122", "124", "122", "120", "118", "120"], (width, suffix)
 
 
 @routed_responses

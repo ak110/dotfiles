@@ -367,6 +367,8 @@ def test_sync_failure_reports_recovery_steps_and_preserves_exception(
     ("git_stderr", "expected_cause", "expected_operation"),
     [
         ("fatal: Authentication failed for 'https://example.invalid/repo.git/'\n", "認証", "remote -v"),
+        ("Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures\n", "認証", "remote -v"),
+        ("ERROR: Unknown public SSH key.\nfatal: Could not read from remote repository.\n", "認証", "remote -v"),
         ("ssh: Could not resolve hostname example.invalid\n", "接続", "ネットワーク接続"),
         (" ! [rejected]        main -> main (fetch first)\n", "upstream", "atk wi commit"),
     ],

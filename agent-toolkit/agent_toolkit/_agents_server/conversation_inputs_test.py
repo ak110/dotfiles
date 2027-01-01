@@ -67,6 +67,23 @@ def test_claude_followup_is_read_only_when_the_model_answered_it(
     assert seen == [(False, False), (False, False), (True, False), (True, True)]
 
 
+def test_antigravity_followup_is_not_read_by_a_cancelled_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "record.jsonl"
+    monkeypatch.setattr(session_record_paths, "antigravity_record", lambda _id: path)
+    lines = [
+        {"type": "USER_INPUT", "source": "SYSTEM_SDK", "status": "DONE", "content": _ASKED},
+        {"type": "PLANNER_RESPONSE", "status": "CANCELED", "tool_calls": []},
+        {"type": "PLANNER_RESPONSE", "status": "DONE", "content": "応答"},
+    ]
+    seen = []
+    for count in range(1, len(lines) + 1):
+        path.write_text("".join(f"{json.dumps(line, ensure_ascii=False)}\n" for line in lines[:count]), encoding="utf-8")
+        seen.append((conversation_inputs.recorded("agy", "c", 12), conversation_inputs.read("agy", "c", 12)))
+    assert seen == [(True, False), (True, False), (True, True)]
+
+
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy", "opencode"])
 def test_missing_record_is_unknown(engine: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(opencode_records, "database_path", lambda _environment: tmp_path / "none.db")

@@ -30,7 +30,7 @@ Antigravity CLIの登録は`pytools/_internal/antigravity_plugin.py`、イベン
 | plugin `PostToolUseFailure/posttooluse` | 失敗したシェルの呼び出しについて、応答にあるバックグラウンドタスクの識別子を記録し、残る設定変更の確認を消す | 対応 | 非対応。対応するイベントが存在しない | 非対応。失敗は`PostToolUse`で扱う |
 | plugin `PermissionDenied/posttooluse` | 拒否された操作を記録し、次のツール呼び出しの前に対応の案内を届ける | 対応 | 非対応。対応するイベントが存在しない | 非対応 |
 | plugin `StopFailure/stopfailure_notifier` | メインの利用上限によるターン終了時に、再開要求を既存modへ渡す | 対応 | 非対応。対応するイベントが存在しない | 非対応 |
-| plugin `PreInvocation/user_prompt_submit` | 会話の記録から新しい入力を読み、保留中の通知と入力に対する案内を渡す | 該当なし | 該当なし | 対応 |
+| plugin `PreInvocation/user_prompt_submit` | 会話の記録から新しい入力を読み、保留中の通知と入力に対する案内、担当が預かった追送（[実行中の追送](design-agents-server.md)）を渡す | 該当なし | 該当なし | 対応 |
 | plugin `PostInvocation/antigravity` | 呼び出しの後に保留中の通知を渡す | 該当なし | 該当なし | 対応 |
 | 個人設定 `PreToolUse/pretooluse` | dotfilesの配布元ファイルと個人の命名規約に基づく編集前のチェック | 対応 | 非対応。dotfiles固有の配布構成を前提とするため、プラグインへ移さない | 非対応 |
 

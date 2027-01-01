@@ -158,3 +158,54 @@ def test_network_git_sets_ssh_variant_alongside_git_ssh_command(
     assert len(seen) == 1
     assert seen[0].get("GIT_SSH_VARIANT") == "ssh"
     assert "ServerAliveCountMax=3" in seen[0].get("GIT_SSH_COMMAND", "")
+
+
+_REJECTED = "ERROR: Unknown public SSH key."
+
+
+@pytest.mark.parametrize("valid_key", [True, False])
+def test_rejected_shared_connection_is_replaced_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, valid_key: bool
+) -> None:
+    runtime = _short_runtime(monkeypatch)
+    remote = git_repository.init_repository(tmp_path / "remote", initial_branch="main", files={"seed": "1"}, commit_message="1")
+    repo = tmp_path / "repo"
+    git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), str(repo))
+    git_repository.run_git(repo, "remote", "set-url", "origin", f"git@example.invalid:{remote}")
+    (remote / "seed").write_text("2", encoding="utf-8")
+    advanced = git_repository.commit_all(remote, "2")
+    shared = tmp_path / "shared"
+    shared.touch()
+    log = tmp_path / "log"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_ssh = fake_bin / "ssh"
+    fake_ssh.write_text(
+        f"""#!/bin/sh
+case " $* " in
+*" -O stop "*) echo stop >> {shlex.quote(str(log))}; rm -f {shlex.quote(str(shared))}; exit 0;;
+*" ControlPath=none "*) kind=fresh; stale=0;;
+*) kind=shared; stale=0; [ -e {shlex.quote(str(shared))} ] && stale=1;;
+esac
+echo "$kind" >> {shlex.quote(str(log))}
+if [ "$stale" = 1 ] || [ {int(valid_key)} = 0 ]; then echo {shlex.quote(_REJECTED)} >&2; exit 255; fi
+for last; do :; done
+exec sh -c "$last"
+""",
+        encoding="utf-8",
+    )
+    fake_ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
+    try:
+        result = command.run(["fetch", "origin"], cwd=repo, capture_output=True, text=True)
+        assert log.read_text(encoding="utf-8").split() == ["shared", "stop", "fresh"]
+        if not valid_key:
+            assert result.returncode != 0 and _REJECTED in result.stderr
+            return
+        assert result.returncode == 0, result.stderr
+        assert git_repository.git_output(repo, "rev-parse", "origin/main") == advanced
+        assert command.run(["push", "origin", "HEAD:refs/heads/topic"], cwd=repo, capture_output=True).returncode == 0
+        assert log.read_text(encoding="utf-8").split() == ["shared", "stop", "fresh", "shared"]
+        assert git_repository.git_output(remote, "rev-parse", "topic") == git_repository.git_output(repo, "rev-parse", "HEAD")
+    finally:
+        _cleanup_dir(runtime)
