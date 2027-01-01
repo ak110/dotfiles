@@ -2,17 +2,24 @@ import datetime
 import math
 import sqlite3
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal, NamedTuple
 
 from agent_toolkit._atk import claude_connection, config_resolution, config_stage_models
 from agent_toolkit._atk.loop.supervisor_records import Operations, State
-from agent_toolkit._common import payg_spending, usage_permissions
+from agent_toolkit._common import payg_budget, payg_spending, usage_permissions
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 NOTICE = "オーケストレーターはClaudeの週予算で停止中、承認の質問に「許可する」と答えると再開する"
 
 
-def proposal() -> tuple[int, str] | Literal["unknown"] | None:
+class Change(NamedTuple):
+    amount: int
+    until: str
+    limit: float
+    used: float
+
+
+def proposal() -> Change | Literal["unknown"] | None:
     configured = claude_connection.payg_configured()
     if configured is None:
         return "unknown"
@@ -45,7 +52,12 @@ def proposal() -> tuple[int, str] | Literal["unknown"] | None:
     if status.allowed and round(needed, 6) <= budget:
         return None
     until = status.week_start + datetime.timedelta(days=7)
-    return max(math.ceil(needed), math.floor(budget) + 1), until.isoformat()
+    amount = max(math.ceil(needed), math.floor(budget) + 1)
+    peers = [setting for host, setting in status.budget_settings if host] or [str(budget)] * len(status.shared_hosts)
+    if any(limit is not None and limit < amount for limit in map(payg_budget.parse_budget, peers)):
+        # 一番小さい上限で判定するため、この端末だけ上げても再開しない。 pyfltr: allow-comment(判断の理由)
+        return None
+    return Change(amount, until.isoformat(), budget, status.used_usd + status.reserved_usd)
 
 
 def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool) -> None:
@@ -63,12 +75,22 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
             return
         if change is not None and wait is not None:
             outdated = (
-                bool(wait.get("replacing") or wait.get("applied")) or change[0] > wait["amount"] or change[1] != wait["until"]
+                bool(wait.get("replacing") or wait.get("applied"))
+                or change.amount > wait["amount"]
+                or change.until != wait["until"]
             )
             if not outdated and "uwi" in wait:
+
+                def mark(current: dict[str, Any] = wait) -> None:
+                    # 設定の直後に落ちても、1回の許可を2回使わない。 pyfltr: allow-comment(判断の理由)
+                    current["applied"] = True
+                    save()
+
                 try:
-                    applied = ops.apply_budget(wait)
+                    applied = ops.apply_budget(wait, mark)
                 except (Exception, SystemExit) as error:  # noqa: BLE001
+                    if wait.pop("applied", None):
+                        save()
                     print(
                         "WARNING process-loop: "
                         f"承認された週予算を設定できない。次の点検で再試行する: {redact_secrets(str(error))}",
@@ -77,13 +99,14 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                     return
                 if applied == "applied":
                     # 待つ記録は、次の点検が止めた接続を戻して再開するまで残す。 pyfltr: allow-comment(判断の理由)
-                    wait["applied"] = True
-                    save()
                     print(
-                        f"{wait['uwi']}の承認に従い、Claudeの週予算を{wait['amount']}USD（{wait['until']}まで）に設定した",
+                        f"{wait['uwi']}の承認に従い、Claudeの週予算を{wait['amount']}USDに設定した",
                         flush=True,
                     )
                     return
+                if wait.pop("applied", None) or wait.get("declined", False) != (applied == "declined"):
+                    wait["declined"] = applied == "declined"
+                    save()
                 outdated = applied == "outdated"
             if outdated:
                 # 閉じる前に印を保存し、途中で落ちても次の点検が差し替えを終える。閉じてから新しい依頼を保存し、2件を同時に開かない。
@@ -106,16 +129,16 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
         if change is not None:
             if wait is None:
                 print(NOTICE, flush=True)
-                amount, until = change
                 wait = state.budget_wait = {
                     "proposal": f"{state.supervisor_id}/weekly-budget-{int(now * 1000)}",
-                    "amount": amount,
-                    "until": until,
+                    **change._asdict(),
                 }
                 save()
             if "uwi" not in wait:
                 try:
-                    wait["uwi"] = ops.open_failure(str(wait["proposal"]), NOTICE, context={"weekly_budget": wait})
+                    wait["uwi"] = ops.open_failure(
+                        str(wait["proposal"]), NOTICE, context={"weekly_budget": change._asdict() | wait}
+                    )
                 except (Exception, SystemExit) as error:  # noqa: BLE001
                     print(
                         "WARNING process-loop: "

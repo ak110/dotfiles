@@ -290,9 +290,7 @@ def _cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ") or "-"
 
 
-def render_message(
-    request: operation_approvals.OperationRequest, *, command: str, reason: str, proposal: str | None = None
-) -> str:
+def render_message(request: operation_approvals.OperationRequest, *, command: str, reason: str) -> str:
     from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 
     tool_input = request["tool_input"]
@@ -311,19 +309,9 @@ def render_message(
     if budgets:
         changes.append(("共通の期限", tool_input["previous_until"] or "明示解除まで", deadline))
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in changes)
-    lead = "実行するコマンド"
-    allow = f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"
-    deny = "エージェントは設定を変えずに作業を続けます。"
-    if proposal is not None:
-        allow = "止まっているprocess-loopが、本文の設定に自分で変え、数分で再開します。"
-        deny = "設定を変えず、利用枠の回復を待ちます。"
-        lead = "許可した後に、止まっているprocess-loopが自分で行う設定"
     setting = "週予算の期限を含む設定" if budgets else "接続・課金の設定"
-    asked = f"このホストの{setting}の変更を許可しますか？"
-    if proposal is not None:
-        asked = "Claudeの週予算を上げて、process-loopを再開しますか？"
     period = "" if budgets else f"\n\n期限: {deadline}"
-    background = f"""{lead}:
+    background = f"""実行するコマンド:
 
 ```sh
 {command}
@@ -343,17 +331,14 @@ def render_message(
 {operation_approvals.request_display(request)}
 ```"""
     question = _uwi_thread.QuestionInput(
-        question=asked,
+        question=f"このホストの{setting}の変更を許可しますか？",
         choices=(
-            _uwi_thread.Choice(ALLOW_CHOICE, allow),
-            _uwi_thread.Choice(DENY_CHOICE, deny),
+            _uwi_thread.Choice(ALLOW_CHOICE, f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"),
+            _uwi_thread.Choice(DENY_CHOICE, "エージェントは設定を変えずに作業を続けます。"),
         ),
         body=background,
     )
-    metadata = {"permission_request": json.dumps(request, ensure_ascii=False)}
-    if proposal is not None:
-        metadata["proposal_id"] = proposal
-    return _uwi_thread.question_message(question, frontmatter=metadata)
+    return _uwi_thread.question_message(question, frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)})
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:

@@ -8,7 +8,7 @@ import pathlib
 import sys
 import time
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
@@ -286,7 +286,9 @@ class Operations(Protocol):
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
     def close_failure(self, proposal: str, name: str | None) -> bool: ...
-    def apply_budget(self, budget: Mapping[str, Any]) -> Literal["applied", "outdated"] | None: ...
+    def apply_budget(
+        self, budget: Mapping[str, Any], before_apply: Callable[[], None]
+    ) -> Literal["applied", "declined", "outdated"] | None: ...
     def registered_lanes(self) -> set[str] | None:
         pass
 

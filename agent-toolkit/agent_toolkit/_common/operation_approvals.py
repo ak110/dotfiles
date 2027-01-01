@@ -158,7 +158,8 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices
         return
     if (
         answer.strip().removesuffix(" (Recommended)") != request["allow_choice"].removesuffix(" (Recommended)")
-        or request_display(request) not in question
+        # process-loopは依頼と本文を同時に作り、読みやすい文で金額と期限を示す。 pyfltr: allow-comment(判断の理由)
+        or ("proposal_id" not in metadata and request_display(request) not in question)
     ):
         invalidate()
         return

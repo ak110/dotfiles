@@ -3,6 +3,7 @@ import dataclasses
 import datetime
 import functools
 import json
+import socket
 import types
 
 import pytest
@@ -16,7 +17,7 @@ from agent_toolkit._atk import (
     launch_admission_port,
     payg_launch,
 )
-from agent_toolkit._atk.loop import cli, failure_questions, supervisor, supervisor_budget, supervisor_payg
+from agent_toolkit._atk.loop import cli, failure_questions, orchestrator_status, supervisor, supervisor_budget, supervisor_payg
 from agent_toolkit._atk.loop.message_box_test import _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._atk.loop.supervisor_usage_wait_test import _LIMITED, _no_candidates, _waiting
@@ -222,8 +223,9 @@ def test_only_a_denied_budget_question_is_not_asked_again(hosts, monkeypatch, bu
     if allowed:
         assert state.budget_wait is not None
         amount, until = state.budget_wait["amount"], state.budget_wait["until"]
-        assert supervisor_budget.proposal() == (amount, until)
-        assert f"claude_payg_weekly_budget_usd {amount} --until" in unanswered[0]
+        change = supervisor_budget.proposal()
+        assert isinstance(change, supervisor_budget.Change) and change[:2] == (amount, until)
+        assert f"{amount}ドル" in unanswered[0]
 
 
 @pytest.fixture(name="stopped")
@@ -317,7 +319,9 @@ def test_answering_the_question_restarts_a_stopped_host(hosts, monkeypatch, budg
     assert _closed(host, name)
 
 
-@pytest.mark.parametrize("answer", [None, config_approvals.DENY_CHOICE, "50ドルまでなら許可する"])
+@pytest.mark.parametrize(
+    "answer", [None, config_approvals.DENY_CHOICE, "50ドルまでなら許可する", "許可する\n次の週も足りなければ教えて"]
+)
 def test_budget_stays_without_an_exact_approval(stopped, answer):
     host, state, name = stopped
     if answer is not None:
@@ -327,6 +331,98 @@ def test_budget_stays_without_an_exact_approval(stopped, answer):
     assert _temporary()[0] is None
     assert state.budget_wait is not None and state.budget_wait["uwi"] == name
     assert _closed(host, name) == (answer == config_approvals.DENY_CHOICE), "書かれた文は、読む担当に残す"
+    (wait,) = orchestrator_status.launch_waits({"budget_wait": state.budget_wait})
+    assert ("承認すると上限を上げて再開する" in wait) == (answer is None)
+    if answer not in (None, config_approvals.DENY_CHOICE):
+        _reply(host, name, config_approvals.ALLOW_CHOICE)
+        supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 3, waiting=True)
+        assert _temporary()[0] == "104"
+
+
+def test_an_approval_withdrawn_on_another_host_is_not_used(stopped, monkeypatch):
+    host, state, name = stopped
+    _reply(host, name, config_approvals.ALLOW_CHOICE)
+    pull = sync.pull
+
+    def withdraw_then_pull(notes):
+        monkeypatch.setattr(sync, "pull", pull)
+        path = layout.entry_path(notes, name)
+        path.write_text(path.read_text(encoding="utf-8").replace("\n\n許可する\n", "\n\n許可しない\n"), encoding="utf-8")
+
+    monkeypatch.setattr(sync, "pull", _unreadable)
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 1, waiting=True)
+    assert _temporary()[0] is None and "applied" not in state.budget_wait
+    monkeypatch.setattr(sync, "pull", withdraw_then_pull)
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 2, waiting=True)
+    assert _temporary()[0] is None and state.budget_wait["declined"]
+
+
+def test_an_answer_given_while_closing_is_finished(stopped, monkeypatch):
+    host, state, name = stopped
+    transition = transitions.transition_entries
+
+    def answered_first(*args, **kwargs):
+        monkeypatch.setattr(transitions, "transition_entries", transition)
+        _reply(host, name, config_approvals.ALLOW_CHOICE)
+        return transition(*args, **kwargs)
+
+    monkeypatch.setattr(transitions, "transition_entries", answered_first)
+    assert host.ops.close_failure(state.budget_wait["proposal"], name)
+    assert _closed(host, name)
+
+
+def test_other_temporary_settings_do_not_last_longer(stopped):
+    host, state, name = stopped
+    tonight = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=30)).isoformat()
+    config_usage_view.update_temporary("claude_code_mode", "true", tonight)
+    _reply(host, name, config_approvals.ALLOW_CHOICE)
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 1, waiting=True)
+    assert _temporary() == ("104", tonight)
+
+
+def test_a_crash_after_setting_does_not_use_the_approval_twice(stopped, monkeypatch):
+    host, state, name = stopped
+    _reply(host, name, config_approvals.ALLOW_CHOICE)
+    saved = {}
+    update = config_usage_view.update_temporary
+
+    def crash(*args, **kwargs):
+        update(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(config_usage_view, "update_temporary", crash)
+        with pytest.raises(KeyboardInterrupt):
+            supervisor_budget.reconcile(state, host.ops, lambda: saved.update(state.budget_wait), NOW + 1, waiting=True)
+    state.budget_wait = saved
+    config_usage_view.update_temporary(_BUDGET_KEY, None, None)
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 2, waiting=True)
+    assert _temporary()[0] is None and state.budget_wait["uwi"] != name
+
+
+def test_a_higher_budget_set_meanwhile_is_kept(stopped, monkeypatch):
+    host, state, name = stopped
+    _reply(host, name, config_approvals.ALLOW_CHOICE)
+    apply, until = host.ops.apply_budget, state.budget_wait["until"]
+
+    def raised_first(budget, mark):
+        config_usage_view.update_temporary(_BUDGET_KEY, "150", until)
+        return apply(budget, mark)
+
+    monkeypatch.setattr(host.ops, "apply_budget", raised_first)
+    for elapsed in (1, 2):
+        supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + elapsed, waiting=True)
+    assert _temporary()[0] == "150" and state.budget_wait is None
+
+
+@pytest.mark.parametrize(("peer", "asked"), [("103", False), ("104", True), ("unlimited", True)])
+def test_a_budget_limited_by_another_host_is_not_asked(budget, peer, asked):
+    budget[0] = dataclasses.replace(
+        budget[0], shared_hosts=("peer",), budget_settings=(("", "100"), ("peer", peer)), wallet_protocol=True
+    )
+    assert (supervisor_budget.proposal() is not None) == asked
+    budget[0] = dataclasses.replace(budget[0], budget_settings=())
+    assert supervisor_budget.proposal() is None
 
 
 @pytest.mark.parametrize("changed", ["cost", "week", "setting"])
@@ -453,8 +549,9 @@ def test_budget_wait_survives_connection_read_failure(tmp_path, monkeypatch, bud
 def test_budget_question_is_a_single_config_approval_even_after_lost_reply(hosts, budget):
     (host,) = hosts("local")
     until = (budget[0].week_start + datetime.timedelta(days=7)).isoformat()
-    assert supervisor_budget.proposal() == (104, until)
-    context = {"weekly_budget": {"amount": 104, "until": until}}
+    change = supervisor_budget.proposal()
+    assert isinstance(change, supervisor_budget.Change) and change[:2] == (104, until)
+    context = {"weekly_budget": change._asdict()}
     for _ in range(2):
         failure_questions.open_question(host.notes, "same-stop", supervisor_budget.NOTICE, context=context)
     (path,) = layout.iter_entry_paths(host.notes)
@@ -465,6 +562,5 @@ def test_budget_question_is_a_single_config_approval_even_after_lost_reply(hosts
     assert request is not None
     assert request["tool_name"] == "atk config" and request["scope"] == "once"
     assert request["tool_input"]["until"] == until
-    assert "実行してください" not in body and "設定は変わりません" not in body
-    assert "利用枠の回復を待ちます" in body
-    assert "atk config temporary set claude_payg_weekly_budget_usd 104 --until" in body
+    assert all(text in body for text in (socket.gethostname(), "100ドル → 104ドル", "93.00ドル"))
+    assert "atk config" not in body and "request_id" not in body

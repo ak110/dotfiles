@@ -26,7 +26,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from typing import Any, Literal, TypeGuard
 
@@ -452,10 +452,12 @@ class AgentsOperations:
 
         return failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
 
-    def apply_budget(self, budget: Mapping[str, Any]) -> Literal["applied", "outdated"] | None:
+    def apply_budget(
+        self, budget: Mapping[str, Any], before_apply: Callable[[], None]
+    ) -> Literal["applied", "declined", "outdated"] | None:
         from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
-        return failure_questions.apply_budget(_private_notes.default_private_notes(), budget)
+        return failure_questions.apply_budget(_private_notes.default_private_notes(), budget, before_apply)
 
 
 def _connection(session_id: str) -> str | None:

@@ -48,8 +48,13 @@ def waits(state: Mapping[str, Any]) -> list[Wait]:
         found.append(Wait(f"停止が続いたため起動を休止（{cause}{display_time.format_display_time(until)}に再び試す）", until))
     budget = state.get("budget_wait")
     if isinstance(budget, dict):
-        question = f"（承認依頼: {budget['uwi']}）" if budget.get("uwi") else ""
-        found.append(Wait("Claudeの週予算不足。承認すると上限を上げて再開する" + question))
+        name = budget.get("uwi")
+        if budget.get("declined"):
+            text = f"Claudeの週予算不足。{name}に「許可する」だけの回答がないため、利用枠の回復を待つ"
+            found.append(Wait(f"{text}（すぐ再開するには、設定画面でこの端末の週予算を上げる）"))
+        else:
+            question = f"（承認依頼: {name}）" if name else ""
+            found.append(Wait("Claudeの週予算不足。承認すると上限を上げて再開する" + question))
     elif (wait := _candidate_wait(state)) is not None:
         found.append(wait)
     if isinstance(handoff := state.get("pending_handoff"), dict):
