@@ -6,12 +6,6 @@ root=${BASH_SOURCE[0]%/*}
 # shellcheck disable=SC1091 # 検査は各ファイルを個別の入力として起動する。
 source "$root/uv_output.sh"
 export UPDATE_DOTFILES_BOOTSTRAP_FAILURES=''
-# bashだけでは孫まで安全に回収できないため、coreutilsの`timeout --kill-after`を前提にし、無ければ上限なしで更新を始めない。
-# pyfltr: allow-comment(判断の理由)
-if ! command -v timeout >/dev/null; then
-    printf '%s\n' 'timeoutが見つからないため更新を開始できません。coreutilsを導入して再実行してください。' >&2
-    exit 127
-fi
 bootstrap_interrupted=0
 trap 'bootstrap_interrupted=1' INT
 timed_stage() {
@@ -24,9 +18,9 @@ timed_stage() {
     ((bootstrap_interrupted == 0)) || return 130
     stage_command() {
         if [[ "$name" == '管理Pythonの検索' ]]; then
-            timeout --foreground "$limit" bash "$root/update_stage.sh" "$@" >&3
+            bash "$root/update_stage.sh" "$limit" "$@" >&3
         else
-            timeout --foreground "$limit" bash "$root/update_stage.sh" "$@"
+            bash "$root/update_stage.sh" "$limit" "$@"
         fi
     }
     stage_attempt() {
