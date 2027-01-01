@@ -342,14 +342,6 @@ def _paths(directory: pathlib.Path, reasons: list[str]) -> list[pathlib.Path]:
         return []
 
 
-def _excluded_processes(roots: set[int]) -> set[int]:
-    excluded = set(roots)
-    for pid in roots:
-        with contextlib.suppress(psutil.Error, OSError):
-            excluded.update(child.pid for child in psutil.Process(pid).children(recursive=True))
-    return excluded
-
-
 def _codex_parent(record: Mapping[str, Any]) -> str | None:
     path = record.get("transcript_path")
     if record.get("engine") != "codex" or not isinstance(path, str):
@@ -526,19 +518,7 @@ class _Scan:
     links: dict[str, str]
 
 
-def _scan(
-    *,
-    excluded_session_ids: set[str] | None,
-    excluded_pids: set[int] | None,
-    root: pathlib.Path,
-    processes: Sequence[HostProcess] | None,
-) -> _Scan:
-    """活動中の会話と、判定できない会話（活動候補）を集める。
-
-    読めない活動記録は、応答待ちと誤って判定しないよう活動候補に含める。
-    除く会話の子孫は親子関係の解決（`session_parents`）で決め、process-loopの共通環境変数などの識別印だけで
-    別のループの会話まで除かないようにする。 pyfltr: allow-comment(判断の理由)
-    """
+def _scan(*, root: pathlib.Path, processes: Sequence[HostProcess] | None) -> _Scan:
     general_reasons: list[str] = []
     records: dict[str, dict[str, Any]] = {}
     unresolved: set[str] = set()
@@ -574,10 +554,9 @@ def _scan(
                 records[session_id]["registry_active"] = True
         if (parent := session_launchers.read_launcher(path)) is not None:
             records[session_id].setdefault("parent_session_id", parent)
-    excluded_processes = _excluded_processes(excluded_pids or set())
 
     for host in host_processes() if processes is None else processes:
-        if host.identity.pid in excluded_processes or not host.identity.exists():
+        if not host.identity.exists():
             continue
         native, _warning = _native_sessions(host)
         for session_id, session in native.items():
@@ -595,13 +574,9 @@ def _scan(
             or registry_launcher(session_id)
         ),
     )
-    excluded = session_parents.descendants(excluded_session_ids or set(), links)
     active: dict[str, str] = {}
     uncertain: set[str] = set()
     for session_id, record in records.items():
-        identity = _identity(record.get("process"))
-        if session_id in excluded or identity is not None and identity.pid in excluded_processes:
-            continue
         actors = record.get("actors")
         if session_id in unresolved:
             uncertain.add(session_id)
@@ -633,14 +608,10 @@ def _scan(
 
 def scan_activity(
     *,
-    excluded_session_ids: set[str] | None = None,
-    excluded_pids: set[int] | None = None,
     state_root: pathlib.Path | None = None,
     processes: Sequence[HostProcess] | None = None,
 ) -> ActivitySnapshot:
     scan = _scan(
-        excluded_session_ids=excluded_session_ids,
-        excluded_pids=excluded_pids,
         root=state_paths.state_dir() if state_root is None else state_root,
         processes=processes,
     )
@@ -739,8 +710,6 @@ def _exited(path: pathlib.Path) -> bool:
 
 def review_activity(session_ids: Collection[str], *, state_root: pathlib.Path | None = None) -> ActivitySnapshot:
     scan = _scan(
-        excluded_session_ids=None,
-        excluded_pids=None,
         root=state_paths.state_dir() if state_root is None else state_root,
         processes=None,
     )

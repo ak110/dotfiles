@@ -229,36 +229,34 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: implement\n---\n\n実装済みの変更\n",
         encoding="utf-8",
     )
-    async with page.expect_response(
-        lambda response: response.url.endswith(
-            "/api/entries?type=awi&status=active&answered=all&period=all&source=agent&page=1"
+
+    def matches_entries(response: playwright.async_api.Response, **filters: str) -> bool:
+        url = urlsplit(response.url)
+        expected = {"type": "all", "status": "all", "answered": "all", "period": "all", "page": "1", **filters}
+        return (
+            response.request.method == "GET"
+            and url.path == "/api/entries"
+            and parse_qs(url.query, keep_blank_values=True) == {key: [value] for key, value in expected.items()}
         )
-    ):
+
+    async with page.expect_response(lambda response: matches_entries(response, type="awi", status="active", source="agent")):
         await page.locator("#source-filter").select_option("agent")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(3)
     await playwright.async_api.expect(awi_row).to_be_visible()
     await playwright.async_api.expect(empty_row).to_be_visible()
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: agent")
-    async with page.expect_response(
-        lambda response: response.url.endswith(
-            "/api/entries?type=awi&status=active&answered=all&period=all&source=human&page=1"
-        )
-    ):
+    async with page.expect_response(lambda response: matches_entries(response, type="awi", status="active", source="human")):
         await page.locator("#source-filter").select_option("human")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: human")
     async with page.expect_response(
-        lambda response: response.url.endswith(
-            "/api/entries?type=awi&status=active&answered=all&period=all&source=implement&page=1"
-        )
+        lambda response: matches_entries(response, type="awi", status="active", source="implement")
     ):
         await page.locator("#source-filter").select_option("implement")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_text(["implemented.md"])
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: implement")
     async with page.expect_response(
-        lambda response: response.url.endswith(
-            "/api/entries?type=awi&status=active&answered=all&period=all&source=add-awi-by-user&page=1"
-        )
+        lambda response: matches_entries(response, type="awi", status="active", source="add-awi-by-user")
     ):
         await page.locator("#source-filter").select_option("add-awi-by-user")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
@@ -271,24 +269,12 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await playwright.async_api.expect(page.locator("#target-filter")).to_have_value("example/repo")
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
 
-    async with page.expect_response(
-        lambda response: (
-            response.request.method == "GET"
-            and response.url.endswith("/api/entries?type=all&status=all&answered=all&period=all&page=1")
-        )
-    ):
+    async with page.expect_response(matches_entries):
         await page.locator("#clear-filters-button").click()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text="awi.md")).to_be_visible()
     await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
 
-    async with page.expect_response(
-        lambda response: (
-            response.request.method == "GET"
-            and response.url.endswith(
-                "/api/entries?type=all&status=all&answered=all&period=all&q=%E7%B7%A8%E9%9B%86%E5%AF%BE%E8%B1%A1&page=1"
-            )
-        )
-    ):
+    async with page.expect_response(lambda response: matches_entries(response, q="編集対象")):
         await page.locator("#search-input").fill("編集対象")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(1)
     await playwright.async_api.expect(awi_row).to_be_visible()
