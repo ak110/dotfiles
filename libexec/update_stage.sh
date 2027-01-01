@@ -22,6 +22,7 @@ bash -c '
 stage=$!
 [[ -z "$stopping" ]] || stop_stage "$stopping"
 watch=''
+# 止めた監視と回収の通知が、コマンドの出力へ混ざらないよう`disown`する。 pyfltr: allow-comment(外部制約)
 if ((limit > 0)); then
     (
         trap - INT TERM
@@ -29,6 +30,7 @@ if ((limit > 0)); then
         kill -s TERM "$$"
     ) >/dev/null 2>&1 3>&- &
     watch=$!
+    disown "$watch"
 fi
 code=0
 wait "$stage" || code=$?
@@ -39,6 +41,7 @@ if [[ -n "$stopping" ]]; then
         kill -s KILL -- "-$stage"
     ) >/dev/null 2>&1 3>&- &
     reaper=$!
+    disown "$reaper"
     wait "$stage" 2>/dev/null || :
     kill -s KILL -- "-$reaper" 2>/dev/null || :
 fi
