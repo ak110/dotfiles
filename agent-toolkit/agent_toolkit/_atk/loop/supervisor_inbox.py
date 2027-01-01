@@ -103,6 +103,7 @@ class Inbox(Audits):
         for target_repo, filenames in sorted(answered.items()):
             for filename in filenames:
                 key = next((key for key in keys if key.partition("#")[0] == filename), filename)
+                prev = uwi_answers.last_delegate_handler(self.box, filename) if self.box is not None else None
                 self._add_uwi(
                     user_awis.Post(
                         filename,
@@ -110,6 +111,8 @@ class Inbox(Audits):
                         key,
                         held=self.box is not None and uwi_answers.held_by_delegate(self.box, filename),
                         choice_only=self.box is not None and uwi_answers.only_choices_pending(self.box, filename),
+                        prev_host=prev.host if prev is not None else None,
+                        prev_session=prev.session if prev is not None else None,
                     )
                 )
         if entries or claimed or answered:
@@ -160,7 +163,8 @@ class Inbox(Audits):
         if claimed is None:
             return False
         try:
-            return self._find_user_changes(self.box, leaving=leaving) or claimed
+            flushed = self._flush_deferred_uwi_posts(self.box, now, leaving=leaving)
+            return self._find_user_changes(self.box, now, leaving=leaving) or flushed or claimed
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             print(
                 "WARNING process-loop: "
@@ -169,7 +173,7 @@ class Inbox(Audits):
             )
             return claimed
 
-    def _find_user_changes(self, box: pathlib.Path, *, leaving: bool) -> bool:
+    def _find_user_changes(self, box: pathlib.Path, now: float, *, leaving: bool) -> bool:
         """止まる場所は、答える前に止まりうるため、AWIを受け取らずに見た位置も進めない（続ける時に拾う）。
         初めて動く場所では、前からあるAWIへ一斉に答えないよう、今の位置から始める。 pyfltr: allow-comment(判断の理由)
         """
@@ -192,7 +196,7 @@ class Inbox(Audits):
             st.awis_seen = head
             changed = True
             if changes is not None:
-                self._offer_posts(changes)
+                self._offer_posts(changes, now)
         policies = {path: list(policy) for path, policy in provisional.user_instructions(box).items()}
         if policies == st.user_policies:
             return changed
@@ -207,18 +211,73 @@ class Inbox(Audits):
         st.user_policies = policies
         return True
 
-    def _offer_posts(self, changes: user_awis.Changes) -> None:
+    def _offer_posts(self, changes: user_awis.Changes, now: float) -> None:
         st = self.state
         recorded = read_state(st.supervisor_id)
         posts = [post for post in changes.posts if not uwi_answers.delivered(recorded, post.key)]
         for post in posts:
             self._add_uwi(post)
+        for post in changes.deferred:
+            if uwi_answers.delivered(recorded, post.key):
+                continue
+            if any(entry.get("key") == post.key for entry in st.deferred_uwi_posts):
+                continue
+            st.deferred_uwi_posts.append(
+                {
+                    "name": post.name,
+                    "repo": post.repo,
+                    "key": post.key,
+                    "held": post.held,
+                    "choice_only": post.choice_only,
+                    "prev_host": post.prev_host,
+                    "prev_session": post.prev_session,
+                    "due_at": now + 300.0,
+                }
+            )
         if posts:
             # 届けた印を先に付けると、保存の前に落ちた時に知らせを失う。 pyfltr: allow-comment(判断の理由)
             self._save()
         closed = [name for name in changes.closed if uwi_answers.tracked(recorded, name)]
+        if changes.closed:
+            closed_set = set(changes.closed)
+            st.deferred_uwi_posts = [entry for entry in st.deferred_uwi_posts if entry.get("name") not in closed_set]
         if posts or closed:
             uwi_answers.forget(st.supervisor_id, closed, {}, [post.key for post in posts])
+
+    def _flush_deferred_uwi_posts(self, box: pathlib.Path, now: float, *, leaving: bool) -> bool:
+        st = self.state
+        if leaving or not st.deferred_uwi_posts:
+            return False
+        remaining: list[dict[str, Any]] = []
+        ready: list[user_awis.Post] = []
+        recorded = read_state(st.supervisor_id)
+        changed = False
+        for entry in st.deferred_uwi_posts:
+            if float(entry.get("due_at", 0.0)) > now:
+                remaining.append(entry)
+                continue
+            changed = True
+            name, key = str(entry["name"]), str(entry["key"])
+            if uwi_answers.delivered(recorded, key) or not user_awis.still_unclaimed(box, name, key):
+                continue
+            ready.append(
+                user_awis.Post(
+                    name,
+                    str(entry["repo"]),
+                    key,
+                    bool(entry.get("held")),
+                    bool(entry.get("choice_only")),
+                    prev_host=entry.get("prev_host"),
+                    prev_session=entry.get("prev_session"),
+                )
+            )
+        st.deferred_uwi_posts = remaining
+        for post in ready:
+            self._add_uwi(post)
+        if ready:
+            self._save()
+            uwi_answers.forget(st.supervisor_id, [], {}, [post.key for post in ready])
+        return changed
 
     def _add_uwi(self, post: user_awis.Post) -> None:
         ident = f"uwi-{post.key}"
@@ -229,6 +288,10 @@ class Inbox(Audits):
             item["choice_only"] = True
         if post.held:
             item["held"] = True
+        if post.prev_host:
+            item["prev_host"] = post.prev_host
+        if post.prev_session:
+            item["prev_session"] = post.prev_session
         self.state.pending.append(item)
 
     @staticmethod

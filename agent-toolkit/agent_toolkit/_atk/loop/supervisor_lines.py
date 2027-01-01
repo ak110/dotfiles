@@ -127,7 +127,10 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         elif item.get("choice_only"):
             guidance = ""
         else:
-            guidance = user_utterance.launch_for_uwi(item["uwi_answered"], shown=shown)
+            prev_host = item.get("prev_host") if isinstance(item.get("prev_host"), str) else None
+            prev_session = item.get("prev_session") if isinstance(item.get("prev_session"), str) else None
+            previous = user_utterance.resolve_previous(prev_host, prev_session)
+            guidance = user_utterance.launch_for_uwi(item["uwi_answered"], shown=shown, previous=previous)
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
             f"atk wi show {item['uwi_answered']}で回答を読む。"

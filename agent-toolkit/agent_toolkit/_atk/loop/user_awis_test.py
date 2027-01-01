@@ -330,3 +330,36 @@ def test_only_the_publisher_offers_a_reply_to_a_closed_uwi(
     uwi.user("続き")
     uwi.save("inbox")
     assert not _posts(started, NOW + 20)
+
+
+def test_last_handler_host_takes_priority_for_closed_uwi_reply_and_fallback_waits_5_minutes(
+    started: sv.Supervisor, notes: Notes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = publisher.here()
+    elsewhere = place.Place("elsewhere", here.user, here.system)
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: publisher.Publisher("elsewhere", here.user, here.system))
+    uwi = Thread(notes)
+    uwi.save("processing", place.current())
+    uwi.agent(uwi_thread.KIND_CLOSING)
+    uwi.save("adopted")
+    _posts(started, NOW + 10)
+    post1 = uwi.user("同じホストへの続き")
+    uwi.save("inbox")
+    assert _posts(started, NOW + 20) == [post1]
+    assert started.box is not None
+    prev = uwi_answers.last_delegate_handler(started.box, _UWI)
+    assert prev is not None and prev.host == place.current().host and prev.session == "s"
+
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: here)
+    started.state.pending = []
+    uwi.save("processing", elsewhere)
+    uwi.agent(uwi_thread.KIND_CLOSING)
+    uwi.save("adopted")
+    _posts(started, NOW + 30)
+    post2 = uwi.user("別ホストで扱った続き")
+    uwi.save("inbox")
+    assert not _posts(started, NOW + 40)
+    assert not _posts(started, NOW + 200)
+    assert _posts(started, NOW + 350) == [post2]
+    assert started.state.pending[-1].get("prev_host") == "elsewhere"
+    assert started.state.pending[-1].get("prev_session") == "s"

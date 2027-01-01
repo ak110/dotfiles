@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import subprocess
 from collections.abc import Iterable, Mapping
 from typing import NamedTuple
 
@@ -11,6 +12,8 @@ from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metadata
 from agent_toolkit._common import uwi_watch
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import read_state, update_state
+from agent_toolkit._git import blobs
+from agent_toolkit._git import command as git
 
 DELIVERED_KEY = "uwi_answers_delivered"
 """届けた回答の鍵の一覧を保持するセッション状態キー。
@@ -84,6 +87,55 @@ def handled_elsewhere(root: pathlib.Path, filename: str) -> bool:
 
 def held_by_delegate(root: pathlib.Path, filename: str) -> bool:
     return owned_by_delegate(_processing(root, filename))
+
+
+class PreviousHandler(NamedTuple):
+    host: str
+    session: str
+    user: str | None = None
+    system: str | None = None
+
+
+def _delegate_handler_from_meta(meta: Mapping[str, object]) -> PreviousHandler | None:
+    holder = lease_owner.holder_of(meta)
+    if isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE and holder.host and holder.session:
+        return PreviousHandler(holder.host, holder.session, holder.user, holder.system)
+    return None
+
+
+def last_delegate_handler(root: pathlib.Path, filename: str, *, max_commits: int = 30) -> PreviousHandler | None:
+    """UWIを最後に扱ったdelegate担当のホストと会話IDを、現在のfrontmatterまたはGit履歴から取得する。
+    閉じたUWIではfrontmatterからownerが消えるため、履歴を新しい順にたどる。 pyfltr: allow-comment(判断の理由)
+    """
+    try:
+        path = entry_path(root, filename)
+    except ActionableError:
+        return None
+    try:
+        if path.is_file():
+            parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
+            if parsed is not None and (found := _delegate_handler_from_meta(parsed[0])) is not None:
+                return found
+    except OSError, UnicodeDecodeError:
+        pass
+    rel = f"{filename[:4]}/{filename[4:6]}/{filename}"
+    try:
+        commits = git.output(["log", f"-n{max_commits}", "--format=%H", "--", rel], root).splitlines()
+    except OSError, RuntimeError, subprocess.SubprocessError:
+        return None
+    if not commits:
+        return None
+    try:
+        texts = blobs.read(root, [f"{commit}:{rel}" for commit in commits])
+    except OSError, RuntimeError, subprocess.SubprocessError:
+        return None
+    for text in texts:
+        if text is None:
+            continue
+        parsed = parse_frontmatter(text)
+        if parsed is not None and (found := _delegate_handler_from_meta(parsed[0])) is not None:
+            return found
+    return None
 
 
 def owned_by_delegate(processing: dict) -> bool:

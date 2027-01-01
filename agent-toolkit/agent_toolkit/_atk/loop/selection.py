@@ -16,7 +16,7 @@ from filelock import Timeout
 from agent_toolkit._atk import launch_admission_port
 from agent_toolkit._atk.loop import assignment, judgment, periodic, replied_wis, selection_lanes, selection_low, surplus
 from agent_toolkit._atk.loop_state import drain, state_file
-from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_scan
+from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_answers, uwi_scan
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source
@@ -332,7 +332,10 @@ def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None], shown
     path, _repo, text, _state, kind = entry
     if kind != WI_TYPE_UWI or uwi_scan.only_choices_pending(text):
         return ""
-    return f"\n  - {user_utterance.launch_for_uwi(path.name, shown=shown)}"
+    notes_root = path.parents[2] if len(path.parents) >= 3 else None
+    prev = uwi_answers.last_delegate_handler(notes_root, path.name) if notes_root is not None else None
+    previous = user_utterance.resolve_previous(prev.host, prev.session) if prev is not None else None
+    return f"\n  - {user_utterance.launch_for_uwi(path.name, shown=shown, previous=previous)}"
 
 
 def _full(rows: list[_Row]) -> list[str]:

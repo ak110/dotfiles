@@ -4,7 +4,8 @@ model_type: execute
 required_inputs:
 - 発話
 - 引き継ぎ記録先
-optional_inputs: []
+optional_inputs:
+- 前の担当
 writes_worktree: false
 startup_documents:
 - agent-toolkit:manage-wi/references/records.md
@@ -41,6 +42,8 @@ skills:
   `agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」で反映先を確かめる。
 - `WI <ファイル名>`: ユーザーが直接書いた本文と`## ユーザーコメント`を対象とする。
   調査と起票の範囲は作業の完了を待たずに答える問い・是正・提案に限定し、そのWIには着手せず実装はレーン担当に任せるが、返事が必要な時は元の発話の全項目を引用・「発話の理解」・最後の返事で扱う（別担当へ任せた項目の処置や進み具合も区別して示す）。
+- `前の担当`（省略可）: 前に扱った担当のホスト・会話ID・記録を読むコマンド。
+  渡された時と、ユーザーの指摘か疑問に答える時は、前の担当の記録（別のホストなら接続して読む）から誤りや判断が初めて出た所とその前後を読んで理由を特定し、読めなければ読めなかったことを調査の記録に書く。
 
 ## 手順
 
@@ -80,6 +83,8 @@ skills:
 4. 調査の要否は`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」で決め、要らなければ手順5へ進む。
    同じスレッドの前の返事の内容に指摘が付いた時は、直した状態が1つに見えても、必ず調べさせる。
    調べさせる時は、起動の本文に入っている`agent-toolkit:delegate/references/neutral-investigation.md`「発話を受けた中立な調査の頼み方」に従う。
+   別の担当が見立てを伝えられずに原因を調べ、対策と再発防止の案まで返す。
+   返事をした担当（替わった時は前の担当の記録を読んだ後の担当）が、自分の経緯や記録と照らして原因を確定し、採否を決める。
    対象のリポジトリの作業ツリーは`atk config repos list`で確かめ、その`AGENTS.md`も読む。
 5. 直すことは、返事の前にWIへ残す。
    - 是正は、`agent-basics:bugfix/SKILL.md`「記録」に従ってWIに書く。
