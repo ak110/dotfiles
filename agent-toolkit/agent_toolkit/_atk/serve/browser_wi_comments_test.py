@@ -366,9 +366,9 @@ async def test_external_comment_change_blocks_overwriting_it(browser_harness: _B
 
 
 @routed_responses
-@pytest.mark.parametrize("send", [False, True])
+@pytest.mark.parametrize("read_arrives", ["without_save", "during_save", "after_refusal"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_comment_uses_the_state_read_with_the_detail(browser_harness: _BrowserHarness, send: bool) -> None:
+async def test_comment_uses_the_state_read_with_the_detail(browser_harness: _BrowserHarness, read_arrives: str) -> None:
     harness, page = browser_harness, browser_harness.page
     expect = playwright.async_api.expect
     path = harness.root / "inbox" / "target.md"
@@ -384,23 +384,34 @@ async def test_comment_uses_the_state_read_with_the_detail(browser_harness: _Bro
     field = await _start_input(page, "comment")
     await _wait_screen_requests_consumed(page, ("wi",))
     save = detail.locator("#save-user-comment-button")
-    latest = _Held("GET")
+    latest, refusal = _Held("GET"), _Held("POST")
     await page.route("**/api/entries/target.md", latest)
+    await page.route("**/api/entries/user-comment", refusal)
     path.rename(moved)
     harness.current_state.publish()
     try:
         await expect(page.locator('.entry-row:has([data-key="target.md"])')).to_contain_text("processing")
         await latest.started.wait()
         await expect(detail.locator("#detail-state")).to_have_text("inbox")
-        if send:
+        if read_arrives != "without_save":
             async with page.expect_request("**/api/entries/user-comment") as request:
                 await save.click()
             payload = (await request.value).post_data_json
             assert isinstance(payload, dict)
             assert payload["state"] == "inbox"
             assert payload["expected_content"] == content
+            await refusal.started.wait()
+            if read_arrives == "during_save":
+                latest.release.set()
+                await _wait_screen_requests_consumed(page, ("wi",))
+            else:
+                refusal.release.set()
+                refused = await (await request.value).response()
+                assert refused is not None
+                await refused.finished()
     finally:
         latest.release.set()
+        refusal.release.set()
     await expect(detail.locator("#detail-state")).to_have_text("processing")
     await expect(field).to_have_value("書いている途中の文")
     await expect(save).to_be_disabled()

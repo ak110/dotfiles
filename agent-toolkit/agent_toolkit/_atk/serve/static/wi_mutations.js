@@ -249,11 +249,7 @@ async function runDetailMutation(mutation, {answer, input}) {
     if (pendingKey === 'settings' && isCurrentMutationDetail(sent)) wiState.detailChosenSent = sent.doubtful || outcomeUnknown(error);
     // 最新の内容は、操作を止めたまま読む。先に戻すと、読む間の更新の通知や入力が、案内と停止の判断より先に進む。
     // pyfltr: allow-comment(判断の理由)
-    let deferred = false;
-    if ([400, 404, 409].includes(error.status)) {
-      deferred = takeDeferredReload();
-      error.latest = await readLatest(sent);
-    }
+    if ([400, 404, 409].includes(error.status)) error.latest = await readLatest(sent);
     settle();
     if (error.payload?.code === 'sync_incomplete' &&
         isCurrentMutationDetail(sent)) {
@@ -276,7 +272,7 @@ async function runDetailMutation(mutation, {answer, input}) {
       operation.end('sync-incomplete');
       return;
     }
-    if (error.write || error.latest) error.reloadDeferred = takeDeferredReload() || deferred && !error.latest?.entry;
+    if (error.write || error.latest) error.reloadDeferred = takeDeferredReload();
     else if (takeDeferredReload()) {
       await (reloadOpenDetailFromExternalChange({timing: operation.timing}));
     }
