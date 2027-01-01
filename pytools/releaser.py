@@ -177,6 +177,17 @@ def _read_pypi_name(commit: str) -> str:
     return name
 
 
+def _github_token() -> str:
+    try:
+        result = _run_release_command(["gh", "auth", "token", "--hostname", "github.com", "--no-refresh"], timeout=10)
+    except subprocess.SubprocessError, OSError:
+        raise PublicationLookupError("GitHubの認証情報を取得できません") from None
+    token = result.stdout.strip()
+    if result.returncode or not re.fullmatch(r"[!-~]+", token):
+        raise PublicationLookupError("GitHubの認証情報を取得できません")
+    return token
+
+
 def _publication_repository() -> str:
     try:
         data = _run_gh_json_read(["gh", "repo", "view", "--json=nameWithOwner,url,isPrivate"], attempts=1, timeout=10)
@@ -248,7 +259,9 @@ def _show_unreleased(parser: argparse.ArgumentParser) -> None:
     tags = _reachable_release_tags(repository, head)
     try:
         with httpx.Client(timeout=5.0) as client:
-            base = _confirmed_release_base(PublicationReader(client, repository, read_pypi_name=_read_pypi_name), tags)
+            base = _confirmed_release_base(
+                PublicationReader(client, repository, read_pypi_name=_read_pypi_name, github_token=_github_token), tags
+            )
     except PublicationLookupError as error:
         raise _ReleaserError(f"リリース要否は未判定です。{error}") from error
     revisions = head if base is None else f"{base[1]}..{head}"
