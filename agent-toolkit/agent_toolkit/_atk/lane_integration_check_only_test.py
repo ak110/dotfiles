@@ -95,6 +95,7 @@ def test_check_only_shows_each_treatment_and_integrate_accepts_the_same_input(
     assert rc == 0 and result["treatments"] == [line] and line in stderr, stderr
     assert result["check_only"] and result["target_contained"]
     assert result["project_verification"] == [["python", "check.py", before[0]]]
+    assert "この合格はproject_verificationの検査の合格を含まない" in result["next_action"]
     assert "1つに決められない" in result["review"], "レビューの前の確認では、理由だけを示して止めない"
     rc, _, stderr = _invoke(capsys, "submit", "--lane", record["lane"])
     assert rc == 2 and "--reviewed-head" in stderr
