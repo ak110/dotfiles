@@ -29,7 +29,30 @@
 | エージェントが誤りを入れにくく、入れてもすぐ気付けるプロジェクトかを点検・改善する | `agent-basics:improve-agent-readiness` |
 | 動画を作る | `agent-basics:video-production` |
 
-## Claude Codeへの導入
+## 導入先を選ぶ
+
+Gitを用意し、agent-basicsを使う環境に合わせて次のいずれかの手順を選ぶ。
+
+- [Codexだけ](#codexへの導入)
+- [Claude Codeだけ](#claude-codeへの導入)
+- [Claude CodeとCodexの両方](#claude-codeとcodexの両方への導入)
+
+### Codexへの導入
+
+Codex CLIでマーケットプレイスを登録し、agent-basicsをインストールする。
+最後の一覧で`agent-basics@ak110-dotfiles`の状態が`installed, enabled`なら導入は完了である。
+
+```sh
+codex plugin marketplace add ak110/dotfiles --sparse .claude-plugin --sparse agent-toolkit --sparse agent-basics
+codex plugin add agent-basics@ak110-dotfiles
+codex plugin list --marketplace ak110-dotfiles
+```
+
+`--sparse`はGitで取得する範囲を指定する。
+この例でインストールするのはagent-basicsだけである。
+agent-toolkitも併用する場合は、Codexでは両プラグインを個別に導入・更新する。
+
+### Claude Codeへの導入
 
 ```sh
 claude plugin marketplace add ak110/dotfiles
@@ -40,32 +63,32 @@ claude plugin install agent-basics@ak110-dotfiles
 プロジェクト規範では、作成・修正時にwriting-standards、レビュー時にreview-standards、受けた指摘の採否を決める時にreviewee-standardsを起動する条件を明示する。
 agent-toolkitを導入すると、同じマーケットプレイスのagent-basicsも依存として導入される。
 
-## Codexへの導入
+### Claude CodeとCodexの両方への導入
 
-Codexのプラグイン画面で`ak110-dotfiles`マーケットプレイスの`agent-basics`を選び、プロジェクトで有効にする。
-基本の起動スキルと読込表はClaude Codeと共通である。
-agent-toolkitと併用する場合は、Codexでは両プラグインを明示的に導入・更新する。
+先にClaude Code（`claude`）とCodex CLI（`codex`）を用意し、使うシェルの例だけを実行する。
+どちらのスクリプトもagent-basicsだけを導入し、既存のagent-toolkitの運用規範・MCP設定・atkラッパーを保持する。
 
-## Agent Plugins 1.0.0
+#### Bash
 
-`agent-basics/plugin.json`と同じディレクトリの`skills/`を、Agent Plugins対応ホストへ渡す。
-独立パッケージとして利用できる。
-
-## 単独導入のブートストラップ
-
-dotfilesリポジトリの[導入スクリプト](https://github.com/ak110/dotfiles/blob/master/install-claude.sh)は、Claude CodeとCodexへagent-basicsを単独導入でき、既存のtoolkit運用規範・MCP設定・atkラッパーを保持する。
+`curl`とPython 3（`python3`）も用意する。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.sh | bash -s -- --basics-only
 ```
 
+#### Windows PowerShell
+
+`powershell`を起動し、`install-claude.ps1`と同名のファイルがないディレクトリで実行する。
+
 ```powershell
-# install-claude.ps1を取得してから実行する。
 Invoke-WebRequest https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.ps1 -OutFile install-claude.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File ./install-claude.ps1 -BasicsOnly
 ```
 
-Bashの単独導入はPython 3を前提とし、agent-basicsを導入する。
+## Agent Plugins 1.0.0
+
+`agent-basics/plugin.json`と同じディレクトリの`skills/`を、Agent Plugins対応ホストへ渡す。
+独立パッケージとして利用できる。
 
 ## 適用範囲
 
