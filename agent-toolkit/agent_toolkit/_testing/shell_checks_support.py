@@ -2,22 +2,12 @@ import json
 import pathlib
 import subprocess
 
-import pytest
-
-from agent_toolkit._hooks import work_contract
 from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import (
     _plan_file_state_env,
     _run,
 )
-
-
-@pytest.fixture(autouse=True)
-def _existing_work_contract(tmp_path, monkeypatch):
-    path = tmp_path / "work-contract.md"
-    path.write_text("目的: シェル操作の検証\n", encoding="utf-8")
-    monkeypatch.setattr(work_contract, "record_path", lambda *_args, **_kwargs: path)
 
 
 def _denial_reason(result: subprocess.CompletedProcess[str]) -> str:

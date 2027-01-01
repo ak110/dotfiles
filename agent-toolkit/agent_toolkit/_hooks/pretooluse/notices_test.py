@@ -1,8 +1,6 @@
 import pathlib
 
-import pytest
-
-from agent_toolkit._hooks import work_contract
+from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.pretooluse_support import (
     _additional_context,
     _codex_payload,
@@ -11,13 +9,6 @@ from agent_toolkit._testing.pretooluse_support import (
     _run,
     _write_session_state,
 )
-
-
-@pytest.fixture(autouse=True)
-def _existing_work_contract(tmp_path, monkeypatch):
-    path = tmp_path / "work-contract.md"
-    path.write_text("目的: 編集通知の検証\n", encoding="utf-8")
-    monkeypatch.setattr(work_contract, "record_path", lambda *_args, **_kwargs: path)
 
 
 class TestCodexApplyPatchEditChecks:

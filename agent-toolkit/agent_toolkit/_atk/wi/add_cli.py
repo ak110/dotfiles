@@ -10,7 +10,16 @@ from collections.abc import Callable
 from agent_toolkit._atk import managed_temp, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import add, defect_origin, high_reason, notices, origins, prevention, provisional
+from agent_toolkit._atk.wi import (
+    add,
+    defect_origin,
+    high_reason,
+    notices,
+    origins,
+    prevention,
+    provisional,
+    related_questions,
+)
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
@@ -110,10 +119,15 @@ def _draft_sources(body_files: list[str]) -> list[str]:
 def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool) -> None:
     if not (hold or start):
         return
-    if args.type != WI_TYPE_AWI or getattr(args, "batch", None) or (hold and start):
+    immediate_report = args.question_type == QUESTION_TYPE_REPORT and getattr(args, "notice", None) == NOTICE_NOW
+    accepted = args.type == WI_TYPE_AWI or (start and immediate_report)
+    if not accepted or getattr(args, "batch", None) or (hold and start):
         raise WebInputError(
-            Check.MISTAKE.explain("--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"),
-            next_action="--type=awiで、--holdか--start-processingの一方だけを指定して再投入する",
+            Check.MISTAKE.explain(
+                "--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"
+                "（--start-processingは、--question-type=reportに--notice=nowを付けたUWIでも使える）"
+            ),
+            next_action="AWIでは一方だけを指定し、報告のUWIでは--notice=nowを付け、ほかのUWIでは両方を外して再投入する",
         )
     if hold:
         reject_agent_hold(
@@ -478,6 +492,8 @@ def _cmd_add(
     owner = _lease.acquire(now) if start and not args.dry_run else None
     detailed = bool(getattr(args, "detailed", False))
     confirm_plan = bool(getattr(args, "confirm_plan", False))
+    asks_choice = bool(question_files) and args.question_type == QUESTION_TYPE_CHOICE
+    distinct_from = tuple(getattr(args, "distinct_from", None) or ()) if asks_choice else None
     default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
     sources = _draft_sources(body_files) if body_files else ["エディター入力"]
     try:
@@ -508,6 +524,8 @@ def _cmd_add(
                 depends_on=canonical_dependencies,
                 now=now,
             )
+            if distinct_from is not None:
+                related_questions.check(private_notes, parsed_messages, distinct_from=distinct_from)
             if draft_basis is not None and basis_mismatch is None:
                 try:
                     draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
@@ -589,6 +607,8 @@ def _cmd_add(
             )
         ):
             return
+        if asks_choice and getattr(args, "origin_awi", None):
+            related_questions.refresh(private_notes)
         generated = add.add_entries(
             private_notes,
             messages=messages,
@@ -620,6 +640,7 @@ def _cmd_add(
             draft_sources=sources,
             diagnose_commit_identity=True,
             attachment_changes=attachment_changes,
+            distinct_from=distinct_from,
         )
     except add.AddCommitError as error:
         _outcome.report_failure(error.reason, next_action=error.next_action)
