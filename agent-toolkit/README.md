@@ -11,7 +11,7 @@ WIは、ユーザーの手元のキュー（private-notesリポジトリ）で�
 - agent-basics: コード・設計・テスト・レビュー・文章の品質基準
 
 agent-toolkitはローカルではdotfilesと一緒に使う。
-品質基準だけが必要な場合はagent-basicsを単独で利用でき、dotfilesを入れない端末でもagent-basicsの[導入スクリプト](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)で導入できる。
+品質基準だけが必要な場合はagent-basicsを単独で利用でき、dotfilesを入れない端末でもagent-basicsの[導入手順](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)で導入できる。
 
 ## 対応ホストと機能
 
