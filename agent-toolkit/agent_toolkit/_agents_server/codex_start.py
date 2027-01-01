@@ -287,7 +287,10 @@ class CodexStartMixin:
             config = await run_file_operation(self._explore_config, config)
         params: dict[str, Any] = {**start_params, "config": config}
         if profile != "full":
-            params = startup_features.codex_thread_config(params, delegated=True)
+            params = startup_features.codex_thread_config(params)
+            # Codexは再開時に開始時の協調ツールの設定を引き継ぐ。再開時にも無効にすると、以前の会話で起動した子を待てなくなる。
+            # pyfltr: allow-comment(外部制約)
+            params["config"]["agents"] = {"enabled": False}
         params.update(await run_file_operation(codex_instruction_fields, launch_kind))
         try:
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):

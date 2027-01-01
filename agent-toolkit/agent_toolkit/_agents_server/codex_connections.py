@@ -114,9 +114,7 @@ class CodexConnectionsMixin:
             config = await run_file_operation(self._explore_config, config)
         resume_params["config"] = config
         if profile != "full":
-            resume_params = typing.cast(
-                codex_types.ResumeParams, startup_features.codex_thread_config(dict(resume_params), delegated=True)
-            )
+            resume_params = typing.cast(codex_types.ResumeParams, startup_features.codex_thread_config(dict(resume_params)))
         resume_params = {**resume_params, **await run_file_operation(codex_instruction_fields, session.launch_kind)}
         if owner_session_id is not None and writer_session_id is not None:
             # 応答の後に`hosts`索引を公開すると、それまでに再開した会話が起動した担当の起動元が、

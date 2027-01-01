@@ -319,7 +319,7 @@ _BASE_FEATURES = {"context_management": {"experimental_mode": False}, **dict.fro
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
 @pytest.mark.parametrize("owner", [None, "owner"])
 @pytest.mark.asyncio
-async def test_start_and_resume_send_the_same_launch_kind_conditions(
+async def test_start_and_resume_apply_launch_kind_conditions(
     launch_kind: state.LaunchKind, owner: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     client = _TierClient()
@@ -335,11 +335,14 @@ async def test_start_and_resume_send_the_same_launch_kind_conditions(
     for params in turns:
         assert params["approvalPolicy"] == "never"
         assert params["sandboxPolicy"] == {"type": "dangerFullAccess"}
-    for _method, params in threads:
+    for method, params in threads:
         config = params["config"]
         assert params["approvalPolicy"] == "never" and params["sandbox"] == "danger-full-access"
         assert config["bypass_hook_trust"] is True
-        assert config["agents"]["enabled"] is False
+        if method == "thread/start":
+            assert config["agents"]["enabled"] is False
+        else:
+            assert "agents" not in config
         assert config["features"].get("context_management") == {"experimental_mode": False}
         assert "async_compaction" not in config["features"]
         if launch_kind == "explore":
@@ -357,7 +360,7 @@ async def test_start_and_resume_send_the_same_launch_kind_conditions(
             assert ("project_doc_max_bytes" in config) is (launch_kind != "delegate")
         if launch_kind != "write":
             assert params["developerInstructions"] == subject._developer_instructions(launch_kind)
-    assert threads[0][1]["config"] == threads[1][1]["config"]
+    assert threads[0][1]["config"] == {**threads[1][1]["config"], "agents": {"enabled": False}}
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
