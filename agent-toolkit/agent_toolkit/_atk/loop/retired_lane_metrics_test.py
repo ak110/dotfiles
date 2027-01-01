@@ -34,9 +34,7 @@ _OTHER_LANE = "lane-02"
 pytestmark = pytest.mark.usefixtures("own_process_tree", "leaf_git_commands")
 
 
-def _reports(
-    record: dict[str, Any], path: pathlib.Path, supervisor: pathlib.Path, now: int, head: str, plan: pathlib.Path
-) -> list[pathlib.Path]:
+def _reports(record: dict[str, Any], path: pathlib.Path, supervisor: pathlib.Path, now: int, head: str) -> list[pathlib.Path]:
     lane_id = record["lane"]
     directory = lane_result.reports_directory(path)
     directory.mkdir(exist_ok=True)
@@ -45,8 +43,8 @@ def _reports(
         written.unlink()
     result = []
     for offset, phase, fields in [
-        (1000, "plan_ready", {"plan_files": [str(plan)], "merge": True}),
-        (500, "integration_ready", {"review": {"verdict": "pass", "record": "/reviews/verified.md", "head": head}}),
+        (1000, "submitted", {}),
+        (500, "submitted", {}),
         (100, "integrated", {"integrated_head": record["integration"]["integrated_head"]}),
     ]:
         report = directory / f"{lane_id}-{(now - offset) * 1_000_000_000}-{phase}.json"
@@ -79,7 +77,7 @@ def _verification(record: dict[str, Any], now: int) -> pathlib.Path:
     return root
 
 
-def _review(state_root: pathlib.Path, lane_id: str, head: str, plan: pathlib.Path) -> None:
+def _review(state_root: pathlib.Path, lane_id: str, head: str) -> None:
     directory = session_launchers.registry_directory(state_root)
     directory.mkdir(parents=True, exist_ok=True)
 
@@ -99,7 +97,7 @@ def _review(state_root: pathlib.Path, lane_id: str, head: str, plan: pathlib.Pat
         "review-worker",
         {
             session_launchers.LAUNCHER_KEY: "lane-worker",
-            "prompt": f"入力:\n計画: {plan}\n対象HEAD: {head}\nround: 1",
+            "prompt": f"入力:\nWI記録: {_WI}\n対象HEAD: {head}\nround: 1",
             "task_role": "exec-review.subagent.md",
             "status": "completed",
             "turn_seq": 2,
@@ -187,8 +185,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
             "integrated_head": record["integration"]["integrated_head"],
         }
     lane_records.save(path, record)
-    plan = tmp_path / "plan.md"
-    reports = _reports(record, path, supervisor, now, head, plan)
+    reports = _reports(record, path, supervisor, now, head)
     if route in {"same-second", "same-second-ambiguous"}:
         accepted = _accept_same_second_report(monkeypatch, path, reports[-1], now)
         if route == "same-second":
@@ -202,7 +199,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
         reports[-1].write_text(json.dumps(older), encoding="utf-8")
     evidence = _verification(record, now)
     summary_dir = state / "retired-lane-metrics"
-    _review(state, lane_id, head, plan)
+    _review(state, lane_id, head)
     current = path.with_name(f"{_OTHER_LANE}.json")
     real_write = atomic_file.atomic_write
     real_retire = lane_records.retire_record

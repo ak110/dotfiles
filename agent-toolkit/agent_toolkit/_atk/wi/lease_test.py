@@ -572,8 +572,7 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
 def test_orchestrator_start_through_the_supervisor_id_is_kept_as_a_process_loop_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent_toolkit._atk.loop_state import orchestrator_identity
 
-    for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_SESSION_ID"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "orchestrator")
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")

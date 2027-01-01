@@ -195,25 +195,6 @@ def _plan_file_state_env(
     return env
 
 
-def _make_plan_file(home_dir: pathlib.Path, name: str = "test.md") -> pathlib.Path:
-    plans = home_dir / ".claude" / "plans"
-    plans.mkdir(parents=True, exist_ok=True)
-    plan = plans / name
-    plan.write_text("# t\n", encoding="utf-8")
-    return plan
-
-
-def _path_section_build_content(recorded_path: str) -> str:
-    return (
-        "## 概要\n\nx\n\n"
-        "## 実装資料\n\n### 変更説明\n\nREADMEを更新する。\n\n"
-        "## 完了条件\n\nx\n\n"
-        "## 進捗ログ\n\nx\n\n"
-        "## 計画ファイル（本ファイル）のパス\n\n"
-        f"`{recorded_path}`\n"
-    )
-
-
 def _patch(*sections: str) -> str:
     body = "".join(sections)
     return f"*** Begin Patch\n{body}*** End Patch\n"

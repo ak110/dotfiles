@@ -228,7 +228,7 @@ def test_a_report_acknowledging_a_message_stays_until_the_final_answer(
     thread: Thread, run: Run, marks: dict[str, object], unfinished: bool
 ) -> None:
     data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/foo", "question_type": "report", **marks}
-    report = uwi_thread.new_report_thread("受け取りました。原因を調べます。\n\n発話の元: 伝言 msg-1")
+    report = uwi_thread.new_report_thread("受け取りました。原因を調べます。\n\n発話の元: WI 20261227-125000-001.md")
     path = entry_path(thread.notes, _UWI)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(frontmatter.serialize_frontmatter(data, report.render()), "utf-8")

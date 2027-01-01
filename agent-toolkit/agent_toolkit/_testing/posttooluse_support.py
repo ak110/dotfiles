@@ -91,30 +91,6 @@ def _registered_posttooluse_names(event: str = "PostToolUse") -> set[str]:
     return {name for entry in hooks for name in entry["matcher"].split("|")}
 
 
-def _assert_tool_specific_posttooluse_registration(registered: set[str]) -> None:
-    if "*" in registered:
-        return
-    tool_names = {
-        "AskUserQuestion",
-        "Skill",
-        "Agent",
-        "Task",
-        "TaskStop",
-        "Bash",
-        "PowerShell",
-        "Write",
-        "Edit",
-        "MultiEdit",
-        "Read",
-        "WebFetch",
-    }
-    tool_names.update(
-        f"mcp__plugin_agent-toolkit_agents_server__{operation}"
-        for operation in ("start", "send_message", "kill", "stop", "list", "show")
-    )
-    assert tool_names <= registered
-
-
 def _shell_payload(tool_name: str, response: dict) -> dict:
     """`tool_response`の項目は、Claude Code 2.1.291で`bashOutputMaxChars`を超える出力を返したBashのPostToolUse入力（
     `stdout`・`stderr`・`interrupted`・`isImage`・`noOutputExpected`・`persistedOutputPath`・`persistedOutputSize`）

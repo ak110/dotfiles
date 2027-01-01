@@ -305,7 +305,7 @@ def test_wi_force_lease_bypasses_lease_guard_for_individual_transitions_only(
     git_repository.commit_all(notes, "add processing wi")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_ID", "current-session")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "current-session")
     monkeypatch.setattr(wi_lease, "held", lambda _session, _notes: {})
 
     with pytest.raises(SystemExit) as denied:

@@ -38,7 +38,6 @@ def test_cli_show_with_delivery_id_returns_delivery_receipt(
 
 
 def test_hook_send_message_delivery_id_reuses_until_success(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_STATE_DIR", str(tmp_path))
     session_id = "hook-parent-session"
     base_input = {"session_id": "child-1", "prompt": "テスト指示"}
 

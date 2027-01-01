@@ -628,11 +628,8 @@ class TestExampleScopeNotice:
 
 
 @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
-@pytest.mark.parametrize("legacy_time", [None, 0.0, 20.0])
-def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(tmp_path, host_fields, legacy_time):
+def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(tmp_path, host_fields):
     sid = "no-timed-procedure"
-    if legacy_time is not None:
-        _write_state(sid, {"last_user_prompt_at": legacy_time})
     for index, prompt in enumerate(("最初の依頼", "同じ条件で続ける", "次の依頼")):
         result = _run({"session_id": sid, "prompt": prompt, **host_fields}, state_dir=tmp_path)
         assert result.returncode == 0, result.stderr
@@ -642,8 +639,6 @@ def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(t
             assert not bodies
         else:
             assert len(bodies) == 1 and "発話の理解" in bodies[0]
-        state = _read_state(tmp_path, sid)
-        assert state.get("last_user_prompt_at") == legacy_time
 
 
 @pytest.mark.parametrize("source", ["compact", "clear", "startup"])
@@ -670,8 +665,6 @@ def test_utterance_notice_returns_after_context_loss(tmp_path, source):
 @pytest.mark.parametrize("prompt", ["通常の入力", "/agent-toolkit:atk-mode process-wi", "/atk-mode process-wi"])
 def test_python_hook_names_only_claude_session(tmp_path: pathlib.Path, codex: bool, prompt: str) -> None:
     sid = "python-title"
-    # 以前のバージョンが残した計画の記録は、名前に使わない。 pyfltr: allow-comment(判断の理由)
-    _write_state(sid, {"current_plan_file_path": "/plans/18-1921_計画.md"})
     payload = {"session_id": sid, "prompt": prompt, **({"model": "gpt-5"} if codex else {})}
     result = _run(payload, state_dir=tmp_path)
     assert result.returncode == 0

@@ -6,12 +6,8 @@ import pytest
 
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.pretooluse_support import (
-    _agent_messages,
-    _make_plan_file,
-    _path_section_build_content,
     _plan_file_state_env,
     _run,
-    _write_session_state,
 )
 
 
@@ -43,86 +39,6 @@ def test_task_stop_without_a_launch_record_is_allowed(tmp_path: pathlib.Path) ->
     assert result.returncode == 0, result.stderr
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
-
-
-class TestPlanFileDoesNotRequireSelfPath:
-    _state_env = staticmethod(_plan_file_state_env)
-    _make_plan = staticmethod(_make_plan_file)
-
-    @staticmethod
-    def _prior_flags(tmp_path: pathlib.Path, session_id: str, _content: str) -> None:
-        _write_session_state(
-            tmp_path,
-            session_id,
-            {
-                "plan_mode_skill_invoked": True,
-            },
-        )
-
-    @pytest.mark.parametrize("recorded", ["different", "matching", "placeholder"])
-    def test_recorded_path_value_does_not_block(self, tmp_path: pathlib.Path, recorded: str):
-        home = tmp_path / "home"
-        plan = self._make_plan(home)
-        sid = "path-value"
-        value = {"different": str(tmp_path / "scratchpad/other.md"), "matching": str(plan), "placeholder": "plan-path-here"}[
-            recorded
-        ]
-        content = _path_section_build_content(value)
-        self._prior_flags(tmp_path, sid, content)
-        result = _run_after_skill_acquisition(
-            {
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan), "content": content},
-                "session_id": sid,
-                "permission_mode": "default",
-            },
-            env_overrides=self._state_env(tmp_path, home),
-        )
-        assert result.returncode == 0 and not result.stderr
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert "trailing path section" not in _agent_messages(result)
-
-    def test_non_plan_file_is_skipped(self, tmp_path: pathlib.Path):
-        content = _path_section_build_content("/tmp/x.md")
-        self._prior_flags(tmp_path, "path-nonplan", content)
-        result = _run_after_skill_acquisition(
-            {
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(tmp_path / "x.md"), "content": content},
-                "session_id": "path-nonplan",
-                "permission_mode": "default",
-            },
-            env_overrides=self._state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_allows_when_section_body_absent(self, tmp_path: pathlib.Path):
-        home = tmp_path / "home"
-        plan = self._make_plan(home)
-        env = self._state_env(tmp_path, home)
-        sid = "path-nosection"
-        content = (
-            "## 概要\n\nx\n\n"
-            "## 実装資料\n\n### 変更説明\n\nREADMEを更新する。\n\n"
-            "## 完了条件\n\nx\n\n"
-            "## 進捗ログ\n\nx\n\n"
-            "## 計画ファイル（本ファイル）のパス\n\n\n"
-        )
-        self._prior_flags(tmp_path, sid, content)
-        result = _run_after_skill_acquisition(
-            {
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan), "content": content},
-                "session_id": sid,
-                "permission_mode": "default",
-            },
-            env_overrides=env,
-        )
-
-        assert "trailing path section" not in result.stderr
 
 
 def _launch(tmp_path: pathlib.Path, tool_input: dict[str, str], tool_name: str = "Agent", **env: str) -> str:

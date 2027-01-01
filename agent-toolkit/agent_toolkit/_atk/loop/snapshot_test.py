@@ -72,7 +72,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert lane["repo"] == "dotfiles"
     assert lane["wi_count"] == 2
     assert lane["age_seconds"] == 5400
-    assert lane["latest_report_phase"] == "integration_ready"
+    assert lane["latest_report_phase"] == "submitted"
     assert lane["latest_report_age_seconds"] == 300
 
     assert data["resources"]["verification_queue"] == {"capacity": 2, "waiting": 3, "oldest_wait_seconds": 950}
@@ -136,12 +136,10 @@ def test_snapshot_lists_only_the_lanes_of_its_own_supervisor(tmp_path: pathlib.P
     lanes = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     record = json.loads((lanes / "lane-01.json").read_text(encoding="utf-8"))
     reports = lanes / "reports"
-    latest = reports / f"lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json"
+    latest = reports / f"lane-01-{(now - 300) * 1_000_000_000}-submitted.json"
 
     def ready(name: str) -> str:
-        return json.dumps(
-            {"lane_id": name, "phase": "integration_ready", "head": "a" * 40, "merge": True, "summary": "準備済み"}
-        )
+        return json.dumps({"lane_id": name, "phase": "submitted", "head": "a" * 40, "merge": True, "summary": "準備済み"})
 
     latest.write_text(ready("lane-01"), encoding="utf-8")
     for name, wis in {
@@ -151,7 +149,7 @@ def test_snapshot_lists_only_the_lanes_of_its_own_supervisor(tmp_path: pathlib.P
     }.items():
         candidate = {**record, "lane": name, "branch": f"branch-{name}", "selection": {"lane_wis": wis}}
         (lanes / f"{name}.json").write_text(json.dumps(candidate), encoding="utf-8")
-        (reports / f"{name}-{now * 1_000_000_000}-integration_ready.json").write_text(ready(name), encoding="utf-8")
+        (reports / f"{name}-{now * 1_000_000_000}-submitted.json").write_text(ready(name), encoding="utf-8")
 
     rows = snapshot.collect(supervisor, notes, now=now)["lanes"]
     assert rows is not None
@@ -335,15 +333,15 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
         path.write_text(f"{label}\n報告: {gone}/lane-09-{(now - offset) * 1_000_000_000}-{phase}.json\n", encoding="utf-8")
         os.utime(path, (now - offset, now - offset))
 
-    event("2.md", "plan_ready", 7200, "計画の報告")
-    event("3.md", "integration_ready", 3600, "取り込み前の報告")
+    event("2.md", "submitted", 7200, "1本目の引き渡し")
+    event("3.md", "submitted", 3600, "2本目の引き渡し")
     event("4.md", "integrated", 600, "取り込み完了")
     old = sup_dir / "events" / "5.md"
     old.write_text(f"取り込み完了\n報告: {gone}/lane-08-{(now - 20000) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
     os.utime(old, (now - 20000, now - 20000))
     registered = sup_dir / "events" / "6.md"
     registered.write_text(
-        f"取り込み前の報告\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
+        f"引き渡しの報告\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-submitted.json\n", encoding="utf-8"
     )
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
@@ -355,8 +353,8 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
     assert retired["timeline"]["integrated_at"] == now - 600
     assert [stage["phase"] for stage in retired["timeline"]["stages"]] == [
         "started",
-        "plan_ready",
-        "integration_ready",
+        "submitted",
+        "submitted",
         "integrated",
     ]
     text = snapshot.format_text(data)

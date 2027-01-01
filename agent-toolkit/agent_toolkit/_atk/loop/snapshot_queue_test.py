@@ -133,10 +133,10 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     }
     (lanes_dir / "lane-05.json").write_text(json.dumps(record), encoding="utf-8")
     for offset, phase in (
-        (15_700, "plan_ready"),
-        (12_000, "integration_ready"),
+        (15_700, "submitted"),
+        (12_000, "submitted"),
         (9_300, "integrated"),
-        (900, "integration_ready"),
+        (900, "submitted"),
     ):
         (lanes_dir / "reports" / f"lane-05-{(now - offset) * 1_000_000_000}-{phase}.json").write_text("{}", encoding="utf-8")
     for run, offset, code in (("atk-command-1", 10_000, 1), ("atk-command-2", 9_400, 0)):
