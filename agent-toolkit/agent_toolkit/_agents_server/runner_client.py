@@ -110,7 +110,6 @@ class _Place(NamedTuple):
 
 def _place(conversation: CallerConversation, environment: Mapping[str, str]) -> _Place:
     """オーケストレーターは親にせず、担当をスーパーバイザーへ預ける。
-    交代で別の担当になるため、親にすると、動いている子の親と結果の宛先を交代のたびに移すことになる。
     pyfltr: allow-comment(判断の理由)
     """
     launcher = conversation.launcher_session_id()
