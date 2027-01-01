@@ -18,7 +18,7 @@ from agent_toolkit._atk import serve_config as config
 from agent_toolkit._atk import sync_record
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import remote_reads, runtime, state, wi_operations
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import archive_writer, background_sync
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_bare_repository, init_repository, run_git
 from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers
 
@@ -105,6 +105,7 @@ def test_stop_and_restart_periodic_sync(
 ) -> None:
     notes, remote = _repositories(tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(archive_writer, "due", lambda _notes: False)
     _gate(tmp_path, notes, stage)
     entered, release = tmp_path / "entered", tmp_path / "release"
     monkeypatch.setattr(runtime, "_BACKGROUND_SYNC_INTERVAL_SECONDS", 0.05)
