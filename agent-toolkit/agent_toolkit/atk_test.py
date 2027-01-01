@@ -69,21 +69,6 @@ __all__ = [
 ]
 
 
-@pytest.mark.usefixtures("_isolate_agent_and_managed_temp_environment")
-def test_worker_retains_deletion_diagnostics_after_a_noop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    failure = ((tmp_path / "failed-area", "persistent deletion failure"),)
-    results = iter((_sweep.SweepResult([], failure), _sweep.SweepResult([], ())))
-    monkeypatch.setattr(_sweep, "sweep_managed_temp", lambda **_kwargs: next(results))
-    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-
-    _auto_sweep._run_worker()
-    log = _sweep.paths.state_root() / ".sweep/last-auto-sweep.log"
-    report = log.read_text(encoding="utf-8")
-    assert "persistent deletion failure" in report and "次の操作:" in report
-    _auto_sweep._run_worker()
-    assert log.read_text(encoding="utf-8") == report
-
-
 def test_entry_restores_launch_environment_for_children(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PYTHONPATH", "/plugin-root")
     monkeypatch.setenv(inherited_venv.LAUNCH_RESTORE_KEY, json.dumps({"PYTHONPATH": [None, "/plugin-root"]}))

@@ -50,7 +50,7 @@ provenance = "github-attestations"
 [[tools."github:lycheeverse/lychee"]]
 version = "lychee-v0.24.2"
 backend = "github:lycheeverse/lychee"
-specifiers = ["latest"]
+specifiers = ["lychee-v0.24.2"]
 
 [tools."github:lycheeverse/lychee".options]
 asset_pattern = "lychee-x86_64-unknown-linux-musl.tar.gz"
@@ -63,7 +63,7 @@ url_api = "https://api.github.com/repos/lycheeverse/lychee/releases/assets/40995
 [[tools."github:lycheeverse/lychee"]]
 version = "lychee-v0.24.2"
 backend = "github:lycheeverse/lychee"
-specifiers = ["latest"]
+specifiers = ["lychee-v0.24.2"]
 
 [tools."github:lycheeverse/lychee"."platforms.windows-x64"]
 checksum = "sha256:32975d1493ee1a975d6bb41e4fb56fe419cb442ded628bb772ba2e614acfacad"

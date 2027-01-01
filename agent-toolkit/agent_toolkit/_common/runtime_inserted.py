@@ -8,6 +8,7 @@ from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common.requirement_units import without_fenced_blocks
 
 IMPROVEMENT_MARKER = "気付いた改善点:"
+REFLECTION_CANDIDATE_MARKER = "振り返り候補:"
 
 _RUNTIME_INSERTED_PREFIXES = (
     "You are Codex, an agent based on GPT-6.",
@@ -97,7 +98,8 @@ def _unfenced_lines(text: str) -> list[str | None]:
     found: list[str | None] = []
     fence: str | None = None
     for line in text.splitlines():
-        marker = re.match(r"(`{3,}|~{3,})", line.lstrip())
+        body = line.lstrip()
+        marker = re.match(r"(`{3,}(?!.*`)|~{3,})", body if fence else re.sub(r"^(?:(?:[-*+]|\d+[.)])[ \t]+)+", "", body))
         if marker:
             run = marker[1]
             if fence is None:
@@ -156,12 +158,19 @@ def improvement_entries(text: str) -> Iterator[tuple[int, int, str]]:
         if body is None or not body.startswith(IMPROVEMENT_MARKER):
             continue
         detail = body.removeprefix(IMPROVEMENT_MARKER).strip()
-        entries = [(index, index, detail)] if detail else _following_items(lines, index)
-        for first, last, found in entries:
+        if detail:
+            if has_content(detail):
+                for _, last, found in _following_items(lines, index):
+                    if found.startswith((IMPROVEMENT_MARKER, REFLECTION_CANDIDATE_MARKER)):
+                        break
+                    after, body = last, f"{body} - {found}"
+                yield index, max(index, after), body
+            continue
+        for first, last, found in _following_items(lines, index):
             after = last
             content = found.removeprefix(IMPROVEMENT_MARKER).strip()
             if has_content(content):
-                yield first, last, body if detail else f"{IMPROVEMENT_MARKER} {content}"
+                yield first, last, f"{IMPROVEMENT_MARKER} {content}"
 
 
 def reported_improvement_lines(text: str, *, deduplicate: bool = True) -> list[str]:
@@ -187,9 +196,6 @@ def notice_improvements(session: object, text: str) -> list[str]:
             if not depth and body[start] == prefix:
                 lines.extend(reported_improvement_lines("\n".join(body[start + 1 : index])))
     return lines
-
-
-REFLECTION_CANDIDATE_MARKER = "振り返り候補:"
 
 
 def reflection_candidate_lines(text: str) -> Iterator[tuple[int, str]]:
