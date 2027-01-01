@@ -6,7 +6,7 @@ import pathlib
 import re
 from collections.abc import Iterator, Mapping
 
-from agent_toolkit._common import host_homes, session_record_paths, transcript
+from agent_toolkit._common import host_homes, session_ids, session_record_paths, transcript
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.record_rows import is_compact_boundary, is_compact_summary, is_sidechain
@@ -54,7 +54,7 @@ def write_state(path: pathlib.Path, state: dict) -> None:
 
 
 def _receipt_path(session: str, identifier: object, root: pathlib.Path | None) -> pathlib.Path | None:
-    if re.fullmatch(r"[A-Za-z0-9_-]+", session) is None:
+    if not session_ids.valid_session_id(session):
         return None
     if not isinstance(identifier, str) or re.fullmatch(r"[a-f0-9]{32}", identifier) is None:
         return None

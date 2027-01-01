@@ -4,7 +4,7 @@ import json
 lazy import os
 lazy import re
 
-lazy from agent_toolkit._common import delegated_session, host_homes
+lazy from agent_toolkit._common import delegated_session, host_homes, session_ids
 
 
 def main(payload_text: str) -> int:
@@ -21,7 +21,7 @@ def main(payload_text: str) -> int:
         and not payload.get("agent_id")
         and not delegated_session.is_delegated(os.environ)
         and isinstance(session_id, str)
-        and re.fullmatch(r"[A-Za-z0-9_-]+", session_id)
+        and session_ids.valid_session_id(session_id)
     ):
         prompt_id = payload.get("prompt_id")
         if isinstance(prompt_id, str) and re.fullmatch(r"[A-Za-z0-9_-]+", prompt_id):
