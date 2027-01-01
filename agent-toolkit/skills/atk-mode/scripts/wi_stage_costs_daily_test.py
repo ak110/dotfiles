@@ -250,3 +250,106 @@ def test_table_separates_surplus_work_and_adds_other_places(
     assert not _rows(without, "全部") and any("there（SSH不通）" in line for line in without)
     assert set(_rows(alone, "余り枠のWI")) == {"合計", "exec"}
     assert set(_rows(alone, "通常のWI")) == {"合計", "exec", "exec-review"}
+
+
+def test_read_items_comparison_merges_places_and_flags_growth() -> None:
+    past1 = (DAY - datetime.timedelta(days=1)).isoformat()
+    past2 = (DAY - datetime.timedelta(days=2)).isoformat()
+    past3 = (DAY - datetime.timedelta(days=3)).isoformat()
+    here = {
+        past3: {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.3, 2, 2000, 1200]],
+        },
+        past2: {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.4, 2, 2400, 1400]],
+        },
+        past1: {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.5, 2, 2600, 1500]],
+        },
+        DAY.isoformat(): {
+            "cells": [["exec", MODEL, "normal", 20.0, 1.0]],
+            "missing": 0,
+            "reads": [
+                ["atk wi process-loop judgment lane-reason", 2.0, 4, 20000, 8000],
+                ["novel-record.md", 1.5, 3, 9000, 5000],
+            ],
+        },
+    }
+    there = {
+        past3: {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.1, 1, 1000, 1000]],
+        },
+        past2: {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.1, 1, 1000, 1000]],
+        },
+        past1: {
+            "cells": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 0.1, 1, 1000, 1000]],
+        },
+        DAY.isoformat(): {
+            "cells": [["exec", MODEL, "normal", 10.0, 1.0]],
+            "missing": 0,
+            "reads": [["atk wi process-loop judgment lane-reason", 1.0, 1, 10000, 10000]],
+        },
+    }
+    lines = comparison({"here": here, "there": there}, _adopted(dict.fromkeys(here, {"normal": 5})), DAY, {})
+    lane_line = next(line for line in lines if line.startswith("| atk wi process-loop judgment lane-reason |"))
+    assert "| 3.00 | 0.50 | 6.0倍 | 6,000 | 10,000 | 増えた |" in lane_line
+    novel_line = next(line for line in lines if line.startswith("| novel-record.md |"))
+    assert "| 1.50 | 0.00 | 新規 | 3,000 | 5,000 | 増えた |" in novel_line
+
+
+def test_saved_days_recalculates_existing_days_missing_reads(tmp_path: pathlib.Path) -> None:
+    until = datetime.datetime(2026, 12, 7, 9).astimezone()
+    path = tmp_path / "session-review" / "daily-costs.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps({DAY.isoformat(): {"cells": [["exec", MODEL, "normal", 5.0, 1.0]], "missing": 0}}), encoding="utf-8"
+    )
+    asked: list[datetime.date] = []
+
+    def price(day: datetime.date) -> dict[str, Any]:
+        asked.append(day)
+        return {
+            "pruned": day < DAY,
+            "usd_by_role_model_kind": [["exec", MODEL, "normal", 5.0, 1.0]],
+            "missing_sessions": [],
+            "read_items": {"handoff.md": [1.25, 2, 4000, 2500]},
+        }
+
+    updated = saved_days(tmp_path, until, price)
+    assert DAY in asked
+    assert updated[DAY.isoformat()]["reads"] == [["handoff.md", 1.25, 2, 4000, 2500]]
+
+
+def test_read_items_flags_lane_reason_surge_from_dec_27_to_jan_01_series() -> None:
+    series = {
+        "2026-12-27": [],
+        "2026-12-28": [["atk wi process-loop judgment lane-reason", 0.034, 46, 3172, 227]],
+        "2026-12-29": [],
+        "2026-12-30": [["atk wi process-loop judgment lane-reason", 0.116, 44, 16303, 1592]],
+        "2026-12-31": [["atk wi process-loop judgment lane-reason", 0.0371, 20, 7927, 3645]],
+        "2027-01-01": [["atk wi process-loop judgment lane-reason", 0.5168, 52, 74715, 21572]],
+    }
+    place = {
+        day: {"cells": [["exec", MODEL, "normal", 10.0, 1.0]], "missing": 0, "reads": reads} for day, reads in series.items()
+    }
+    lines = comparison(
+        {"euryale": place},
+        _adopted(dict.fromkeys(series, {"normal": 5})),
+        datetime.date(2027, 1, 1),
+        {},
+    )
+    lane_line = next(line for line in lines if line.startswith("| atk wi process-loop judgment lane-reason |"))
+    assert "| 0.52 | 0.03 | 15.2倍 | 1,437 | 21,572 | 増えた |" in lane_line

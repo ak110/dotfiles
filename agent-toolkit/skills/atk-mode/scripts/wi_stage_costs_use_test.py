@@ -248,3 +248,47 @@ def test_the_same_document_has_one_name_wherever_it_is_read(
     name: str, tool_input: dict[str, Any], document: str | None
 ) -> None:
     assert split_document(_call(name, tool_input)[0])[1] == document
+
+
+def test_read_items_separate_lane_reason_handoff_wi_and_unknown_file_preserving_totals(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    startup = (
+        '<atk-auto source="agent-toolkit" kind="delegate">委譲基準</atk-auto>'
+        '<atk-auto source="agents-server" kind="startup-document">資料: /p/skills/process-wi/references/lane.md\n本文</atk-auto>'
+        "通常の依頼文"
+    )
+    api = _uses(
+        tmp_path,
+        capsys,
+        claude=[
+            {"type": "user", "timestamp": _at(0), "message": {"role": "user", "content": startup}},
+            _claude(1, _use("a", "Bash", command="atk wi process-loop judgment lane-reason --show"), fresh=M),
+            _result(2, "a", "a" * 1000),
+            _claude(3, _use("b", "Read", file_path="/tmp/handoff-fc4133ecab30.md"), read=M, fresh=M),
+            _result(4, "b", "b" * 2000),
+            _claude(
+                5, _use("c", "Read", file_path="/home/u/private-notes/2027/01/20270101-212130-733.md"), read=2 * M, fresh=M
+            ),
+            _result(6, "c", "c" * 3000),
+            _claude(7, _use("d", "Read", file_path="/home/u/work/novel-bloat-20270102-ab12cd34.txt"), read=3 * M, fresh=M),
+            _result(8, "d", "d" * 4000),
+            _claude(9, read=4 * M, fresh=M),
+        ],
+    )
+    items = api["read_items"]
+    for expected_name, expected_chars in (
+        ("atk wi process-loop judgment lane-reason", 1000),
+        ("handoff.md", 2000),
+        ("private-notes/*.md", 3000),
+        ("novel-bloat.txt", 4000),
+    ):
+        assert expected_name in items
+        usd, cnt, total_c, max_c = items[expected_name]
+        assert usd > 0
+        assert (cnt, total_c, max_c) == (1, expected_chars, expected_chars)
+    assert "起動:delegate" in items
+    assert "起動資料:skills/process-wi/references/lane.md" in items
+    assert "起動時の依頼文" in items
+    use_total = sum(sum(api["known_usd_by_use"][k].values()) for k in (TOOL, BASE, DOCUMENT))
+    assert sum(row[0] for row in items.values()) == pytest.approx(use_total)

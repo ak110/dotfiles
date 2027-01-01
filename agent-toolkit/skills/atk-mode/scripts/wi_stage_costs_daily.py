@@ -13,6 +13,7 @@ import datetime
 import json
 import pathlib
 import re
+import statistics
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -30,6 +31,16 @@ _KEPT_RECORDS = 6
 _GROWTH = 1.5
 _GROWTH_USD = 0.1
 """増えたと示す、比べる値からの倍率と1件あたりの差。小さい役割の揺れを除く。 pyfltr: allow-comment(判断の理由)"""
+_READ_GROWTH = 2.0
+_READ_GROWTH_USD = 1.0
+_READ_SURGE = 5.0
+_READ_SURGE_USD = 0.5
+_READ_TOP = 15
+_READ_SAVED_LIMIT = 300
+"""読んだものの名前ごとの比較で「増えた」と示す倍率・額の下限と、上位の表示件数・保存上限。
+通常は中央値の2倍以上かつ1ドル以上、急増（5倍以上）は0.5ドル以上も対象にする。
+pyfltr: allow-comment(判断の理由)
+"""
 
 type Cell = tuple[str, str, str]
 """役割、モデル、費用の種類。 pyfltr: allow-comment(判断の理由)"""
@@ -125,17 +136,30 @@ def saved_days(
     # 古い日から読むと、後の日は前の日のために残した読み取り結果を使える。 pyfltr: allow-comment(判断の理由)
     for back in reversed(range(_KEPT_RECORDS)):
         day = last - datetime.timedelta(days=back)
-        if day.isoformat() in days:
+        key = day.isoformat()
+        if key in days and "reads" in days[key]:
             continue
         value = price(day)
         if value["pruned"] or value.get("registration_gap"):
             continue
-        cells = [[*key, round(usd, 4), round(count, 3)] for *key, usd, count in value["usd_by_role_model_kind"]]
-        added[day.isoformat()] = {"cells": cells, "missing": len(value["missing_sessions"])}
+        cells = [[*row_key, round(usd, 4), round(count, 3)] for *row_key, usd, count in value["usd_by_role_model_kind"]]
+        reads = [
+            [name, round(usd, 4), int(cnt), int(total_c), int(max_c)]
+            for name, (usd, cnt, total_c, max_c) in sorted(value.get("read_items", {}).items(), key=lambda item: -item[1][0])[
+                :_READ_SAVED_LIMIT
+            ]
+            if usd > 0 or cnt > 0
+        ]
+        added[key] = {"cells": cells, "missing": len(value["missing_sessions"]), "reads": reads}
     if added:
-        # 集計の間に別の実行が足した日を消さない。 pyfltr: allow-comment(判断の理由)
-        days = {**added, **_load(state_dir)}
-        atomic_file.atomic_write(_path(state_dir), json.dumps(dict(sorted(days.items())), ensure_ascii=False))
+        # 集計の間に別の実行が足した日を消さず、readsが欠けた既存日だけは補う。 pyfltr: allow-comment(判断の理由)
+        current = _load(state_dir)
+        merged = {**current}
+        for key, record in added.items():
+            if key not in merged or "reads" not in merged[key]:
+                merged[key] = record
+        days = dict(sorted(merged.items()))
+        atomic_file.atomic_write(_path(state_dir), json.dumps(days, ensure_ascii=False))
     return days
 
 
@@ -229,6 +253,59 @@ def _role_rows(now: Span, before: Span, same: Span) -> list[str]:
     return lines
 
 
+def _aggregate_reads(places: list[dict[str, Any]], day_key: str) -> dict[str, list[Any]]:
+    merged: dict[str, list[Any]] = {}
+    for place in places:
+        for row in place.get(day_key, {}).get("reads") or ():
+            name, usd, cnt, total_c, max_c = row
+            entry = merged.get(name)
+            if entry is None:
+                merged[name] = [float(usd), int(cnt), int(total_c), int(max_c)]
+            else:
+                entry[0] += float(usd)
+                entry[1] += int(cnt)
+                entry[2] += int(total_c)
+                if int(max_c) > entry[3]:
+                    entry[3] = int(max_c)
+    return merged
+
+
+def _read_rows(places: list[dict[str, Any]], last: datetime.date, week: list[datetime.date]) -> list[str]:
+    last_key = last.isoformat()
+    if not any("reads" in place.get(last_key, {}) for place in places):
+        return []
+    now_items = _aggregate_reads(places, last_key)
+    if not now_items:
+        return []
+    past_keys = [key for day in week if all((key := day.isoformat()) in place and "reads" in place[key] for place in places)]
+    past_days = [_aggregate_reads(places, key) for key in past_keys]
+    evaluated: list[tuple[bool, float, str, float | None, int, int, int]] = []
+    for name, (usd, cnt, total_c, max_c) in now_items.items():
+        median = statistics.median(day.get(name, (0.0,))[0] for day in past_days) if past_days else None
+        grew = median is not None and (
+            (usd >= _READ_GROWTH_USD and (median == 0.0 or usd >= median * _READ_GROWTH))
+            or (usd >= _READ_SURGE_USD and (median == 0.0 or usd >= median * _READ_SURGE))
+        )
+        evaluated.append((grew, usd, name, median, cnt, total_c, max_c))
+    top_names = {row[2] for row in sorted(evaluated, key=lambda row: -row[1])[:_READ_TOP]}
+    shown = [row for row in evaluated if row[0] or row[2] in top_names]
+    shown.sort(key=lambda row: (not row[0], -row[1], row[2]))
+    lines = [
+        "",
+        f"読んだものの名前ごと（増えた行: 前の日々の中央値の{_READ_GROWTH:.0f}倍以上かつ{_READ_GROWTH_USD:.0f}ドル以上、"
+        f"または{_READ_SURGE:.0f}倍以上かつ{_READ_SURGE_USD:.1f}ドル以上、および額の上位{_READ_TOP}件）。",
+        f"| 読んだもの | ドル | 前の日々の中央値（{len(past_keys)}日分） | 過去との比 | 1回の平均文字数 | 最大文字数 | 増えた |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for grew, usd, name, median, cnt, total_c, max_c in shown:
+        avg_text = f"{total_c / cnt:,.0f}" if cnt > 0 else "-"
+        max_text = f"{max_c:,}" if cnt > 0 else "-"
+        lines.append(
+            f"| {name} | {money(usd)} | {money(median)} | {_ratio(usd, median)} | {avg_text} | {max_text} | {'増えた' if grew else ''} |"
+        )
+    return lines
+
+
 def comparison(
     places: dict[str, dict[str, Any]],
     adopted: dict[str, collections.Counter[str]],
@@ -272,4 +349,5 @@ def comparison(
         for (role, model), (usd, _count) in sorted(now.models.items(), key=lambda item: -item[1][0])
         if usd >= total * 0.01
     ]
+    lines += _read_rows(chosen, last, week)
     return lines
