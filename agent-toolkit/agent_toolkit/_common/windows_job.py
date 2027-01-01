@@ -75,6 +75,21 @@ def start_owned_process(
     return process
 
 
+_containing_job: WindowsJob | None = None
+
+
+def contain_children() -> None:
+    """停止状態で始めた子は、Jobへ入れる前に起動元が強制終了されると、動かないまま残る。
+    自分がJobに入っていれば、子は作られた時からそのJobに入る（2026-12-27からsthenoで6件残った）。
+    pyfltr: allow-comment(外部制約)
+    """
+    global _containing_job
+    if _containing_job is None:
+        job = WindowsJob()
+        job.assign_current()
+        _containing_job = job
+
+
 _INHERITED_JOB = (
     "起動元のWindows Jobが離脱を許可していないため、そのJobに所属したまま起動した。"
     "起動元（端末・IDE・サービス）が終わると、このプロセスも止まることがある。"
@@ -244,6 +259,7 @@ class WindowsJob:
             "CreateJobObjectW": ([ctypes.c_void_p, wintypes.LPCWSTR], wintypes.HANDLE),
             "SetInformationJobObject": ([wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32], wintypes.BOOL),
             "AssignProcessToJobObject": ([wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
+            "GetCurrentProcess": ([], wintypes.HANDLE),
             "GetProcessId": ([wintypes.HANDLE], ctypes.c_uint32),
             "CreateToolhelp32Snapshot": ([ctypes.c_uint32, ctypes.c_uint32], wintypes.HANDLE),
             "Thread32First": ([wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)], wintypes.BOOL),
@@ -279,6 +295,10 @@ class WindowsJob:
 
     def __exit__(self, *_exception: object) -> None:
         self.close()
+
+    def assign_current(self) -> None:
+        if not self._kernel.AssignProcessToJobObject(self._handle, self._kernel.GetCurrentProcess()):
+            raise self._error()
 
     def assign_suspended(self, process_handle: int, pid: int) -> None:
         if self._kernel.GetProcessId(process_handle) != pid:

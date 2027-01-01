@@ -21,7 +21,7 @@ from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._atk.managed_temp import removal
 from agent_toolkit._atk.wi import frontmatter, lease
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
-from agent_toolkit._common import plugin_manifest, registry_index
+from agent_toolkit._common import open_files, plugin_manifest, registry_index
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
@@ -436,16 +436,11 @@ def _aside(worktree: pathlib.Path) -> pathlib.Path:
 def _require_closed(aside: pathlib.Path) -> None:
     # 移動前に開かれたファイルは移動後も書き込める。閉じた後の内容をGitで調べる。 pyfltr: allow-comment(判断の理由)
     username = psutil.Process().username()
-    for process in psutil.process_iter(["username"]):
-        if process.info["username"] != username:
-            continue
-        try:
-            for opened in process.open_files():
-                if pathlib.Path(opened.path).is_relative_to(aside):
-                    raise ValueError(f"回収対象のファイルが使用中: pid={process.pid}: {opened.path}")
-        except psutil.NoSuchProcess, psutil.AccessDenied:
-            # 常駐プロセスの照会が制限された環境でも、ほかのプロセスを調べる。 pyfltr: allow-comment(外部制約)
-            continue
+    owned = [process.pid for process in psutil.process_iter(["username"]) if process.info["username"] == username]
+    for pid, names in open_files.paths(owned).items():
+        for name in names:
+            if pathlib.Path(name).is_relative_to(aside):
+                raise ValueError(f"回収対象のファイルが使用中: pid={pid}: {name}")
 
 
 def _remove_with_submodules(repo: pathlib.Path, worktree: pathlib.Path) -> None:

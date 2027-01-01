@@ -21,6 +21,7 @@ from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common import (
     delegated_session,
     host_homes,
+    open_files,
     process_identity,
     session_launchers,
     session_parents,
@@ -441,8 +442,11 @@ def _native_sessions(process: HostProcess) -> tuple[dict[str, _NativeSession], s
                     "native_updated_at": updated / 1000 if isinstance(updated, (int, float)) else 0,
                 }
         else:
-            for item in psutil.Process(process.identity.pid).open_files():
-                path = pathlib.Path(item.path)
+            opened = open_files.paths([process.identity.pid]).get(process.identity.pid)
+            if opened is None:
+                return {}, "開いているファイルを確認できません"
+            for name in opened:
+                path = pathlib.Path(name)
                 if process.engine == "agy":
                     if (
                         path.name in {"transcript.jsonl", "transcript_full.jsonl"}
