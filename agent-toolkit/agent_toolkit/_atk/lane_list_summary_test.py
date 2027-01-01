@@ -158,7 +158,7 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
     assert code == 0, err
     plain = json.loads(plain_out)
     assert "records" in plain and "orphan_candidates" in plain
-    assert any(item["record"]["repo"] == str(repo2) for item in plain["records"])
+    assert {item["record"]["repo"] for item in plain["records"]} == {str(repo1)}
 
     broken_path = pathlib.Path(rec_retained["record_path"]).with_name("lane-99.json")
     broken_path.write_text("{invalid json", encoding="utf-8")
@@ -167,6 +167,36 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
     broken_rows = [json.loads(line) for line in out.splitlines() if line.strip()]
     broken_entry = next(row for row in broken_rows if row["lane"] == "lane-99")
     assert broken_entry["delete_action"] == "indeterminate" and broken_entry["next_action"]
+
+
+@pytest.mark.parametrize("command", [("list",), ("delete", "--list")])
+def test_repo_limits_full_records_to_one_integration_worktree_without_exposing_the_others_as_orphans(
+    command: tuple[str, ...], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo1, repo2 = _setup(tmp_path, monkeypatch)
+    linked = tmp_path / "linked"
+    git_repository.run_git(repo1, "worktree", "add", "-b", "release", str(linked))
+    created = {}
+    for target, branch, wi in ((repo1, "main", _WI_1), (linked, "release", _WI_2), (repo2, "main", _WI_3)):
+        code, out, err = _run_lane(
+            capsys, "create", "--repo", str(target), "--base-branch", branch, "--lane", f"lane-{wi[:-3]}", "--wi", wi
+        )
+        assert code == 0, err
+        created[target] = json.loads(out)["record_path"]
+
+    def listed(*options: str) -> dict:
+        code, out, err = _run_lane(capsys, *command, *options)
+        assert code == 0, err
+        return json.loads(out)
+
+    everything = {item["record_path"]: item for item in listed()["records"]}
+    assert set(everything) == set(created.values())
+    other = everything[created[linked]]["record"]
+    only = listed("--repo", str(repo1))
+    assert only["records"] == [everything[created[repo1]]]
+    candidates = only["orphan_candidates"]
+    assert other["worktree"] not in {item["worktree"] for item in candidates}
+    assert other["branch"] not in {item["branch"] for item in candidates}
 
 
 @pytest.mark.cpu_limit(2.0, reason="上限超過と番号使用中の案内が--summaryを含むことを確かめる。")

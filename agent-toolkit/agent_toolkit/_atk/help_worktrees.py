@@ -10,8 +10,8 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "対象と出力: 登録一覧をJSONで標準出力へ返す。"
             "削除は行わない。"
             "`--summary`を付けると割当ごとの状態と`atk lane delete`での扱い（保持理由など）を読み取りだけで1件1行のJSONで返す。\n"
-            "前提: 指定のない出力では`--repo`で登録外候補も分類して返す。"
-            "`--summary`と併せた`--repo`はその統合先の割当だけに限定する。\n"
+            "`--repo`を付けると、その統合先の割当だけを返す（付けなければ全ての統合先の分）。"
+            "`--summary`のない出力では、`--repo`で登録外の資源の候補（`orphan_candidates`）も返す。\n"
             "復元・後始末: 読み取り専用のため不要。"
         ),
         "epilog": (
@@ -26,7 +26,7 @@ WORKTREES_HELP: dict[str, dict[str, str]] = {
             "利用場面: process-wiとprocess-loopのレーンを準備し、仕上がりを渡し、回収するとき、残存資源を再回収するとき。\n"
             "対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。"
             "登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。"
-            "delete --listはすべての登録を読み、削除しない。"
+            "delete --listは登録を読み、削除しない（--repoを付けなければ全ての統合先の分）。"
             "delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n"
             "前提: ローカル資源への書き込む操作（create・delete --suspend/--discard/--force）は、割当のWIを同一ホストの別のセッションが所有していれば拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。"
             "別ホストが所有するWIは通常の--wi縮小で外せる）。"

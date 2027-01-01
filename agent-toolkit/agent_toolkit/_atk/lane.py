@@ -117,7 +117,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     list_parser.add_argument(
         "--repo",
         type=pathlib.Path,
-        help="登録外資源の照会先。--summaryと併せると、その統合先の登録済み割当だけに限定する。",
+        help="統合先worktreeの絶対パス。その統合先の割当だけを返す。--summaryを付けなければ、登録外の資源の候補も返す。",
     )
     list_parser.add_argument(
         "--summary",
@@ -140,7 +140,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         help="回収する1つの登録の絶対パス（`--list`のrecord_path）。同じ統合先に同じ割当識別子の登録が複数ある時に使う。",
     )
-    delete_parser.add_argument("--list", action="store_true", help="全ての割当の登録を読み、削除しない。")
+    delete_parser.add_argument(
+        "--list", action="store_true", help="割当の登録を読み、削除しない。--repoを付けなければ全ての統合先の分を返す。"
+    )
     delete_parser.add_argument(
         "--summary",
         action="store_true",
@@ -155,7 +157,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         help=(
             "統合先worktreeの絶対パス。--laneと併せると、その統合先の割当に限定する（同じ割当識別子が複数のリポジトリにある時に要る）。"
-            "--listでは登録外資源の照会先、--orphanでは回収する資源の統合先にする。"
+            "--listでは、その統合先の割当だけを返し、--summaryを付けなければ登録外の資源の候補も返す。--orphanでは回収する資源の統合先にする。"
         ),
     )
     delete_parser.add_argument(
@@ -275,6 +277,7 @@ def dispatch(
                 listed["orphan_candidates"] = _lane_cleanup.classify_orphans(
                     args.repo.resolve(), listed["records"], caller=pathlib.Path.cwd()
                 )
+                listed["records"] = [item for item in listed["records"] if _lane_cleanup.belongs_to(item["record"], args.repo)]
             _print_result(listed)
             return 1 if listed["errors"] else 0
         except (OSError, ValueError) as error:
