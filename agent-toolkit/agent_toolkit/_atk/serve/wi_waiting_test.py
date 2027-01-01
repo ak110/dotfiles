@@ -147,7 +147,7 @@ async def test_the_final_answer_in_a_report_without_user_posts_waits_for_the_use
     _disable_wi_git(monkeypatch)
     name = "1-report.md"
     path = wi_entry_files.entry_path(tmp_path, name)
-    thread = uwi_thread.new_report_thread("# 報告: 受け取りました\n\n調べます。\n\n発話の元: 伝言 msg-1")
+    thread = uwi_thread.new_report_thread("# 報告: 受け取りました\n\n調べます。\n\n発話の元: WI 20261227-125000-001.md")
     data = {"state": "processing", "type": "uwi", "target_repo": "github.com/example/a", "question_type": "report"}
     path.write_text(frontmatter.serialize_frontmatter(data, thread.render()), encoding="utf-8")
     transitions.transition_entries(

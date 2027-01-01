@@ -105,7 +105,7 @@ def is_understanding_post(body: str) -> bool:
 
 def _external_utterance(body: str) -> tuple[str, str] | None:
     lines = body.strip().splitlines()
-    if not lines or not lines[-1].startswith(("発話の元: WI ", "発話の元: 伝言 ")):
+    if not lines or not lines[-1].startswith("発話の元: WI "):
         return None
     quoted = []
     for line in lines:
