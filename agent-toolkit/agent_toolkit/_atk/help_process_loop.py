@@ -34,7 +34,7 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
         "description": (
             "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n"
             "目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n"
-            "利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、次のリリースに入るAWIや処理量・滞留・レーン・負荷の集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターが判断を記録するとき（judgment）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが効率の点検の実施を記録するとき（periodic-done）、自ホストのdotfilesの更新候補を確認するとき（dotfiles-candidate）、止めるとき（stop）。\n"
+            "利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、次のリリースに入るAWIや処理量・滞留・レーン・負荷の集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターが判断を記録するとき（judgment）、担当のDBから過去の改善の調査の返却を照会するとき（surveys）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが効率の点検の実施を記録するとき（periodic-done）、自ホストのdotfilesの更新候補を確認するとき（dotfiles-candidate）、止めるとき（stop）。\n"
             "対象と出力: 各サブコマンドを参照する。\n"
             "前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n"
             "復元・後始末: 各サブコマンドを参照する。"
@@ -203,7 +203,6 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
             "対象と出力: reportは直近20件を残す。"
             "lane-reasonは、--partで名付けた部分ごとに書き直せ、ほかの部分は変わらない。"
             "--partを省くと全体を置き換える。後任の起動の依頼には全部の部分が載る。"
-            "名前が「調査」で始まる部分だけは、依頼に名前だけが載り、--showで読む。"
             "selectionは、WI名をキー、判断を値とするJSONで複数件を一度に書く（表に出すのは60文字まで。"
             "最後に出したcandidatesの表にないWIがあれば何も書かない）。"
             "判断を「別の場所に任せる」で始めたWIは、次のキューの再判定まで割り当ての列から外れる（1件1回。"
@@ -216,6 +215,26 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
             "  atk wi process-loop judgment report --file <本文の絶対パス>\n"
             "  atk wi process-loop judgment lane-reason --part 割り当て --text '<段取り（外す条件: <条件>）>'\n"
             "  atk wi process-loop judgment selection --file <JSONの絶対パス>"
+        ),
+    },
+    "atk wi process-loop surveys": {
+        "summary": "担当のDBに残る改善の調査の返却を一覧・照会する",
+        "description": (
+            "担当のDBに30日残る改善の調査の返却を、主題ごとの短い一覧または詳細で表示する。\n\n"
+            "目的: オーケストレーターが次の調査の題材を選ぶ時と、調査の担当が前回の範囲・基点・読み残しを確かめる時に、"
+            "別のファイルやlane_reasonへ書き写さずに返却の原文を引く。\n"
+            "利用場面: 余り枠の次の調査の題材を選ぶとき（引数なしの一覧）、調査の担当が同じ題材・リポジトリの前回の返却を読むとき（--show <語>）。\n"
+            "対象と出力: 役割improvement-surveyで起動した調査と、2026-12-26以降の役割未指定の調査（0件の回を含む）を対象とする。"
+            "引数なしでは主題・リポジトリごとに最新1件の短い一覧、--show <語>では一致する返却の全文を新しい順に出す。"
+            "ファイルは変更しない。\n"
+            "前提: このホストの担当のDB（agents-runner/state.db）を読む。\n"
+            "復元・後始末: 読み取り専用のため不要。"
+        ),
+        "epilog": (
+            "実行例:\n\n"
+            "  atk wi process-loop surveys\n"
+            "  atk wi process-loop surveys --show webui\n"
+            "  atk wi process-loop surveys --query dotfiles --limit 20"
         ),
     },
     "atk wi process-loop periodic-done": {

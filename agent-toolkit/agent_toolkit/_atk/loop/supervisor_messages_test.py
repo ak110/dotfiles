@@ -343,12 +343,16 @@ def test_old_parts_and_ended_references_are_shown_without_losing_the_record(
     assert "書き直していない部分: 公開（24時間前）。" in prompt
     write("公開", "検収を終えた")
     clock = NOW + 30 * 3600
-    assert "書き直していない部分: 割り当て（30時間前）。" in supervisor._boot_prompt()  # noqa: SLF001
+    stale_prompt = supervisor._boot_prompt()  # noqa: SLF001
+    assert "書き直していない部分: 割り当て（30時間前）、調査: 起動（30時間前）。" in stale_prompt
 
     supervisor.box = notes
-    assert "終わったWIか担当を指す部分" not in supervisor._boot_prompt()  # noqa: SLF001
+    assert "終わったWIか担当を指す部分: 調査: 起動（20261230-000000-001.md・a2-0d1e2f31）。" in supervisor._boot_prompt()  # noqa: SLF001
     write("公開", "20261230-000000-001.mdの取り込みを待つ")
-    assert "終わったWIか担当を指す部分: 公開（20261230-000000-001.md）。" in supervisor._boot_prompt()  # noqa: SLF001
+    assert (
+        "終わったWIか担当を指す部分: 公開（20261230-000000-001.md）、調査: 起動（20261230-000000-001.md・a2-0d1e2f31）。"
+        in supervisor._boot_prompt()
+    )  # noqa: SLF001
 
     month = notes / "2027" / "01"
     month.mkdir(parents=True)
@@ -356,26 +360,27 @@ def test_old_parts_and_ended_references_are_shown_without_losing_the_record(
         (month / name).write_text(f"---\ntype: awi\nstate: {state}\n---\n\n本文\n", encoding="utf-8")
     write("公開", "101010-004・999999-999を待つ")
     write("起票", f"101010-003を足した。{running}に頼んだ")
-    assert "担当を指す部分: 起票（101010-003）。" in supervisor._boot_prompt()  # noqa: SLF001
+    assert "調査: 起動（20261230-000000-001.md・a2-0d1e2f31）、起票（101010-003）。" in supervisor._boot_prompt()  # noqa: SLF001
     agent_rows.finish(running)
     prompt = supervisor._boot_prompt()  # noqa: SLF001
-    assert f"割り当て（{running}）、起票（101010-003・{running}）。" in prompt and "公開（" not in prompt
+    assert (
+        f"割り当て（{running}）、調査: 起動（20261230-000000-001.md・a2-0d1e2f31）、起票（101010-003・{running}）。" in prompt
+        and "公開（" not in prompt
+    )
 
 
-def test_finished_surveys_are_read_on_demand_and_not_carried_in_the_launch_request(
+def test_every_lane_reason_part_reaches_the_successor_in_full_and_survey_db_does_not_pollute_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
     directory = tmp_path / "supervisor"
     monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
     supervisor, first = started()
-    for number in range(30):
-        judgment_module.update_lane_reason(directory, first, "範囲と基点の記録" * 30, part=f"調査:主題{number}")
-    surveys_only = supervisor._boot_prompt()  # noqa: SLF001
     judgment_module.update_lane_reason(directory, first, "lane-01を先にする", part="割り当て")
+    judgment_module.update_lane_reason(directory, first, "待たせる理由A", part="調査:確認")
     prompt = supervisor._boot_prompt()  # noqa: SLF001
-    for text in (surveys_only, prompt):
-        assert "範囲と基点の記録" not in text and "記録先）が30件ある: 調査:主題0、" in text and "--show <名前>" in text
-    assert "【割り当て】\nlane-01を先にする" in prompt and len(prompt) < 1500
+    assert "【割り当て】\nlane-01を先にする" in prompt
+    assert "【調査:確認】\n待たせる理由A" in prompt
+    assert "--show <名前>" not in prompt
 
 
 def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
