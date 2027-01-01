@@ -136,15 +136,12 @@ def test_session_start_survives_hook_process_exit(tmp_path, monkeypatch, outcome
     assert run_skill_batch_hook.hook_request(payload, host="claude") is None
 
 
+@pytest.mark.skipif(os.environ.get("GITHUB_ACTIONS") != "true", reason="可視の対照ウィンドウはWindows CIだけで開く")
 def test_session_start_hides_console_windows(tmp_path, monkeypatch):
     control = tmp_path / "control"
     launch, result = _launch_review(control, monkeypatch, "settled", visible_console=True)
     assert result["status"] == "settled", launch.with_suffix(".log").read_text(encoding="utf-8")
-    if (control / "console-atk").read_text(encoding="ascii") == "False":
-        reason = "CREATE_NEW_CONSOLE の対照で可視ウィンドウを観測できない（疑似コンソールなど）"
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            pytest.fail(f"Windows CIのConsole Hostで対照が成立しない: {reason}")
-        pytest.skip(reason)
+    assert (control / "console-atk").read_text(encoding="ascii") == "True", "Windows CIで対照のコンソールが見えない"
 
     normal = tmp_path / "normal"
     launch, result = _launch_review(normal, monkeypatch, "accepted")
