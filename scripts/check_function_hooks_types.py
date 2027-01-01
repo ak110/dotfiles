@@ -199,7 +199,7 @@ def main() -> int:
         _report_types(
             "明示した型",
             definitions,
-            "バージョンを揃える場合は実行中のClaude Codeで型を生成し、--typesまたはFUNCTION_HOOKS_TYPESで指定する。",
+            "同じバージョンで確かめるには、--typesとFUNCTION_HOOKS_TYPESの指定を外して再実行する（型がなければ用意するコマンドを示す）。",
         )
     elif worktree_types:
         _report_types(
