@@ -18,8 +18,16 @@ import shlex
 import subprocess
 import typing
 from collections.abc import Callable, Iterable, Mapping
+from time import monotonic
 
-from agent_toolkit._atk import config_repositories, lane_merge_queue, lane_records, managed_temp, trial_worktree
+from agent_toolkit._atk import (
+    config_repositories,
+    lane_merge_queue,
+    lane_records,
+    managed_temp,
+    trial_worktree,
+    wait_ci_records,
+)
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import add as wi_add
@@ -58,9 +66,10 @@ type Atk = Callable[[list[str], float], subprocess.CompletedProcess[str]]
 
 
 class UpdateError(Exception):
-    def __init__(self, reason: str, *, commit: str | None = None) -> None:
+    def __init__(self, reason: str, *, commit: str | None = None, ci: str = "") -> None:
         super().__init__(reason)
         self.commit = commit
+        self.ci = ci
 
 
 class MovedError(Exception):
@@ -312,14 +321,45 @@ def _run_command(tree: pathlib.Path, command: str, log: pathlib.Path, timeout: f
 
 def _wait_ci(repo: str, commit: str, atk: Atk, log: pathlib.Path) -> None:
     args = ["run-script", "wait-ci", "--", "--wait-sha", commit, "--repo", repo.partition("/")[2], "--forge", "github"]
-    args += ["--ref", f"refs/heads/{CI_BRANCH}", "--registration-grace", "300", "--timeout", str(_CI_SECONDS)]
-    result = atk(args, _CI_SECONDS + 300.0)
-    if result.returncode:
+    record = managed_temp.create_managed_temp("dependency-ci") / "failures.json"
+    args += ["--ref", f"refs/heads/{CI_BRANCH}", "--failure-record", str(record)]
+    start = monotonic()
+    elapsed = 0.0
+    failures: set[str] = set()
+    complete = False
+    while elapsed < _CI_SECONDS:
+        remaining = _CI_SECONDS - elapsed
+        limits = ["--registration-grace", str(max(0, 300 - elapsed)), "--timeout", str(remaining)]
+        try:
+            result = atk([*args, *limits], remaining + 300.0)
+        except subprocess.TimeoutExpired:
+            reason = "wait-ciの応答が時限内に届かなかった"
+            break
+        if result.returncode == 0:
+            return
+        reason = f"wait-ciの終了{result.returncode}"
+        output = result.stdout
+        if saved := re.match(r"保存先: (.+)", output):
+            try:
+                output = pathlib.Path(saved[1]).read_text(encoding="utf-8")
+            except OSError as error:
+                reason += f"、失敗一覧を読めない: {error}"
+                break
         with log.open("a", encoding="utf-8") as stream:
-            stream.write(f"\n{result.stdout}\n{result.stderr}")
-        raise UpdateError(
-            f"更新したコミット{commit[:10]}のCIが合格しなかった（wait-ciの終了{result.returncode}）", commit=commit
-        )
+            stream.write(f"\n{output}\n{result.stderr}")
+        failures.update(line for line in output.splitlines() if line.startswith(("run ", "job ")))
+        if result.returncode != wait_ci_records.EXIT_NEW_FAILURE:
+            complete = result.returncode == wait_ci_records.EXIT_CI_FAILED
+            break
+        elapsed = monotonic() - start
+    else:
+        reason = "CIの待機時限に達した"
+    summary = ""
+    if failures:
+        summary = "確認した失敗:\n\n```text\n" + diagnostic_excerpt("\n".join(sorted(failures))) + "\n```\n\n"
+    if not complete:
+        summary += "CIの結果は未確定。上のコミットの実行一覧と各ジョブの最終結果をGitHub Actionsで確認する。\n\n"
+    raise UpdateError(f"更新したコミット{commit[:10]}のCIが合格しなかった（{reason}）", commit=commit, ci=summary)
 
 
 def _check_local(source: pathlib.Path, branch: str, base: str) -> None:
@@ -378,7 +418,7 @@ def _failure_body(target: Target, failed: UpdateError, log: pathlib.Path) -> str
         f"{_HOLD}更新できた分は同じ変更で取り込む。\n\n"
         "## 調査結果と判断根拠\n\n"
         f"process-loopの定期の仕事`dependency-update`が{FAILURE_LIMIT}回続けて失敗した。最後の理由: {failed}\n\n"
-        f"{kept}最後の出力の末尾（全文は`{log}`、7日で消える）:\n\n```text\n{output}\n```\n\n"
+        f"{kept}{failed.ci}最後の出力の末尾（全文は`{log}`、7日で消える）:\n\n```text\n{output}\n```\n\n"
         "## 完成条件\n\n一括更新が終了0で終わって検証に合格する（上げない依存があれば、更新の対象から外す設定を入れた後の結果で確かめる）。\n"
     )
 
