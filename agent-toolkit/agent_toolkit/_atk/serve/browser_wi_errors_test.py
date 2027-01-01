@@ -8,7 +8,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import runtime, state, wi_operations
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import archive_writer, background_sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.screen_order import counted_reads
 from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
@@ -269,6 +269,7 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
 
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
     monkeypatch.setattr(background_sync.git, "run", intermittent_query)
+    monkeypatch.setattr(archive_writer, "due", lambda _notes: False)
     monkeypatch.setattr(runtime, "_BACKGROUND_SYNC_INTERVAL_SECONDS", 0.5)
     monkeypatch.setattr(runtime, "_SYNC_RETRY_INTERVAL_SECONDS", 0.1)
     async with state.ServeState(tmp_path) as current_state:
