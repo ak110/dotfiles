@@ -505,6 +505,11 @@ def run(*, launched_code: bool = False) -> int:
     return code
 
 
+# スーパーバイザーは会話IDだけを呼出元として担当を起動するため、担当の書込主体はいつもこの名前になる。
+# pyfltr: allow-comment(判断の理由)
+_WRITER = "root.json"
+
+
 class _Loop:
     def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
         self.directory = directory
@@ -514,12 +519,7 @@ class _Loop:
         self.ops.supervisor_id = self.supervisor.supervisor_id
         if scope := self.supervisor.state.service_scope:
             children.pin_service_scope(scope)
-        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動するが、
-        # agents_serverがその会話の状態を書く書込主体は`root.json`とは限らず、
-        # `<スーパーバイザーの会話ID>.json`にもなる。
-        # 待機は自分の書込主体の宛先しか回収しないため、両方の書込主体で待つ。 pyfltr: allow-comment(判断の理由)
         self.waiter = sessions.Waiter(directory / "wait.log")
-        self.host_waiter = sessions.Waiter(directory / "wait-host.log", status_host=self.supervisor.supervisor_id)
         self.stopping = False
         self.stop_signal: str | None = None
 
@@ -550,7 +550,7 @@ class _Loop:
                     self._reconcile_leases()
                     if drain.read(self.directory) is None:
                         _claim_publishers()
-                woke = self._poll_waiters()
+                woke = self._poll_waiter()
                 if woke or self._requested() or now - last_check >= _CHECK_SECONDS:
                     last_check = now
                     if self.supervisor.step(time.time(), current) == "stop":
@@ -559,10 +559,8 @@ class _Loop:
                 if now - last_release >= 60:
                     last_release = now
                     if not migrated:
-                        owned = set()
-                        for waiter in (self.waiter, self.host_waiter):
-                            if waiter.process is not None and waiter.process.poll() is None:
-                                owned.add(waiter.process.pid)
+                        process = self.waiter.process
+                        owned = {process.pid} if process is not None and process.poll() is None else set()
                         try:
                             migrated = service.migrate(owned)
                         except OSError, ValueError, RuntimeError:
@@ -601,7 +599,6 @@ class _Loop:
             return 0, None
         finally:
             self.waiter.close()
-            self.host_waiter.close()
 
     def _continue_drain(self) -> None:
         from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
@@ -635,27 +632,21 @@ class _Loop:
             return True
         return (self.directory / "stop.json").exists() or (self.directory / "handoff.json").exists()
 
-    def _poll_waiters(self) -> bool:
+    def _poll_waiter(self) -> bool:
         if self.supervisor.state.orchestrator is None:
             return False
         supervisor_id = self.supervisor.supervisor_id
-        woke = self._poll_waiter(supervisor_id, self.waiter)
-        return self._poll_waiter(supervisor_id, self.host_waiter) or woke
-
-    @staticmethod
-    def _poll_waiter(supervisor_id: str, waiter: sessions.Waiter) -> bool:
-        """0件の判定後に現れた結果を抑えないよう、古い登録との比較には起動時の材料を使う。
-        移管先とランナーでは実行中と結果待ちで同じIDを使うため、確認済みの対象を優先する。 pyfltr: allow-comment(判断の理由)
-        """
+        waiter = self.waiter
         if waiter.busy():
             return False
-        writer = f"{waiter.status_host}.json" if waiter.status_host else "root.json"
         try:
-            backlog = children.agents_server().backlog(supervisor_id, writer)
-            running = waiter.status_host is None and agents_db.awaited_agents(supervisor_id, writer, supervisor_id, parent=None)
+            backlog = children.agents_server().backlog(supervisor_id, _WRITER)
+            running = agents_db.awaited_agents(supervisor_id, _WRITER, supervisor_id, parent=None)
         except (OSError, sqlite3.Error) as error:
-            _report_failure(f"書込主体{writer}の待機の材料を確かめられなかった（次の周期で確かめ直す）: {error}")
+            _report_failure(f"待機の材料を確かめられなかった（次の周期で確かめ直す）: {error}")
             return waiter.poll(supervisor_id, False)
+        # 0件の判定後に現れた結果を抑えないよう、古い登録との比較には起動時の材料を使う。
+        # 移管先とランナーでは実行中と結果待ちで同じIDを使うため、確認済みの対象を優先する。 pyfltr: allow-comment(判断の理由)
         if waiter.exit_code() == sessions.ABSENT:
             waiter.absent_backlog = waiter.started_backlog
         if backlog != waiter.absent_backlog:

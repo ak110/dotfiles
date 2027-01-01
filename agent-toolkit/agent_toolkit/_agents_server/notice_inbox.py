@@ -4,11 +4,10 @@ import dataclasses
 import json
 import logging
 import pathlib
-from collections import defaultdict
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import delegation_ownership, shared_layout
+from agent_toolkit._agents_server import delegation_ownership
 from agent_toolkit._agents_server.result_projection import public_notice
 from agent_toolkit._agents_server.shared_layout import notices_directory
 from agent_toolkit._common import display_time, session_launchers, session_registry, status_reader
@@ -44,38 +43,6 @@ def recipient_matches(
         session_registry.registry_directory(state_root) / f"{session_id}.json", load=load_registry
     )
     return None if launcher is None else launcher == recipient_session_id
-
-
-def pending_names(
-    root: str,
-    writer: str,
-    recipient: str,
-    state_root: pathlib.Path | None = None,
-    *,
-    only: set[str] | None = None,
-) -> dict[str, tuple[set[str], str | None]]:
-    directory = notices_directory(root, state_root)
-    grouped: dict[str, set[str]] = defaultdict(set)
-    for file in directory.glob("*.*.json"):
-        sender, marker, sequence = file.name.removesuffix(".json").partition(".")
-        if not marker or not sequence or not shared_layout.valid_session_id(sender):
-            continue
-        if only is not None and sender not in only:
-            continue
-        grouped[sender].add(file.name)
-    if not grouped:
-        return {}
-    sessions = status_reader.load_root(root, state_root, reconcile_registry=False, agents=grouped).sessions
-    transfers = delegation_ownership.lookup_many(grouped, state_root)
-    result = {}
-    for sender, names in grouped.items():
-        if (
-            recipient_matches(root, sender, recipient, writer, state_root, observed_writer=sessions, transfers=transfers)
-            is True
-        ):
-            label = sessions.get(sender, {}).get("label")
-            result[sender] = names, label if isinstance(label, str) else None
-    return result
 
 
 @dataclasses.dataclass(frozen=True)

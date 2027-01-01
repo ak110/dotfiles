@@ -16,7 +16,7 @@ from agent_toolkit._common import renamed_fields, task_documents
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
-from agent_toolkit._plan import related_wis, wi_originals
+from agent_toolkit._plan import wi_originals
 lazy from agent_toolkit._atk import managed_temp
 
 
@@ -485,14 +485,12 @@ def prepare_exec_review_head(document: pathlib.Path, params: Mapping[str, str], 
     return {**params, "対象HEAD": full_review_head(params["対象HEAD"], cwd, undelivered="委譲先は起動していない。")}
 
 
-_REVIEW_BASES = ("計画", "CI記録", "WI")
+_REVIEW_BASES = ("CI記録", "WI")
 _REVIEW_BASIS_SEPARATOR = re.compile(r"[、,，､・\s\[\]\"'`]+")
 _REVIEW_WI_NAME = re.compile(r"(?<![0-9])[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
-_REVIEW_WI_SEPARATOR = re.compile(r"\s*[,、，､;；]\s*|\s+")
 _REVIEW_WI_TARGET = "対象WI:"
 
 _REVIEW_BASIS_INPUTS: dict[str, tuple[str, ...]] = {
-    "計画": ("計画",),
     "CI記録": ("CI記録", "修正系列の開始時のHEAD", "原因commitOID"),
     "WI": ("WI記録", "開始時のHEAD"),
 }
@@ -506,12 +504,12 @@ def _review_basis_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
         f"exec-reviewの起動入力が不成立です: {_sentence(reason)}委譲先は起動していない。",
         next_action=(
-            "`レビュー基準`には`計画`・`CI記録`・`WI`の基準名だけを読点（`、`または`,`）で区切って書き、"
+            "`レビュー基準`には`CI記録`・`WI`の基準名だけを読点（`、`または`,`）で区切って書き、"
             "資料は基準ごとの別入力へ渡して`atk agents start`を再発行する。"
-            "`計画`は`計画`に処理対象WI一覧の絶対パス、`CI記録`は`CI記録`・`修正系列の開始時のHEAD`・`原因commitOID`、"
-            "`計画`を含まない`WI`は`WI記録`・`開始時のHEAD`を渡す"
-            "（例: `レビュー基準: 計画`と`計画: /abs/plan.md`）。"
-            "計画・WI・CI記録の無い作業は`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`を渡す。"
+            "`CI記録`は`CI記録`・`修正系列の開始時のHEAD`・`原因commitOID`、"
+            "`WI`は`WI記録`・`開始時のHEAD`を渡す"
+            "（例: `レビュー基準: WI`と`WI記録: <WIのファイル名>`）。"
+            "WI・CI記録の無い作業は`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`を渡す。"
             "入力の定義は`agent-toolkit:delegate/roles/exec-review.parent.md`「入力」にある"
         ),
     )
@@ -525,14 +523,10 @@ def _check_review_bases(params: Mapping[str, str]) -> None:
         shown = "、".join(f"`{item}`" for item in unknown) or "空の値"
         raise _review_basis_error(f"`レビュー基準`に基準名以外の値があります: {shown}")
     for basis in items:
-        if basis == "WI" and "計画" in items:
-            continue
         missing = [name for name in _REVIEW_BASIS_INPUTS[basis] if not params.get(name, "").strip()]
         if missing:
             names = "、".join(f"`{name}`" for name in missing)
             raise _review_basis_error(f"`レビュー基準`の`{basis}`に必要な入力がありません: {names}")
-    if "計画" in items:
-        material_paths("計画", params["計画"])
 
 
 def _review_wi_record_error(reason: str) -> LaunchInputError:
@@ -543,7 +537,7 @@ def _review_wi_record_error(reason: str) -> LaunchInputError:
     )
 
 
-def _review_wi_record_names(record: str, *, planned: bool) -> set[str]:
+def _review_wi_record_names(record: str) -> set[str]:
     value = record.strip()
     path = pathlib.Path(value)
     if "\n" not in value and path.is_absolute() and not _REVIEW_WI_NAME.search(value):
@@ -557,12 +551,8 @@ def _review_wi_record_names(record: str, *, planned: bool) -> set[str]:
     targets = "\n".join(line for line in lines if line.startswith(_REVIEW_WI_TARGET))
     if names := set(_REVIEW_WI_NAME.findall(targets)):
         return names
-    items = [item for item in _REVIEW_WI_SEPARATOR.split(record.strip()) if item]
-    only_names = all(_REVIEW_WI_NAME.fullmatch(pathlib.Path(item).name) for item in items)
-    if planned and not only_names:
-        return set()
     names = set(_REVIEW_WI_NAME.findall(record))
-    if not names and not planned and not record.strip().startswith("記録なし"):
+    if not names and not record.strip().startswith("記録なし"):
         raise _review_wi_record_error(Check.MISTAKE.explain("WIのファイル名が1つもない"))
     return names
 
@@ -570,17 +560,9 @@ def _review_wi_record_names(record: str, *, planned: bool) -> set[str]:
 def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     basis = params.get("レビュー基準")
     bases = _REVIEW_BASES if basis is None else _review_bases(basis)
-    planned: set[str] = set()
-    if "計画" in bases and (plan := params.get("計画")):
-        for path in material_paths("計画", plan):
-            with contextlib.suppress(ActionableError):
-                planned.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
-    recorded: set[str] = set()
-    if ("計画" in bases or "WI" in bases) and (record := params.get("WI記録")):
-        recorded = _review_wi_record_names(record, planned=bool(planned) or "WI" not in bases)
-    if planned & recorded:
-        return recorded
-    return planned | recorded
+    if "WI" in bases and (record := params.get("WI記録")):
+        return _review_wi_record_names(record)
+    return set()
 
 
 def _check_exec_review_materials(params: Mapping[str, str]) -> None:

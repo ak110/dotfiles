@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import json
 import pathlib
-import sqlite3
 
 import pytest
 
 from agent_toolkit._agents_server import (
-    delegation_ownership,
     notice_inbox,
     notify,
     shared_layout,
@@ -164,28 +162,3 @@ def test_notice_access_error_preserves_original_and_reports_retry(
     assert original.is_file()
     assert "ファイルを残した" in caplog.text and "送信元に再送" in caplog.text
     assert str(original) in caplog.text
-
-
-def test_pending_names_uses_one_ownership_connection_for_all_senders(tmp_path, monkeypatch):
-    directory = shared_layout.notices_directory("root", tmp_path)
-    directory.mkdir(parents=True)
-    for sender in ("first", "second", "other"):
-        (directory / f"{sender}.1.json").touch()
-        assert delegation_ownership.move(
-            sender,
-            previous="original",
-            successor="next" if sender != "other" else "elsewhere",
-            source=("root", "writer.json"),
-            root=tmp_path,
-        )
-    connect = sqlite3.connect
-    opened = []
-
-    def track(database, *args, **kwargs):
-        if "delegation-owners.sqlite3" in str(database):
-            opened.append(database)
-        return connect(database, *args, **kwargs)
-
-    monkeypatch.setattr(sqlite3, "connect", track)
-    assert set(notice_inbox.pending_names("root", "writer.json", "next", tmp_path)) == {"first", "second"}
-    assert len(opened) == 1

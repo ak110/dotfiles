@@ -116,9 +116,8 @@ class _Agents(LaunchStops):
 class _Waiter:
     process = None
 
-    def __init__(self, log: pathlib.Path, *, status_host: str | None = None) -> None:
+    def __init__(self, log: pathlib.Path) -> None:
         self.log = log
-        self.status_host = status_host
         self.started_backlog: tuple[str, ...] = ()
         self.absent_backlog: tuple[str, ...] = ()
 
@@ -358,7 +357,7 @@ def test_an_unfinished_stop_request_does_not_stop_the_next_run(
 ) -> None:
     agents.info = lambda session_id: sv.SessionInfo("running", 1000, 1_000_000)
     polls = 0
-    poll = runner._Loop._poll_waiters  # noqa: SLF001
+    poll = runner._Loop._poll_waiter  # noqa: SLF001
 
     def step(self: runner._Loop) -> bool:  # noqa: SLF001
         nonlocal polls
@@ -369,7 +368,7 @@ def test_an_unfinished_stop_request_does_not_stop_the_next_run(
             self._signal(15, None)  # noqa: SLF001
         return poll(self)
 
-    monkeypatch.setattr(runner._Loop, "_poll_waiters", step)  # noqa: SLF001
+    monkeypatch.setattr(runner._Loop, "_poll_waiter", step)  # noqa: SLF001
     _atk(["wi", "process-loop", "run"], capsys)
     assert (runner.root() / "stop.json").exists()
     agents.info = lambda session_id: sv.SessionInfo(None)

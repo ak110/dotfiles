@@ -13,7 +13,7 @@ _UWI = "20261226-115746-102.md"
     ("item", "utterance"),
     [
         ({"id": "uwi-a", "uwi_answered": _UWI, "target_repo": "repo"}, f"UWI {_UWI}"),
-        ({"id": _MESSAGE, "text": "前も直したのに再発している"}, f"伝言 {_MESSAGE}"),
+        ({"id": "awi-a", "awi": _UWI, "target_repo": "repo"}, f"WI {_UWI}"),
     ],
 )
 def test_a_user_utterance_carries_one_startable_command(item: PendingItem, utterance: str) -> None:

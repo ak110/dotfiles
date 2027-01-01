@@ -19,6 +19,8 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 _WI_FIRST = "20261028-130047-001.md"
 _WI_SECOND = "20261028-130047-002.md"
 _WI_REFERENCE = "20261028-130047-003.md"
+_WI_INPUTS = {"WI記録": _WI_FIRST, "開始時のHEAD": "abc1234"}
+_CI_INPUTS = {"CI記録": "記録", "修正系列の開始時のHEAD": "abc1234", "原因commitOID": "def5678"}
 
 
 @pytest.mark.asyncio
@@ -68,39 +70,12 @@ def test_exec_review_accepts_absolute_wi_paths(tmp_path: pathlib.Path, separator
 @pytest.mark.parametrize(
     "record, expected",
     [
-        pytest.param(None, {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="plan-only"),
-        pytest.param("記録なし", {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="no-record"),
-        pytest.param(f"{_WI_FIRST}、{_WI_SECOND}", {_WI_FIRST, _WI_SECOND}, id="partial-integration"),
-        pytest.param(
-            f"説明。{_WI_REFERENCE}は次回\n対象WI: {_WI_FIRST}（主）\n対象WI: {_WI_SECOND}", {_WI_FIRST, _WI_SECOND}, id="line"
-        ),
-        pytest.param(f"{_WI_FIRST}を先に見る", {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="prose-does-not-narrow"),
-    ],
-)
-@pytest.mark.parametrize("basis", ["計画", "計画、WI"])
-def test_exec_review_wi_names_with_plan(tmp_path: pathlib.Path, basis: str, record: str | None, expected: set[str]) -> None:
-    plan = tmp_path / "plan.md"
-    plan.write_text(
-        f"---\nlaunch_route: implement\ntarget_repo: {tmp_path}\nrelated_wis:\n"
-        + "".join(f"  - {name}\n" for name in (_WI_FIRST, _WI_SECOND, _WI_REFERENCE))
-        + "---\n\n# 計画\n",
-        encoding="utf-8",
-    )
-    params = {"レビュー基準": basis, "計画": str(plan)}
-    if record is not None:
-        params["WI記録"] = record
-    assert launch_requests_materials.exec_review_wi_names(params) == expected
-
-
-@pytest.mark.parametrize(
-    "record, expected",
-    [
         pytest.param(f"{_WI_FIRST}の修正。{_WI_SECOND}も同じコミットで直した", {_WI_FIRST, _WI_SECOND}, id="prose"),
         pytest.param(f"説明\n  対象WI: {_WI_FIRST}\n参考: {_WI_REFERENCE}", {_WI_FIRST}, id="indented-line"),
         pytest.param("記録なし（依頼文だけの作業）", set(), id="no-record"),
     ],
 )
-def test_exec_review_wi_names_without_plan(record: str, expected: set[str]) -> None:
+def test_exec_review_wi_names(record: str, expected: set[str]) -> None:
     assert launch_requests_materials.exec_review_wi_names({"レビュー基準": "WI", "WI記録": record}) == expected
 
 
@@ -120,7 +95,7 @@ async def test_exec_review_without_any_target_is_rejected(tmp_path: pathlib.Path
 
 
 @pytest.mark.asyncio
-async def test_single_awi_exec_review_launches_without_plan(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_single_awi_exec_review_launches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     params = {
         "レビュー基準": "WI",
         "WI記録": _WI_FIRST,
@@ -137,12 +112,10 @@ async def test_single_awi_exec_review_launches_without_plan(tmp_path: pathlib.Pa
 @pytest.mark.parametrize(
     "case,expected",
     [
-        ("plan-path-in-basis", "`計画:`"),
-        ("plan-omitted", "`計画`に必要な入力がありません: `計画`"),
+        ("value-in-basis", f"`{_WI_FIRST}`"),
         ("unknown-basis", "`AWI`"),
         ("ci-missing", "`原因commitOID`"),
-        ("wi-without-plan-missing-head", "`開始時のHEAD`"),
-        ("plan-unreadable", "通常ファイルを参照できない"),
+        ("wi-missing-head", "`開始時のHEAD`"),
     ],
 )
 @pytest.mark.asyncio
@@ -150,21 +123,15 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str, expected: str
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
-    plan = tmp_path / "plan.md"
-    plan.write_text("# 計画\n", encoding="utf-8")
     params: dict[str, str] = {"引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）"}
-    if case == "plan-path-in-basis":
-        params["レビュー基準"] = f"計画: {plan}"
-    elif case == "plan-omitted":
-        params["レビュー基準"] = "計画"
+    if case == "value-in-basis":
+        params["レビュー基準"] = f"WI {_WI_FIRST}"
     elif case == "unknown-basis":
-        params |= {"レビュー基準": "計画、AWI", "計画": str(plan)}
+        params["レビュー基準"] = "WI、AWI"
     elif case == "ci-missing":
         params |= {"レビュー基準": "CI記録", "CI記録": "記録", "修正系列の開始時のHEAD": "abc1234"}
-    elif case == "wi-without-plan-missing-head":
-        params |= {"レビュー基準": "WI", "WI記録": _WI_FIRST}
     else:
-        params |= {"レビュー基準": "計画", "計画": str(tmp_path / "missing.md")}
+        params |= {"レビュー基準": "WI", "WI記録": _WI_FIRST}
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     manager_conversation.use(monkeypatch, TaskManager(start=sender))
@@ -177,13 +144,12 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
 @pytest.mark.parametrize(
     "params",
     [
-        {"レビュー基準": "計画、WI"},
-        {"レビュー基準": "計画・WI"},
-        {"レビュー基準": '["計画", "WI", "計画"]'},
-        {"レビュー基準": "計画", "WI記録": f"参考: {_WI_REFERENCE}"},
-        {"レビュー基準": "CI記録", "CI記録": "記録", "修正系列の開始時のHEAD": "abc1234", "原因commitOID": "def5678"},
+        {"レビュー基準": "WI、CI記録", **_WI_INPUTS, **_CI_INPUTS},
+        {"レビュー基準": "WI・CI記録", **_WI_INPUTS, **_CI_INPUTS},
+        {"レビュー基準": '["WI", "CI記録", "WI"]', **_WI_INPUTS, **_CI_INPUTS},
+        {"レビュー基準": "CI記録", **_CI_INPUTS},
         {"レビュー基準": "WI", "WI記録": "記録なし", "開始時のHEAD": "abc1234"},
-        {"レビュー基準": "WI", "WI記録": _WI_FIRST, "開始時のHEAD": "abc1234"},
+        {"レビュー基準": "WI", **_WI_INPUTS},
     ],
 )
 @pytest.mark.asyncio
@@ -191,11 +157,7 @@ async def test_exec_review_basis_preflight_accepts_contract_inputs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, params: dict[str, str]
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
-    plan = tmp_path / "plan.md"
-    plan.write_text("# 計画\n", encoding="utf-8")
     extra = {"引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）", **params}
-    if "計画" in params["レビュー基準"]:
-        extra["計画"] = str(plan)
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     manager_conversation.use(monkeypatch, TaskManager(start=sender))

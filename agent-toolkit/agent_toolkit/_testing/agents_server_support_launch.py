@@ -59,8 +59,9 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
     handoff = f"引き継ぎ記録先: {root / 'handoff.md'}"
     if task_name == "exec-review.subagent.md":
         return [
-            "レビュー基準: 計画",
-            f"計画: {root / 'plan.md'}",
+            "レビュー基準: WI",
+            "WI記録: 記録なし",
+            "開始時のHEAD: abc1234",
             handoff,
         ]
     if task_name == "exec.subagent.md":

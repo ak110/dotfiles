@@ -226,13 +226,13 @@ async def test_expired_explore_session_resumes_with_original_route_conditions(
 @pytest.mark.asyncio
 async def test_minimal_followup_uses_restored_launch_history(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:sonnet/medium")
-    (tmp_path / "計画.md").write_text("# 計画\n## 概要\n### 計画メタ情報\n- 関連WI: なし\n", encoding="utf-8")
     async with _resume_test_manager(monkeypatch, tmp_path) as (manager, _):
         _, prompt, _, _ = launch_requests.task_document_request(
             "exec-review",
             {
-                "レビュー基準": "計画",
-                "計画": str(tmp_path / "計画.md"),
+                "レビュー基準": "WI",
+                "WI記録": "記録なし",
+                "開始時のHEAD": "abc1234",
                 "引き継ぎ記録先": str(tmp_path / "引継ぎ.md"),
             },
         )
@@ -256,4 +256,5 @@ async def test_minimal_followup_uses_restored_launch_history(monkeypatch: pytest
             assert response["delivery"] == "reply_started"
             current = resumed.sessions[session.session_id]
             assert current.prompt == prompt
-            assert current.followup_prompts == ("再レビューせよ\nround: 2",)
+            (followup,) = current.followup_prompts
+            assert followup.startswith("再レビューせよ\nround: 2\n")

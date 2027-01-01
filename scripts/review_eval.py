@@ -547,8 +547,10 @@ def _prepare_case(
         extra_params = {key: value.format(**values) for key, value in case.extra_params.items()}
     else:
         extra_params = {
-            "レビュー基準": "計画",
-            "計画": str(plan),
+            "レビュー基準": "WI",
+            "WI記録": "、".join(sorted(texts)) or f"記録なし。判定の基準は{plan}にある",
+            # 事例の計画は、実装の方針と検証の証拠を持つ。 pyfltr: allow-comment(判断の理由)
+            "検証結果のファイル": str(plan),
             "開始時のHEAD": base_oid,
             "引き継ぎ記録先": f"{case_dir / 'handoff.md'}（新規）",
         }

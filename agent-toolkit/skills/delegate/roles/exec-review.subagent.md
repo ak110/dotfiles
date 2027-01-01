@@ -5,7 +5,6 @@ required_inputs:
 - レビュー基準
 - 引き継ぎ記録先
 optional_inputs:
-- 計画
 - CI記録
 - WI記録
 - 評価用WIの一覧

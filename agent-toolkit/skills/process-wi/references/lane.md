@@ -130,7 +130,6 @@ atk lane submit
 ブランチで渡す時（マージキューか公開担当への引き渡し）は`--result`を渡す（省くと取り込みが待たされうる）。
 プロジェクトの手順書が自前の取り込みを定める時は`--push`を付ける。
 公開後にしか確かめられない完成条件は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で分ける。
-処理対象WI一覧（計画）を作った旧いレーンは、先に`atk review-records commit <計画の絶対パス>`を実行する。
 止まった時は出力の次の操作に従う。
 
 ## 終わり方

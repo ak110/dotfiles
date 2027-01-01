@@ -145,7 +145,7 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
     extra_params = prepared["start"]["params"]
     assert _git(worktree, "rev-parse", "HEAD^") == extra_params["開始時のHEAD"]
     assert _git(worktree, "diff", "--name-only", "HEAD^", "HEAD")
-    plan_text = pathlib.Path(extra_params["計画"]).read_text(encoding="utf-8")
+    plan_text = pathlib.Path(extra_params["検証結果のファイル"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{worktree}`" in plan_text
     originals = json.loads(pathlib.Path(extra_params["評価用WIの一覧"]).read_text(encoding="utf-8"))
     assert len(originals) == 1
@@ -226,7 +226,7 @@ def test_prepare_accepts_output_path_with_backslashes(tmp_path, capsys) -> None:
     (prepared,) = _results(capsys)
     worktree = prepared["start"]["cwd"]
     assert "\\U" in worktree
-    plan_text = pathlib.Path(prepared["start"]["params"]["計画"]).read_text(encoding="utf-8")
+    plan_text = pathlib.Path(prepared["start"]["params"]["検証結果のファイル"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{worktree}`" in plan_text
     assert _cleanup(prepared) == 0
 

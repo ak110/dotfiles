@@ -48,10 +48,3 @@ def launch_for_uwi(filename: str, *, shown: set[str] | None = None) -> str:
 
 def launch_for_wi(filename: str | None = None) -> str:
     return _launch(f"WI {filename or '<ファイル名>'}", filename or "<ファイル名から.mdを除いた名前>")
-
-
-def launch_for_message(ident: str) -> str:
-    """担当の名前は32文字までのため、伝言のIDのうち時刻の部分だけを使う。
-    pyfltr: allow-comment(判断の理由)
-    """
-    return _launch(f"伝言 {ident}", ident.removeprefix("msg-").partition("-")[0])

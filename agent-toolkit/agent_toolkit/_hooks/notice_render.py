@@ -302,14 +302,6 @@ def queued_utterance(*, prompt: str) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["QUEUED_UTTERANCE_BODY"].format(head=head))
 
 
-def upstream_notice_summary(*, arrivals: Sequence[str]) -> str:
-    visible = "、".join(_excerpt(arrival, 160) for arrival in arrivals[:5])
-    omitted = len(arrivals) - 5
-    if omitted > 0:
-        visible += templates._UPSTREAM_NOTICE_OMITTED_BODY.format(omitted=omitted)
-    return templates._UPSTREAM_NOTICE_BODY.format(visible=visible)
-
-
 def hook_output_save_failed(*, error_type: str) -> str:
     return templates._HOOK_OUTPUT_SAVE_FAILED_BODY.format(error_type=error_type)
 

@@ -19,7 +19,7 @@ class WaitExit(enum.IntEnum):
 
 _MEANINGS: dict[WaitExit, str] = {
     WaitExit.COLLECTED: (
-        "終了時の結果・通知を回収した（オーケストレーターの信号を受けた場合を含む）か、"
+        "終了時の結果・通知を回収したか、"
         "指定した全員の結果を受け取り済みか、満員で断られた担当を始められる空きができた。"
         "process-loopのオーケストレーターでは、待たずに終わった。"
     ),

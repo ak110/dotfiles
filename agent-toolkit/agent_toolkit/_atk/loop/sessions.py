@@ -17,9 +17,8 @@ _ABSENT_MARK = "待機対象の登録が0件"
 
 
 class Waiter:
-    def __init__(self, log: pathlib.Path, *, status_host: str | None = None) -> None:
+    def __init__(self, log: pathlib.Path) -> None:
         self.log = log
-        self.status_host = status_host
         self.started_backlog: tuple[str, ...] = ()
         self.absent_backlog: tuple[str, ...] = ()
         self.process: subprocess.Popen[bytes] | None = None
@@ -57,7 +56,7 @@ class Waiter:
             return
         with stream:
             argv = children.argv(_WAIT)
-            env = {**children.environment(session_id, status_host=self.status_host), agents_capacity.LEAVE_VACANCY_ENV: "1"}
+            env = {**children.environment(session_id), agents_capacity.LEAVE_VACANCY_ENV: "1"}
             try:
                 self.process = subprocess.Popen(
                     argv,
@@ -84,9 +83,7 @@ class Waiter:
         if line is None or line == self._reported_absent:
             return
         self._reported_absent = line
-        print(
-            f"atk agents waitの子が待機対象を0件と判定した（書込主体の指定 {self.status_host or 'なし'}）: {line}", flush=True
-        )
+        print(f"atk agents waitの子が待機対象を0件と判定した: {line}", flush=True)
 
     def _report_crash(self, returncode: int) -> None:
         with contextlib.suppress(OSError):
