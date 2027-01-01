@@ -173,6 +173,8 @@ _MARKERS = {
     "scope": "認可識別",
     "worktree": "作業ツリー識別",
     "closing": "終了識別",
+    "codex-resume": "圧縮識別",
+    "claude-handoff": "交代識別",
     "delegate": "通常識別",
     "explore": "探索識別",
     "shell": "実行識別",
@@ -235,6 +237,14 @@ atk agents notify
 ## 返却と終了
 
 {markers["closing"]}
+
+### Codexの自動圧縮
+
+{markers["codex-resume"]}
+
+### Claude Codeの容量通知と交代
+
+{markers["claude-handoff"]}
 
 ## Codexの組み込みの委譲で始めた場合
 
@@ -337,10 +347,16 @@ def test_every_backend_delivers_the_same_launch_body(
     assert developer.count(_MARKERS["constraints"]) == 1
     assert developer.count(_MARKERS[kind]) == 1
     assert developer.count(_MARKERS["result"]) == 1
+    assert developer.count(_MARKERS["codex-resume"]) == 1
+    assert developer.count(_MARKERS["auto-resume"]) == 1
+    for marker in ("claude-handoff", "long-cache-wait", "short-cache-wait"):
+        assert _MARKERS[marker] not in developer
     assert ("WebFetch・WebSearch" in developer) is (kind == "explore")
     for engine, prompt in delivered.items():
         assert isinstance(prompt, str)
         assert prompt.count(output_policy.CODEX_WAITING) == (engine == "codex"), engine
+        if engine == "claude":
+            assert (_MARKERS["claude-handoff"] in prompt) is (kind == "delegate")
     assert launch_prompts.base_instructions() == _MARKERS["notice"]
 
 
@@ -460,9 +476,9 @@ def test_excessive_line_does_not_offer_partial_ranges(tmp_path: pathlib.Path) ->
     assert not launch_prompts._reading_ends(skill)
 
 
-@pytest.mark.parametrize("notice_in_base", [False, True])
-def test_immediate_notification_uses_only_the_launch_kinds_supported_channel(*, notice_in_base: bool) -> None:
-    prompt = launch_prompts.launch_prompt("delegate", notice_in_base=notice_in_base)
+@pytest.mark.parametrize("codex", [False, True])
+def test_immediate_notification_uses_only_the_launch_kinds_supported_channel(*, codex: bool) -> None:
+    prompt = launch_prompts.launch_prompt("delegate", codex=codex)
     assert "atk agents notify" in prompt
     assert "完了報告へ含める" in prompt
     assert "未設定" in prompt
@@ -478,7 +494,7 @@ def test_immediate_notification_uses_only_the_launch_kinds_supported_channel(*, 
     assert "環境変数はプロンプトには現れない" in original
     assert "値は表示も記録もせず" in original
     for kind in ("explore", "shell", "write"):
-        lightweight = launch_prompts.launch_prompt(kind, notice_in_base=notice_in_base)
+        lightweight = launch_prompts.launch_prompt(kind, codex=codex)
         assert "SendMessage" not in lightweight
         assert "atk agents notify" not in lightweight
 

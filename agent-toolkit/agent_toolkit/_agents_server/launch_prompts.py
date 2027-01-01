@@ -194,7 +194,7 @@ def _principles() -> str:
     return f"## {PRINCIPLES_HEADING}\n\n{_body(2, PRINCIPLES_HEADING)}"
 
 
-def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False, auto_resume: bool = True) -> str:
+def launch_prompt(kind: LaunchKind, *, codex: bool = False, auto_resume: bool = True) -> str:
     if kind == "delegate":
         notice = _section(2, IMMEDIATE_NOTICE_HEADING)
         claude_agent = _section(3, CLAUDE_AGENT_NOTICE_HEADING, within=notice)
@@ -205,8 +205,8 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False, auto_resume
         if not server_body.strip():
             raise _missing(f"「{SERVER_NOTICE_HEADING}」の本文が無い")
         excluded = [_section(2, ROLES_HEADING), _section(2, CODEX_BUILTIN_HEADING), claude_agent]
-        if notice_in_base:
-            excluded.append(_section(2, NOTICE_HEADING))
+        if codex:
+            excluded.extend((_section(2, NOTICE_HEADING), _section(3, "Claude Codeの容量通知と交代")))
         lines = (line for index, line in enumerate(_playbook_lines()) if not any(a <= index < b for a, b in excluded))
         whole = "\n".join(lines).strip()
         if not auto_resume:
@@ -218,14 +218,18 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False, auto_resume
     scope = _body(3, "作業対象と認可", within=_section(2, "委譲時の厳守事項"))
     contract = result_contract()
     sections = [_principles(), scope, role, contract if auto_resume else _without_wait_statement(contract)]
-    if not notice_in_base:
+    if codex:
+        sections.append(_body(3, "Codexの自動圧縮"))
+    else:
         sections.insert(0, base_instructions())
     return _normative("\n\n".join(sections), kind=kind)
 
 
-def auto_resume_notice(*, short_cache: bool = False) -> str:
-    waiting = _role_body(SHORT_CACHE_WAIT_HEADING if short_cache else LONG_CACHE_WAIT_HEADING)
-    return _normative(f"{_role_body(AUTO_RESUME_HEADING)}\n{waiting}", kind="auto-resume")
+def auto_resume_notice(*, short_cache: bool | None = None) -> str:
+    body = _role_body(AUTO_RESUME_HEADING)
+    if short_cache is not None:
+        body += "\n" + _role_body(SHORT_CACHE_WAIT_HEADING if short_cache else LONG_CACHE_WAIT_HEADING)
+    return _normative(body, kind="auto-resume")
 
 
 ADVICE_REQUEST_NOTICE = _normative(
