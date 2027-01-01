@@ -52,35 +52,17 @@ atk run-script wait-ci -- --wait-sha <head> --timeout 540 --failure-record <記�
 uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>
 # 工程6のマージの前
 uv run --frozen python scripts/release_dotfiles.py notices --pr <PRのURL>
-# 工程6のマージの後（--accepted-headは、下節で許可を受けたOIDがある時だけ付ける）
-atk run-script merge-release -- --target-worktree <統合先> --release-head <マージ後のorigin/master> --upstream-head <origin/develop> --accepted-head <統合先HEAD>
+# 工程6のマージの後
+atk run-script merge-release -- --target-worktree <統合先> --release-head <マージ後のorigin/master> --upstream-head <origin/develop>
 ```
 
-## developへの取り込みの許可
+## developへの取り込みの範囲
 
-採番を`develop`へ戻す時（`merge-pr`手順5の2）に、次の条件の範囲で取り込んでプッシュする。
-処置を終えた取り込みは同じプッシュに含めてよい。
-統合先HEADは便の間にも進むため、起動時のOIDではなく取り込みの直前の値で決める。
-
-1. `git fetch origin develop` の直後の `origin/develop` を上流、統合先HEADを候補とし、両方の完全OIDを記録先に残す。
-   統合先HEADが上流と同じか上流の祖先なら、未プッシュの取り込みはないので、上流だけを `--upstream-head` に渡す。
-2. 統合先が先行していれば、統合先worktreeを `--work-dir` にして次を実行する。
-
-   ```sh
-   atk run-script check-lane-publication -- --work-dir <統合先worktree> --repository github.com/ak110/dotfiles --branch develop --base <上流のOID> --candidate <統合先HEADのOID>
-   ```
-
-   終了0で、出力の `commits_without_wi` が0なら、その統合先HEADが含めてよい取り込みを載せたHEADである。
-3. 許可を受けたOIDとして`merge-pr`手順5の2へ進み、上流を `--upstream-head`、統合先HEADを `--accepted-head` に渡す。
-
-次のどれかに当たれば、`merge-pr`手順5の2の停止と同じく、取り込みとプッシュをせずに返す。
-
-- `check-lane-publication`が終了0でないか、`commits_without_wi` が1以上である（処置を終えていないWIか、WIのないコミットを含む）。
-- 統合先が上流と分岐しているか、この確認から取り込みまでの間に上流か統合先HEADが変わった（`atk run-script merge-release` の終了2を含む）。
-
-再開は、原因を解消した後に手順1から確認し直すか、委譲元が指定外のコミットを確かめて含めると決めた時に、そのHEADの完全OIDを追送で受けて `--accepted-head` に渡す。
-取り込みの後に止まった時は、統合先に採番のコミット（WIがない）が入っているため`check-lane-publication`はやり直さず、記録した `merged_head` の未完了の工程から進める。
-未プッシュの取り込みを載せてプッシュした時は、報告の公開工程に、含めた範囲（上流のOIDから統合先HEADのOIDまで）と`check-lane-publication`が示したWIを書く。
+採番を`develop`へ戻す時（`merge-pr`手順5の2）は、`git fetch origin develop` の直後の `origin/develop` を `--upstream-head` に渡す。
+`develop`へはマージキューだけが取り込むので、手元の統合先に未プッシュの取り込みはない。
+統合先が上流より先行しているか分岐していれば、取り込みとプッシュをせず、両方の完全OIDを返す。
+委譲元が先行分を確かめて含めると決めた時は、その統合先HEADの完全OIDを追送で受け、`--accepted-head` に渡して再開する。
+取り込みの後に止まった時は、記録した `merged_head` の未完了の工程から進める。
 
 ## 結末の記録
 

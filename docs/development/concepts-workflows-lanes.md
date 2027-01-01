@@ -19,7 +19,7 @@
 - dotfilesの作業では、公開した変更を、`remote_hosts`のうち公開したブランチを追跡する全ホストへ`update-dotfiles`で反映する（2026年12月6日、ユーザーの発話「remote_hostsに設定されてるホスト全部にupdate-dotfilesで反映させる手順にして」）。
   認可の範囲は`.chezmoi-source/dot_agents/rules/myprojects.md.tmpl`にある。
 - 遠隔ホスト（少なくともsthenoとcirce）への反映は、多くても3時間に1回を目安とする。
-  更新の間は常駐が止まり、そのホストでの作業が途切れる（2026年12月16日のユーザーの発話`「update-dotfiles頻繁にやりすぎじゃない？　多くても3時間に1回くらいで十分だと思うんだけど」`。手順は[反映の手順](operations-services.md#公開単位ごとの反映と稼働中のバージョンの確認)）。
+  更新のたびに、そのホストに負荷がかかり、process-loopのスーパーバイザーが起動し直す（2026年12月16日のユーザーの発話`「update-dotfiles頻繁にやりすぎじゃない？　多くても3時間に1回くらいで十分だと思うんだけど」`。手順は[反映の手順](operations-services.md#公開単位ごとの反映と稼働中のバージョンの確認)）。
 
 ## 計画と実行の運用
 
