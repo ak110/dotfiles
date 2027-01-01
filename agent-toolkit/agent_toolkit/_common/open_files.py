@@ -12,7 +12,9 @@ import psutil
 
 from agent_toolkit._common import process_tree, windows_job
 
-_TIMEOUT_SECONDS = 60.0
+# 2027-01-01のsthenoでは426件で60.5秒、1件の最大は5.2秒だった。 pyfltr: allow-comment(外部制約)
+_TIMEOUT_BASE_SECONDS = 60.0
+_TIMEOUT_SECONDS_PER_PROCESS = 1.0
 
 # 子も同じ理由で終了の処理で止まりうるため、自分を強制終了する。 pyfltr: allow-comment(判断の理由)
 _READER = """
@@ -48,7 +50,7 @@ def paths(pids: Iterable[int]) -> dict[int, list[str]]:
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=_TIMEOUT_SECONDS,
+        timeout=_TIMEOUT_BASE_SECONDS + _TIMEOUT_SECONDS_PER_PROCESS * len(arguments),
         creationflags=windows_job.CREATE_NO_WINDOW,
     )
     try:
