@@ -156,12 +156,19 @@ def improvement_entries(text: str) -> Iterator[tuple[int, int, str]]:
         if body is None or not body.startswith(IMPROVEMENT_MARKER):
             continue
         detail = body.removeprefix(IMPROVEMENT_MARKER).strip()
-        entries = [(index, index, detail)] if detail else _following_items(lines, index)
-        for first, last, found in entries:
+        if detail:
+            if has_content(detail):
+                for _, last, found in _following_items(lines, index):
+                    if found.startswith(IMPROVEMENT_MARKER):
+                        break
+                    after, body = last, f"{body} - {found}"
+                yield index, max(index, after), body
+            continue
+        for first, last, found in _following_items(lines, index):
             after = last
             content = found.removeprefix(IMPROVEMENT_MARKER).strip()
             if has_content(content):
-                yield first, last, body if detail else f"{IMPROVEMENT_MARKER} {content}"
+                yield first, last, f"{IMPROVEMENT_MARKER} {content}"
 
 
 def reported_improvement_lines(text: str, *, deduplicate: bool = True) -> list[str]:

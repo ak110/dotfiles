@@ -73,6 +73,8 @@ class SweepResult(typing.NamedTuple):
     permission_candidates: tuple[pathlib.Path, ...] = ()
 
     path_limited: tuple[tuple[pathlib.Path, str], ...] = ()
+    interrupted: OSError | ManagedTempError | None = None
+    """個別の対象でなく掃引全体を止めた例外。`failed`にも同じ理由を入れる。 pyfltr: allow-comment(判断の理由)"""
 
 
 @dataclasses.dataclass
@@ -754,7 +756,7 @@ def sweep_managed_temp(
         temp_root = paths.temp_root()
         state_root = paths.state_root(create=False)
     except ManagedTempError as error:
-        return SweepResult([], ((paths.temp_root_path(), _failure_reason(error)),))
+        return SweepResult([], ((paths.temp_root_path(), _failure_reason(error)),), interrupted=error)
     if not force and not _sweep_due(state_root, now_ns) and not _below_floor(temp_root):
         return SweepResult([], ())
     try:
@@ -774,7 +776,9 @@ def sweep_managed_temp(
     except OSError as error:
         issues = _SweepIssues()
         issues.record(pathlib.Path(error.filename or state_root), error)
-        return SweepResult([], tuple(issues.failed), path_limited=tuple(issues.path_limited))
+        return SweepResult(
+            [], tuple(issues.failed), path_limited=tuple(issues.path_limited), interrupted=error if issues.failed else None
+        )
 
 
 def _sweep_locked(
