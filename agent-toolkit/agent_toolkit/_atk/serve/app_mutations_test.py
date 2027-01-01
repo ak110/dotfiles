@@ -120,7 +120,6 @@ async def test_only_server_failures_of_mutations_become_operation_candidates(
             {"filename": "question.md", "state": "inbox", "answer": "その対応で問題無い", "expected_content": _REBASE_UWI},
         ),
         ("post", "/api/sync", None),
-        ("post", "/api/entries/start-processing", {"filenames": ["entry.md"]}),
         ("post", "/api/entries/return-to-inbox", {"filenames": ["working.md"]}),
         ("post", "/api/entries/hold", {"filenames": ["entry.md"]}),
         ("post", "/api/entries/unhold", {"filenames": ["held.md"]}),

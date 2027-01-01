@@ -499,13 +499,13 @@ def test_sweep_removes_locks_without_records_and_empty_directories(tmp_path: pat
     for name in ("operation.lock", "lane-01.lock", "lane-02.lock", "cleanup-result.json", "lane-02.json"):
         (old / name).write_text("{}", encoding="utf-8")
     (old / "reports").mkdir()
-    (old / "reports" / "lane-01-1-plan_ready.json").write_text("{}", encoding="utf-8")
-    (old / "reports" / "lane-02-1-plan_ready.json").write_text("{}", encoding="utf-8")
+    (old / "reports" / "lane-01-1-submitted.json").write_text("{}", encoding="utf-8")
+    (old / "reports" / "lane-02-1-submitted.json").write_text("{}", encoding="utf-8")
     empty = tmp_path / "lanes" / "empty-session"
     empty.mkdir()
     lane_records.sweep(tmp_path)
     assert sorted(path.name for path in old.iterdir()) == ["lane-02.json", "lane-02.lock", "reports"]
-    assert [path.name for path in (old / "reports").iterdir()] == ["lane-02-1-plan_ready.json"]
+    assert [path.name for path in (old / "reports").iterdir()] == ["lane-02-1-submitted.json"]
     assert not empty.exists()
 
 

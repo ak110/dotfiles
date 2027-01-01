@@ -5,6 +5,7 @@ import pathlib
 import re
 import shlex
 import subprocess
+from collections.abc import Iterator
 
 import psutil
 
@@ -252,27 +253,31 @@ def _fail_walk(error: OSError) -> None:
     raise error
 
 
-def local_submodules(
-    common_directory: pathlib.Path, initial_head: str, admin: pathlib.Path, repositories: dict[pathlib.Path, str]
-) -> list[tuple[pathlib.Path, str, tuple[str, ...]]]:
+def submodule_directories(admin: pathlib.Path) -> Iterator[pathlib.Path]:
     modules = admin / "modules"
     if registry.exists(modules):
         for parent, dirs, files in modules.walk(on_error=_fail_walk):
-            if "HEAD" not in files:
-                continue
-            dirs[:] = [name for name in dirs if name == "modules"]
-            if parent not in repositories:
-                name = parent.relative_to(modules).as_posix()
-                initial = git(
-                    common_directory,
-                    "config",
-                    "--blob",
-                    initial_head + ":.gitmodules",
-                    "--get",
-                    f"submodule.{name}.path",
-                    allowed=(0, 1),
-                )
-                repositories[parent] = os.fsdecode(initial.stdout).removesuffix("\n") or name
+            if "HEAD" in files:
+                dirs[:] = [name for name in dirs if name == "modules"]
+                yield parent
+
+
+def local_submodules(
+    common_directory: pathlib.Path, initial_head: str, admin: pathlib.Path, repositories: dict[pathlib.Path, str]
+) -> list[tuple[pathlib.Path, str, tuple[str, ...]]]:
+    for directory in submodule_directories(admin):
+        if directory not in repositories:
+            name = directory.relative_to(admin / "modules").as_posix()
+            initial = git(
+                common_directory,
+                "config",
+                "--blob",
+                initial_head + ":.gitmodules",
+                "--get",
+                f"submodule.{name}.path",
+                allowed=(0, 1),
+            )
+            repositories[directory] = os.fsdecode(initial.stdout).removesuffix("\n") or name
     return [
         (directory, relative, lost)
         for directory, relative in repositories.items()

@@ -37,7 +37,7 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     git_repository.commit_all(notes, "add wis")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "state"))
-    monkeypatch.setenv("CLAUDE_SESSION_ID", "lane-test-session")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "lane-test-session")
     hold_leases(monkeypatch, {})
     return repo
 

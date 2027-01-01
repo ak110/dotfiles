@@ -46,7 +46,7 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pat
     git_repository.commit_all(notes, "init")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "state"))
-    monkeypatch.setenv("CLAUDE_SESSION_ID", "summary-test-session")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "summary-test-session")
     hold_leases(monkeypatch, {})
     allow_lanes(monkeypatch, 6)
     return repo1, repo2

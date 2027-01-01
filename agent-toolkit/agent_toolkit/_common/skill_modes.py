@@ -34,6 +34,7 @@ def ends_with_report(typed: str, resolved: str) -> bool | None:
 PROCESS_WI = "agent-toolkit:process-wi"
 
 
+ORCHESTRATOR_BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従ってオーケストレーターとして動く。"
 PROCESS_WI_LAUNCH_MARKER = f"スキル`agent-toolkit:{ENTRY_SKILL}`を作業`process-wi"
 
 

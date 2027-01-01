@@ -172,7 +172,6 @@ class Operations:
         kind_filter = filters.get("type", "all")
         status_filter = filters.get("status", "all")
         answered_filter = filters.get("answered", "all")
-        plan_filter = filters.get("plan", "all")
         target_repo_filter = filters.get("target_repo")
         target_branch_filter = filters.get(wi_branches.KEY)
         query_terms = filters.get("q", "").casefold().split()
@@ -212,9 +211,6 @@ class Operations:
 
                 if created_at is not None and created_at < created_after:
                     return False
-            is_plan = kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str)
-            if plan_filter != "all" and is_plan != (plan_filter == "plan"):
-                return False
             merge_pending_filter = filters.get("merge_pending", "all")
             if merge_pending_filter != "all" and wi_filters.is_merge_pending(
                 state, wi_filters.merge_branch(kind, metadata)

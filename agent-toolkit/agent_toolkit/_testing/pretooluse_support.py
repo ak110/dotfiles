@@ -91,16 +91,6 @@ def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
     return reason
 
 
-def _agent_messages(result: subprocess.CompletedProcess[str]) -> str:
-    """Claude Codeの公式仕様では、exit 0で終了したフックの標準エラー出力はデバッグログだけに送られコーディングエージェン
-    トへ渡らない。 pyfltr: allow-comment(外部制約)
-    """
-    stderr = result.stderr if result.returncode == 2 else ""
-    specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout.strip() else {}
-    reason = specific.get("permissionDecisionReason", "") if specific.get("permissionDecision") == "deny" else ""
-    return f"{stderr}\n{reason}\n{_additional_context(result)}"
-
-
 def _stderr_warn_offenders(source: str) -> list[int]:
     tree = ast.parse(source)
     nodes = tuple(ast.walk(tree))
@@ -193,25 +183,6 @@ def _plan_file_state_env(
         env["HOME"] = str(home_dir)
         env["USERPROFILE"] = str(home_dir)
     return env
-
-
-def _make_plan_file(home_dir: pathlib.Path, name: str = "test.md") -> pathlib.Path:
-    plans = home_dir / ".claude" / "plans"
-    plans.mkdir(parents=True, exist_ok=True)
-    plan = plans / name
-    plan.write_text("# t\n", encoding="utf-8")
-    return plan
-
-
-def _path_section_build_content(recorded_path: str) -> str:
-    return (
-        "## 概要\n\nx\n\n"
-        "## 実装資料\n\n### 変更説明\n\nREADMEを更新する。\n\n"
-        "## 完了条件\n\nx\n\n"
-        "## 進捗ログ\n\nx\n\n"
-        "## 計画ファイル（本ファイル）のパス\n\n"
-        f"`{recorded_path}`\n"
-    )
 
 
 def _patch(*sections: str) -> str:

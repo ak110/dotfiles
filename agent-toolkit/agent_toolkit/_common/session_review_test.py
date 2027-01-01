@@ -541,7 +541,7 @@ def test_complete_does_not_accept_unverified_codex_relocation(tmp_path, monkeypa
     assert [item["session_id"] for item in session_review.pending()] == [thread]
 
 
-def test_complete_reads_a_reviewed_record_with_former_lane_fields(tmp_path: pathlib.Path) -> None:
+def test_complete_continues_from_a_reviewed_record(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "lane.jsonl"
     target = {"host": "claude", "session_id": path.stem}
 
@@ -551,8 +551,7 @@ def test_complete_reads_a_reviewed_record_with_former_lane_fields(tmp_path: path
 
     _transcript(path, "分析済みの行")
     reviewed = session_review.directory() / "reviewed" / "claude-lane.json"
-    former = {"lane_parent_session_id": "parent", "lane_record_path": str(path), "lane_result_summary": "統合完了"}
-    session_review.write(reviewed, {**session_review.scope_records([collected()]), **target, **former})
+    session_review.write(reviewed, {**session_review.scope_records([collected()]), **target})
     _transcript(path, "続きの行", append=True)
 
     scope = tmp_path / "scope.json"

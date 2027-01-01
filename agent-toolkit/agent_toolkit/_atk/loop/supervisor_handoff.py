@@ -31,7 +31,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
-from agent_toolkit._common import session_launchers
+from agent_toolkit._common import session_launchers, skill_modes
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.stop_reasons import PAYG, SUBSCRIPTION, USAGE_LIMIT, ConnectionStop
 
@@ -45,7 +45,7 @@ DISTRIBUTION_MIN_AGE_SECONDS = 7200
 USAGE_LIMIT_WAIT_SECONDS = 1800
 LABEL = session_launchers.SUPERVISOR_LABEL
 
-BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従ってオーケストレーターとして動く。"
+BOOT_PROMPT = skill_modes.ORCHESTRATOR_BOOT_PROMPT
 HANDOFF_HEADING = "## 前任からの引き継ぎ"
 HANDOFF_FULL_BYTES = 8192
 HANDOFF_EXCERPT_BYTES = 4096

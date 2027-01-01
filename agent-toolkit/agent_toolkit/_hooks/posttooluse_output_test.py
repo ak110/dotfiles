@@ -8,20 +8,9 @@ from agent_toolkit._hooks import posttooluse, work_contract
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 from agent_toolkit._testing.posttooluse_support import (
-    _assert_tool_specific_posttooluse_registration,
-    _registered_posttooluse_names,
     _run,
     _shell_payload,
 )
-
-
-def test_hooks_json_routes_tool_specific_processing_to_posttooluse() -> None:
-    _assert_tool_specific_posttooluse_registration(_registered_posttooluse_names())
-
-
-def test_posttooluse_registration_rejects_missing_webfetch() -> None:
-    with pytest.raises(AssertionError):
-        _assert_tool_specific_posttooluse_registration(_registered_posttooluse_names() - {"WebFetch", "*"})
 
 
 @pytest.mark.parametrize("tool_name", ["Bash", "PowerShell"])

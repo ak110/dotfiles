@@ -22,7 +22,6 @@ async def test_transition_routes_forward_only_supported_explicit_states(
     other = wi_files.write_awi(tmp_path, "other.md", state="inbox")
     unchanged = other.read_bytes()
     for action, initial, expected in (
-        ("start-processing", "hold", "processing"),
         ("return-to-inbox", "rejected", "inbox"),
         ("adopt", "hold", "adopted"),
         ("reject", "hold", "rejected"),

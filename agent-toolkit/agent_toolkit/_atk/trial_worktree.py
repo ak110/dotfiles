@@ -121,7 +121,7 @@ def _ensure_unused(record: registry.Record) -> None:
     resources = assignments.list_resources()
     if resources["errors"]:
         raise ValueError(Check.DATA.explain("レーンの所有登録を確認できない"))
-    listed = worktrees.list_worktrees(path)
+    listed = worktrees.list_worktrees(record.common)
     protected = {str(listed[0].path)} if listed and not listed[0].bare else set()
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
@@ -272,8 +272,10 @@ def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.
     archive = None
     detached = ()
     omitted = frozenset()
+    has_modules = False
     if entry is not None:
         name = trial_git.registered_name(repo, trial.path)
+        has_modules = registry.exists(repo / "worktrees" / name / "modules")
         if tip is None:
             raise trial_git.Retained(Check.DATA.explain("試行の先端を確認できない"))
         detached = trial_git.detached_commits(record, name, tip)
@@ -287,6 +289,10 @@ def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.
         archive = trial_archive.archive_tip(file, record, tip, detached)
         if omitted:
             archive["omitted"] = "サブモジュール内の変更は控えに含まれない"
+    elif discard:
+        archive = trial_archive.saved(file, record, detached)
+        if archive is not None and has_modules:
+            archive["omitted"] = "サブモジュール内の変更は控えに含まれない"
     if entry is not None:
         force = ("--force", "--force") if entry.locked else ("--force",)
         trial_git.git(repo, "worktree", "remove", *force, "--", str(trial.path))
@@ -294,6 +300,54 @@ def _recover_missing(file: pathlib.Path, record: registry.Record, repo: pathlib.
         trial_git.delete_ref(repo, trial.ref, tip)
     file.unlink()
     return Result(trial.path, True, archive=archive)
+
+
+def _only_registration_left(record: registry.Record, repo: pathlib.Path) -> bool:
+    return (
+        record.phase == "removing"
+        and record.snapshot is not None
+        and _verify_entry(record, repo, allow_missing=True) is not None
+        and trial_git.registered_head(repo, record.trial.path) == record.snapshot[0]
+    )
+
+
+def _nothing_removed(record: registry.Record, repo: pathlib.Path) -> bool:
+    if not registry.exists(record.trial.path / ".git") or _verify_entry(record, repo, allow_missing=True) is None:
+        return False
+    return trial_snapshot.nothing_removed(record, trial_git.admin_directory(record))
+
+
+def _resume_removal(file: pathlib.Path, record: registry.Record, repo: pathlib.Path, *, discard: bool) -> Result:
+    trial = record.trial
+    entry = _verify_entry(record, repo, allow_missing=True)
+    if entry is not None:
+        _ensure_unused(record)
+        if entry.locked:
+            raise trial_git.Retained(Check.DATA.explain("Gitでロック中"))
+        name = trial_git.registered_name(repo, trial.path)
+        admin = repo / "worktrees" / name
+        if not _proof_matches(admin, trial):
+            raise trial_git.Retained(Check.OWNER.explain("試行所有の証拠が一致しない"))
+        trial_snapshot.require_no_operation(admin)
+        tip = trial_git.registered_head(repo, trial.path)
+        _check_archive(record, trial_git.detached_commits(record, name, tip))
+        trial_snapshot.require_recorded_indexes(record, admin)
+        trial_snapshot.require_recorded(record, trial_snapshot.local_submodule_commits(record, admin, [], allow_dirty=True))
+        if trial.ref is not None:
+            trial_git.require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=tip)
+    else:
+        _ensure_caller_outside(trial.path)
+        if reason := _external_references(trial.path):
+            raise ValueError(Check.DATA.explain(reason))
+        tip = trial_git.ref_oid(repo, trial.ref) if trial.ref is not None else None
+    if tip is not None and (record.snapshot is None or tip != record.snapshot[0]):
+        raise trial_git.Retained(Check.DATA.explain("処分を決めた後に試行の先端が変化した"))
+    _restore_permissions(trial.path)
+    trial_snapshot.require_recorded_leftover(record)
+    removal.remove_tree(trial.path)
+    record = dataclasses.replace(record, directory=None)
+    registry.save(file, record)
+    return _recover_missing(file, record, repo, discard=discard)
 
 
 def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = False) -> Result:
@@ -311,8 +365,15 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         record = dataclasses.replace(record, directory=None)
         registry.save(file, record)
     repo = _repo(record)
-    if missing and (expired or discard):
+    if missing and (expired or discard or _only_registration_left(record, repo)):
         return _recover_missing(file, record, repo, discard=discard)
+    if (
+        not missing
+        and record.phase == "removing"
+        and record.directory == _directory_id(trial.path)
+        and not _nothing_removed(record, repo)
+    ):
+        return _resume_removal(file, record, repo, discard=discard)
     archive = None
     entry = _verify_entry(record, repo)
     if entry is None:
@@ -402,10 +463,6 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         trial_git.git(repo, "worktree", "remove", *force, "--", str(trial.path))
     elif reason := _external_references(trial.path):
         raise ValueError(Check.DATA.explain(reason))
-    elif not missing and record.phase == "removing" and record.directory == _directory_id(trial.path):
-        _ensure_caller_outside(trial.path)
-        trial_snapshot.require_recorded(record, trial_snapshot.contents(trial.path))
-        removal.remove_tree(trial.path)
     elif not missing and record.phase == "removing":
         raise trial_git.Retained(
             Check.DATA.explain(
@@ -423,6 +480,8 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise trial_git.Retained(Check.DATA.explain("Git登録がなく専用refの帰属を確認できない"))
     elif trial.ref is not None:
         trial_git.delete_ref(repo, trial.ref, record.snapshot[0] if record.snapshot is not None else record.initial)
+    if archive is None and discard:
+        archive = trial_archive.saved(file, record)
     file.unlink()
     return Result(trial.path, True, archive=archive)
 

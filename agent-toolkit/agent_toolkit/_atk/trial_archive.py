@@ -45,6 +45,14 @@ def missing(record: registry.Record, detached: tuple[str, ...]) -> list[str]:
     ]
 
 
+def saved(file: pathlib.Path, record: registry.Record, detached: tuple[str, ...] = ()) -> dict[str, str] | None:
+    manifest, ref, _expires, location = _archive_place(file, record, detached)
+    if not registry.exists(manifest) or trial_git.ref_oid(record.common, ref) is None:
+        return None
+    expires = json.loads(manifest.read_text(encoding="utf-8"))["expires"]
+    return {**location, "expires": display_time.format_display_time(expires)}
+
+
 def archive_tip(file: pathlib.Path, record: registry.Record, tip: str, detached: tuple[str, ...]) -> dict[str, str]:
     manifest, ref, expires, saved_location = _archive_place(file, record, detached)
     existing = trial_git.ref_oid(record.common, ref)
