@@ -67,8 +67,9 @@ function reportDetailFailure(mutation, error) {
   const closed = !isCurrentMutationDetail(sent);
   const usable = !closed && !pendingDetailButton();
   const changed = code === 'edit_conflict' || Boolean(latest) && latest.content !== sent.entry.content;
-  if (missing) error.wiReason = 'ほかで削除されています。';
-  else if (latest && latest.state !== sent.entry.state) error.wiReason = `ほかで${stateLabel(latest.state)}へ移っています。`;
+  const elsewhere = missing ? 'ほかで削除されています。' :
+    latest && latest.state !== sent.entry.state ? `ほかで${stateLabel(latest.state)}へ移っています。` : undefined;
+  if (elsewhere) error.wiReason = elsewhere;
   const reason = error.wiReason ?? error.message;
   const stop = /[。.]$/.test(reason) ? '' : '。';
   const uncertain = outcomeUnknown(error);
@@ -111,7 +112,7 @@ function reportDetailFailure(mutation, error) {
   showResult(mutation, unknown ? {
     ...result, kind: 'lost', uncertain: true, fact: unansweredText(`${action}た`, ''),
     text: unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN)
-  } : {...result, fact: `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
+  } : {...result, fact: `${refusal}${elsewhere ?? error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
   focusAfterFailure(mutation);
 }
 

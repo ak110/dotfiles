@@ -414,5 +414,7 @@ async def test_comment_uses_the_state_read_with_the_detail(browser_harness: _Bro
         refusal.release.set()
     await expect(detail.locator("#detail-state")).to_have_text("processing")
     await expect(field).to_have_value("書いている途中の文")
+    if read_arrives != "without_save":
+        await expect(detail.locator("#detail-alert")).to_contain_text("ほかでprocessingへ移っています。")
     await expect(save).to_be_disabled()
     assert moved.read_text(encoding="utf-8") == content
