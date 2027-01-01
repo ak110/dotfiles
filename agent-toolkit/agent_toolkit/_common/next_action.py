@@ -111,11 +111,8 @@ _stderr_failure_record: contextvars.ContextVar[Callable[[str, str], None] | None
 
 @contextlib.contextmanager
 def recording_stderr_failures(record: Callable[[str, str], None]) -> Generator[None]:
-    token = _stderr_failure_record.set(record)
-    try:
+    with _stderr_failure_record.set(record):
         yield
-    finally:
-        _stderr_failure_record.reset(token)
 
 
 def record_failure(reason: str, *, next_action: str) -> None:

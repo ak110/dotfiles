@@ -95,6 +95,21 @@ def test_sweep_lock_does_not_stop_batch_dispatch(
         assert session_review.read(manifest) == original
 
 
+def _record_pending_review(tmp_path: pathlib.Path, repo: pathlib.Path) -> None:
+    transcript = tmp_path / "pending.jsonl"
+    transcript.write_text('{"type":"user","message":{"role":"user","content":"テスト"}}\n', encoding="utf-8")
+    session_review.record(
+        {
+            "hook_event_name": "SessionStart",
+            "session_id": "pending",
+            "transcript_path": str(transcript),
+            "cwd": str(repo),
+        },
+        host="claude",
+        target_repo="https://example.com/team/repo",
+    )
+
+
 @pytest.mark.parametrize("retry", ["normal", "explicit"])
 @pytest.mark.parametrize("contention", ["before-analysis", "at-launch"])
 def test_batch_defers_before_spawn_and_retries_same_run(
@@ -109,18 +124,7 @@ def test_batch_defers_before_spawn_and_retries_same_run(
             return popen(argv, *args, **kwargs)
 
         monkeypatch.setattr(subprocess, "Popen", run_engine_script)
-    transcript = tmp_path / "pending.jsonl"
-    transcript.write_text('{"type":"user","message":{"role":"user","content":"テスト"}}\n', encoding="utf-8")
-    session_review.record(
-        {
-            "hook_event_name": "SessionStart",
-            "session_id": "pending",
-            "transcript_path": str(transcript),
-            "cwd": str(engine_env.repo),
-        },
-        host="claude",
-        target_repo="https://example.com/team/repo",
-    )
+    _record_pending_review(tmp_path, engine_env.repo)
     cli = ["--timeout", "60", "--args", "batch", "agent-toolkit:review-session"]
     enter = run_skill_batch.launch_access
     lock = filelock.FileLock(session_review.directory() / "state.lock", timeout=0)
@@ -213,18 +217,7 @@ def test_batch_defers_before_spawn_and_retries_same_run(
 def test_batch_parent_exit_preserves_live_child(
     engine_env: _Env, tmp_path, monkeypatch, capsys, stop_at, previous_child
 ) -> None:
-    transcript = tmp_path / "pending.jsonl"
-    transcript.write_text('{"type":"user","message":{"role":"user","content":"テスト"}}\n', encoding="utf-8")
-    session_review.record(
-        {
-            "hook_event_name": "SessionStart",
-            "session_id": "pending",
-            "transcript_path": str(transcript),
-            "cwd": str(engine_env.repo),
-        },
-        host="claude",
-        target_repo="https://example.com/team/repo",
-    )
+    _record_pending_review(tmp_path, engine_env.repo)
     release = tmp_path / "orphan-release"
     ready = tmp_path / "orphan-pid"
     monkeypatch.setenv("BATCH_FIXTURE_RELEASE", str(release))
@@ -541,18 +534,7 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     options = ["--target-repo", str(engine_env.repo), "--timeout", "60", "switch-skill"]
     remote = None
     if batch_reply:
-        transcript = tmp_path / "pending.jsonl"
-        transcript.write_text('{"type":"user","message":{"role":"user","content":"テスト"}}\n', encoding="utf-8")
-        session_review.record(
-            {
-                "hook_event_name": "SessionStart",
-                "session_id": "pending",
-                "transcript_path": str(transcript),
-                "cwd": str(engine_env.repo),
-            },
-            host="claude",
-            target_repo="https://example.com/team/repo",
-        )
+        _record_pending_review(tmp_path, engine_env.repo)
         notes = tmp_path / "notes"
         branch = git_repository.git_output(notes, "branch", "--show-current")
         remote = git_repository.init_bare_repository(tmp_path / "reports.git", initial_branch=branch)

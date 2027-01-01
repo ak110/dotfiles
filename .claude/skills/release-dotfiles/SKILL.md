@@ -86,6 +86,9 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
    - 完成条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. リリースブランチを作る。
+   先に、ツールのチェックアウトのルートで`uv run --frozen python scripts/check_function_hooks_types.py --find`を実行し、`prepare`が使う型の有無だけを確かめる。
+   終了2なら、出力の(1)で型を用意してから、終了0を確かめて進む。
+   用意できなければ`prepare`へ進まず、理由を記録して工程8に従う。
    ツールのチェックアウトのルートで`atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）を実行して作業ツリーを作る。
    作った作業ツリーでは、`.claude/skills/develop-dotfiles/SKILL.md`「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
    続けて、ツールのチェックアウトのルートで`uv run --frozen python scripts/release_dotfiles.py prepare`を実行する。

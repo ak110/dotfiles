@@ -277,32 +277,40 @@ jobs:
         id: pytest
         env:
           TEST_SHARD: ${{ matrix.shard }}
-        run: |
+          PYTEST_SCOPE: root
+        run: &run-pytest |
           set -euo pipefail
-          git ls-files -z -- '*_test.py' 'test_*.py' \
-            ':!:agent-toolkit/**' ':!:agent-toolkit-codex/**' ':!:pytools/dirsize_browser_test.py' \
-            > "$RUNNER_TEMP/pytest-root-targets"
-          mapfile -d '' -t targets < "$RUNNER_TEMP/pytest-root-targets"
-          test "${#targets[@]}" -gt 0
+          if [[ "$PYTEST_SCOPE" == root ]]; then
+            git ls-files -z -- '*_test.py' 'test_*.py' \
+              ':!:agent-toolkit/**' ':!:agent-toolkit-codex/**' ':!:pytools/dirsize_browser_test.py' \
+              > "$RUNNER_TEMP/pytest-root-targets"
+            mapfile -d '' -t targets < "$RUNNER_TEMP/pytest-root-targets"
+            test "${#targets[@]}" -gt 0
+          else
+            targets=(agent-toolkit)
+          fi
           # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
           # ジョブの準備と終了処理はActionsのステップ時刻で別に観測する。
           # コンテナージョブではrunner.tempがコンテナー内のパスと異なるため、保存先をステップ出力で後続へ渡す。
           shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
-          junit="$RUNNER_TEMP/pytest-root-junit-$shard.xml"
+          artifact="pytest-$PYTEST_SCOPE-junit-$shard"
+          junit="$RUNNER_TEMP/$artifact.xml"
           code=0
           uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}" || code=$?
           if [[ -f "$junit" ]]; then
             echo "junit=$junit"
-            echo "artifact=pytest-root-junit-$shard"
+            echo "artifact=$artifact"
           fi >> "$GITHUB_OUTPUT"
           if ((code != 0)); then exit "$code"; fi
           uv run --frozen python scripts/golden_paths.py check-junit "$junit"
-      - name: 失敗した試験を注釈に出す
+      - &annotate-pytest
+        name: 失敗した試験を注釈に出す
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
         env:
           JUNIT: ${{ steps.pytest.outputs.junit }}
         run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
-      - name: pytest 直下のJUnit XMLを保存
+      - &upload-pytest
+        name: pytestのJUnit XMLを保存
         # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。XML生成前の失敗では実行しない。
         if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -338,34 +346,10 @@ jobs:
         id: pytest
         env:
           TEST_SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          # 全ケースの合否と個別所要をJUnit XMLへ保存する。timeは各試験のsetup・call・teardownの合計であり、
-          # ジョブの準備と終了処理はActionsのステップ時刻で別に観測する。
-          shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"
-          junit="$RUNNER_TEMP/pytest-toolkit-junit-$shard.xml"
-          code=0
-          # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のジョブが担う。
-          uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit || code=$?
-          if [[ -f "$junit" ]]; then
-            echo "junit=$junit"
-            echo "artifact=pytest-toolkit-junit-$shard"
-          fi >> "$GITHUB_OUTPUT"
-          if ((code != 0)); then exit "$code"; fi
-          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
-      - name: 失敗した試験を注釈に出す
-        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
-        env:
-          JUNIT: ${{ steps.pytest.outputs.junit }}
-        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
-      - name: pytest toolkitのJUnit XMLを保存
-        # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。XML生成前の失敗では実行しない。
-        if: ${{ !cancelled() && steps.pytest.outputs.junit != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.pytest.outputs.artifact }}
-          path: ${{ steps.pytest.outputs.junit }}
-          if-no-files-found: error
+          PYTEST_SCOPE: toolkit
+        run: *run-pytest
+      - *annotate-pytest
+      - *upload-pytest
     strategy:
       fail-fast: false
       matrix:

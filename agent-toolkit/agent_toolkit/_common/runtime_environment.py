@@ -38,8 +38,5 @@ def environment() -> Mapping[str, str]:
 
 @contextlib.contextmanager
 def bind(caller: CallerContext) -> Generator[None]:
-    token = _CALLER.set(caller)
-    try:
+    with _CALLER.set(caller):
         yield
-    finally:
-        _CALLER.reset(token)
