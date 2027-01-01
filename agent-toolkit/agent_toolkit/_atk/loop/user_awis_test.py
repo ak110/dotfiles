@@ -363,3 +363,73 @@ def test_last_handler_host_takes_priority_for_closed_uwi_reply_and_fallback_wait
     assert _posts(started, NOW + 350) == [post2]
     assert started.state.pending[-1].get("prev_host") == "elsewhere"
     assert started.state.pending[-1].get("prev_session") == "s"
+
+
+@pytest.mark.parametrize(
+    ("pub_host", "last_host", "expected_winner"),
+    [
+        ("euryale", "stheno", "euryale"),
+        ("euryale", "euryale", "circe"),
+        (None, "stheno", "circe"),
+    ],
+    ids=["publisher-distinct", "publisher-is-last", "publisher-unregistered"],
+)
+def test_fallback_responsible_selects_exactly_one_host_across_three_hosts(
+    monkeypatch: pytest.MonkeyPatch, pub_host: str | None, last_host: str, expected_winner: str
+) -> None:
+    all_hosts = ("euryale", "circe", "stheno")
+    remote_map = {
+        "euryale": ("eco@circe.local", "ms@stheno"),
+        "circe": ("aki@euryale.local", "ms@stheno"),
+        "stheno": ("aki@euryale", "eco@circe"),
+    }
+    monkeypatch.setattr(
+        publisher,
+        "get_publisher",
+        lambda _repo: None if pub_host is None else publisher.Publisher(pub_host, "u", "Linux"),
+    )
+    winners = []
+    for host in all_hosts:
+        monkeypatch.setattr(place, "current", lambda h=host: place.Place(h, "u", "Linux"))
+        monkeypatch.setattr(user_awis.config_access, "remote_hosts", lambda h=host: remote_map[h])
+        if user_awis.fallback_responsible(_REPO, last_host):
+            winners.append(host)
+    assert winners == [expected_winner]
+
+
+def test_uwi_claimable_here_defers_for_other_hosts_and_allows_last_or_fallback_after_grace(
+    notes: Notes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = place.Place("euryale", "u", "Linux")
+    elsewhere = place.Place("stheno", "u", "Windows")
+    monkeypatch.setattr(place, "current", lambda: here)
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: publisher.Publisher("euryale", "u", "Linux"))
+    monkeypatch.setattr(user_awis.config_access, "remote_hosts", lambda: ("eco@circe", "ms@stheno"))
+
+    uwi = Thread(notes)
+    uwi.save("processing", elsewhere)
+    uwi.agent(uwi_thread.KIND_CLOSING)
+    uwi.save("adopted")
+    uwi.user("別ホストで閉じた後の続き")
+    uwi.save("inbox")
+    text = (notes.root / _UWI[:4] / _UWI[4:6] / _UWI).read_text(encoding="utf-8")
+    now = datetime.datetime.now(datetime.UTC)
+    assert not user_awis.uwi_claimable_here(notes.root, _UWI, _REPO, text, now=now + datetime.timedelta(seconds=60))
+    assert user_awis.uwi_claimable_here(notes.root, _UWI, _REPO, text, now=now + datetime.timedelta(seconds=310))
+
+    monkeypatch.setattr(place, "current", lambda: place.Place("circe", "u", "Linux"))
+    assert not user_awis.uwi_claimable_here(notes.root, _UWI, _REPO, text, now=now + datetime.timedelta(seconds=600))
+
+    monkeypatch.setattr(place, "current", lambda: elsewhere)
+    assert user_awis.uwi_claimable_here(notes.root, _UWI, _REPO, text, now=now)
+
+
+def test_last_delegate_handler_for_wi_finds_report_uwi_owner(notes: Notes) -> None:
+    uwi = Thread(notes)
+    uwi.thread = uwi_thread.Thread(
+        "報告\n\n発話の元: WI 20270115-080000-001.md", (uwi_thread.agent_post("了解", kind=uwi_thread.KIND_REPORT),)
+    )
+    uwi.save("processing", place.Place("circe", "u", "Linux"))
+    uwi.save("adopted")
+    found = uwi_answers.last_delegate_handler_for_wi(notes.root, "20270115-080000-001.md")
+    assert found is not None and found.host == "circe" and found.session == "s"

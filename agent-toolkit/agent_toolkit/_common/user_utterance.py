@@ -18,6 +18,7 @@ CORRECTION_GUIDANCE = (
 ROLE = "user-reply"
 SAME_HANDLER_WINDOW_SECONDS = 3600
 """前の返事の担当が同じホストにいて終わってから60分以内なら、同じ会話へ返信を送る上限秒数。 pyfltr: allow-comment(判断の理由)"""
+_HANDOFF_MARKER = "続行できない区分: context_handoff"
 
 
 class PreviousSession(NamedTuple):
@@ -25,6 +26,10 @@ class PreviousSession(NamedTuple):
     session: str
     agent_id: str | None = None
     resumable: bool = False
+
+
+def _host_key(name: str) -> str:
+    return name.rsplit("@", 1)[-1].split(".", 1)[0].casefold()
 
 
 def _parse_iso(value: object) -> datetime.datetime | None:
@@ -37,26 +42,63 @@ def _parse_iso(value: object) -> datetime.datetime | None:
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
 
 
-def _is_user_reply_agent(row_json: object, resume_json: object) -> bool:
-    if isinstance(row_json, str) and row_json:
-        try:
-            row = json.loads(row_json)
-        except ValueError:
-            row = {}
-        if isinstance(row, dict):
-            label = row.get("label")
-            if isinstance(label, str) and label.startswith(f"{ROLE}-"):
-                return True
-    if isinstance(resume_json, str) and resume_json:
-        try:
-            resume = json.loads(resume_json)
-        except ValueError:
-            resume = {}
-        fields = resume.get("fields") if isinstance(resume, dict) else None
-        task_role = fields.get("task_role") if isinstance(fields, dict) else None
-        if isinstance(task_role, dict) and task_role.get("value") == f"{ROLE}.subagent.md":
-            return True
-    return False
+def _load_json_dict(raw: object) -> dict[str, object]:
+    if not isinstance(raw, str) or not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _is_user_reply_agent(row: dict[str, object], resume: dict[str, object]) -> bool:
+    label = row.get("label")
+    if isinstance(label, str) and label.startswith(f"{ROLE}-"):
+        return True
+    task_role_val = row.get("task_role")
+    if isinstance(task_role_val, str) and task_role_val == f"{ROLE}.subagent.md":
+        return True
+    fields = resume.get("fields")
+    task_role = fields.get("task_role") if isinstance(fields, dict) else None
+    return isinstance(task_role, dict) and task_role.get("value") == f"{ROLE}.subagent.md"
+
+
+def _is_context_handoff(result_body: object) -> bool:
+    parsed = _load_json_dict(result_body)
+    message = parsed.get("agent_message")
+    return isinstance(message, str) and _HANDOFF_MARKER in message
+
+
+def _evaluate_agent_row(
+    conn: sqlite3.Connection,
+    found: tuple[object, object, object, object, object],
+    current_time: datetime.datetime,
+) -> tuple[str | None, bool]:
+    agent_id, state, row_json, resume_json, updated_at = found
+    row = _load_json_dict(row_json)
+    resume = _load_json_dict(resume_json)
+    if not isinstance(agent_id, str) or not _is_user_reply_agent(row, resume):
+        return None, False
+    if state != "done":
+        return agent_id, False
+    if row.get("status") != "completed":
+        return agent_id, False
+    result_row = conn.execute(
+        "SELECT created_at, body FROM messages WHERE agent_id = ? AND kind = 'result' ORDER BY id DESC LIMIT 1",
+        (agent_id,),
+    ).fetchone()
+    if result_row is not None and _is_context_handoff(result_row[1]):
+        return agent_id, False
+    ended_at = (
+        _parse_iso(result_row[0] if result_row is not None else None)
+        or _parse_iso(row.get("finalized_at"))
+        or _parse_iso(updated_at)
+    )
+    if ended_at is None:
+        return agent_id, False
+    elapsed = (current_time - ended_at).total_seconds()
+    return agent_id, 0 <= elapsed <= SAME_HANDLER_WINDOW_SECONDS
 
 
 def _lookup_local_reply_agent(
@@ -84,28 +126,39 @@ def _lookup_local_reply_agent(
                     ).fetchone()
             if found is None:
                 return None, False
-            agent_id, state, row_json, resume_json, updated_at = found
-            if not isinstance(agent_id, str) or not _is_user_reply_agent(row_json, resume_json):
-                return None, False
-            if state not in {"idle", "completed"}:
-                return agent_id, False
-            try:
-                row = json.loads(row_json) if isinstance(row_json, str) and row_json else {}
-            except ValueError:
-                row = {}
-            if isinstance(row, dict) and row.get("status") not in {None, "completed"}:
-                return agent_id, False
-            result_row = conn.execute(
-                "SELECT created_at FROM messages WHERE agent_id = ? AND kind = 'result' ORDER BY id DESC LIMIT 1",
-                (agent_id,),
-            ).fetchone()
-            ended_at = _parse_iso(result_row[0] if result_row is not None else None) or _parse_iso(updated_at)
-            if ended_at is None:
-                return agent_id, False
-            elapsed = (current_time - ended_at).total_seconds()
-            return agent_id, 0 <= elapsed <= SAME_HANDLER_WINDOW_SECONDS
+            return _evaluate_agent_row(conn, found, current_time)
     except sqlite3.Error, OSError:
         return None, False
+
+
+def resolve_previous_by_label(
+    label: str,
+    *,
+    current_host: str | None = None,
+    state_root: pathlib.Path | None = None,
+    now: datetime.datetime | None = None,
+) -> PreviousSession | None:
+    db_path = agents_db_storage.database_path(state_root)
+    if not db_path.is_file():
+        return None
+    current_time = now if now is not None else datetime.datetime.now(datetime.UTC)
+    local_host = current_host or socket.gethostname()
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0)) as conn:
+            found = conn.execute(
+                "SELECT id, state, row, resume, updated_at, conv_id FROM agents "
+                "WHERE json_valid(row) AND json_extract(row, '$.label') = ? ORDER BY updated_at DESC LIMIT 1",
+                (label,),
+            ).fetchone()
+            if found is None:
+                return None
+            agent_id, resumable = _evaluate_agent_row(conn, found[:5], current_time)
+            if agent_id is None:
+                return None
+            session = found[5] if isinstance(found[5], str) and found[5] else agent_id
+            return PreviousSession(local_host, session, agent_id=agent_id, resumable=resumable)
+    except sqlite3.Error, OSError:
+        return None
 
 
 def resolve_previous(
@@ -119,7 +172,7 @@ def resolve_previous(
     if not host or not session:
         return None
     local_host = current_host or socket.gethostname()
-    if host != local_host:
+    if _host_key(host) != _host_key(local_host):
         return PreviousSession(host, session, agent_id=None, resumable=False)
     agent_id, resumable = _lookup_local_reply_agent(session, state_root=state_root, now=now)
     return PreviousSession(host, session, agent_id=agent_id, resumable=resumable)
@@ -128,7 +181,7 @@ def resolve_previous(
 def previous_param(previous: PreviousSession, *, current_host: str | None = None) -> str:
     local_host = current_host or socket.gethostname()
     target = previous.agent_id or previous.session
-    if previous.host == local_host:
+    if _host_key(previous.host) == _host_key(local_host):
         cmd = f"atk agents logs {target}"
     else:
         cmd = f"{previous.host}へ接続して `atk agents logs {target}`"
@@ -158,7 +211,7 @@ def _launch(utterance: str, name: str, *, claim: str = "", previous: PreviousSes
     )
     if previous is not None and previous.resumable and previous.agent_id:
         contract = json.dumps({"": f"追加の依頼: {name}の最新の返信に返事をする"}, ensure_ascii=False)
-        prompt_text = f"UWI {name}に新しい返信が届いた。atk wi show {name} --pullで読み、返事を続ける。"
+        prompt_text = f"{utterance}に新しい返信が届いた。atk wi show {name} --pullで読み、返事を続ける。"
         resume_cmd = (
             f"`atk agents send-message {previous.agent_id}"
             f" --contract-changes {shlex.quote(contract)}"
@@ -194,5 +247,9 @@ def launch_for_uwi(filename: str, *, shown: set[str] | None = None, previous: Pr
     return guidance + _launch(f"UWI {filename}", filename, claim=claim, previous=previous)
 
 
-def launch_for_wi(filename: str | None = None) -> str:
-    return _launch(f"WI {filename or '<ファイル名>'}", filename or "<ファイル名から.mdを除いた名前>")
+def launch_for_wi(filename: str | None = None, *, previous: PreviousSession | None = None) -> str:
+    return _launch(
+        f"WI {filename or '<ファイル名>'}",
+        filename or "<ファイル名から.mdを除いた名前>",
+        previous=previous,
+    )

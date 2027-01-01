@@ -192,6 +192,10 @@ class Inbox(Audits):
                 if found.commented:
                     item["id"] += f"-{head[:8]}"
                     item["commented"] = True
+                prev = uwi_answers.last_delegate_handler_for_wi(box, found.name)
+                if prev is not None:
+                    item["prev_host"] = prev.host
+                    item["prev_session"] = prev.session
                 st.pending.append(item)
             st.awis_seen = head
             changed = True

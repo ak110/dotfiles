@@ -133,6 +133,23 @@ def last_delegate_handler(root: pathlib.Path, filename: str, *, max_commits: int
     return None
 
 
+def last_delegate_handler_for_wi(root: pathlib.Path, wi_filename: str) -> PreviousHandler | None:
+    """WIへの返事を担った報告用UWIがあれば、そのUWIを最後に扱ったdelegate担当を返す。 pyfltr: allow-comment(判断の理由)"""
+    if not (root / ".git").exists():
+        return None
+    marker = f"発話の元: WI {wi_filename}"
+    matched = git.query(["grep", "-l", "-F", marker, "HEAD", "--", "20*/*/*.md"], root, absent=(1,))
+    if not matched:
+        return None
+    names = sorted(
+        (pathlib.PurePosixPath(line.partition(":")[2]).name for line in matched.splitlines() if ":" in line), reverse=True
+    )
+    for name in names:
+        if (found := last_delegate_handler(root, name)) is not None:
+            return found
+    return None
+
+
 def owned_by_delegate(processing: dict) -> bool:
     holder = lease_owner.holder_of(processing)
     return isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE
