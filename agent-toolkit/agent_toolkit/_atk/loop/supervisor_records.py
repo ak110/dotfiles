@@ -359,7 +359,7 @@ HANDOFF_STALL_SECONDS = 600
 
 
 def deliverable(item: Mapping[str, Any]) -> bool:
-    return not ("audit" in item and item.get("quiet"))
+    return not item.get("quiet")
 
 
 AUDIT_INTERVAL_SECONDS = 3600

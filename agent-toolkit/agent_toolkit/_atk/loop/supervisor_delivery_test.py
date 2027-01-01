@@ -9,11 +9,12 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk.loop import message_box, periodic, supervisor_records
+from agent_toolkit._atk.loop import message_box, periodic, supervisor_records, update_digest
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.periodic_notices import NOTICES
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
 from agent_toolkit._atk.wi import provisional
+from agent_toolkit._common import agents_db, delivery_diagnostic
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.message_box_support import boxed, put
 
@@ -627,3 +628,47 @@ def test_another_place_checks_efficiency_only_while_its_weekly_quota_is_pressed(
     if not pressed:
         supervisor.step(NOW + 2 * _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
         assert not [text for _, text in ops.sent if "efficiency" in _periodic_keys(text)]
+
+
+@pytest.mark.parametrize("size", [1, 6000])
+def test_clean_update_result_waits_for_the_next_wake(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch, size):
+    supervisor, orchestrator = _started(tmp_path, ops)
+    prompt = update_digest.request("a" * size, tmp_path / "digest")
+    monkeypatch.setattr(agents_db, "read", lambda _: {"label": "explore", "prompt": prompt, "turn_seq": 1})
+    ops.status[orchestrator] = "completed"
+    ops.end("check", text="状態: completed\n異常なし\n")
+    supervisor.step(NOW + 10, "gen-1")
+    deadline = NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    supervisor.step(deadline, "gen-1")
+    assert not ops.sent
+    assert not supervisor_records.deliverable(supervisor.state.pending[0])
+    ops.notice("urgent")
+    supervisor.step(deadline + 10, "gen-1")
+    assert len(ops.sent) == 1 and "urgent" in ops.sent[0][1] and "異常なし" in ops.sent[0][1]
+    assert not supervisor.state.pending
+
+
+@pytest.mark.parametrize(
+    "case", ["other", "unknown", "followup", "deferred", "slow", "action", "notice", "diagnostic", "failed"]
+)
+def test_update_exceptions_keep_their_delivery_deadline(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch, case):
+    supervisor, orchestrator = _started(tmp_path, ops)
+    prompt = "別件" if case == "other" else update_digest.request("a", tmp_path / "digest")
+    agent = {"label": "explore", "prompt": prompt, "turn_seq": 2 if case == "followup" else 1}
+    monkeypatch.setattr(agents_db, "read", lambda _: None if case == "unknown" else agent)
+    ops.status[orchestrator] = "completed"
+    body = "状態: completed\n異常なし" + {"deferred": "\n導入を延期", "slow": "\n所要時間が増加"}.get(case, "")
+    ops.end(
+        "check",
+        status="failed" if case == "failed" else "completed",
+        text=body,
+        next_action="確認" if case == "action" else None,
+    )
+    if case == "notice":
+        ops.entries[-1]["row"]["notice_path"] = ops.entries[-1]["row"]["agent_message_path"]
+    if case == "diagnostic":
+        ops.entries[-1]["row"][delivery_diagnostic.JOURNAL_KEY] = {"exceptionType": "TimeoutError"}
+    supervisor.step(NOW + 10, "gen-1")
+    assert bool(ops.sent) == (case in {"notice", "diagnostic", "failed"})
+    supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1 and "check" in ops.sent[0][1]
