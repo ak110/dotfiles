@@ -51,12 +51,6 @@ class EditOperation:
     line_based: bool = False
 
 
-@dataclasses.dataclass(frozen=True)
-class MaterializedEdit:
-    operation: EditOperation
-    after_image: str
-
-
 def normalize_shell_payload(payload: dict) -> dict:
     """判定ごとにホストの別名を扱うと、扱い漏れた判定（書き込みの遮断など）だけが働かなくなる。
     pyfltr: allow-comment(判断の理由)
@@ -94,24 +88,21 @@ def new_content_fields(tool_name: str, tool_input: object, cwd: str = "") -> lis
     return [(fragment.label, fragment.after) for operation in operations for fragment in operation.fragments]
 
 
-def materialize(operation: EditOperation) -> MaterializedEdit | None:
+def materialize(operation: EditOperation) -> str | None:
     if operation.kind == KIND_ADD:
-        return MaterializedEdit(operation, operation.whole_after_text or "")
+        return operation.whole_after_text or ""
     read_path = operation.source_path if operation.kind == KIND_MOVE else operation.path
     if operation.kind == KIND_WRITE:
         before_text, missing = _read_text_for_overwrite(read_path)
         if before_text is None and not missing:
             return None
-        return MaterializedEdit(operation, operation.whole_after_text or "")
+        return operation.whole_after_text or ""
     before = _read_text(read_path)
     if before is None:
         return None
     if operation.kind == KIND_DELETE:
-        return MaterializedEdit(operation, "")
-    after = _apply_fragments(before, operation.fragments, line_based=operation.line_based)
-    if after is None:
-        return None
-    return MaterializedEdit(operation, after)
+        return ""
+    return _apply_fragments(before, operation.fragments, line_based=operation.line_based)
 
 
 def _read_text(path: str | None) -> str | None:

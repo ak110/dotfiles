@@ -32,6 +32,18 @@ class TestCodexApplyPatchEditChecks:
         assert "この通知は同一セッションで2件目である" not in context
         assert result.stderr == ""
 
+    def test_patch_checks_fragments_even_when_the_file_is_missing(self, tmp_path: pathlib.Path) -> None:
+        patch_text = _patch(
+            "*** Add File: first.py\n+first �\n+</content>\n+</invoke>\n",
+            "*** Update File: missing.py\n@@\n-old\n+second �\n+</content>\n+</invoke>\n",
+        )
+        result = _run(_codex_payload(patch_text, tmp_path), env_overrides=self._ready_env(tmp_path))
+        assert result.returncode == 0
+        context = _additional_context(result)
+        assert context.count("<atk-auto") == 3
+        assert "first.py" in context
+        assert context.index("first �") < context.index("ツール境界タグ") < context.index("second �")
+
     def test_mojibake_in_patch_warns(self, tmp_path: pathlib.Path) -> None:
         patch_text = _patch("*** Add File: docs/a.md\n+hello � world\n")
         result = _run(_codex_payload(patch_text, tmp_path), env_overrides=self._ready_env(tmp_path))

@@ -180,13 +180,13 @@ def _read_payload(path_b64: str, *, compress: str | None = None, prices_b64: str
     }
     prices = public_model_prices.loads(base64.b64decode(prices_b64).decode("utf-8") if prices_b64 else "")
     with model_pricing.supplemented(prices.models):
-        payload["cost"] = session_cost_records.estimate_detail_cost(
+        payload["cost"] = session_cost_records.estimate_detail_family(
             engine,
             path,
             records,
             include_descendants=not omitted,
             broken_lines=broken + bool(omitted),
-        )
+        ).cost
     compressed = zlib.compress(data, 1) if compress == "zlib" else None
     if compressed is not None and len(compressed) < len(data):
         payload["data_zlib"] = base64.b64encode(compressed).decode("ascii")
