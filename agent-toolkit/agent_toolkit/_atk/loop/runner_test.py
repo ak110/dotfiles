@@ -324,21 +324,19 @@ from agent_toolkit._atk.loop import runner
 directory = pathlib.Path(sys.argv[1])
 if len(sys.argv) == 2:
     waits = "import pathlib, sys, time\\nwhile not pathlib.Path(sys.argv[1]).exists(): time.sleep(0.01)"
-    for code in ("", waits):
-        child = subprocess.Popen([sys.executable, "-c", code, str(directory / "release")])
-        if not code:
-            while psutil.Process(child.pid).status() != psutil.STATUS_ZOMBIE:
-                time.sleep(0.01)
+    held = [subprocess.Popen([sys.executable, "-c", code, str(directory / "release")]) for code in ("", waits)]
+    while psutil.Process(held[0].pid).status() != psutil.STATUS_ZOMBIE:
+        time.sleep(0.01)
     os.environ[runner.RESTARTED_ENV] = "1"
     os.execv(sys.executable, [sys.executable, "-c", os.environ["SCRIPT"], str(directory), "replaced"])
 
-seen = []
+seen = [len(psutil.Process().children())]
 
 class Supervisor(runner.sv.Supervisor):
     def step(self, now, distribution):
         children = psutil.Process().children()
         seen.append(len(children))
-        if len(seen) == 1:
+        if len(seen) == 2:
             (directory / "release").touch()
             while any(child.status() != psutil.STATUS_ZOMBIE for child in children):
                 time.sleep(0.01)
@@ -369,7 +367,7 @@ def test_children_started_before_an_in_place_restart_are_reaped(tmp_path: pathli
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads((tmp_path / "seen.json").read_text(encoding="utf-8")) == [0, [1, 0]], result.stderr
+    assert json.loads((tmp_path / "seen.json").read_text(encoding="utf-8")) == [0, [2, 1, 0]], result.stderr
 
 
 def test_a_file_changed_while_reading_the_distribution_does_not_end_the_supervisor(
