@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 import types
+from collections.abc import Iterator
 
 import check_function_hooks_types
 import ci_candidate
@@ -13,15 +14,19 @@ import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._common import short_pytest
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
+from agent_toolkit._testing.isolation import isolated_development_state
 from pyfltr.config.config import load_config
 
 _GIT_RUN = verify.git.run
+_UNFINISHED = verify.lane_merge_queue.unfinished_branches
 _FAILED_LOCAL_CHECK = verify._failed_local_check
 
 
 @pytest.fixture(name="calls")
 def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     calls: list[str] = []
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+    monkeypatch.setattr(verify.lane_merge_queue, "unfinished_branches", lambda *_args: ["handoff/a"])
     outputs = {"rev-parse": "head", "merge-base": "base", "diff": "a.py\0b.md\0"}
     monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[0]])
     monkeypatch.setattr(verify.git, "run", lambda *_a, **_kw: None)
@@ -73,7 +78,10 @@ def test_only_lanes_that_do_not_touch_a_platform_skip_its_jobs(
     [
         ([], "base", None, "ci-candidate/"),
         (["handoff/a"], "base", None, "ci-lane/"),
-        ([], "ほかの変更が入った後", None, "ci-lane/"),
+        (["handoff/a"], "advanced", None, "ci-lane/"),
+        (None, "advanced", None, "ci-lane/"),
+        ([], "advanced", "ci-lane/", "ci-lane/"),
+        ([], "advanced", "ci-candidate/", "ci-candidate/"),
         ([], "base", "ci-lane/", "ci-lane/"),
         (["handoff/a"], "base", "ci-candidate/", "ci-candidate/"),
         (None, "base", None, "ci-lane/"),
@@ -102,6 +110,35 @@ def test_lane_runs_every_job_only_when_the_queue_can_reuse_them(
     monkeypatch.setattr(ci_candidate, "verify", lambda _base, **kw: calls.append(kw["prefix"]) or 0)
     assert verify.main(["head", "--lane"]) == verify.PASSED
     assert calls == ["local base", prefix, "--integration base"]
+
+
+@pytest.mark.parametrize("changed", ["a.py", "a.ps1", "notes.md"])
+def test_only_a_new_lane_ci_waits_for_develop_when_the_queue_is_empty(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], changed: str
+) -> None:
+    outputs = {"HEAD": "head", "origin/develop": "advanced", "merge-base": "base", "diff": f"{changed}\0"}
+    monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[1] if argv[0] == "rev-parse" else argv[0]])
+    monkeypatch.setattr(verify.lane_merge_queue, "unfinished_branches", lambda *_args: [])
+    monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"] if changed == "a.py" else [])
+    assert verify.main(["head", "--precheck"]) == verify.PASSED
+    assert not calls
+    if changed == "notes.md":
+        assert verify.main(["head", "--lane"]) == verify.PASSED
+        assert calls == ["local base", "--integration base"]
+        return
+    assert verify.main(["head", "--lane"]) == verify.REBUILD
+    assert not calls and capsys.readouterr().out.count("git merge origin/develop") == 1
+
+    outputs["merge-base"] = "advanced"
+    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **kw: calls.append(kw["prefix"]) or 0)
+    assert verify.main(["head", "--lane"]) == verify.PASSED
+    assert calls == ["local advanced", "ci-candidate/", "--integration advanced"]
+
+    calls.clear()
+    monkeypatch.setattr(verify, "_passed_as_lane", lambda candidate, base: (candidate, base) == ("head", "advanced"))
+    monkeypatch.setattr(ci_candidate, "_record_success", lambda *args: calls.append(" ".join(args)))
+    assert verify.main(["head"]) == verify.PASSED
+    assert calls == ["local advanced", "head ci-candidate/", "--integration advanced"]
 
 
 @pytest.mark.parametrize("name", ["設定.ps1", ".github/設定.yaml"])
@@ -253,7 +290,6 @@ def test_only_queue_candidates_wait_for_the_release_to_return(
         ci_candidate, "_missing_released", lambda _candidate: "released" if timing == "before" or "ci" in calls else None
     )
     monkeypatch.setattr(verify.lane_records, "is_ancestor", lambda *_args: returned and len(waits) >= 2)
-    monkeypatch.setattr(verify, "_queue_can_reuse_lane_ci", lambda *_args: True)
     monkeypatch.setattr(ci_candidate, "verify", failed_ci)
 
     assert verify.main(["head", *argv]) == expected
@@ -590,3 +626,32 @@ def test_new_generated_file_rejects_candidate_without_changing_worktree(tmp_path
     assert verify.verify(repository, candidate) == verify.FAILED
     assert "new.txt" in capsys.readouterr().out
     assert git_output(repository, "status", "--porcelain") == "?? other.txt"
+
+
+@pytest.mark.parametrize("queue", ["empty", "unreadable", "queued"])
+def test_only_a_completely_read_empty_queue_stops_a_stale_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, calls: list[str], queue: str
+) -> None:
+    monkeypatch.setattr(verify.lane_merge_queue, "unfinished_branches", _UNFINISHED)
+    with isolated_development_state(tmp_path):
+        month = verify.lane_merge_queue.locations.private_notes_root() / "2027" / "01"
+        month.mkdir(parents=True, exist_ok=True)
+        if queue != "empty":
+            (month / "20270101-000000-001.md").write_text(
+                "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/dotfiles\nmerge_branch: handoff/a\n---\n# A\n",
+                encoding="utf-8",
+            )
+        if queue == "unreadable":
+            iterdir = pathlib.Path.iterdir
+
+            def read(path: pathlib.Path) -> Iterator[pathlib.Path]:
+                if path == month:
+                    raise OSError("読めない")
+                return iterdir(path)
+
+            monkeypatch.setattr(pathlib.Path, "iterdir", read)
+        result = verify.main(["head", "--lane"])
+        if queue == "empty":
+            assert result == verify.REBUILD and not calls
+        else:
+            assert result == verify.PASSED and calls == ["local base", "ci", "--integration base"]

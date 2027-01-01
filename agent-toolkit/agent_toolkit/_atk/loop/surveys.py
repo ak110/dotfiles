@@ -19,8 +19,8 @@ _LEGACY_SURVEY_SINCE = datetime.datetime(2026, 12, 26, 0, 0, tzinfo=datetime.tim
 """役割`improvement-survey`を導入する前に、役割を指定せず起動した調査を対象にする開始時刻。 pyfltr: allow-comment(判断の理由)"""
 
 _SURVEY_LABEL = re.compile(r"(?:^survey[-_]|survey|調査)", re.IGNORECASE)
-_TOPIC_PREFIX = re.compile(r"^(?:surplus-)?survey[-_]+", re.IGNORECASE)
-_TOPIC_SUFFIX = re.compile(r"(?:[-_](?:\d{4}|\d{1,2}|[a-z]))+$", re.IGNORECASE)
+_TOPIC_PREFIX = re.compile(r"^(?:surplus-)?survey\d*[-_]+", re.IGNORECASE)
+_TOPIC_SUFFIX = re.compile(r"(?:[-_]?\d++|[-_][a-z])+$", re.IGNORECASE)
 _FIELD_CREATED = re.compile(r"^起票・追記したWI[:：]\s*(.+)$", re.MULTILINE)
 _FIELD_SCOPE = re.compile(r"^読んだ範囲と基点[:：]\s*(.+)$", re.MULTILINE)
 _FIELD_REMAINING = re.compile(r"^読み残し[:：]\s*(.+)$", re.MULTILINE)

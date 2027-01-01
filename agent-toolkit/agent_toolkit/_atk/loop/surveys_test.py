@@ -174,3 +174,27 @@ def test_surveys_cli_outputs_summary_and_details(
     assert cli.cmd_surveys(parser.parse_args(["--show", "hooks"])) == 0
     out = capsys.readouterr().out
     assert "ddd4444" in out and "/tmp/hooks.md" in out
+
+
+def test_numbered_surveys_share_the_latest_result_before_partial_matches(tmp_path: pathlib.Path) -> None:
+    labels = ["survey-ci"] * 5 + ["survey-ci-1000", "survey2-ci", "survey-ci10", "survey-ci11", "survey-sisterci10"]
+    for index, label in enumerate(labels):
+        _insert_survey(
+            tmp_path,
+            agent_id=f"session-{index}",
+            created_at=1800000000 + index,
+            ended_at=1800000060 + index,
+            label=label,
+            cwd="/repo",
+            message=f"読んだ範囲と基点: commit-{index}\n読み残し: 次の範囲{index}",
+        )
+
+    detail = surveys.format_details("ci", state_root=tmp_path)
+    assert detail.splitlines()[0].startswith("## ci（repo / survey-ci11 /")
+    assert "commit-8\n読み残し: 次の範囲8" in detail
+    for query in (None, "ci"):
+        rows = surveys.format_summary(query=query, state_root=tmp_path).splitlines()[1:]
+        assert len(rows) == 2
+        if query:
+            assert rows[0].startswith("ci | repo |")
+        assert any(row.startswith("ci | repo |") and row.endswith("| 9回") for row in rows)
