@@ -34,6 +34,7 @@ def build_parser(loop: argparse.ArgumentParser) -> None:
     _loop_cli.build_judgment_parser(
         _atk_help.add_command(loop_sub, "judgment", **_atk_help.HELP["atk wi process-loop judgment"])
     )
+    _loop_cli.build_surveys_parser(_atk_help.add_command(loop_sub, "surveys", **_atk_help.HELP["atk wi process-loop surveys"]))
     _loop_cli.build_periodic_done_parser(
         _atk_help.add_command(loop_sub, "periodic-done", **_atk_help.HELP["atk wi process-loop periodic-done"])
     )
@@ -61,6 +62,7 @@ def dispatch(args: argparse.Namespace, *, home: pathlib.Path) -> int:
         "candidates": lambda: _loop_cli.cmd_candidates(args, home),
         "tell": lambda: _tell_cli.cmd_tell(args, home),
         "judgment": lambda: _loop_cli.cmd_judgment(args, home),
+        "surveys": lambda: _loop_cli.cmd_surveys(args),
         "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),
         "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),
         "handoff": lambda: _loop_cli.cmd_handoff(args),
