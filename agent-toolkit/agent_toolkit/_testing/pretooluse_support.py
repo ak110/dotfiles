@@ -91,16 +91,6 @@ def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
     return reason
 
 
-def _agent_messages(result: subprocess.CompletedProcess[str]) -> str:
-    """Claude Codeの公式仕様では、exit 0で終了したフックの標準エラー出力はデバッグログだけに送られコーディングエージェン
-    トへ渡らない。 pyfltr: allow-comment(外部制約)
-    """
-    stderr = result.stderr if result.returncode == 2 else ""
-    specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout.strip() else {}
-    reason = specific.get("permissionDecisionReason", "") if specific.get("permissionDecision") == "deny" else ""
-    return f"{stderr}\n{reason}\n{_additional_context(result)}"
-
-
 def _stderr_warn_offenders(source: str) -> list[int]:
     tree = ast.parse(source)
     nodes = tuple(ast.walk(tree))

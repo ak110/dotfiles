@@ -19,8 +19,9 @@ glatasksは同リポジトリの`AGENTS.md`のworktree手順、gv・lcは次節�
 - 両リポジトリとも、Linuxからは`LOCALAPPDATA`を与えずにmiseを起動できる。
   `~/gv`の`mise.toml`はこの値を参照せず、`~/lc`の`mise.toml`はWindows用タスクの内側でだけ参照するためである。
 - レーンの作業ツリーは、`atk lane create`が`scripts/lane-commands.json`で準備する。
-  既設フックの上書きを防ぐため、レーンからは`mise run setup-linux`と`prek install`を呼ばない。
-  gvの準備が主の作業ツリーの設定の不足で失敗したら、主の作業ツリーで`mise run setup-linux`を実行する。
+  ほかの方法で作った作業ツリーでは、同じファイルの`prepare`のコマンドを実行する。
+  既設フックの上書きを防ぐため、専用の作業ツリーで作業する担当は`mise run setup-linux`と`prek install`を呼ばない。
+  準備がホストのツールか設定の不足で失敗したら、`sudo apt-get`などの導入はせず、不足した項目を委譲元へ返す。
 
 cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-deny`。
 ツール名をタグにする `taiki-e/install-action@cargo-deny` はSHA固定後に更新で参照できなくなる場合がある。

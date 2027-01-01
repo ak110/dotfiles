@@ -217,25 +217,6 @@ class TestMachineInjectedTurn:
 
 class TestSlashCommandDetection:
     @pytest.mark.parametrize(
-        ("prompt", "codex"),
-        [
-            ("/agent-toolkit:write-plan", False),
-            ("/write-plan", False),
-            ("/atk-mode write-plan", False),
-            ("$agent-toolkit:write-plan", True),
-            ("$write-plan", True),
-            ("$atk-mode write-plan", True),
-        ],
-    )
-    def test_plan_command_does_not_record_plan_start(self, tmp_path: pathlib.Path, prompt: str, *, codex: bool) -> None:
-        sid = "manual-write-plan"
-        payload = {"session_id": sid, "prompt": prompt, **({"model": "gpt-5"} if codex else {})}
-        result = _run(payload, state_dir=tmp_path)
-
-        assert result.returncode == 0
-        assert _read_state(tmp_path, sid).get("plan_mode_skill_invoked") is None
-
-    @pytest.mark.parametrize(
         ("prompt", "autonomous"),
         [
             ("/atk-mode process-wi", True),
@@ -410,12 +391,12 @@ class TestNonMatchingPrompts:
         result = _run(
             {
                 "session_id": sid,
-                "prompt": "この会話について書きます。\n/write-plan\n(参考: 上のようにも書けます)",
+                "prompt": "この会話について書きます。\n/atk-mode process-wi\n(参考: 上のようにも書けます)",
             },
             state_dir=tmp_path,
         )
         assert result.returncode == 0
-        assert _read_state(tmp_path, sid).get("plan_mode_skill_invoked") is None
+        assert _read_state(tmp_path, sid).get("process_wi_skill_invoked") is None
 
     def test_codex_normal_prompt_keeps_unrelated_state(self, tmp_path: pathlib.Path):
         sid = "codex-normal-keeps-unrelated"

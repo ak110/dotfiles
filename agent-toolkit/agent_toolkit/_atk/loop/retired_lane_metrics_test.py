@@ -48,9 +48,7 @@ def _reports(record: dict[str, Any], path: pathlib.Path, supervisor: pathlib.Pat
         (100, "integrated", {"integrated_head": record["integration"]["integrated_head"]}),
     ]:
         report = directory / f"{lane_id}-{(now - offset) * 1_000_000_000}-{phase}.json"
-        report.write_text(
-            json.dumps({"lane_id": lane_id, "phase": phase, "head": head, "summary": "試験", **fields}), encoding="utf-8"
-        )
+        report.write_text(json.dumps({"lane_id": lane_id, "phase": phase, "head": head, **fields}), encoding="utf-8")
         (supervisor / "events" / f"{offset}.md").write_text(f"報告: {report}\n", encoding="utf-8")
         result.append(report)
     return result

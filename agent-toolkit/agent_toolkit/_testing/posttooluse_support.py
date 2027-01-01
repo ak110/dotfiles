@@ -17,11 +17,6 @@ _POSTTOOLUSE_MODULE_PATH = (
 ).parent / "posttooluse.py"
 
 
-_HOOKS_JSON_PATH = (
-    (pathlib.Path(__file__).resolve().parents[1] / "_hooks/posttooluse_test.py").parents[2] / "hooks" / "hooks.json"
-)
-
-
 _QUESTION = "Issue対応の回までマージを待ちますか？"
 
 
@@ -84,11 +79,6 @@ def _ask_user_question_payload(session_id: str, tool_response: dict) -> dict:
     }
     response.update(tool_response)
     return {"session_id": session_id, "tool_name": "AskUserQuestion", "tool_input": {}, "tool_response": response}
-
-
-def _registered_posttooluse_names(event: str = "PostToolUse") -> set[str]:
-    hooks = json.loads(_HOOKS_JSON_PATH.read_text(encoding="utf-8"))["hooks"][event]
-    return {name for entry in hooks for name in entry["matcher"].split("|")}
 
 
 def _shell_payload(tool_name: str, response: dict) -> dict:

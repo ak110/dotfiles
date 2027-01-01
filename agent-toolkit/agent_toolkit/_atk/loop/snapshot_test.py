@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import atk as atk_cli
-from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk import lane_records, lane_result, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records, throughput
 from agent_toolkit._atk.loop_state import publication_scope
@@ -139,7 +139,7 @@ def test_snapshot_lists_only_the_lanes_of_its_own_supervisor(tmp_path: pathlib.P
     latest = reports / f"lane-01-{(now - 300) * 1_000_000_000}-submitted.json"
 
     def ready(name: str) -> str:
-        return json.dumps({"lane_id": name, "phase": "submitted", "head": "a" * 40, "merge": True, "summary": "準備済み"})
+        return lane_result.LaneResult(lane_id=name, phase="submitted", head="a" * 40).model_dump_json()
 
     latest.write_text(ready("lane-01"), encoding="utf-8")
     for name, wis in {

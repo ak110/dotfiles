@@ -4,10 +4,11 @@ import datetime
 import json
 import os
 import pathlib
+from typing import Literal
 
 import pytest
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, lane_result
 from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline, snapshot
 from agent_toolkit._common import state_paths
 
@@ -17,11 +18,9 @@ HEAD = "a" * 40
 WI = "20261207-100000-001.md"
 
 
-def _report(reports: pathlib.Path, offset: int, phase: str, review: str | None = None) -> None:
-    payload: dict[str, object] = {"lane_id": LANE, "phase": phase, "head": HEAD, "summary": "要約"}
-    if review is not None:
-        payload["review"] = {"verdict": "pass", "record": review, "head": HEAD}
-    (reports / f"{LANE}-{(NOW - offset) * 1_000_000_000}-{phase}.json").write_text(json.dumps(payload), encoding="utf-8")
+def _report(reports: pathlib.Path, offset: int, phase: Literal["integrated", "submitted"]) -> None:
+    result = lane_result.LaneResult(lane_id=LANE, phase=phase, head=HEAD)
+    (reports / f"{LANE}-{(NOW - offset) * 1_000_000_000}-{phase}.json").write_text(result.model_dump_json(), encoding="utf-8")
 
 
 def _verification(record: dict[str, object], key: str, run: str, offset: int, exit_code: int, **measured: object) -> None:
@@ -74,8 +73,8 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dic
         "lane_started_at": datetime.datetime.fromtimestamp(NOW - 10_800, tz=datetime.UTC).isoformat(),
     }
     _report(reports, 10_200, "submitted")
-    _report(reports, 8_100, "submitted", review="/reviews/r1.md")
-    _report(reports, 3_600, "submitted", review="/reviews/r2.md")
+    _report(reports, 8_100, "submitted")
+    _report(reports, 3_600, "submitted")
     _report(reports, 1_200, "integrated")
     (reports / f"{LANE}-extra-{(NOW - 60) * 1_000_000_000}-submitted.json").write_text("{}", encoding="utf-8")
     _verification(record, "verification-0-aaaa", "atk-command-1", 7_000, 1)
@@ -204,7 +203,7 @@ def test_snapshot_counts_long_formal_review_originals(tmp_path, monkeypatch, pro
     monkeypatch.setattr("agent_toolkit._atk.managed_temp.find_session_temp", lambda _session: tmp_path)
     short, long = (tmp_path / f"original-{n}.md" for n in (1, 2))
     short.write_text(_return_body(1), encoding="utf-8")
-    _report(reports, 600, "submitted", review=str(long))
+    _report(reports, 600, "submitted")
     readers = {"files": {f"docs/{i:04}.md": {"sessions": ["reviewer"]} for i in range(600)}, "external": {}}
     base = _return_body()
     if problem == "missing":
@@ -233,7 +232,7 @@ def test_review_counts_formal_results_of_every_conversation(tmp_path, monkeypatc
     for path in directory.glob("*.json"):
         path.unlink()
     _report(directory, 10_200, "submitted")
-    _report(directory, 3_600, "submitted", review="/reviews/r3.md")
+    _report(directory, 3_600, "submitted")
     formal = _review_session(3)
     formal["final_responses"] = [[round_number, _return_body(3 - round_number)] for round_number in range(1, 4)]
     sessions = [("review", formal), ("review", formal)]
