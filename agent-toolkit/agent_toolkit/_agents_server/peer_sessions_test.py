@@ -94,7 +94,13 @@ def test_lane_reviews_follow_replaced_workers_and_legacy_launchers() -> None:
     codec = service_state._StateCodec()
     row = {"status": "completed", "turn_seq": 1}
     worker = peer_sessions.SessionResumeState(
-        "first", "/work", None, None, "claude", task_role="exec.subagent.md", prompt="開始\n入力:\nレーン識別子: lane-a"
+        "first",
+        "/work",
+        None,
+        None,
+        "claude",
+        task_role="exec.subagent.md",
+        prompt="開始\n入力:\nレーン識別子: lane-a\n## 手順・参照資料\n例\n入力:\nレーン識別子: lane-b",
     )
     with agents_db.connect() as connection:
 

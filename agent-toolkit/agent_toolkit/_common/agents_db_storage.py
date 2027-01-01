@@ -72,7 +72,34 @@ CREATE INDEX IF NOT EXISTS messages_unread ON messages(agent_id, kind) WHERE con
 """終わった担当も30日残り、1行は約27KBある。一覧と絞り込みを索引だけで答え、行の本体を読まないために置く。
 pyfltr: allow-comment(判断の理由)
 """
-_MIGRATIONS = (_SCHEMA, _LISTING_INDEXES)
+
+
+def _lane_records(table: str, key: str, source: str, path: str) -> tuple[str, str]:
+    """交代の前後で同じ式を索引と照会に使う。古いバージョンが書いてもSQLiteが更新する。
+    レーンの照合に使うのは実行担当の入力まで。手順の境界はtask_prompt_inputsに渡すため残す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    role = f"json_extract({source},'{path}.task_role.value')"
+    prompt = f"json_extract({source},'{path}.prompt.value')"
+    boundary = "'\n## 手順・参照資料\n'"
+    columns = f"""
+        {key}, {role}, json_extract({source},'{path}.created_at.value'), json_extract({source},'{path}.cwd.value'),
+        CASE WHEN {role}='exec.subagent.md' THEN
+          substr({prompt},1,instr({prompt}||{boundary},{boundary})+length({boundary})-1)
+        END"""
+    condition = "kind='replace' AND " if table == "messages" else ""
+    condition += f"json_valid({source}) AND {role} IN ('exec.subagent.md','exec-review.subagent.md')"
+    index = f"{table}_lane_records"
+    return (
+        f"CREATE INDEX IF NOT EXISTS {index} ON {table}({columns}) WHERE {condition}",
+        f"SELECT {columns} FROM {table} INDEXED BY {index} WHERE {condition}",  # noqa: S608 -- 表と列は定数
+    )
+
+
+_AGENT_INDEX, _AGENTS = _lane_records("agents", "id", "resume", "$.fields")
+_MESSAGE_INDEX, _MESSAGES = _lane_records("messages", "agent_id", "body", "$.previous.resume.fields")
+LANE_RECORDS = f"{_AGENTS} UNION ALL {_MESSAGES}"
+_MIGRATIONS = (_SCHEMA, _LISTING_INDEXES, f"{_AGENT_INDEX};{_MESSAGE_INDEX}")
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 
