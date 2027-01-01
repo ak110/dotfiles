@@ -5,7 +5,7 @@ import pytest
 from agent_toolkit._testing.pretooluse_support import _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
 
-_HOME_TEXT = "ホームディレクトリ全体の再帰走査"
+_HOME_TEXT = "ホームディレクトリやディスク（`/`）の全体の再帰走査"
 _RECORDS_TEXT = "全部の会話の記録を読む走査"
 
 
@@ -29,6 +29,11 @@ def _payload(command: str) -> dict:
         ("timeout 100 rg -l word <ホーム>/ | head", _HOME_TEXT, "atk info"),
         ("cd /x && grep -rn word ~/*", _HOME_TEXT, "atk info"),
         ("bash -c 'find ~ -name state.db'", _HOME_TEXT, "atk info"),
+        ("find / -name 20270101-084149-381.md 2>/dev/null", _HOME_TEXT, "atk wi show"),
+        ("timeout 120 find / -xdev -name '*.png' | head", _HOME_TEXT, "atk wi attachments"),
+        ("find / -not -path '/proc/*' -name x", _HOME_TEXT, "atk info"),
+        ("find /* -maxdepth 6 -name x", _HOME_TEXT, "atk info"),
+        ("cd / && find . -name x", _HOME_TEXT, "atk info"),
         ("find ${HOME} -name x", _HOME_TEXT, "atk info"),
         ('H=$HOME; find "$H" -name x', _HOME_TEXT, "atk info"),
         ("cd ~ && find -name x", _HOME_TEXT, "atk info"),
@@ -177,6 +182,12 @@ def test_whole_scan_is_stopped_once_for_each_actor(command: str, expected: str, 
         "find ~ -maxdepth 1 -name '.*'",
         "grep word ~/.bashrc ~/*.md",
         "find . -name x",
+        "find / -maxdepth 5 -name x",
+        "find /etc /usr/* -name x",
+        "cd /srv && find . -name x",
+        "echo 'find / -name x'",
+        "cat <<'EOF'\nfind / -name x\nEOF",
+        "find . -name x | tr '\\n' /",
         "cd ~/dotfiles && rg word .",
         "cd ~ && cd /srv && rg word",
         "(cd ~); rg word",

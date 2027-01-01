@@ -693,7 +693,7 @@ markers = [
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧バージョン対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",
-    "linux_vm: CIのコンテナーに無いコマンド（pwsh・make・vim・tmuxなど）か一般ユーザーの権限（名前空間の作成を含む）が要り、CIのtest-linuxが選択して実行する試験",
+    "linux_vm: CIのpytestのジョブ（直下の試験はコンテナー、agent-toolkitの試験はUbuntuランナー）に無いコマンド（pwsh・make・vim・tmux・glabなど）か一般ユーザーの権限（名前空間の作成を含む）が要り、CIのtest-linuxが選択して実行する試験",
     "real_host: 実OSのプロセス走査、実インストーラー・実配布物の起動、SSH、実ネットワークを使う試験。通常のpytest実行に含め、マーカーの無い試験からはこれらの起動を拒否する",
     "lasting_failures: 画面試験で、続いている失敗を知らせるまでの時間を製品のまま動かす試験。ほかの試験は、待たずに失敗の表示を確かめる",
     "plain_transport(理由): 画面試験で、通信の暗号化を無効にして動かす試験。応答をrouteで差し替えるなど、暗号化すると成り立たない時だけ付ける",
