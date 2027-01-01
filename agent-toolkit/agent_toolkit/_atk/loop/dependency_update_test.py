@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 
@@ -145,7 +146,7 @@ def test_a_checkout_that_cannot_advance_names_the_skipped_reflection(loop: _Loop
 
     def diverged(*args) -> None:
         wait(*args)
-        git(loop.worktree, "commit", "--allow-empty", "-m", "更新中のコミット")
+        (loop.worktree / "uv.lock").write_text("ローカルの未追跡ファイル", encoding="utf-8")
 
     monkeypatch.setattr(dependency_update, "_wait_ci", diverged)
     result = periodic_commands.execute("dependency-update", loop.context)
@@ -283,6 +284,62 @@ def test_a_target_that_moved_during_ci_is_retried_without_a_failure(loop: _Loop,
         assert "見送った" in loop.run() and "見送った" in loop.run(NOW + 1800)
     loop.run(NOW + 3600)
     assert loop.version() == "2" and not loop.filed()
+
+
+def test_local_integration_during_ci_waits_for_publication(loop: _Loop, monkeypatch: pytest.MonkeyPatch) -> None:
+    before = loop.branches()["develop"]
+    wait = dependency_update._wait_ci
+
+    def integrate(*args) -> None:
+        wait(*args)
+        git(loop.worktree, "commit", "--allow-empty", "-m", "検証中に取り込んだ変更")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dependency_update, "_wait_ci", integrate)
+        assert "見送った" in loop.run()
+    assert loop.branches()["develop"] == before
+    state = dependency_update.read_state(loop.context.directory)[REPO]
+    assert state["failures"] == state["at"] == 0
+    local = git_repository.git_output(loop.worktree, "rev-parse", "HEAD")
+    git(loop.worktree, "push", "origin", "develop")
+    assert "取り込んだ" in loop.run(NOW + 1800)
+    assert git_repository.git_output(loop.worktree, "rev-parse", "HEAD^") == local
+    assert git_repository.git_output(loop.worktree, "rev-parse", "HEAD") == loop.branches()["develop"]
+    assert loop.version() == "2"
+
+
+def test_only_publication_through_checkout_holds_the_lane_lock(loop: _Loop, monkeypatch: pytest.MonkeyPatch) -> None:
+    locked, run, wait = lane_records.target_locked, lane_records.git, dependency_update._wait_ci
+    events = []
+    common = lane_records.common(loop.worktree)
+
+    @contextlib.contextmanager
+    def observe(record, branch):
+        with locked(record, branch):
+            if record["common_dir"] == common and branch == "develop":
+                events.append("lock")
+                yield
+                events.append("unlock")
+            else:
+                yield
+
+    def ci(*args):
+        events.append("ci")
+        wait(*args)
+
+    def command(tree, *argv):
+        result = run(tree, *argv)
+        if argv[0] == "push" and argv[-1].endswith(":refs/heads/develop"):
+            events.append("push")
+        if argv[:2] == ("merge", "--ff-only"):
+            events.append("merge")
+        return result
+
+    monkeypatch.setattr(lane_records, "target_locked", observe)
+    monkeypatch.setattr(lane_records, "git", command)
+    monkeypatch.setattr(dependency_update, "_wait_ci", ci)
+    assert "取り込んだ" in loop.run()
+    assert events == ["ci", "lock", "push", "merge", "unlock"]
 
 
 def test_unpublished_commits_wait_for_their_publication(loop: _Loop) -> None:
