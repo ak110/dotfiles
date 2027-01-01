@@ -230,10 +230,14 @@ def test_directory_without_permissions_is_removed(repo: pathlib.Path, name: str,
     assert not trial_registry.files(paths.state_root())
 
 
-def _fail_midway(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, trial: trial_registry.Trial) -> None:
+def _fail_midway(
+    monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, trial: trial_registry.Trial, *, read_only: bool = False
+) -> None:
     cache = trial.path / "cache"
     cache.mkdir()
     (cache / "output.ignored").write_text("生成物", encoding="utf-8")
+    if read_only:
+        cache.chmod(0o555)
     invoke = trial_git.git
 
     def block_removal(path, *args, **kwargs):
@@ -245,7 +249,7 @@ def _fail_midway(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, trial: tri
 
     with monkeypatch.context() as patch:
         patch.setattr(trial_git, "git", block_removal)
-        assert not trial_worktree.finish(trial.id, discard=True).removed
+        assert not trial_worktree.finish(trial.id, discard=not read_only).removed
     assert cache.is_dir()
     assert str(trial.path) not in git_repository.git_output(repo, "worktree", "list", "--porcelain")
 
@@ -256,10 +260,13 @@ def _overwrite_keeping_size_and_time(item: pathlib.Path) -> None:
     os.utime(item, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
 
 
+@pytest.mark.parametrize("read_only", [False, pytest.param(True, marks=_posix)])
 @pytest.mark.parametrize("sweep", [False, True])
-def test_retry_removes_what_a_failed_git_removal_left(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sweep: bool) -> None:
+def test_retry_removes_what_a_failed_git_removal_left(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sweep: bool, read_only: bool
+) -> None:
     trial = trial_worktree.create(repo, target(), branch=True)
-    _fail_midway(monkeypatch, repo, trial)
+    _fail_midway(monkeypatch, repo, trial, read_only=read_only)
     result = one_retry() if sweep else trial_worktree.finish(trial.id)
     assert result.removed, result.reason
     assert_removed(repo, trial)

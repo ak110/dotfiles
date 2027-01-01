@@ -61,8 +61,11 @@ def _walk(path: pathlib.Path) -> Iterator[tuple[pathlib.Path, os.stat_result]]:
 
 def _fingerprint(path: pathlib.Path, item: pathlib.Path, metadata: os.stat_result, *, read: bool) -> str:
     digest = hashlib.sha256(os.fsencode(item.relative_to(path)) + b"\0")
-    digest.update(f"{metadata.st_mode:06o}".encode("ascii"))
-    if not stat.S_ISDIR(metadata.st_mode) or paths.is_link(metadata):
+    directory = stat.S_ISDIR(metadata.st_mode) and not paths.is_link(metadata)
+    # 消す直前に、ディレクトリへ所有者の権限を補うため、その差を変更とみなさない。 pyfltr: allow-comment(判断の理由)
+    mode = metadata.st_mode | stat.S_IRWXU if directory else metadata.st_mode
+    digest.update(f"{mode:06o}".encode("ascii"))
+    if not directory:
         digest.update(_content_digest(item, metadata, read=read))
     return digest.hexdigest()
 
