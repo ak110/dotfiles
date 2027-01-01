@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pathlib
-import subprocess
 from collections.abc import Iterable, Mapping
 from typing import NamedTuple
 
@@ -118,17 +117,13 @@ def last_delegate_handler(root: pathlib.Path, filename: str, *, max_commits: int
                 return found
     except OSError, UnicodeDecodeError:
         pass
-    rel = f"{filename[:4]}/{filename[4:6]}/{filename}"
-    try:
-        commits = git.output(["log", f"-n{max_commits}", "--format=%H", "--", rel], root).splitlines()
-    except OSError, RuntimeError, subprocess.SubprocessError:
+    if not (root / ".git").exists():
         return None
+    rel = f"{filename[:4]}/{filename[4:6]}/{filename}"
+    commits = git.output(["log", f"-n{max_commits}", "--format=%H", "--", rel], root).splitlines()
     if not commits:
         return None
-    try:
-        texts = blobs.read(root, [f"{commit}:{rel}" for commit in commits])
-    except OSError, RuntimeError, subprocess.SubprocessError:
-        return None
+    texts = blobs.read(root, [f"{commit}:{rel}" for commit in commits])
     for text in texts:
         if text is None:
             continue

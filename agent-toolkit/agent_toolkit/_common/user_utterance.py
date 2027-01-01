@@ -162,7 +162,7 @@ def _launch(utterance: str, name: str, *, claim: str = "", previous: PreviousSes
         resume_cmd = (
             f"`atk agents send-message {previous.agent_id}"
             f" --contract-changes {shlex.quote(contract)}"
-            f" --prompt {shlex.quote(prompt_text)}`"
+            f" {shlex.quote(prompt_text)}`"
         )
         return (
             "調査を任せる時は、"

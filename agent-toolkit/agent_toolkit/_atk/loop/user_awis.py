@@ -80,20 +80,14 @@ def _fallback_responsible(repo: str, last_host: str) -> bool:
         return False
     if _responsible(repo):
         return True
-    try:
-        remotes = config_access.remote_hosts()
-    except OSError, ValueError:
-        remotes = ()
+    remotes = config_access.remote_hosts()
     hosts = sorted({here, *(host.split("@")[-1] for host in remotes if host)} - {last_host})
     return bool(hosts) and hosts[0] == here
 
 
 def still_unclaimed(notes: pathlib.Path, name: str, key: str) -> bool:
     """保留したUWIの返信が、猶予の経過後もまだ未着手のまま残っているかを確かめる。 pyfltr: allow-comment(判断の理由)"""
-    try:
-        text = blobs.read(notes, [f"HEAD:{name[:4]}/{name[4:6]}/{name}"])[0]
-    except OSError, RuntimeError, subprocess.SubprocessError:
-        return False
+    text = blobs.read(notes, [f"HEAD:{name[:4]}/{name[4:6]}/{name}"])[0]
     parsed = frontmatter.parse_frontmatter(text) if text is not None else None
     if text is None or parsed is None or parsed[0].get("type") != constants.WI_TYPE_UWI:
         return False
