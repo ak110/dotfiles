@@ -10,7 +10,7 @@
 
 | 項目 | 定義 |
 | --- | --- |
-| `tokens` | 開始時刻が期間内のルートと全委譲先のトークン。全ルートとprocess-wiを分け、それぞれ合計とランタイム別に、非キャッシュ入力・キャッシュ作成入力・キャッシュ読取入力・出力の4成分を示す。Codexの`reasoning_output_tokens`は出力に内包される |
+| `tokens` | 開始時刻が期間内のルートと全委譲先のトークン。全ルートとprocess-wi（process-loopのオーケストレーターと、`process-wi`を実行した会話）を分け、それぞれ合計とランタイム別に、非キャッシュ入力・キャッシュ作成入力・キャッシュ読取入力・出力の4成分を示す。Codexの`reasoning_output_tokens`は出力に内包される |
 | `review.rounds`・`five_or_more_ratio` | private-notesの`wi-processing-lists/`と旧`plans/`の実行レビュー指摘管理表を、保存パスごとに最初の追加コミットの週へ割り当てる。最大ラウンドごとの表数と、5以上の表の割合を示す。指摘なしは0。旧trackのimplementation-reviewはexec-reviewとして読み、他のtrackは対象外とする |
 | `unsaved_table_count` | Claude Codeの設定ディレクトリ直下の`wi-processing-lists/`と旧`plans/`にある表のうち、対応する保存先区分に同名の表がない件数。集計からは除く |
 | `missing_token_records` | 最古の読めた記録より前に始まる週ではtrueとなる。この週の0は使用量0の証拠にならない |
