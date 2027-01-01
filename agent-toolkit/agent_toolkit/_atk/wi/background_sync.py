@@ -14,7 +14,7 @@ import filelock
 
 from agent_toolkit._atk import detached_commit, git_sync, git_sync_diagnostics, notes_merge, outcome, sync_record
 from agent_toolkit._atk.wi import restore, sync
-from agent_toolkit._common import display_time, module_launch, process_tree
+from agent_toolkit._common import display_time, module_launch, network_failures, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.windows_job import start_detached_process
@@ -301,7 +301,14 @@ def warn_if_unhealthy(notes: pathlib.Path, *, reported: Exception | None = None)
         return False
     timestamp = status.get("at")
     when = display_time.format_display_time(timestamp if isinstance(timestamp, (int, float)) else None)
-    problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
+    rejected = status["state"] == "failed" and network_failures.is_auth_failure(str(status.get("reason")))
+    problem = (
+        "手動回復が必要"
+        if status["state"] == "recovery-required"
+        else "リモートの認証に失敗"
+        if rejected
+        else "通信または同期に失敗"
+    )
     try:
         rebasing = git_sync.is_rebase_in_progress(notes)
     except OSError, subprocess.SubprocessError:
@@ -316,6 +323,8 @@ def warn_if_unhealthy(notes: pathlib.Path, *, reported: Exception | None = None)
         next_action = status.get("next_action") or git_sync_diagnostics.unsaved_changes_next_action(notes, retry=False)
     elif (found := git_sync.sync_problem(notes)) is not None:
         next_action = found.next_action
+    elif rejected:
+        next_action = f"{git_sync_diagnostics.auth_first_step(notes)}その後、`atk wi commit`を実行すると同期を完了できる"
     else:
         next_action = f"git -C {notes} statusで原因を確認し、解消後に atk wi pull または atk wi commit を実行してください"
     outcome.report_warning(

@@ -10,6 +10,9 @@ import urllib.error
 AUTH_FAILURE_MARKERS = (
     "Authentication failed",
     "Permission denied",
+    "Unknown public SSH key",
+    "Too many authentication failures",
+    "No supported authentication methods available",
     "could not read Username",
     "could not read Password",
     "The requested URL returned error: 401",
@@ -45,8 +48,6 @@ _PERMANENT_MARKERS = (
     "bad configuration option",
     "bad stdio forwarding specification",
     "administratively prohibited",
-    "too many authentication failures",
-    "no supported authentication methods available",
     "bad owner or permissions",
 )
 _NETWORK_ERRNOS = frozenset(
@@ -54,6 +55,11 @@ _NETWORK_ERRNOS = frozenset(
 )
 TRANSIENT_HTTP_STATUS_CODES = (408, 429, 500, 502, 503, 504, 529)
 _HTTP_STATUS = re.compile(r"\b(?:http(?:/\d(?:\.\d)?)? |the requested url returned error: )(\d{3})\b", re.ASCII)
+
+
+def is_auth_failure(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker.lower() in lowered for marker in AUTH_FAILURE_MARKERS)
 
 
 def has_permanent_marker(text: str) -> bool:

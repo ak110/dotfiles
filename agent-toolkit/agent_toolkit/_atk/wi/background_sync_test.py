@@ -253,6 +253,22 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     assert background_sync.read_status(notes)["state"] == "synced"
 
 
+def test_failure_warning_names_rejected_authentication(tmp_path, capsys):
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(
+        tmp_path / "notes", initial_branch="main", origin=str(remote), files={".gitkeep": ""}
+    )
+    git_repository.commit_all(notes, "initialize")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    sync_record.write(notes, "failed", fetched_at=None, reason="ERROR: Unknown public SSH key.")
+    assert background_sync.warn_if_unhealthy(notes)
+    warning = capsys.readouterr().err
+    assert "リモートの認証に失敗" in warning
+    assert "remote -v" in warning
+    assert "`atk wi commit`を実行" in warning
+    assert "再実行" not in warning
+
+
 @pytest.mark.parametrize("failure_operation", ["fetch", "push"])
 def test_worker_retries_network_failure_without_blocking_local_save(tmp_path, monkeypatch, capsys, failure_operation):
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")

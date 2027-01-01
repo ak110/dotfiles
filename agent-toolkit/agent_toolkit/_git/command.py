@@ -305,6 +305,7 @@ def _network_operation(
     environment = os.environ if env is None else env
     git_env: Mapping[str, str] | None = env
     plain_env: Mapping[str, str] | None = env
+    reconnect_env: Mapping[str, str] | None = None
     if (
         not any(name in environment for name in ("GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT"))
         and probe("config", "--get", "core.sshCommand").returncode == 1
@@ -315,10 +316,15 @@ def _network_operation(
             "GIT_SSH_VARIANT": "ssh",
         }
         plain_env = {**environment, "GIT_SSH_COMMAND": ssh.PLAIN_COMMAND, "GIT_SSH_VARIANT": "ssh"}
+        if (reconnect := ssh.reconnect_command(environment)) is not None:
+            reconnect_env = {**environment, "GIT_SSH_COMMAND": reconnect, "GIT_SSH_VARIANT": "ssh"}
     before = snapshot()
     forward_stderr = not capture_output and stderr is None
     pipe = subprocess.PIPE if forward_stderr else stderr
     last: subprocess.CompletedProcess[bytes] | None = None
+
+    def unchanged() -> bool:
+        return before is not None and snapshot() == before
 
     def execute(remaining: float) -> subprocess.CompletedProcess[bytes]:
         nonlocal last
@@ -326,6 +332,10 @@ def _network_operation(
             last.check_returncode()
         attempt_env = plain_env if last is not None else git_env
         result = _attempt(args, cwd, capture_output, remaining, None, attempt_env, stdout, pipe, text)
+        if last is None and reconnect_env is not None and _auth_rejected(result) and (command != "pull" or unchanged()):
+            # 使い回す接続は前の鍵で認証したまま残るため、鍵を替えた後はその接続だけが拒まれる。 pyfltr: allow-comment(外部制約)
+            attempt_env = reconnect_env
+            result = _attempt(args, cwd, capture_output, deadline - time.monotonic(), None, attempt_env, stdout, pipe, text)
         if recover_stale_lock and result.returncode and isinstance(result.stderr, bytes) and b".lock" in result.stderr:
             result = _recover_and_retry(
                 result, args, cwd, capture_output, deadline - time.monotonic(), None, attempt_env, stdout, pipe, text
@@ -340,10 +350,8 @@ def _network_operation(
         raced = command == "fetch" and _lost_ref_race(error.stderr, cwd)
         if not raced and not network_failures.is_transient_process_failure(error.returncode, error.stderr):
             return False
-        if before is None:
-            return False
         try:
-            return snapshot() == before
+            return unchanged()
         except subprocess.TimeoutExpired:
             return False
 
@@ -358,6 +366,14 @@ def _network_operation(
             print(_decode(result.stderr), end="", file=sys.stderr)
         return subprocess.CompletedProcess(result.args, result.returncode, result.stdout)
     return result
+
+
+def _auth_rejected(result: subprocess.CompletedProcess[bytes]) -> bool:
+    return (
+        result.returncode != 0
+        and isinstance(result.stderr, bytes)
+        and network_failures.is_auth_failure(result.stderr.decode("utf-8", errors="replace"))
+    )
 
 
 def _lost_ref_race(stderr: bytes | None, cwd: _Cwd) -> bool:
