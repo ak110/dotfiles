@@ -59,6 +59,21 @@ def _rejected(session_id: str, text: str, status: int) -> list[Any]:
     return [SystemMessage(session_id), ResultMessage(text, is_error=True, api_error_status=status)]
 
 
+async def test_connection_error_message_alone_allows_a_fresh_start(tmp_path: pathlib.Path) -> None:
+    session = state.SessionState("failed", str(tmp_path), engine="claude")
+    assert not session.has_started_work
+    assert unstarted_switch._unstarted(session)
+    session.agent_message = "接続失敗"
+    assert session.has_started_work
+    assert not unstarted_switch._unstarted(session)
+    session.status = "failed"
+    session.error = {"message": "接続失敗", "connectionDetails": {"credits": {"reason": "api_credits"}}}
+    assert session.has_started_work
+    assert unstarted_switch._unstarted(session)
+    session.diff_changed = True
+    assert not unstarted_switch._unstarted(session)
+
+
 @pytest.mark.usefixtures("connections")
 @pytest.mark.parametrize("release_fails", [False, True])
 @pytest.mark.parametrize(

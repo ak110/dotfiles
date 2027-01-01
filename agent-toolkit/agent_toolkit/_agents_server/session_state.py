@@ -318,12 +318,15 @@ class SessionState:
 
     @property
     def has_started_work(self) -> bool:
+        return bool(self.agent_message) or self.has_work_beyond_message
+
+    @property
+    def has_work_beyond_message(self) -> bool:
         return bool(
             self.model_output_observed
             or self.turn_seq > 1
             or self.diff_changed
             or self.plan
-            or self.agent_message
             or self.followup_prompts
             or self.live_tasks
             or self.children.working
