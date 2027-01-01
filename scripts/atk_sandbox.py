@@ -53,8 +53,7 @@ _HOME_PATHS = (
 )
 
 
-_SYNC_MODULE = "agent_toolkit._atk.wi.background_sync"
-_SYNC_WAIT_SECONDS = 15.0
+_EXIT_WAIT_SECONDS = 15.0
 
 
 class SandboxError(Exception):
@@ -173,23 +172,12 @@ def remaining_processes(scratch: pathlib.Path) -> list[psutil.Process]:
     return found
 
 
-def _may_be_syncing(process: psutil.Process) -> bool:
-    try:
-        commands = [each.cmdline() for each in (process, *process.parents())]
-    except psutil.NoSuchProcess:
-        return True
-    except psutil.Error, OSError:
-        return False
-    # Linuxは、終了の途中のプロセスの引数を、消えるまで空で返す。 pyfltr: allow-comment(外部制約)
-    return any(not command or any(_SYNC_MODULE in argument for argument in command) for command in commands)
-
-
 def _left_processes(scratch: pathlib.Path) -> list[psutil.Process]:
     """`atk`は、private-notesの同期を裏で始めて先に終わる。
-    数秒で終わるのが正常なので、期限まで終わりを待ち、残った時だけ知らせる。 pyfltr: allow-comment(判断の理由)
+    同期の親が先に終わると引数から子を識別できないので、隔離HOME全体の終了を待つ。 pyfltr: allow-comment(判断の理由)
     """
-    deadline = time.monotonic() + _SYNC_WAIT_SECONDS
-    while any(map(_may_be_syncing, remaining := remaining_processes(scratch))) and time.monotonic() < deadline:
+    deadline = time.monotonic() + _EXIT_WAIT_SECONDS
+    while (remaining := remaining_processes(scratch)) and time.monotonic() < deadline:
         time.sleep(0.1)
     return remaining
 

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from typing import Any
+from unittest import mock
 
 import atk_sandbox
 import psutil
@@ -97,20 +98,25 @@ def _wait_until_exec_publishes_home(child: subprocess.Popen[bytes], home: str) -
         time.sleep(0.01)
 
 
-def test_remaining_processes_detects_only_sandbox_home(tmp_path: pathlib.Path) -> None:
+@pytest.mark.windows
+def test_remaining_processes_detects_only_sandbox_home(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(atk_sandbox, "_EXIT_WAIT_SECONDS", 0.0)
     scratch, _ = _scratch(tmp_path)
     home = str(pathlib.Path(os.path.realpath(scratch)) / "home")
     environment = {**os.environ, "HOME": home, "USERPROFILE": home}
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env=environment)
-    try:
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"], env=environment, stdin=subprocess.PIPE
+    ) as child:
         _wait_until_exec_publishes_home(child, home)
         assert child.pid in [process.pid for process in atk_sandbox.remaining_processes(scratch)]
         assert child.pid not in [process.pid for process in atk_sandbox.remaining_processes(tmp_path / "other")]
         assert atk_sandbox.cleanup(scratch) == 1
         assert scratch.exists()
-    finally:
-        child.kill()
-        child.wait(timeout=30)
+        (line,) = [line for line in capsys.readouterr().err.splitlines() if line.startswith(f"残存PID: {child.pid}（")]
+        assert "sys.stdin.read()" in line
+        assert child.poll() is None
     assert atk_sandbox.cleanup(scratch) == 0
     assert not scratch.exists()
 
@@ -204,7 +210,7 @@ def test_sandbox_atk_writes_only_isolated_private_notes(
     del share_package_caches, share_mise_storage
     if sys.platform == "linux":
         _diagnose_timeout(monkeypatch)
-    monkeypatch.setattr(atk_sandbox, "_SYNC_WAIT_SECONDS", float("inf"))
+    monkeypatch.setattr(atk_sandbox, "_EXIT_WAIT_SECONDS", float("inf"))
     outside = pathlib.Path(os.environ[storage_locations.PRIVATE_NOTES_ENV])
     outside.mkdir(parents=True)
     scratch = tmp_path / "scratch"
@@ -227,59 +233,32 @@ def test_sandbox_atk_writes_only_isolated_private_notes(
     assert (notes / "atk-config.json").is_file()
     assert list(notes.rglob("[0-9]*-[0-9][0-9][0-9].md"))
     assert not list(outside.iterdir())
-    deadline = time.monotonic() + 30
-    while atk_sandbox.remaining_processes(scratch) and time.monotonic() < deadline:
-        time.sleep(0.2)
     assert atk_sandbox.cleanup(scratch) == 0
 
 
-def _start(tmp_path: pathlib.Path, scratch: pathlib.Path, name: str, seconds: float) -> subprocess.Popen[bytes]:
-    home = str(pathlib.Path(os.path.realpath(scratch)) / "home")
-    script = tmp_path / f"{name}.py"
-    script.write_text(f"import time; time.sleep({seconds})", encoding="utf-8")
-    child = subprocess.Popen([sys.executable, str(script)], env={**os.environ, "HOME": home, "USERPROFILE": home})
-    _wait_until_exec_publishes_home(child, home)
-    return child
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="子の環境に渡したHOMEで、起動の完了を確かめる")
+@pytest.mark.windows
 def test_run_waits_for_the_background_sync_and_names_other_processes(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scratch, _ = _scratch(tmp_path)
     foreground = [sys.executable, "-c", "pass"]
-    sync = _start(tmp_path, scratch, atk_sandbox._SYNC_MODULE, 60)
-    children = [sync]
-    read_cmdline = psutil.Process.cmdline
-    reads = 0
+    sync = mock.Mock(spec=psutil.Process, pid=123)
+    sync.cmdline.return_value = ["python", "-m", "agent_toolkit._atk.wi.background_sync"]
+    sync.parents.return_value = []
+    helper = mock.Mock(spec=psutil.Process, pid=4080)
+    helper.cmdline.return_value = ["conhost.exe", "0x4"]
+    helper.parents.return_value = []
+    scans = mock.Mock(side_effect=[[sync, helper], [helper], [helper], []])
+    monkeypatch.setattr(atk_sandbox, "remaining_processes", scans)
+    assert atk_sandbox.run(scratch, "sync", foreground)[0] == 0
+    assert "残っている" not in capsys.readouterr().err
+    assert scans.call_count == 4
 
-    def cmdline(process: psutil.Process) -> list[str]:
-        nonlocal reads
-        if process.pid == sync.pid:
-            reads += 1
-            if reads == 2:
-                return []
-            if reads == 3:
-                sync.kill()
-                sync.wait(timeout=30)
-        return read_cmdline(process)
-
-    try:
-        monkeypatch.setattr(psutil.Process, "cmdline", cmdline)
-        atk_sandbox.run(scratch, "sync", foreground)
-        assert reads == 3, "引数が空になった同期の終わりを待たない"
-        assert "残っている" not in capsys.readouterr().err
-
-        monkeypatch.setattr(atk_sandbox, "_SYNC_WAIT_SECONDS", 0.0)
-        names = ("resident-server", atk_sandbox._SYNC_MODULE)
-        left = [_start(tmp_path, scratch, name, 60) for name in names]
-        children += left
-        atk_sandbox.run(scratch, "resident", foreground)
-        shown = capsys.readouterr().err
-        for child, name in zip(left, ("resident-server.py", atk_sandbox._SYNC_MODULE), strict=True):
-            (line,) = [line for line in shown.splitlines() if line.startswith(f"残存PID: {child.pid}（")]
-            assert name in line
-    finally:
-        for child in children:
-            child.kill()
-            child.wait(timeout=30)
+    monkeypatch.setattr(atk_sandbox, "_EXIT_WAIT_SECONDS", 0.0)
+    scans.side_effect = None
+    scans.return_value = [sync, helper]
+    assert atk_sandbox.run(scratch, "resident", foreground)[0] == 0
+    shown = capsys.readouterr().err
+    for child, name in ((sync, "background_sync"), (helper, "conhost.exe")):
+        (line,) = [line for line in shown.splitlines() if line.startswith(f"残存PID: {child.pid}（")]
+        assert name in line
