@@ -67,11 +67,13 @@ function reportDetailFailure(mutation, error) {
   const closed = !isCurrentMutationDetail(sent);
   const usable = !closed && !pendingDetailButton();
   const changed = code === 'edit_conflict' || Boolean(latest) && latest.content !== sent.entry.content;
-  if (missing) error.wiReason = 'ほかで削除されています。';
-  else if (latest && latest.state !== sent.entry.state) error.wiReason = `ほかで${stateLabel(latest.state)}へ移っています。`;
+  const elsewhere = missing ? 'ほかで削除されています。' :
+    latest && latest.state !== sent.entry.state ? `ほかで${stateLabel(latest.state)}へ移っています。` : undefined;
+  if (elsewhere) error.wiReason = elsewhere;
   const reason = error.wiReason ?? error.message;
   const stop = /[。.]$/.test(reason) ? '' : '。';
   const uncertain = outcomeUnknown(error);
+  const gone = Boolean(elsewhere) && !uncertain;
   const draft = !typed || code === 'sync_incomplete' || missing || latest && !available(latest) ? '' :
     '書きかけは残っています。項目を開き直し、「前回の書きかけを戻す」を押すと' +
       (changed && mutation.inputMode === 'edit' ? '読めます。本文を控えて最新の内容を読み込み、入れ直してください。' : '続けられます。');
@@ -90,7 +92,8 @@ function reportDetailFailure(mutation, error) {
   }
   if (usable && (missing || changed)) {
     Object.assign(result, {
-      kind: 'conflict', saved: error.payload?.note_saved === true, fact: `${refused} ${reason}${stop}`, uncertain: sent.doubtful
+      kind: 'conflict', saved: error.payload?.note_saved === true, fact: `${refused} ${reason}${stop}`, uncertain: sent.doubtful,
+      gone: gone && !sent.doubtful
     });
     invalidateDeleteConfirmation();
     if (missing) showMissingEntry();
@@ -111,14 +114,14 @@ function reportDetailFailure(mutation, error) {
   showResult(mutation, unknown ? {
     ...result, kind: 'lost', uncertain: true, fact: unansweredText(`${action}た`, ''),
     text: unansweredText(`${action}た`, (typed ? '入力は残っています。' : '') + PRESS_AGAIN)
-  } : {...result, fact: `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
+  } : {...result, gone, fact: gone ? refused : `${refusal}${error.payload?.error ?? reason}`.replace(/[。.]?$/, '。'), text: detailFailureMessage(error, refusal)});
   focusAfterFailure(mutation);
 }
 
 function showResult({sent: {filename}, operation, inputMode, typed}, result) {
   retireDetailResult({unseen: true});
   deliverFailureMessage(filename, {
-    filenames: result.kind === 'lost' ? [filename] : [], key: failureKey(filename, operation), inputMode, target: filename, result: {...result, typed: Boolean(typed), setting: operation === 'settings'}
+    filenames: result.kind === 'lost' ? [filename] : [], key: failureKey(filename, operation), inputMode, target: filename, result: {...result, inputMode, typed: Boolean(typed), setting: operation === 'settings'}
   });
   judgeDetail();
   revealAlert(byId('detail-alert'));
@@ -249,11 +252,7 @@ async function runDetailMutation(mutation, {answer, input}) {
     if (pendingKey === 'settings' && isCurrentMutationDetail(sent)) wiState.detailChosenSent = sent.doubtful || outcomeUnknown(error);
     // 最新の内容は、操作を止めたまま読む。先に戻すと、読む間の更新の通知や入力が、案内と停止の判断より先に進む。
     // pyfltr: allow-comment(判断の理由)
-    let deferred = false;
-    if ([400, 404, 409].includes(error.status)) {
-      deferred = takeDeferredReload();
-      error.latest = await readLatest(sent);
-    }
+    if ([400, 404, 409].includes(error.status)) error.latest = await readLatest(sent);
     settle();
     if (error.payload?.code === 'sync_incomplete' &&
         isCurrentMutationDetail(sent)) {
@@ -276,7 +275,7 @@ async function runDetailMutation(mutation, {answer, input}) {
       operation.end('sync-incomplete');
       return;
     }
-    if (error.write || error.latest) error.reloadDeferred = takeDeferredReload() || deferred && !error.latest?.entry;
+    if (error.write || error.latest) error.reloadDeferred = takeDeferredReload();
     else if (takeDeferredReload()) {
       await (reloadOpenDetailFromExternalChange({timing: operation.timing}));
     }

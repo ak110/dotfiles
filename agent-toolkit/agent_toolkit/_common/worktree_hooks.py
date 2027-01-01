@@ -11,7 +11,7 @@ import subprocess
 import typing
 import urllib.request
 
-from agent_toolkit._common import atomic_file, claude_settings_sources, process_tree
+from agent_toolkit._common import atomic_file, claude_settings_sources, process_tree, session_ids
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 
@@ -102,7 +102,7 @@ def _execute(
     diagnostics_directory: pathlib.Path,
     **fields: str,
 ) -> list[str]:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
+    if not session_ids.valid_session_id(session_id):
         raise ValueError("フック所有セッションは英数字・ハイフン・アンダースコアで指定する")
     payload = {"session_id": session_id, "transcript_path": "", "cwd": str(repo), "hook_event_name": event, **fields}
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

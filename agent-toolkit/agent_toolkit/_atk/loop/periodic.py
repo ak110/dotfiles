@@ -207,16 +207,12 @@ def record_command(directory: pathlib.Path, key: str, at: float) -> None:
 
 def _write(directory: pathlib.Path, entries: Mapping[str, Mapping[str, Any]]) -> None:
     lock_path = directory / "periodic.lock"
-    with lock_path.open("a+b") as handle:
-        file_lock.acquire_lock(handle)
+    with file_lock.locked(lock_path):
         try:
-            try:
-                current = json.loads((directory / FILE).read_text(encoding="utf-8"))
-            except FileNotFoundError, ValueError:
-                current = {}
-            if not isinstance(current, dict):
-                current = {}
-            current.update(entries)
-            atomic_write(directory / FILE, json.dumps(current, ensure_ascii=False))
-        finally:
-            file_lock.release_lock(handle)
+            current = json.loads((directory / FILE).read_text(encoding="utf-8"))
+        except FileNotFoundError, ValueError:
+            current = {}
+        if not isinstance(current, dict):
+            current = {}
+        current.update(entries)
+        atomic_write(directory / FILE, json.dumps(current, ensure_ascii=False))

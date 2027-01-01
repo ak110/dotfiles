@@ -243,7 +243,6 @@ for resolve in (s.state_dir, s.config_dir, s.data_dir, s.managed_temp_dir, s.pri
 """
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="ユーザー名前空間はLinuxだけにある")
 @pytest.mark.parametrize("prefix", [["-Urm"], ["-rn"], ["-Ur", "unshare", "-Urm"]], ids=["mount", "network", "nested"])
 def test_user_namespaces_do_not_hide_the_real_account(prefix: list[str], tmp_path: pathlib.Path) -> None:

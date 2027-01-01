@@ -5,7 +5,7 @@ import json
 import pathlib
 import re
 from collections.abc import Callable, Generator, Iterable, Mapping
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -173,6 +173,11 @@ class FakeOps(LaunchStops):
 
     def close_failure(self, proposal: str, name: str | None) -> bool:
         return True
+
+    def apply_budget(
+        self, budget: Mapping[str, Any], before_apply: Callable[[], None]
+    ) -> Literal["applied", "declined", "outdated"] | None:
+        return None
 
     def _supervisor_id(self) -> str:
         return json.loads((self.tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]

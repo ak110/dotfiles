@@ -12,8 +12,6 @@ from agent_toolkit._common.shell_segments import (
     shell_execution_target,
 )
 
-_TOOLKIT_PREFIX = "agent-" + "toolkit"
-
 
 @pytest.mark.parametrize(
     ("options", "expected"),
@@ -60,6 +58,11 @@ class TestBashExecutionPositions:
                 ("/repo/create_plan_files.py", "a", "b"),
             ),
             ("bash -lc 'uv run --script /repo/create_plan_files.py'", ("/repo/create_plan_files.py",)),
+            ("uv run --project /repo --locked --no-default-groups /repo/hook.py a", ("/repo/hook.py", "a")),
+            ("uv run -p 3.15 --project /repo /repo/hook.py", ("/repo/hook.py",)),
+            ("uv run -p /repo /repo/hook.py", ("/repo/hook.py",)),
+            ("uv --project /repo run /repo/hook.py", ("/repo/hook.py",)),
+            ("uv --project=/repo run /repo/hook.py", ("/repo/hook.py",)),
             ("echo create_plan_files.py", ("echo", "create_plan_files.py")),
         ],
     )
@@ -105,26 +108,6 @@ class TestBashExecutionPositions:
     )
     def test_split_string_chdir_and_unknown_env_options_stay_unresolved(self, command: str) -> None:
         assert not resolve_execution_segment(shlex.split(command)).resolved
-
-    @pytest.mark.parametrize(
-        ("command", "identified"),
-        [
-            (
-                "uv run --project /repo/agent-toolkit --locked --no-default-groups /repo/agent-toolkit/agent_toolkit/hook.py",
-                True,
-            ),
-            ("uv run --no-project --script /repo/agent-toolkit/scripts/atk_serve_plans_remote_helper.py", True),
-            ("uv run --no-project --script /repo/agent-toolkit/scripts/atk_serve_sessions_remote_helper.py", True),
-            (f"uv run --no-project --script /repo/{_TOOLKIT_PREFIX}/scripts/other.py", False),
-            ("uv run -p 3.15 --project /repo/agent-toolkit /repo/agent-toolkit/agent_toolkit/hook.py", True),
-            ("uv --project /repo/agent-toolkit run /repo/agent-toolkit/agent_toolkit/hook.py", True),
-            ("uv --project=/repo/agent-toolkit run /repo/agent-toolkit/agent_toolkit/hook.py", True),
-            ("uv run -p /repo/agent-toolkit /repo/agent-toolkit/agent_toolkit/hook.py", False),
-        ],
-    )
-    def test_agent_toolkit_entries_are_identified(self, command: str, identified: bool) -> None:
-        [segment] = [item.segment for item in extract_bash_effects(command)]
-        assert segment == ExecutionSegment((command.rsplit(" ", 1)[-1],), True, identified)
 
 
 class TestBashCommands:

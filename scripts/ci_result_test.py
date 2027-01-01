@@ -15,7 +15,7 @@ import yaml
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 _WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
-_FLAGS = {"rust-lint": "RUST", "browser-e2e-shards": "BROWSER", "interleaving": "INTERLEAVINGS"}
+_FLAGS = {"browser-e2e-shards": "BROWSER", "interleaving": "INTERLEAVINGS"}
 
 
 def _workflow(name: str) -> dict[str, Any]:
@@ -28,14 +28,12 @@ def test_required_result_accepts_only_unselected_skips(
     jobs = _workflow("common-checks.yaml")["jobs"]["required"]["needs"]
     assert set(_FLAGS) <= set(jobs)
     monkeypatch.setenv("SCOPE_REASON", "変更領域: 文書")
-    for rust, browser, interleavings in itertools.product(["true", "false", ""], ["true", "false", ""], ["", "git-sync"]):
-        monkeypatch.setenv("RUST", rust)
+    for browser, interleavings in itertools.product(["true", "false", ""], ["", "git-sync"]):
         monkeypatch.setenv("BROWSER", browser)
         monkeypatch.setenv("INTERLEAVINGS", interleavings)
         unselected = {
             name
             for name, off in {
-                "rust-lint": rust == "false",
                 "browser-e2e-shards": browser == "false",
                 "interleaving": interleavings == "",
                 "candidate-scope": True,
@@ -107,6 +105,7 @@ def test_owner_reads_the_names_shown_by_the_workflows() -> None:
         "inputs.rust != 'false'",
         "inputs.browser != 'false'",
         "inputs.platform != 'false'",
+        "inputs.platform != 'false' || inputs.rust != 'false'",
         "${{ !failure() && !cancelled() }}",
     }
     conditional = {

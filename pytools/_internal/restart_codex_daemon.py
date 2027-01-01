@@ -5,7 +5,15 @@ import time
 import psutil
 from agent_toolkit._common import json_lines
 
-from pytools._internal import claude_common, codex_daemon_clients, codex_plugin_cache, codex_runtime, common, post_apply_outcome
+from pytools._internal import (
+    claude_common,
+    codex_daemon_clients,
+    codex_plugin_cache,
+    codex_runtime,
+    common,
+    log_format,
+    post_apply_outcome,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,14 +65,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     if installed_at is None:
         return post_apply_outcome.PostApplyOutcome()
     try:
-        started_at = codex_daemon_clients.daemon_started_at()
+        with log_format.timed(logger, "共有デーモンの起動時刻の確認"):
+            started_at = codex_daemon_clients.daemon_started_at()
     except psutil.Error as error:
         return _postponed(f"共有デーモンの起動時刻を確かめられない（{error}）")
     if started_at is None or started_at >= installed_at:
         return post_apply_outcome.PostApplyOutcome()
     if _out_of_time():
         return _postponed("更新の残り時間が足りない")
-    judgement = codex_daemon_clients.judge()
+    with log_format.timed(logger, "つながっている会話の確認"):
+        judgement = codex_daemon_clients.judge()
     for line in codex_daemon_clients.describe(judgement):
         logger.info("    %s", line)
     if judgement.verdict == "not-running":
@@ -73,7 +83,9 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         return _postponed(_reason(judgement))
     if _out_of_time():
         return _postponed("更新の残り時間が足りない")
-    if (failure := restart(_UPDATE_TIMEOUT)) is not None:
+    with log_format.timed(logger, "共有デーモンの停止と起動"):
+        failure = restart(_UPDATE_TIMEOUT)
+    if failure is not None:
         return post_apply_outcome.PostApplyOutcome(
             notices=(post_apply_outcome.PostApplyNotice(f"Codexの共有デーモンを更新後のプラグインへ替えられない。{failure}"),)
         )

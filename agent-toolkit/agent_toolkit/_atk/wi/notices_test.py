@@ -13,6 +13,7 @@ from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
 from agent_toolkit._atk.wi import add, attachments, frontmatter, layout, notices, uwi_thread
 from agent_toolkit._common import session_review
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 
 _REPO = "github.com/example/first"
 _OTHER = "github.com/example/second"
@@ -211,8 +212,7 @@ def test_what_cannot_wait_arrives_at_once(
     if reason == "no-loop":
         monkeypatch.setattr(state_file, "is_running", lambda _directory: False)
     if reason == "person":
-        for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-            monkeypatch.delenv(name, raising=False)
+        clear_agent_environment(monkeypatch)
     if reason == "run-skill":
         monkeypatch.setenv(run_skill_state.RUN_ID_ENV, "run-1")
     assert _add(tmp_path / "1", "# 報告: 使えなくなる\n\n本文", *(["--notice=now"] if reason == "now" else [])) == 0

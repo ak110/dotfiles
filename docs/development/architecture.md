@@ -23,7 +23,7 @@ agent-toolkitだけを入れるローカルの環境はない。
 agent-toolkitのGit呼び出しは、Git 2.47以上に対応する。
 例外として、`install.sh`と`update-dotfiles`は、OSのGit（Ubuntu 22.04の2.34.1）でも最後まで動く書き方に保つ。
 新しい環境はaptのGitで導入を始め、`update-dotfiles`が知らせるPPAのコマンドをユーザーが実行するまで、そのGitを使うためである。
-CIはコンテナーに入っているGitだけで試験し、下限のGitでの試験は置かない。
+CIはランナーとコンテナーに入っているGitだけで試験し、下限のGitでの試験は置かない。
 
 ### `bin/`を変えるときの確認
 

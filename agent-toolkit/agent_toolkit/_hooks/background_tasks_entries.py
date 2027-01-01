@@ -13,12 +13,11 @@ lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_NOTIFICAT
 lazy from agent_toolkit._hooks.background_tasks_launches import (
     _collect_agent_tool_use_ids,
     _collect_mcp_background_task_id_tool_use_ids,
-    _collect_mcp_tool_use_ids,
     _collect_monitor_task_ids,
-    _collect_sendmessage_tool_use_ids,
     _collect_task_id_tool_use_ids,
     _extract_agent_launch_id,
     _extract_sendmessage_bg_resume_id,
+    _ToolUseIds,
     collect_background_task_id_tool_use_ids,
 )
 lazy from agent_toolkit._hooks.background_tasks_notifications import (
@@ -46,12 +45,10 @@ def describe_pending_background_entries(
     launched: set[str] = set()
     completed: set[str] = set()
     host_reported_launched: set[str] = set()
-    sendmessage_ids = _collect_sendmessage_tool_use_ids(entries, include_sidechain=include_sidechain)
-    agent_ids = _collect_agent_tool_use_ids(entries, include_sidechain=include_sidechain)
-    mcp_ids = _collect_mcp_tool_use_ids(entries, include_sidechain=include_sidechain)
+    tools = _ToolUseIds(entries, include_sidechain=include_sidechain)
     mcp_background_tasks = _collect_mcp_background_task_id_tool_use_ids(
         entries,
-        mcp_ids,
+        tools.mcp,
         include_sidechain=include_sidechain,
     )
     task_id_map = _collect_task_id_tool_use_ids(entries, include_sidechain=include_sidechain)
@@ -69,7 +66,7 @@ def describe_pending_background_entries(
         host_reported_launched.update(nested_launched)
         for task_id, tool_use_ids in nested_task_id_map.items():
             task_id_map.setdefault(task_id, set()).update(tool_use_ids)
-    monitor_task_ids = _collect_monitor_task_ids(entries, include_sidechain=include_sidechain)
+    monitor_task_ids = _collect_monitor_task_ids(entries, tools.monitor, include_sidechain=include_sidechain)
     for entry in entries:
         if not entry_in_scan_scope(entry, include_sidechain=include_sidechain):
             continue
@@ -80,7 +77,7 @@ def describe_pending_background_entries(
                 continue
             tool_use_result = entry.get("toolUseResult")
             agent_launch_id = (
-                _extract_agent_launch_id(message, tool_use_result, agent_ids)
+                _extract_agent_launch_id(message, tool_use_result, tools.agent)
                 if isinstance(tool_use_result, dict) and "agent" in kinds
                 else None
             )
@@ -97,7 +94,7 @@ def describe_pending_background_entries(
                     launched.add(tool_use_id)
                     host_reported_launched.add(tool_use_id)
             elif "sendmessage" in kinds:
-                resumed_id = _extract_sendmessage_bg_resume_id(message, tool_use_result, sendmessage_ids)
+                resumed_id = _extract_sendmessage_bg_resume_id(message, tool_use_result, tools.sendmessage)
                 if resumed_id is not None:
                     launched.add(resumed_id)
                     host_reported_launched.add(resumed_id)

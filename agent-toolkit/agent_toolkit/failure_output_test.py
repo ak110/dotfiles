@@ -14,7 +14,6 @@ _UNPREFIXED = {
     "_atk/verification_runner.py": "atk run-scriptの検査",
 }
 _NOTES = {
-    "_agents_server/commands.py": "解析できない行の案内",
     "_agents_server/launch_runtime.py": "フックの起動部分",
     "_agents_server/logs_export.py": "出力に無い会話と、解析できない行の案内",
     "_atk/git_sync.py": "upstreamがない時の注記",

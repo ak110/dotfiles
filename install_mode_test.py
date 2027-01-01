@@ -55,7 +55,6 @@ def _documented_windows_command(url):
     return command.group(1).replace(published_at, url)
 
 
-@pytest.mark.linux_vm
 @pytest.mark.parametrize(
     ("shell", "mode"),
     [("bash", "full"), ("bash", "minimal"), ("pwsh", "full"), ("pwsh", "minimal"), pytest.param("pwsh", None, id="readme")],
@@ -104,7 +103,6 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, publis
     assert (home / "observed-mode").read_text().strip() == mode
 
 
-@pytest.mark.linux_vm
 @pytest.mark.parametrize("linked", [True, False])
 def test_windows_install_continues_after_winget_adds_chezmoi(linked, tmp_path):
     executable = shutil.which("pwsh")

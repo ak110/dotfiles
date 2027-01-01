@@ -17,7 +17,6 @@ from agent_toolkit._atk import (
     lane_merge_queue,
     lane_records,
     lane_result,
-    status_resources,
     worktree_usage,
 )
 from agent_toolkit._atk.loop import retired_lane_metrics, runner, snapshot
@@ -28,7 +27,7 @@ from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_c
 from agent_toolkit._testing.lane_support import _invoke
 from agent_toolkit._testing.process_flow_support import _add_awi, _create_lane, _Flow, _implement
 from agent_toolkit._testing.process_flow_support import _flow as _flow
-from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.process_loop_snapshot_support import git, unavailable_resources, write_wi
 
 _WI = "20261207-100000-001.md"
 _OTHER_LANE = "lane-02"
@@ -164,8 +163,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     )
     monkeypatch.setattr(runner, "root", lambda: supervisor)
     monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda _home=None: notes)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     _repo, result, worktree, head = _finalize_lane_for_cleanup(
         tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み成果"
@@ -357,8 +355,7 @@ def _retired_rows(flow: _Flow) -> list[dict[str, Any]]:
 def test_every_way_of_delivering_a_lane_keeps_its_values_after_cleanup(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, phase: str, remade_before_entering: bool
 ) -> None:
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     monkeypatch.setattr(worktree_usage, "process_activity", lambda *_args: None)
     monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")

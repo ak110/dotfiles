@@ -7,7 +7,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Literal, TypedDict
 
 from agent_toolkit._atk import config as _config
@@ -558,31 +558,35 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         elif limit is not None and total > limit:
             print(f"残り{total - limit}件を省略。全件を見るには--limitを外す。", file=sys.stderr)
 
+    def select(
+        items: Iterable[_wi_entries.EntryRecord],
+        *,
+        repos: tuple[str, ...] | None = None,
+        branch: str | None = None,
+    ) -> list[_wi_entries.EntryRecord]:
+        return _wi_entries.select_entries(
+            private_notes,
+            status=args.status,
+            target_repo=repos,
+            entry_type=args.type,
+            answered=args.answered,
+            source=args.source,
+            snapshot=_wi_snapshot.new_entries(items, baseline) if baseline is not None else items,
+            target_branch=branch,
+            branch_settings=branch_settings,
+            user_comment=getattr(args, "user_comment", "all"),
+            merge_branch=getattr(args, "merge_branch", "all"),
+        )
+
+    branch_settings = _wi_branches.registry()
     if configured:
-        configured_branches = _wi_branches.registry()
         if output is not None and not recorded:
             _wi_snapshot.save(output, (entry for item in snapshots for entry in item.entries))
         if candidate_only:
             _print_candidates(snapshots)
             return
         for snapshot in snapshots:
-            states = _wi_filters.resolve_states(args.status)
-            kinds = {args.type} if isinstance(args.type, str) else set(args.type)
-            selected = [
-                entry
-                for entry in (
-                    _wi_snapshot.new_entries(snapshot.entries, baseline) if baseline is not None else snapshot.entries
-                )
-                if entry[3] in states
-                and ("all" in kinds or entry[4] in kinds)
-                and _wi_filters.answered_matches(entry[4], entry[2], args.answered)
-                and _wi_filters.source_matches_any(parse_source(entry[2]), args.source)
-                and _wi_filters.user_comment_matches(entry[2], getattr(args, "user_comment", "all"))
-                and (
-                    getattr(args, "merge_branch", "all") == "all"
-                    or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
-                )
-            ]
+            selected = select(snapshot.entries)
             selected = displayed(_filter_dates(selected, created_since, since, until))
             if args.count:
                 continue
@@ -594,14 +598,13 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                     snapshot.readiness,
                     include_staleness=getattr(args, "with_staleness", False),
                     local_worktrees={snapshot.repository.repo_id: snapshot.repository.worktree},
-                    branch_settings=configured_branches,
+                    branch_settings=branch_settings,
                 )
             else:
-                print_entries(selected, snapshot.readiness, configured_branches)
+                print_entries(selected, snapshot.readiness, branch_settings)
         finish()
         return
     readiness_target = resolved_repos[0] if len(resolved_repos) == 1 else None
-    branch_settings = _wi_branches.registry()
     target_branch = _wi_branches.requested_filter(args, resolved_repos, branch_settings)
     if output is not None and not recorded:
         _wi_snapshot.save(output, all_entries)
@@ -614,20 +617,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         target_branch=target_branch if readiness_target is not None else None,
     )
 
-    selected = _wi_entries.select_entries(
-        private_notes,
-        status=args.status,
-        target_repo=resolved_repos or None,
-        entry_type=args.type,
-        answered=args.answered,
-        source=args.source,
-        texts=texts,
-        snapshot=_wi_snapshot.new_entries(all_entries, baseline) if baseline is not None else all_entries,
-        target_branch=target_branch,
-        branch_settings=branch_settings,
-        user_comment=getattr(args, "user_comment", "all"),
-        merge_branch=getattr(args, "merge_branch", "all"),
-    )
+    selected = select(all_entries, repos=resolved_repos or None, branch=target_branch)
 
     if candidate_only:
         if readiness_target is None:

@@ -65,6 +65,7 @@ def _stem(value: str) -> str:
 class ProcessInfo:
     pid: int
     name: str
+    argv: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -359,7 +360,7 @@ def scan_git_processes(
                 env.pop(name, None)
             env["GIT_OPTIONAL_LOCKS"] = "0"
             if _operates_on(target, argv, process.cwd(), probe_cwd, env, process.environ()):
-                found.append(ProcessInfo(process.pid, process.info.get("name") or "git"))
+                found.append(ProcessInfo(process.pid, process.info.get("name") or "git", tuple(argv)))
         except psutil.NoSuchProcess, psutil.ZombieProcess:
             continue
         except psutil.AccessDenied:

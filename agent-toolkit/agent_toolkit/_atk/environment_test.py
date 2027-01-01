@@ -3,6 +3,7 @@ import io
 import pytest
 
 from agent_toolkit._atk.environment import is_agent_environment, is_human_terminal
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 
 _AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
 
@@ -12,8 +13,7 @@ def test_is_agent_environment_accepts_each_supported_variable(
     environment_name: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     monkeypatch.setenv(environment_name, "")
 
     assert is_agent_environment()
@@ -22,8 +22,7 @@ def test_is_agent_environment_accepts_each_supported_variable(
 def test_is_agent_environment_rejects_environment_without_supported_variables(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
 
     assert not is_agent_environment()
 
@@ -41,8 +40,7 @@ class _Stream(io.StringIO):
 def test_is_human_terminal_requires_terminal_outside_agent_environment(
     monkeypatch: pytest.MonkeyPatch, agent: bool, tty: bool, expected: bool
 ) -> None:
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     if agent:
         monkeypatch.setenv("CLAUDECODE", "1")
 

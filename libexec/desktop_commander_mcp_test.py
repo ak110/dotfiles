@@ -132,7 +132,6 @@ def _marker(tmp_path: pathlib.Path, name: str = "DesktopCommanderBridge") -> pat
     return tmp_path / "dotfiles" / "update-stopped" / name
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_stop_kills_only_the_running_task_tree_and_leaves_marker(tmp_path: pathlib.Path) -> None:
     stopped, log = _run(tmp_path, "Invoke-DesktopCommanderMcpStop")
@@ -142,7 +141,6 @@ def test_stop_kills_only_the_running_task_tree_and_leaves_marker(tmp_path: pathl
     assert _marker(tmp_path).is_file()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 @pytest.mark.parametrize("proxy_enabled", [True, False])
 def test_start_runs_enabled_tasks_only_after_stop(tmp_path: pathlib.Path, proxy_enabled: bool) -> None:
@@ -156,7 +154,6 @@ def test_start_runs_enabled_tasks_only_after_stop(tmp_path: pathlib.Path, proxy_
     assert not _marker(tmp_path).exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 @pytest.mark.parametrize("condition", ["missingStart", "missingCreation", "stuck"])
 def test_stop_reports_one_failure_and_still_stops_proxy(tmp_path: pathlib.Path, condition: str) -> None:
@@ -173,7 +170,6 @@ def test_stop_reports_one_failure_and_still_stops_proxy(tmp_path: pathlib.Path, 
         assert log == ["stop-task McpAuthProxy marker=True", "kill 201"]
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_foreign_listener_does_not_clear_marker(tmp_path: pathlib.Path) -> None:
     _marker(tmp_path).parent.mkdir(parents=True)
@@ -195,7 +191,6 @@ def test_foreign_listener_does_not_clear_marker(tmp_path: pathlib.Path) -> None:
     assert not _marker(tmp_path).exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_disabled_task_is_not_started(tmp_path: pathlib.Path) -> None:
     marker = _marker(tmp_path, "McpAuthProxy")
@@ -205,7 +200,6 @@ def test_disabled_task_is_not_started(tmp_path: pathlib.Path) -> None:
     assert marker.exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_unrelated_actions_are_never_stopped_or_started(tmp_path: pathlib.Path) -> None:
     marker = _marker(tmp_path, "McpAuthProxy")
@@ -226,7 +220,6 @@ def test_unrelated_actions_are_never_stopped_or_started(tmp_path: pathlib.Path) 
     assert marker.exists()
 
 
-@pytest.mark.linux_vm
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 def test_private_runtime_is_managed_only_under_local_appdata(tmp_path: pathlib.Path) -> None:
     from pytools._internal import setup_desktop_commander_mcp as setup

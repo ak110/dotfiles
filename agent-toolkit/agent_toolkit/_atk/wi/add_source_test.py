@@ -9,6 +9,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import filters, frontmatter, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._common import delegated_session, session_state, uwi_watch
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
@@ -284,8 +285,7 @@ def test_public_add_omits_human_environment_source(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     _run_public_add(_cmd_add_args(tmp_path, _AGENT_AWI_BODY, source=source), notes, _FIXED_DT, tmp_path)
     saved = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     parsed = frontmatter.parse_frontmatter(saved.read_text(encoding="utf-8"))

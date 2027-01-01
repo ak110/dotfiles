@@ -3,15 +3,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import re
 import typing
 
-lazy from agent_toolkit._common import agents_db, state_paths
+lazy from agent_toolkit._common import agents_db, session_ids, state_paths
 
 LAUNCHER_KEY = "launcher_session_id"
 SUPERVISOR_LABEL = "オーケストレーター"
-
-_SESSION_ID_PATTERN = re.compile(r"[0-9A-Za-z_-]+")
 
 
 def registry_directory(state_root: pathlib.Path) -> pathlib.Path:
@@ -19,7 +16,7 @@ def registry_directory(state_root: pathlib.Path) -> pathlib.Path:
 
 
 def valid_launcher(value: object) -> str | None:
-    return value if isinstance(value, str) and _SESSION_ID_PATTERN.fullmatch(value) else None
+    return value if isinstance(value, str) and session_ids.valid_session_id(value) else None
 
 
 def read_launcher(path: pathlib.Path, *, load: typing.Callable[[pathlib.Path], typing.Any] | None = None) -> str | None:
@@ -32,7 +29,7 @@ def read_launcher(path: pathlib.Path, *, load: typing.Callable[[pathlib.Path], t
 
 def launcher_of(session_id: str, *, state_root: pathlib.Path | None = None) -> str | None:
     root = state_paths.state_dir() if state_root is None else state_root
-    if _SESSION_ID_PATTERN.fullmatch(session_id):
+    if session_ids.valid_session_id(session_id):
         launcher = read_launcher(registry_directory(root) / f"{session_id}.json")
         if launcher is not None:
             return launcher
@@ -60,7 +57,7 @@ def launcher_reader(
 
     def read(session_id: str) -> str | None:
         name = f"{session_id}.json"
-        recorded = read_launcher(directory / name) if _SESSION_ID_PATTERN.fullmatch(session_id) and name in names else None
+        recorded = read_launcher(directory / name) if session_ids.valid_session_id(session_id) and name in names else None
         return recorded or valid_launcher(runner.get(session_id))
 
     return read

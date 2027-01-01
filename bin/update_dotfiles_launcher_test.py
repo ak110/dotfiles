@@ -71,7 +71,7 @@ printf '\\036{name}\\000' >> "$UV_CALL_LOG"
 printf '%s\\000' "$@" >> "$UV_CALL_LOG"
 if [[ ( "${{STALL_STAGE:-}}" == 'uvの自己更新' && "${{1-}} ${{2-}}" == 'self update' ) ||
       ( "${{STALL_STAGE:-}}" == '管理Pythonの更新' && "${{1-}} ${{2-}} ${{3-}}" == 'python install cpython-3.15.4' ) ||
-      ( "${{STALL_STAGE:-}}" == '管理Pythonの導入' && "${{1-}} ${{2-}} ${{3-}}" == 'python install 3.15' ) ]]; then sleep 60; fi
+      ( "${{STALL_STAGE:-}}" == '管理Pythonの導入' && "${{1-}} ${{2-}} ${{3-}}" == 'python install 3.15' ) ]]; then sleep 45; fi
 if [[ "${{1-}}" == "self" && "${{2-}}" == "update" ]]; then
     [[ -z "${{UV_SELF_UPDATE_MESSAGE-}}" ]] || printf '%s\n' "$UV_SELF_UPDATE_MESSAGE" >&2
     exit "${{UV_SELF_UPDATE_EXIT:-0}}"
@@ -105,7 +105,7 @@ fi
 def _make_path(tmp_path: pathlib.Path, *, with_uv: bool) -> pathlib.Path:
     path_dir = tmp_path / "path"
     path_dir.mkdir()
-    for command in ("bash", "sh", "dirname", "readlink", "timeout", "sleep", "mkdir", "mktemp", "mv", "rm"):
+    for command in ("bash", "sh", "dirname", "readlink", "sleep", "mkdir", "mktemp", "mv", "rm"):
         command_path = shutil.which(command)
         assert command_path is not None
         (path_dir / command).symlink_to(command_path)
@@ -138,7 +138,6 @@ def _run_launcher(
     installer_exit: int | None = None,
     python_upgrade_exit: int = 0,
     python_find_exit: int = 0,
-    timeout_available: bool = True,
     stall_upgrade: bool = False,
     stall_stage: str = "",
     body_completed: bool = False,
@@ -152,25 +151,22 @@ def _run_launcher(
         post_apply.write_text('#!/usr/bin/env bash\nprintf "%s\\0" "$@" >> "$POST_APPLY_CALL_LOG"\n', encoding="utf-8")
         post_apply.chmod(0o755)
     path_dir = _make_path(tmp_path, with_uv=path_uv)
-    if not timeout_available:
-        (path_dir / "timeout").unlink()
     if stall_upgrade or stall_stage:
-        timeout = shutil.which("timeout")
-        assert timeout is not None
-        (path_dir / "timeout").unlink()
-        (path_dir / "timeout").write_text(
-            '#!/usr/bin/env bash\ncase "$1" in\n'
-            f'  --foreground) shift 2; exec "{timeout}" --foreground .3 "$@";;\n'
-            f'  --kill-after=10) shift; exec "{timeout}" --kill-after=.1 "$@";;\n'
-            "  *) exit 99;;\nesac\n",
+        sleep = path_dir / "sleep"
+        real_sleep = shutil.which("sleep")
+        sleep.unlink()
+        sleep.write_text(
+            "#!/usr/bin/env bash\n"
+            "case $1 in 60|300|900) seconds=.3;; 10) seconds=.1;; *) seconds=$1;; esac\n"
+            f'exec "{real_sleep}" "$seconds"\n',
             encoding="utf-8",
         )
-        (path_dir / "timeout").chmod(0o755)
+        sleep.chmod(0o755)
     if installer_exit is not None:
         installer = path_dir / "curl"
         installer.write_text(
             "#!/usr/bin/env bash\n"
-            'if [[ "${STALL_STAGE:-}" == "uvの導入" ]]; then sleep 60; fi\n'
+            'if [[ "${STALL_STAGE:-}" == "uvの導入" ]]; then sleep 45; fi\n'
             '[[ "${*: -1}" == https://astral.sh/uv/install.sh ]] || exit 33\n'
             f"[[ {installer_exit} == 0 ]] || exit {installer_exit}\n"
             "cat <<'INSTALLER'\n"
@@ -938,14 +934,6 @@ def test_missing_python_aborts_after_install_recovery(tmp_path: pathlib.Path) ->
     assert result.returncode == 17
     assert calls.count(["native", "python", "install", "3.15"]) == 2
     assert not any(row[1] == "run" for row in calls)
-
-
-@_LINUX_ONLY
-def test_missing_timeout_never_starts_unbounded_update(tmp_path: pathlib.Path) -> None:
-    result, calls = _run_launcher(tmp_path, native_uv=True, path_uv=False, timeout_available=False)
-    assert result.returncode == 127
-    assert not calls
-    assert "coreutils" in result.stderr
 
 
 @_LINUX_ONLY
