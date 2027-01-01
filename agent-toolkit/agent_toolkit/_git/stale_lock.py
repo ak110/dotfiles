@@ -362,9 +362,25 @@ def scan_git_processes(
                 found.append(ProcessInfo(process.pid, process.info.get("name") or "git"))
         except psutil.NoSuchProcess, psutil.ZombieProcess:
             continue
-        except psutil.AccessDenied, OSError, IndexError, subprocess.SubprocessError:
+        except psutil.AccessDenied:
+            if not _exiting(process):
+                return ProcessScan(tuple(found), True)
+        except OSError, IndexError, subprocess.SubprocessError:
             return ProcessScan(tuple(found), True)
     return ProcessScan(tuple(found), False)
+
+
+def _exiting(process: psutil.Process) -> bool:
+    """Linuxは、終了の途中でメモリを手放したプロセスの環境変数を、権限がない時と同じ失敗で返す。
+    そのプロセスはもうファイルを変えず、コマンドラインも空になる。他者のプロセスのコマンドラインは空にならない。
+    pyfltr: allow-comment(外部制約)
+    """
+    try:
+        return not process.cmdline()
+    except psutil.NoSuchProcess:
+        return True
+    except psutil.Error, OSError:
+        return False
 
 
 def resolve_target(cwd: pathlib.Path | str | None) -> Target | None:
