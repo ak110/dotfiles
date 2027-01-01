@@ -204,7 +204,7 @@ def _deliver(target: str, started: list[str], send: Callable[..., dict[str, Any]
         }
     if delivery == "queued":
         unconfirmed["next_action"] = (
-            "作業の途中か、今のターンの後に通知を渡す。すぐに照会せず別の仕事を進め、"
+            "作業の途中か、次のターンで通知を渡す。すぐに照会せず別の仕事を進め、"
             f"担当の返却で追加分の処置を確認する。判断できない時は{check}"
         )
     saved = delivery in {"queued", "reply_queued"}
