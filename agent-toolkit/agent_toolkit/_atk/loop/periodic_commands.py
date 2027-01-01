@@ -26,6 +26,7 @@ from agent_toolkit._atk import config_repositories, run_skill_batch_hook, status
 from agent_toolkit._atk.loop import (
     boot_state,
     children,
+    dependency_update,
     dotfiles_update,
     glatasks_request,
     neglect,
@@ -731,6 +732,28 @@ def _upstream(context: Context) -> CommandResult:
     return report.result()
 
 
+def _dependency_update(context: Context) -> CommandResult:
+    commands = dependency_update.read_commands()
+    entries = snapshot.scan_entries(context.notes) if commands else None
+    if entries is None:
+        return CommandResult(False)
+    targets = dependency_update.due(context.directory, commands, entries, context.now)
+    ready: set[str] = set()
+    if not targets or snapshot.scan_queue(context.notes, context.now, entries, actionable=ready) is None:
+        return CommandResult(False)
+    targets = dependency_update.with_work(targets, entries, ready)
+    if not targets:
+        return CommandResult(False)
+    outcome = dependency_update.run(
+        context.directory,
+        context.notes,
+        targets[0],
+        context.at,
+        lambda args, timeout: _atk(context, args, timeout),
+    )
+    return CommandResult(False, outcome)
+
+
 def _session_review(_context: Context) -> CommandResult:
     try:
         notice = run_skill_batch_hook.start_periodic_batch()
@@ -752,6 +775,7 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
     "glatasks": _glatasks,
     "followup": _followup,
     "upstream": _upstream,
+    "dependency-update": _dependency_update,
     "session-review": _session_review,
 }
 

@@ -132,7 +132,7 @@ def _repository(tree: pathlib.Path) -> str:
     return repository
 
 
-def _recorded_head(text: str) -> str | None:
+def recorded_head(text: str) -> str | None:
     """やり直した引き渡しでは後の記録が有効である。 pyfltr: allow-comment(判断の理由)"""
     heads = _HEAD_LINE.findall(text)
     return heads[-1] if heads else None
@@ -234,7 +234,7 @@ def _unfit_reason(
             return problem.reason
         if landed:
             continue
-        recorded = _recorded_head(text)
+        recorded = recorded_head(text)
         if recorded is None:
             return f"{name}: レビューを通した先端（`先端: <完全OID>`の行）が本文にない"
         if recorded != tip:
@@ -266,7 +266,7 @@ def queue(tree: pathlib.Path, base_branch: str | None) -> Queue:
         if busy := [f"{name}（{state}）" for name, state, _ in rows if state != WI_STATE_INBOX]:
             result["waiting"].append({"branch": branch, "wis": names, "reason": f"割り当て中か保留: {'、'.join(busy)}"})
             continue
-        recorded = {_recorded_head(text) for _, _, text in rows}
+        recorded = {recorded_head(text) for _, _, text in rows}
         head = recorded.pop() if len(recorded) == 1 else None
         landed = head is not None and _contains(tree, branch, head, base, tips)
         if not landed and (waits := [f"{name}（{blocked[name]}）" for name in names if name in blocked]):
@@ -535,7 +535,7 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
         pushed = True
     settled = _settle(tree, repository, base_branch, items)
     left = [problem for item in items if (problem := _delete_branch(tree, item)) is not None]
-    if (problem := _advance_checkout(tree, base_branch)) is not None:
+    if (problem := advance_checkout(tree, base_branch)) is not None:
         left.append(problem)
     return {"landed": candidate, "pushed": pushed, **settled, "warnings": left}
 
@@ -550,7 +550,7 @@ def _delete_branch(tree: pathlib.Path, item: Entry) -> str | None:
     return None
 
 
-def _advance_checkout(tree: pathlib.Path, base_branch: str) -> str | None:
+def advance_checkout(tree: pathlib.Path, base_branch: str) -> str | None:
     checkout = next((path for path, branch in lane_records.worktrees(tree).items() if branch == base_branch), None)
     if checkout is None:
         return None
