@@ -1,4 +1,5 @@
 import datetime
+import io
 import json
 import os
 import pathlib
@@ -13,6 +14,7 @@ from agent_toolkit._atk import managed_temp, trial_git, trial_worktree, worktree
 from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_registry
 from agent_toolkit._common import commit_hook_environment, process_identity
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.trial_worktree_support import SUBMODULE as _SUBMODULE
@@ -519,40 +521,52 @@ def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes
         _assert_removed(repo, trial)
 
 
-def test_finish_walks_ignored_directory_only_for_disposal_fingerprints(repo, monkeypatch):
+@pytest.mark.parametrize("location", [".venv", "deps/sub/.venv"])
+def test_finish_cost_does_not_grow_with_ignored_files(repo, add_submodule, monkeypatch, location):
+    add_submodule("deps/sub")
     (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
     git_repository.commit_all(repo, "ignore venv")
-    trial = trial_worktree.create(repo, _target("ignored-venv"), branch=True)
-    ignored = trial.path / ".venv"
-    for index in range(20):
-        nested = ignored / f"pkg-{index}"
-        nested.mkdir(parents=True)
-        (nested / "module.py").write_text("x = 1\n", encoding="utf-8")
+    opened: list[pathlib.Path] = []
+    launched: list[list[str]] = []
+    launch = git_command._launch
 
-    walked: list[pathlib.Path] = []
-    real_walk = os.walk
+    def recording_open(original):
+        def record(file, *args, **kwargs):
+            if isinstance(file, str | os.PathLike):
+                opened.append(pathlib.Path(file))
+            return original(file, *args, **kwargs)
 
-    def recording_walk(top, *args, **kwargs):
-        for dirpath, dirnames, filenames in real_walk(top, *args, **kwargs):
-            walked.append(pathlib.Path(dirpath))
-            yield dirpath, dirnames, filenames
+        return record
 
-    monkeypatch.setattr(os, "walk", recording_walk)
+    def recording_launch(command, **kwargs):
+        launched.append(command)
+        return launch(command, **kwargs)
 
-    empty_dir = trial.path / "empty-dir"
-    empty_dir.mkdir()
-    retained = trial_worktree.finish(trial.id)
-    assert not retained.removed and "空のディレクトリ" in retained.reason
-    assert not any(visited.is_relative_to(ignored) for visited in walked)
+    def finish(count: int) -> int:
+        trial = trial_worktree.create(repo, _target(f"ignored-{count}"), branch=True)
+        git_repository.run_git(trial.path, *_SUBMODULE, "update", "--init", "deps/sub")
+        sub = trial.path / "deps" / "sub"
+        exclude = pathlib.Path(git_repository.git_output(sub, "rev-parse", "--absolute-git-dir")) / "info" / "exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        exclude.write_text(".venv/\n", encoding="utf-8")
+        package = trial.path / location / "package"
+        package.mkdir(parents=True)
+        for index in range(count):
+            (package / f"module{index}.py").write_text("x = 1\n", encoding="utf-8")
+        opened.clear()
+        launched.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(io, "open", recording_open(io.open))
+            patch.setattr(os, "open", recording_open(os.open))
+            patch.setattr(git_command, "_launch", recording_launch)
+            result = trial_worktree.finish(trial.id)
+        assert result.removed, result.reason
+        _assert_removed(repo, trial)
+        assert trial.path / "tracked.txt" in opened
+        assert not [file for file in opened if file.suffix == ".py"]
+        return len(launched)
 
-    empty_dir.rmdir()
-    walked.clear()
-    removed = trial_worktree.finish(trial.id, discard=True)
-    assert removed.removed
-    # Gitが示さない項目の探索では無視対象の中を省き、処分の記録時と削除直前だけ内容を照合する。 pyfltr: allow-comment(判断の理由)
-    assert walked.count(ignored) == 2
-    assert all(walked.count(ignored / f"pkg-{index}") == 2 for index in range(20))
-    _assert_removed(repo, trial)
+    assert finish(1) == finish(20)
 
 
 @pytest.mark.parametrize("mode", ["uninitialized", "clean", "dirty"])
