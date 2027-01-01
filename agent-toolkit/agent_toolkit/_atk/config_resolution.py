@@ -179,7 +179,7 @@ def claude_cli_subscription_pressure(observed: Mapping[str, object], profile: Ma
 
 
 PREPAID_ORDER: tuple[ConnectionKind, ...] = ("credits", "subscription")
-"""クレジットを先に使うのはユーザーの支払いの選好で、全製品の委譲先に共通（docs/development/concepts-connections.md）。
+"""クレジットを先に使うのはユーザーの支払いの選好で、全製品の委譲先とオーケストレーターに共通（docs/development/concepts-connections.md）。
 期間配分は使う量を決める判断なので、支払いの順は動かさない。
 pyfltr: allow-comment(判断の理由)
 """
@@ -378,7 +378,7 @@ def replacement_model(stage: str, engine: str, model: str) -> str:
     return _REPLACED_MODELS.get((engine, model), model) if stage in _REPLACED_STAGES else model
 
 
-def _replace_retired_families(stage: str, value: str, launch_kind: str | None) -> str:
+def _replace_retired_families(stage: str, value: str, launch_kind: str | None, *, cli: bool) -> str:
     rows: list[tuple[str, tuple[str, str], bool]] = []
     for raw in (item for item in value.split(",") if item):
         engine, model, effort = config_stage_models.parse_stage_model(raw)
@@ -390,19 +390,19 @@ def _replace_retired_families(stage: str, value: str, launch_kind: str | None) -
     result = []
     for raw, family, replaced in rows:
         if replaced:
-            if family in kept or not usable_user_candidates(stage, raw, launch_kind):
+            if family in kept or not usable_user_candidates(stage, raw, launch_kind, cli=cli):
                 continue
             kept.add(family)
         result.append(raw)
     return ",".join(result)
 
 
-def with_default_families(stage: str, value: str, launch_kind: str | None = None) -> str:
+def with_default_families(stage: str, value: str, launch_kind: str | None = None, *, cli: bool = False) -> str:
     """期間配分の判断と初回候補が決めるのは並び順とeffortだけで、工程で使う候補の集合は狭めない。
     1つの枠が尽きた時も、同じ工程のほかの系列が回復しだい次の見直しを待たずに使われるようにするため。
     pyfltr: allow-comment(判断の理由)
     """
-    candidates = [raw for raw in _replace_retired_families(stage, value, launch_kind).split(",") if raw]
+    candidates = [raw for raw in _replace_retired_families(stage, value, launch_kind, cli=cli).split(",") if raw]
     present = {model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in candidates}
     missing = []
     for raw in config_settings.MODEL_DEFAULTS[f"{stage}_model"].split(","):
@@ -411,7 +411,8 @@ def with_default_families(stage: str, value: str, launch_kind: str | None = None
             missing.append(raw)
             present.add(family)
     if missing:
-        candidates.extend(raw for raw in usable_user_candidates(stage, ",".join(missing), launch_kind).split(",") if raw)
+        usable = usable_user_candidates(stage, ",".join(missing), launch_kind, cli=cli)
+        candidates.extend(raw for raw in usable.split(",") if raw)
     return ",".join(candidates)
 
 
@@ -426,7 +427,7 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
     return legacy or config_settings.MODEL_DEFAULTS[key]
 
 
-def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
+def usable_user_candidates(stage: str, value: str, launch_kind: str | None, *, cli: bool = False) -> str:
     recorded = candidate_exclusions.current_reasons(
         stage,
         launch_kind or ("write" if stage == "write" else "delegate"),
@@ -442,6 +443,8 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> s
         else:
             kinds = agy_payments(model) if engine == "agy" else ("subscription",)
         for kind in kinds:
+            if cli and kind == "credits" and engine in CREDITS_CONNECTION_KEYS:
+                continue
             if kind == "subscription" and engine in CREDITS_CONNECTION_KEYS and not subscription_covers_model(engine, model):
                 continue
             if kind == "payg" and not config_stage_models.reference(engine, kind):
@@ -473,7 +476,9 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> s
     return ",".join(usable)
 
 
-def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filtered: list[str] | None = None) -> tuple[str, str]:
+def stage_model_candidates(
+    stage: str, *, launch_kind: str | None = None, filtered: list[str] | None = None, cli: bool = False
+) -> tuple[str, str]:
     key = f"{stage}_model"
     if key not in config_settings.MODEL_DEFAULTS:
         raise KeyError(stage)
@@ -494,7 +499,7 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
             return value, "explicit"
         if setting in temporary:
             return value, "temporary"
-        usable = usable_user_candidates(stage, value, launch_kind)
+        usable = usable_user_candidates(stage, value, launch_kind, cli=cli)
         if filtered is not None:
             included = set(usable.split(","))
             filtered.extend(raw for raw in value.split(",") if raw not in included)
@@ -504,8 +509,8 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
             return value, "user"
     snapshot = _allocation_snapshot()
     if allocated := _allocated_stage_candidates(snapshot, stage):
-        return with_default_families(stage, allocated, launch_kind), "decision"
-    return with_default_families(stage, initial_stage_candidates(snapshot, stage), launch_kind), "initial"
+        return with_default_families(stage, allocated, launch_kind, cli=cli), "decision"
+    return with_default_families(stage, initial_stage_candidates(snapshot, stage), launch_kind, cli=cli), "initial"
 
 
 def allocated_codex_fast(
@@ -623,7 +628,7 @@ def _configured_connection_order(
 ) -> tuple[ConnectionKind, ...]:
     effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
     if effective_mode == "exclude":
-        return PREPAID_ORDER if role == "delegate" else ("subscription",)
+        return ("subscription",) if role in {"cli", "orchestrator"} else PREPAID_ORDER
     budget = payg_budget_status(engine)
     if effective_mode == "only":
         return ("payg",) if budget.allowed else ()
@@ -636,8 +641,6 @@ def _configured_connection_order(
             )
         if prefer_payg:
             return ("payg", "subscription")
-        return ("subscription", "payg") if budget.allowed else ("subscription",)
-    if role == "orchestrate":
         return ("subscription", "payg") if budget.allowed else ("subscription",)
     return (*PREPAID_ORDER, "payg") if budget.allowed else PREPAID_ORDER
 

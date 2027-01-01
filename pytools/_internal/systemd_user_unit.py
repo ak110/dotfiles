@@ -1,8 +1,11 @@
+import contextlib
+import dataclasses
 import getpass
 import logging
 import os
 import pathlib
 import subprocess
+import time
 from collections.abc import Callable
 
 from pytools._internal import common, log_format
@@ -16,6 +19,11 @@ logger = logging.getLogger(__name__)
 USER_UNIT_PATH_ENVIRONMENT = (
     "Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
 )
+
+_RESTART_WAIT_SECONDS = 30.0
+_RESTART_POLL_SECONDS = 0.2
+_STOPPED_STATES = {"failed", "inactive"}
+_CGROUP_ROOT = pathlib.Path("/sys/fs/cgroup")
 
 _USER_MANAGER_UNREACHABLE_MARKER = "Failed to connect to user scope bus"
 
@@ -122,40 +130,80 @@ def setup(
     if active.returncode != 0:
         reasons.append("非稼働")
     needs_restart = bool(reasons)
-    if needs_restart:
-        if journal_identifier is not None:
-            message = f"{service_name}を再起動します: {', '.join(reasons)}"
-            try:
-                journal_result = subprocess.run(
-                    ["systemd-cat", f"--identifier={journal_identifier}", "--priority=info"],
-                    input=f"{message}\n",
-                    capture_output=True,
-                    text=True,
-                    timeout=5.0,
-                    check=False,
-                )
-            except (OSError, subprocess.SubprocessError) as error:
+    if needs_restart and journal_identifier is not None:
+        message = f"{service_name}を再起動します: {', '.join(reasons)}"
+        try:
+            journal_result = subprocess.run(
+                ["systemd-cat", f"--identifier={journal_identifier}", "--priority=info"],
+                input=f"{message}\n",
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            logger.info(
+                log_format.format_status(
+                    log_tag,
+                    f"再起動理由をジャーナルへ記録できません: {error}。対応不要（再起動処理は継続した）",
+                ),
+            )
+        else:
+            if journal_result.returncode != 0:
                 logger.info(
                     log_format.format_status(
                         log_tag,
-                        f"再起動理由をジャーナルへ記録できません: {error}。対応不要（再起動処理は継続した）",
+                        "再起動理由をジャーナルへ記録できません。対応不要（再起動処理は継続した）",
                     ),
                 )
-            else:
-                if journal_result.returncode != 0:
-                    logger.info(
-                        log_format.format_status(
-                            log_tag,
-                            "再起動理由をジャーナルへ記録できません。対応不要（再起動処理は継続した）",
-                        ),
-                    )
-        commands.append((["systemctl", "--user", "restart", service_name], 30.0, "restart"))
     for command, timeout, label in commands:
         _raise_systemctl_failure(service_name, label, common.run_subprocess(command, timeout=timeout, tag=log_tag))
     if needs_restart:
+        _restart(service_name, log_tag)
         pending.unlink(missing_ok=True)
     _report_linger_status(log_tag)
     return needs_restart
+
+
+def _restart(service_name: str, log_tag: str) -> None:
+    """停止と起動の終わりを`systemctl`に待たせると、長引いた時に、受け付けられなかった場合と区別できない。
+    pyfltr: allow-comment(判断の理由)
+    """
+    command = ["systemctl", "--user", "restart", "--no-block", service_name]
+    _raise_systemctl_failure(service_name, "restart", common.run_subprocess(command, timeout=30.0, tag=log_tag))
+    deadline = time.monotonic() + _RESTART_WAIT_SECONDS
+    control_group = ""
+    while (state := _query_service(service_name, log_tag)) is None or state.job:
+        control_group = state.control_group if state is not None else control_group
+        if time.monotonic() >= deadline:
+            _record_stall(control_group, log_tag)
+            return
+        time.sleep(_RESTART_POLL_SECONDS)
+    if state.active in _STOPPED_STATES:
+        raise SetupError(f"{service_name}が起動しません: ActiveState={state.active}")
+
+
+def _record_stall(control_group: str, log_tag: str) -> None:
+    lines = []
+    for name in ("cpu", "io", "memory"):
+        with contextlib.suppress(OSError):
+            lines.append(f"/proc/pressure/{name}: {pathlib.Path('/proc/pressure', name).read_text(encoding='utf-8').strip()}")
+    pids: list[str] = []
+    if control_group:
+        with contextlib.suppress(OSError):
+            pids = (_CGROUP_ROOT / control_group.lstrip("/") / "cgroup.procs").read_text(encoding="utf-8").split()
+    if pids:
+        # 代表のスレッドが終わった後も、ほかのスレッドがカーネル内の待ちで残るため、スレッドごとに出す。
+        # pyfltr: allow-comment(外部制約)
+        listing = common.run_subprocess(
+            ["ps", "-L", "-o", "pid,tid,stat,wchan:32,comm", "-p", ",".join(pids)], timeout=15.0, tag=log_tag
+        )
+        if listing is not None:
+            lines.append(listing.stdout.rstrip())
+    logger.info(
+        log_format.format_status(log_tag, "再起動が長引いた時点で残るプロセスと負荷\n" + "\n".join(lines)),
+        extra=log_format.LOG_ONLY,
+    )
 
 
 def _report_linger_status(log_tag: str) -> None:
@@ -187,13 +235,27 @@ def _report_linger_status(log_tag: str) -> None:
         )
 
 
-def _query_service(service_name: str, log_tag: str) -> tuple[str, str]:
+@dataclasses.dataclass(frozen=True)
+class _ServiceState:
+    active: str
+    restarts: int
+    job: str
+    control_group: str
+
+
+def _query_service(service_name: str, log_tag: str) -> _ServiceState | None:
+    """ホストの停滞で照会が時間切れになっただけなら、起動の失敗と区別できるよう`None`を返す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    properties = ("ActiveState", "NRestarts", "Job", "ControlGroup")
     result = common.run_subprocess(
-        ["systemctl", "--user", "show", service_name, "--property=ActiveState", "--property=NRestarts"],
+        ["systemctl", "--user", "show", service_name, *(f"--property={name}" for name in properties)],
         timeout=15.0,
         tag=log_tag,
     )
-    if result is None or result.returncode != 0:
+    if result is None:
+        return None
+    if result.returncode != 0:
         _raise_if_user_manager_unavailable(service_name, "状態の取得", result)
         raise SetupError(f"{service_name}の状態を取得できません: {common.format_cli_error(result)}")
     values: dict[str, str] = {}
@@ -201,17 +263,25 @@ def _query_service(service_name: str, log_tag: str) -> tuple[str, str]:
         key, separator, value = line.partition("=")
         if separator:
             values[key.strip()] = value.strip()
-    return values.get("ActiveState", ""), values.get("NRestarts", "")
+    active, restarts, job, control_group = (values.get(name, "") for name in properties)
+    return _ServiceState(active, int(restarts or 0), job, control_group)
 
 
 def watch_start(service_name: str, log_tag: str) -> Callable[[], str | None]:
-    _, before = _query_service(service_name, log_tag)
+    started = _query_service(service_name, log_tag)
+    before = None if started is None else started.restarts
 
     def failure() -> str | None:
-        state, restarts = _query_service(service_name, log_tag)
-        # 1回だけ落ちて次に起動することがあるため、続けて落ちるまでは待つ。 pyfltr: allow-comment(判断の理由)
-        if state not in {"failed", "inactive"} and int(restarts or 0) - int(before or 0) < 2:
+        nonlocal before
+        state = _query_service(service_name, log_tag)
+        # 停止と起動の間は、起動の予約が残ったまま`failed`になる。 pyfltr: allow-comment(外部制約)
+        if state is None or state.job:
             return None
-        return f"{service_name}が起動しません: ActiveState={state}, NRestarts={before} から {restarts}"
+        # 回数は、続いていた再起動が起動に移った時に0へ戻る。 pyfltr: allow-comment(外部制約)
+        before = state.restarts if before is None else min(before, state.restarts)
+        # 1回だけ落ちて次に起動することがあるため、続けて落ちるまでは待つ。 pyfltr: allow-comment(判断の理由)
+        if state.active not in _STOPPED_STATES and state.restarts - before < 2:
+            return None
+        return f"{service_name}が起動しません: ActiveState={state.active}, NRestarts={before} から {state.restarts}"
 
     return failure

@@ -73,7 +73,10 @@ def _python(*roots: str, excluded_directories: tuple[str, ...] = ()) -> Scan:
 
 
 SCANS: dict[str, dict[str, Scan]] = {
-    f"{_TOOLKIT}/_atk/wi/frontmatter_key_inventory_invariant_test.py": {"source": _python(f"{_TOOLKIT}/_atk")},
+    f"{_TOOLKIT}/_atk/wi/frontmatter_key_inventory_invariant_test.py": {
+        "source": _python(f"{_TOOLKIT}/_atk"),
+        "approvals": Scan((f"{_TOOLKIT}/_common",), ("operation_approvals.py",), recursive=False),
+    },
     f"{_HOOKS}/block_hooks_invariant_test.py": {
         "source": _python(_TOOLKIT),
         "pretooluse": Scan((f"{_HOOKS}/pretooluse",), ("*.py",), ("*_test.py",), recursive=False),

@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import sys
 import time
+from unittest import mock
 
 import psutil
 import pytest
@@ -297,3 +298,22 @@ def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPat
 
     assert [(item.pid, item.name) for item in scan.processes] == [(4321, "git.exe")]
     assert queries == [["-C", "C:\\repo", "-c", "a=b", "rev-parse", "--absolute-git-dir"]]
+
+
+@pytest.mark.parametrize(
+    ("remaining", "indeterminate"),
+    [([], False), (psutil.ZombieProcess(4321), False), (["git", "gc"], True), (psutil.AccessDenied(4321), True)],
+    ids=["exiting", "ended", "owned-by-another-user", "unreadable"],
+)
+def test_git_scan_skips_only_processes_that_are_ending(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, remaining: list[str] | psutil.Error, indeterminate: bool
+) -> None:
+    process = mock.Mock(pid=4321, info={"name": "git", "cmdline": ["git", "gc"]})
+    process.cwd.return_value = str(tmp_path)
+    process.environ.side_effect = psutil.AccessDenied(4321)
+    process.cmdline.side_effect = [remaining]
+    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([process]))
+
+    scan = stale_lock.scan_git_processes(stale_lock.Target(tmp_path), probe_cwd=tmp_path)
+
+    assert scan == stale_lock.ProcessScan((), indeterminate)

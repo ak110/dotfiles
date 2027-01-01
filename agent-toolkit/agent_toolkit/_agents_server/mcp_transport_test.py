@@ -46,6 +46,9 @@ def _launcher_environment(launcher_runtime: pathlib.Path, share_package_caches: 
     return environment
 
 
+_HELP_CALL = {"name": "atk_agents", "arguments": {"args": ["--help"], "cwd": str(pathlib.Path(__file__).parent)}}
+
+
 class _LaunchedServer:
     def __init__(
         self,
@@ -163,7 +166,7 @@ class _LaunchedServer:
         assert "result" in response
         self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
-        listed = self.request(10, "tools/call", {"name": "permissions", "arguments": {}})
+        listed = self.request(10, "tools/call", _HELP_CALL)
         assert "result" in listed and not listed["result"].get("isError", False)
 
     def wait(self) -> int:
@@ -200,7 +203,7 @@ def test_mcp_serves_tools_without_a_management_service(tmp_path: pathlib.Path, l
             assert all(field.get("description") for field in tool["inputSchema"]["properties"].values())
         for identifier, (name, arguments) in enumerate(
             [
-                ("permissions", {"action": "unknown"}),
+                ("compact_conversation", {"resume": "unknown"}),
                 ("start", {"prompt": "調べる"}),
                 ("send_message", {"session_id": "missing", "prompt": "追加の指示"}),
             ],
@@ -224,12 +227,12 @@ def test_mcp_serves_tools_without_a_management_service(tmp_path: pathlib.Path, l
     assert "MCP initializeを受信しました" in log
     assert "MCP initialize応答が完了しました" in log
     rows = [json.loads(line) for line in (server.state_dir / tool_call_metrics.FILE_NAME).read_text("utf-8").splitlines()]
-    start, end = [row for row in rows if row["tool"] == "permissions"][:2]
+    start, end = [row for row in rows if row["tool"] == "atk_agents"][:2]
     assert (start["phase"], end["phase"], end["result"]) == ("start", "end", "success")
     assert start["call_id"] == end["call_id"]
     assert (server.state_dir / logging_config.INSTANCE_DIRECTORY_NAME / f"{start['instance_id']}.jsonl").is_file()
     [_listed, rejected] = [row for row in rows if row["phase"] == "end"]
-    assert (rejected["tool"], rejected["result"]) == ("permissions", "invalid_input")
+    assert (rejected["tool"], rejected["result"]) == ("compact_conversation", "invalid_input")
 
 
 @pytest.mark.cpu_limit(
@@ -319,10 +322,10 @@ def test_a_killed_tool_process_is_replaced_and_recorded(tmp_path: pathlib.Path, 
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()
         psutil.Process(server.server_pid()).kill()
-        listed = server.request(11, "tools/call", {"name": "permissions", "arguments": {}})
+        listed = server.request(11, "tools/call", _HELP_CALL)
         while "error" in listed:
             assert "再送せず" in listed["error"]["message"]
-            listed = server.request(12, "tools/call", {"name": "permissions", "arguments": {}})
+            listed = server.request(12, "tools/call", _HELP_CALL)
         assert not listed["result"].get("isError", False)
         paths = list((server.state_dir / logging_config.INSTANCE_DIRECTORY_NAME).glob("*.jsonl"))
         assert len(paths) == 2

@@ -35,11 +35,6 @@ _API_AUTH_KEYS = (
     *settings.PROVIDER_ENV,
 )
 
-CLI_CREDITS_EXCLUDED = (
-    "APIクレジットはClaude CLIで起動する会話に使えないため、credits候補から除いた"
-    "（APIクレジットの対象はClaude APIとClaude Agent SDK）"
-)
-
 
 @dataclasses.dataclass(frozen=True)
 class Candidates:
@@ -151,6 +146,9 @@ def candidates(
             return Candidates((), ("payg: claude_payg_envが未設定のため利用できない",), (), role)
         return Candidates((Connection("inherit"),), role=role)
     order = connection_order("claude", role, payg_mode=effective_mode, orchestrator_prefer_payg=orchestrator_prefer_payg)
+    if cli:
+        # APIクレジットの対象はClaude APIとClaude Agent SDKで、CLIで動く会話には使えない。 pyfltr: allow-comment(外部制約)
+        order = tuple(kind for kind in order if kind != "credits")
     warnings: list[str] = []
     diagnostics: list[str] = []
     api_files: dict[str, str] = {}
@@ -185,9 +183,6 @@ def candidates(
                 connections.append(selected)
             else:
                 diagnostics.append("subscription: claude auth loginでサブスクリプションへログインする")
-        elif kind == "credits" and cli:
-            if "credits" in api_files:
-                warnings.append(CLI_CREDITS_EXCLUDED)
         elif kind in api_files:
             connections.append(Connection(kind, api_files[kind], isolation))
     if not connections and config_resolution.allocation_kinds("claude") != {"payg", "subscription", "credits"}:

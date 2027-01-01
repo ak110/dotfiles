@@ -141,7 +141,7 @@ def test_windows_install_continues_after_winget_adds_chezmoi(linked, tmp_path):
         assert "新しい端末を開いて" in result.stdout + result.stderr
 
 
-def _render_global_mise_tools(mode, home, *, roles=None):
+def _render_global_mise(mode, home, *, roles=None):
     chezmoi = shutil.which("chezmoi")
     if chezmoi is None:
         pytest.skip("chezmoiが未導入")
@@ -162,7 +162,16 @@ def _render_global_mise_tools(mode, home, *, roles=None):
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    return tomllib.loads(result.stdout)["tools"]
+    return tomllib.loads(result.stdout)
+
+
+def _render_global_mise_tools(mode, home, *, roles=None):
+    return _render_global_mise(mode, home, roles=roles)["tools"]
+
+
+@pytest.mark.parametrize("mode", ["full", "minimal"])
+def test_installing_on_a_host_keeps_lock_entries_of_other_roles(mode, tmp_path):
+    assert _render_global_mise(mode, tmp_path)["settings"]["lockfile_auto_prune"] is False
 
 
 @pytest.mark.parametrize("mode", ["full", "minimal"])

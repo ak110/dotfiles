@@ -32,7 +32,7 @@ WIごとの扱いなど取り込みの指定はレーン担当が自分で決め
 ## 起動
 
 `atk lane create`で用意した専用worktreeを`-C`に指定し、`atk agents start --role exec`で起動する。
-対象リポジトリのプッシュは委譲元が担い、`atk lane submit`の一時ブランチのプッシュとprivate-notesのWIの更新はレーン担当が行う。
+レーン担当は、`atk lane submit`の一時ブランチのプッシュと、private-notesのWIの更新までを行う。
 
 ## 読込表
 

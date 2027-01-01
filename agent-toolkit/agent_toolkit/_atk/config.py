@@ -464,9 +464,11 @@ def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
     ]
 
 
-def parse_unresolved_model_candidates(model_type: str, *, launch_kind: str | None = None) -> list[tuple[str, str, str]]:
+def parse_unresolved_model_candidates(
+    model_type: str, *, launch_kind: str | None = None, cli: bool = False
+) -> list[tuple[str, str, str]]:
     if model_type in _config_settings.MODEL_TYPES:
-        value, origin = config_resolution.stage_model_candidates(model_type, launch_kind=launch_kind)
+        value, origin = config_resolution.stage_model_candidates(model_type, launch_kind=launch_kind, cli=cli)
         candidates = parse_stage_model_candidates(value)
         if model_type == "orchestrate" and launch_kind == "delegate" and origin not in {"user", "temporary"}:
             candidates.sort(key=lambda candidate: candidate[0] == "codex")

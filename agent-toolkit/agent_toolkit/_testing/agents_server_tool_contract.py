@@ -31,19 +31,6 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "input_schema": {"properties": {"resume": {"default": False, "type": "boolean"}}, "type": "object"},
         "output_schema": {"additionalProperties": True, "title": "compact_conversationDictOutput", "type": "object"},
     },
-    "permissions": {
-        "annotations": {"destructive_hint": True},
-        "input_schema": {
-            "properties": {
-                "action": {"default": "list", "enum": ["list", "get", "prepare", "adopt", "revoke"], "type": "string"},
-                "request_id": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
-                "scope": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
-                "source_session": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
-            },
-            "type": "object",
-        },
-        "output_schema": {"additionalProperties": True, "title": "permissionsDictOutput", "type": "object"},
-    },
     "send_to_user": {
         "annotations": {"destructive_hint": False},
         "input_schema": {

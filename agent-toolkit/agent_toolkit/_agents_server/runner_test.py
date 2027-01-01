@@ -296,9 +296,14 @@ def _use_claude_client(monkeypatch: pytest.MonkeyPatch, factory: Callable[[Any],
     monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
 
 
-def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("model_type", ["execute", "orchestrate"])
+@pytest.mark.parametrize("worked", [False, True])
+def test_credit_shortage_moves_to_subscription_in_the_runner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, model_type: str, worked: bool
+) -> None:
     observe_stopping_subscriptions()
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
+    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{model_type.upper()}_MODEL", "claude:haiku/low")
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
     options_seen: list[Any] = []
@@ -307,19 +312,21 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
         options_seen.append(options)
         identifier = options.resume or "conversation"
         if len(options_seen) == 1:
-            messages = [SystemMessage(identifier), ResultMessage("Credit balance is too low", is_error=True)]
+            work = [AssistantMessage("着手")] if worked else []
+            messages = [SystemMessage(identifier), *work, ResultMessage("Credit balance is too low", is_error=True)]
         else:
             messages = [SystemMessage(identifier), AssistantMessage("再開"), ResultMessage("状態: completed\n結果: 完了")]
         return FakeClaudeClient([messages])
 
     _use_claude_client(monkeypatch, factory)
-    _create(tmp_path)
+    _create(tmp_path, model_type=model_type)
     assert runner.run(_AGENT) == 0
     with agents_db.connect() as connection:
         (report,) = agents_db.pending_reports(connection, [_AGENT])
     assert json.loads(report["body"])["status"] == "completed"
     assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
-    assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume is None
+    assert not options_seen[1].env.get("ANTHROPIC_API_KEY")
+    assert options_seen[1].resume == ("conversation" if worked else None)
 
 
 @pytest.mark.parametrize("moment", ["before_start", "after_failure", "while_restarting"])

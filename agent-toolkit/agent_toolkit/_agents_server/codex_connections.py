@@ -31,7 +31,7 @@ from agent_toolkit._agents_server.codex_protocol import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, begin_reply
 from agent_toolkit._atk import codex_connection
-from agent_toolkit._common import codex_fast_mode, connection_limit, session_record_paths, startup_features
+from agent_toolkit._common import codex_fast_mode, connection_limit, quota_failure, session_record_paths, startup_features
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -249,7 +249,9 @@ class CodexConnectionsMixin:
 
     @staticmethod
     def _record_credit_shortage(session: SessionState, error: Any) -> None:
-        if session.status != "failed" or not codex_providers.connection_rejected(error):
+        if session.status != "failed" or not (
+            codex_providers.connection_rejected(error) or quota_failure.classify(error) is not None
+        ):
             return
         kind = codex_connection.provider_kind(
             session.codex_model_provider, subscription_provider=session.codex_subscription_provider
