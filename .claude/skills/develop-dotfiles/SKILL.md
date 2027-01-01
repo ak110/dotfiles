@@ -120,6 +120,17 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 コミットのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
 共通のメッセージ方針を変えるときは、`<plugin root>/skills/commit-changes/SKILL.md`、`<plugin root>/skills/process-wi/references/lane.md`「実装」、`.gitmessage`（Gitで入力する人が読む）へ反映する。
 
+更新の後に、普段の`update-dotfiles`以外の操作が要る環境がある変更では、コミットの本文に次の段落を書く。
+公開担当が、その変更を含む便のリリースPRの冒頭に載せる。
+
+```text
+リリース案内: <対象の環境と、更新の後に行う操作。手順の文書があればmaster上のURL>
+```
+
+段落の文はPRにそのまま載るので、読む人に向けた完成した文にする。
+この段落を含むコミットを取り消す時は、本文に`This reverts commit <元のコミットの完全OID>.`の行を置く（`git revert`の初期の本文にある）。
+この行がないと、取り消した変更の案内が載る。
+
 ## 文書の語調の診断
 
 `agent-doc-tone`（`make test`とコミット時に動き、単独では`uv run --frozen pyfltr run --commands=agent-doc-tone`）は、エージェントが実行時に読むMarkdownを判定する。

@@ -207,12 +207,15 @@ atk wi add --source revert --from-wi <元のWI> --target-repo <REPO> --body-file
 `<取り消しのWI>`は手順3の出力のファイル名、`<番号>`はその末尾の3桁とする。
 
 ```sh
-git commit -m 'revert: <元の表題>を取り消す' -m '<原因を1文で>' -m 'WI: <取り消しのWI>' &&
+git commit -m 'revert: <元の表題>を取り消す' -m '<原因を1文で>' \
+  -m "$(printf 'This reverts commit %s.\n' <commit> <commit> ...)" -m 'WI: <取り消しのWI>' &&
   uv sync --frozen &&
   uv run --frozen python scripts/pyfltr_precommit.py --review-static origin/develop &&
   git push origin HEAD:refs/heads/handoff/revert-<番号> &&
   git rev-parse HEAD > <記録先>/revert-commit
 ```
+
+`<commit>`には、手順2で取り消した元のコミットの完全OIDを全部書く（リリースの案内から、取り消した変更の分を除くために使う）。
 
 コミットかプッシュの前のチェックが失敗したら止まる。
 
