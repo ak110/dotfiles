@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import json
+import logging
 import os
 import pathlib
 import shutil
@@ -66,7 +67,7 @@ def test_interruption_is_reported_when_retries_do_not_finish_for_a_day(spawned: 
 
 
 def test_one_failure_keeps_the_other_steps_and_its_reason(
-    spawned: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+    spawned: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     del spawned
     cache = state_paths.nested_launch_cache_directory() / "old.json"
@@ -82,6 +83,7 @@ def test_one_failure_keeps_the_other_steps_and_its_reason(
     assert expiry_sweep.launch(None)
     assert not expiry_sweep.sweep(None)
     assert not cache.exists()
+    assert [record.levelno for record in caplog.records if record.exc_info] == [logging.ERROR]
     record = expiry_sweep.overdue(_NOW)
     assert record is not None and "壊れた記録" in record.error
 
