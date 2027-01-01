@@ -1,7 +1,9 @@
 import os
 import pathlib
 import shlex
+import shutil
 import time
+from collections.abc import Callable
 
 import pytest
 
@@ -19,13 +21,83 @@ def scan_processes_fixture(monkeypatch: pytest.MonkeyPatch):
     return original
 
 
-@pytest.fixture(name="repo")
-def repo_fixture(tmp_path: pathlib.Path) -> pathlib.Path:
-    return git_repository.init_repository(
-        tmp_path / "repo",
+@pytest.fixture(name="template")
+def template_fixture(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[pathlib.Path], None]], pathlib.Path]:
+    """Windowsではプロセスの起動が遅いため、Gitで作る試験の準備は、ワーカーごとに1回だけ作って写す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    root = tmp_path_factory.getbasetemp() / "trial-worktree-templates"
+
+    def prepare(name: str, build: Callable[[pathlib.Path], None]) -> pathlib.Path:
+        directory = root / name
+        if not directory.exists():
+            building = root / f"{name}.building"
+            shutil.rmtree(building, ignore_errors=True)
+            building.mkdir(parents=True)
+            build(building)
+            building.rename(directory)
+        return directory
+
+    return prepare
+
+
+def _build_repository(directory: pathlib.Path) -> None:
+    repo = git_repository.init_repository(
+        directory / "repo",
         initial_branch="main",
         files={"tracked.txt": "initial\n", ".gitignore": "*.ignored\n"},
         commit_message="initial",
+    )
+    shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
+
+
+@pytest.fixture(name="repo")
+def repo_fixture(tmp_path: pathlib.Path, template: Callable[..., pathlib.Path]) -> pathlib.Path:
+    return shutil.copytree(template("plain", _build_repository) / "repo", tmp_path / "repo")
+
+
+SUBMODULE = ("-c", "protocol.file.allow=always", "submodule")
+
+
+@pytest.fixture(name="add_submodule")
+def add_submodule_fixture(
+    repo: pathlib.Path, tmp_path: pathlib.Path, template: Callable[..., pathlib.Path]
+) -> Callable[[str], None]:
+    def add(path: str) -> None:
+        def build(directory: pathlib.Path) -> None:
+            source = shutil.copytree(template("plain", _build_repository) / "repo", directory / "repo")
+            origin = git_repository.init_repository(
+                directory / "sub-origin", files={"sub.txt": "initial\n"}, commit_message="initial"
+            )
+            git_repository.run_git(source, *SUBMODULE, "add", origin.as_posix(), path)
+            git_repository.commit_all(source, "add submodule")
+            for config in _configs(source, path):
+                text = config.read_text(encoding="utf-8")
+                assert origin.as_posix() in text
+                config.write_text(text.replace(origin.as_posix(), _ORIGIN), encoding="utf-8")
+
+        prepared = template(f"submodule-{path.replace('/', '-')}", build)
+        origin = shutil.copytree(prepared / "sub-origin", tmp_path / "sub-origin")
+        shutil.copytree(prepared / "repo", repo, copy_function=_copy_unless_stored, dirs_exist_ok=True)
+        for config in _configs(repo, path):
+            config.write_text(config.read_text(encoding="utf-8").replace(_ORIGIN, origin.as_posix()), encoding="utf-8")
+
+    return add
+
+
+_ORIGIN = "@SUB_ORIGIN@"
+
+
+def _configs(repo: pathlib.Path, path: str) -> tuple[pathlib.Path, pathlib.Path]:
+    return repo / ".git" / "config", repo / ".git" / "modules" / path / "config"
+
+
+def _copy_unless_stored(source: str, destination: str) -> str:
+    # Gitのオブジェクトは読み取り専用で上書きできず、同じ名前なら中身も同じである。 pyfltr: allow-comment(外部制約)
+    return (
+        destination
+        if "objects" in pathlib.Path(destination).parts and os.path.exists(destination)
+        else shutil.copy2(source, destination)
     )
 
 
