@@ -556,10 +556,7 @@ def _surplus_lines(supervisor_id: str) -> tuple[list[str], bool]:
         return [surplus.unreadable(error)], True
     if not found:
         return [], False
-    lines = [
-        "余る見込みの枠（agent-toolkit:process-loop/SKILL.md「レーンの進め方」の改善の仕事に使う）:",
-        *(item.line for item in found),
-    ]
+    lines = ["余る見込みの枠:", *(item.line for item in found)]
     return lines, any(item.engine in _SURPLUS_ENGINES for item in found)
 
 
