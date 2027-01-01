@@ -2,15 +2,17 @@ import contextlib
 import ctypes
 import ctypes.wintypes
 import logging
+import pathlib
 import subprocess
 import sys
+import time
 from unittest import mock
 
 import psutil
 import pytest
 
 from agent_toolkit._common import process_scan, process_tree
-from agent_toolkit._testing import process_snapshot
+from agent_toolkit._testing import helpers, process_snapshot
 
 pytestmark = pytest.mark.windows
 
@@ -107,28 +109,134 @@ def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(o
                 assert not process_tree.wait_until_released(known, timeout=process_tree.RECLAIM_TIMEOUT_SECONDS)
 
 
-@pytest.mark.parametrize("has_descendant", [False, True], ids=["exited-leaf", "unretained-parent"])
-def test_stop_tree_keeps_unretained_generation_unresolved(monkeypatch, has_descendant):
+@pytest.mark.parametrize(
+    ("child_appears", "child_created", "running", "unresolved"),
+    [
+        pytest.param(None, 3.0, False, False, id="exited-leaf"),
+        pytest.param("listed", 3.0, False, True, id="unretained-parent"),
+        pytest.param("before-exit", 3.0, False, True, id="spawned-after-listing"),
+        pytest.param("ended", 3.0, False, False, id="relay-ended-with-parent"),
+        pytest.param("ended-with-child", 3.0, False, True, id="relay-left-grandchild"),
+        pytest.param("ended-relays", 3.0, False, True, id="two-relays-left-descendant"),
+        pytest.param("listed", 1.5, False, False, id="orphan-of-older-generation"),
+        pytest.param("after-check", 3.0, False, False, id="child-of-reused-pid"),
+        pytest.param(None, 3.0, True, True, id="still-running"),
+    ],
+)
+def test_unretained_generation_is_settled_only_after_it_ended_without_children(
+    monkeypatch, child_appears, child_created, running, unresolved
+):
     root, leaf, descendant = (
         mock.Mock(pid=900001),
         mock.Mock(pid=900002, info={"ppid": 900001}),
         mock.Mock(pid=900003, info={"ppid": 900002}),
     )
-    for index, process in enumerate((root, leaf, descendant), start=1):
-        process.create_time.return_value = float(index)
+    for created, process in ((1.0, root), (2.0, leaf), (child_created, descendant)):
+        process.create_time.return_value = created
         process.is_running.return_value = False
         process.cmdline.return_value = ["owned"]
+    grandchild = mock.Mock(pid=900004, info={"ppid": descendant.pid})
+    grandchild.create_time.return_value = 4.0
+    state = {"running": running}
+    entries = [leaf, descendant] if child_appears in ("listed", "ended", "ended-with-child", "ended-relays") else [leaf]
+
+    last = mock.Mock(pid=900005, info={"ppid": grandchild.pid})
+    last.create_time.return_value = 5.0
+    if child_appears == "ended-relays":
+        entries.append(grandchild)
+
+    def kill(**_kwargs):
+        state["running"] = False
+        if child_appears == "after-check":
+            entries[:] = [descendant]
+
+    leaf.kill.side_effect = kill
+
+    def is_running():
+        if child_appears == "before-exit":
+            entries[:] = [descendant]
+        elif child_appears == "ended":
+            entries[:] = []
+        elif child_appears == "ended-with-child":
+            entries[:] = [grandchild]
+        elif child_appears == "ended-relays":
+            entries[:] = [last]
+        return state["running"]
+
+    leaf.is_running.side_effect = is_running
     pins = mock.Mock()
     pins.retain.side_effect = lambda process: process is root
-    entries = [leaf, descendant] if has_descendant else [leaf]
     process_snapshot.replace(monkeypatch, entries)
     monkeypatch.setattr(sys, "platform", "win32")
     result = process_tree.stop_tree(root, pins=pins, timeout=0)
     assert {process.pid for process in result.targets} == {root.pid, leaf.pid}
     assert not result.residual
-    assert result.unresolved
+    assert result.unresolved == (["pid 900002 の親世代を終了前に保持できなかった"] if unresolved else [])
     descendant.suspend.assert_not_called()
     descendant.kill.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="終了済みの子をWindowsのカーネルが開けないことを検証する")
+@pytest.mark.parametrize(
+    ("relays", "leaves_descendant"),
+    [(0, False), (0, True), (1, False), (1, True)],
+    ids=["exited-leaf", "leaves-child", "relay-ended-too", "relay-leaves-grandchild"],
+)
+@pytest.mark.cpu_limit(8.0, reason="Pythonを最大4つ起動し、列挙と保持の間に子を終わらせて、実際のOpenProcessの失敗を作る。")
+def test_process_scope_tolerates_only_process_that_ends_before_retention_without_descendants(
+    monkeypatch, tmp_path: pathlib.Path, relays: int, leaves_descendant: bool
+):
+    release = tmp_path / "release"
+
+    def spawning(source: str) -> str:
+        return (
+            f"process=subprocess.Popen([sys.executable,'-c',{source!r}],creationflags=subprocess.DETACHED_PROCESS)\n"
+            "process._handle.Close()\n"
+        )
+
+    def ending(level: int) -> str:
+        source = "import os,pathlib,subprocess,sys,time\n"
+        if level < relays:
+            source += spawning(ending(level + 1))
+        elif leaves_descendant:
+            source += spawning("import time; time.sleep(30)")
+        source += f"pathlib.Path({str(tmp_path / f'ready-{level}')!r}).write_text(str(os.getpid()))\n"
+        return source + f"while not os.path.exists({str(release)!r}): time.sleep(0.01)\nos._exit(0)\n"
+
+    closed = tmp_path / "closed"
+    parent = (
+        "import pathlib,subprocess,sys,time\n"
+        + spawning(ending(0))
+        + f"pathlib.Path({str(closed)!r}).touch()\ntime.sleep(30)\n"
+    )
+    ready = [tmp_path / f"ready-{level}" for level in range(relays + 1)]
+    # venvのpython.exeは本体を子として起動し、そのハンドルを持ち続けるため、本体を直接起動する。 pyfltr: allow-comment(外部制約)
+    python = getattr(sys, "_base_executable", sys.executable)
+    original = process_tree.ProcessIdentityPins.retain
+    left: list[psutil.Process] = []
+
+    def retain(pins, process):
+        if not release.exists() and str(process.pid) == helpers.read_published(ready[0]):
+            ending_pids = [int(path.read_text(encoding="utf-8")) for path in ready]
+            left.extend(child for child in process.children(recursive=True) if child.pid not in ending_pids)
+            release.touch()
+            while any(psutil.pid_exists(pid) for pid in ending_pids):
+                time.sleep(0.01)
+        return original(pins, process)
+
+    monkeypatch.setattr(process_tree.ProcessIdentityPins, "retain", retain)
+    with contextlib.ExitStack() as cleanup:
+        cleanup.callback(lambda: process_tree.stop_tree(None, known=left))
+        with (
+            pytest.raises(process_tree.ReclaimError, match="親世代を終了前に保持できなかった")
+            if leaves_descendant
+            else contextlib.nullcontext(),
+            process_tree.process_scope([python, "-c", parent]),
+        ):
+            while not (all(helpers.read_published(path) for path in ready) and closed.exists()):
+                time.sleep(0.01)
+        assert release.exists()
+        assert bool(left) is leaves_descendant
 
 
 def test_stop_tree_retains_leaf_before_it_spawns_and_exits(monkeypatch):

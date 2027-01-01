@@ -85,19 +85,55 @@ def retain_windows_process(process: psutil.Process) -> Generator[bool]:
         kernel.CloseHandle(handle)
 
 
-def scan_descendants(parents: list[psutil.Process], *, retain: Callable[[psutil.Process], bool]) -> list[psutil.Process]:
+def remaining_after_end(process: psutil.Process, listed: dict[int, int]) -> list[int] | None:
+    """Windowsでは親が終わっても子の親PIDは残る。終了を確かめた後に一覧を取り直せば、終了の直前に作られた子も載る。
+    順を逆にすると、一覧を取ってから終わるまでに作られた子を見落とす。
+    先の一覧（`listed`）に載った子が終わっていても、残る孫はその子のPIDを親に持つため、同じ一覧で見つかる。
+    pyfltr: allow-comment(外部制約)
+    """
+    if process.is_running():
+        return None
+    created = process_identity.start_order(process)
+    owners = {process.pid}
+    while found := {
+        pid for pid, ppid in listed.items() if ppid in owners and pid not in owners and not _started_before(pid, created)
+    }:
+        owners |= found
+    current = _parent_pids(owners)
+    return sorted(pid for pid, ppid in current.items() if ppid in owners and not _started_before(pid, created))
+
+
+def _started_before(pid: int, created: float) -> bool:
+    try:
+        return process_identity.start_order(psutil.Process(pid)) < created
+    except psutil.Error, OSError:
+        return False
+
+
+def scan_descendants(
+    parents: list[psutil.Process],
+    *,
+    retain: Callable[[psutil.Process], bool],
+    unretained: Callable[[psutil.Process, bool], None],
+) -> list[psutil.Process]:
     """Windowsの`Process.ppid()`は呼び出しごとに全プロセスのスナップショットを取るため、全PIDへ`ppid()`を呼ぶと1回の走査がプロセ
     ス数の2乗になる（592プロセスで約8秒）。 pyfltr: allow-comment(外部制約)
     """
     if not parents:
         return []
     parent_pids = _parent_pids({parent.pid for parent in parents})
+    listed = dict(parent_pids)
 
     def retain_parent(process: psutil.Process, stage: str) -> bool:
         retained = retain(process)
         if not retained and sys.platform == "win32":
-            _LOG.warning(
-                "Windows親世代保持診断: stage=%s observed=%s current=%s snapshot_present=%s snapshot_children=%s",
+            remaining = remaining_after_end(process, listed)
+            childless = remaining == []
+            unretained(process, childless)
+            _LOG.log(
+                logging.INFO if childless else logging.WARNING,
+                "Windows親世代保持診断: stage=%s observed=%s current=%s snapshot_present=%s snapshot_children=%s "
+                "remaining_after_end=%s",
                 stage,
                 key(process),
                 identity(process.pid),
@@ -107,6 +143,7 @@ def scan_descendants(parents: list[psutil.Process], *, retain: Callable[[psutil.
                     for pid, ppid in parent_pids.items()
                     if ppid == process.pid
                 ],
+                remaining,
             )
         return retained
 
@@ -128,6 +165,7 @@ def scan_descendants(parents: list[psutil.Process], *, retain: Callable[[psutil.
             break
 
         parent_pids = _parent_pids(pending | {process.pid for process, _ppid in candidates})
+        listed |= parent_pids
         next_pending: set[int] = set()
         for process, ppid in candidates:
             if parent_pids.get(process.pid) != ppid:
