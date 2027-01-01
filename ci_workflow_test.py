@@ -133,7 +133,12 @@ def test_common_jobs_are_skipped_only_by_the_conditions_the_result_knows() -> No
         **dict.fromkeys(platform, "inputs.platform != 'false'"),
         "rust-lint": "inputs.rust != 'false'",
         "browser-e2e-shards": "inputs.browser != 'false'",
-        "interleaving": "inputs.interleavings != ''",
+        "candidate-scope": "inputs.candidate == 'true'",
+        "interleaving": (
+            "${{ !failure() && !cancelled() && "
+            "(inputs.interleavings != '' || needs.candidate-scope.outputs.interleavings != '') }}"
+        ),
+        "python-lint": "${{ !failure() && !cancelled() }}",
         "required": "${{ always() && inputs.required != 'false' }}",
     }
     lint = workflow_jobs(load_workflow_file("python-lint.yaml"))
@@ -528,9 +533,13 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # interleavingはcommon-ci-ownerの、skip-checkとresultは他の各ジョブの終了後に、入れ替わりで動く。
+        # interleavingと静的検査はcandidate-scopeの、skip-checkとresultは他の各ジョブの終了後に、入れ替わりで動く。
         # 再利用ワークフローを呼ぶジョブは、実行枠を使わない。 pyfltr: allow-comment(判断の理由)
-        if name in {"interleaving", "skip-check", "result"} or "uses" in job or name.endswith(("-build", "-version")):
+        if (
+            name in {"candidate-scope", "interleaving", "skip-check", "result"}
+            or "uses" in job
+            or name.endswith(("-build", "-version"))
+        ):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
         shards = matrix.get("shard", [""])

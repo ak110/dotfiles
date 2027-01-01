@@ -122,7 +122,7 @@ jobs:
           echo "選んだ総当たり試験: ${names:-なし}"
           echo "names=$names" >> "$GITHUB_OUTPUT"
       # 結果を再利用する側（scripts/ci_owner.py）は、このステップの成功と名前から、検査を省いていないrunと、飛ばしてよいジョブを知る。
-      - name: '全部の検査を実行する。飛ばすjob:${{ steps.interleavings.outputs.names == '''' && '' interleaving'' || '''' }}${{ env.REQUIRED == ''false'' && '' required'' || '''' }}'
+      - name: '全部の検査を実行する。飛ばすjob:${{ steps.interleavings.outputs.names == '''' && '' interleaving'' || '''' }}${{ env.REQUIRED == ''false'' && '' required'' || '''' }}${{ !startsWith(github.ref, ''refs/heads/ci-candidate/'') && '' candidate-scope'' || '''' }}'
         if: steps.owner.outputs.owns == 'true' && steps.scope.outputs.rust == 'true' && steps.scope.outputs.browser == 'true' && env.PLATFORM != 'false'
         shell: bash
         run: ':'
@@ -136,7 +136,7 @@ jobs:
   common-checks:
     # 所有しないrunでは、この呼び出しごと飛ばす。飛ばした時に出るチェックは`common-checks`だけで、必須チェックの`common-checks / required / result`は出ない。
     needs: common-ci-owner
-    if: needs.common-ci-owner.outputs.owns == 'true'
+    if: needs.common-ci-owner.outputs.owns == 'true' && !startsWith(github.ref, 'refs/heads/ci-candidate/')
     name: common-checks
     uses: ./.github/workflows/common-checks.yaml
     with:
@@ -147,6 +147,23 @@ jobs:
       interleavings: ${{ needs.common-ci-owner.outputs.interleavings }}
       required: ${{ needs.common-ci-owner.outputs.required }}
       platform: ${{ needs.common-ci-owner.outputs.platform }}
+      candidate: ${{ 'false' }}
+  candidate-checks:
+    # 統合候補は必ず全部を検査するため、判定を待たずに始める。比較元と総当たり試験は、呼び出し先の`candidate-scope`が決める。
+    # 名前は、結果を再利用する側（scripts/ci_owner.py）が読むため、上の呼び出しと同じにする。
+    if: startsWith(github.ref, 'refs/heads/ci-candidate/')
+    name: common-checks
+    uses: ./.github/workflows/common-checks.yaml
+    # 引用符だけの真偽の語は、actionlintが真偽値とみなして文字列の入力に合わないとするため、式で渡す。
+    with:
+      rust: ${{ 'true' }}
+      browser: ${{ 'true' }}
+      scope_reason: 統合候補のブランチへのプッシュは全体を実行する。
+      compare_base: ''
+      interleavings: ''
+      required: ${{ 'false' }}
+      platform: ${{ 'true' }}
+      candidate: ${{ 'true' }}
   compare-base-lint:
     needs: common-ci-owner
     if: needs.common-ci-owner.outputs.lint_base != ''

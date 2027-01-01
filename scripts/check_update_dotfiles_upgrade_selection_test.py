@@ -102,6 +102,38 @@ def test_resolve_old_commit_requires_origin_master_tracking_ref(tmp_path: pathli
         upgrade.resolve_old_commit(tmp_path, current)
 
 
+@pytest.mark.parametrize("windows_ci", [None, ("push", "ci-candidate/a")])
+@pytest.mark.parametrize(
+    ("release_age", "merge_age", "shallow"),
+    [
+        (4, 4, True),
+        (30, 4, False),
+        # 公開したコミットより日時の古い取り込みを経た祖先は、最近の履歴だけではたどれない。 pyfltr: allow-comment(外部制約)
+        (4, 30, False),
+    ],
+)
+def test_shallow_checkout_selects_the_same_release_as_the_full_history(
+    tmp_path: pathlib.Path, windows_ci: tuple[str, str] | None, release_age: int, merge_age: int, shallow: bool
+) -> None:
+    def git(repo: pathlib.Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    origin, checkout = tmp_path / "origin", tmp_path / "checkout"
+    now, day = 1_770_000_000, 24 * 60 * 60
+    git(tmp_path, "init", "-q", "-b", "master", str(origin))
+    git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _dated_commit(origin, "first", now - 60 * day)
+    release = _dated_commit(origin, "release", now - release_age * day)
+    git(origin, "checkout", "-qb", "ci-candidate/a")
+    _dated_commit(origin, "merge", now - merge_age * day)
+    current = _dated_commit(origin, "candidate", now)
+    git(tmp_path, "clone", "-q", "--depth=1", "--branch=ci-candidate/a", origin.as_uri(), str(checkout))
+
+    assert upgrade.select_old_commit(checkout, windows_ci) == release
+    assert git(checkout, "rev-parse", "HEAD") == current
+    assert git(checkout, "rev-parse", "--is-shallow-repository") == str(shallow).lower()
+
+
 @pytest.mark.parametrize(
     ("event", "branch", "work"),
     [

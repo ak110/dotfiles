@@ -44,6 +44,7 @@ from check_update_dotfiles_environment import (
 
 _BRANCH = "upgrade-check"
 _AGE_HOURS = 72
+_RECENT_DAYS = 7
 
 
 class UnsafeWindowsUpgradeEnvironment(UpgradeCheckError):
@@ -188,6 +189,37 @@ def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runn
     )
 
 
+def select_old_commit(repo: pathlib.Path, windows_ci: Sequence[str] | None) -> str:
+    """CIの浅いチェックアウトでは、選ぶのに足りる最近の履歴だけを先に取得する。
+    全履歴の取得は、転送が滞ると3分以上かかることがある。 pyfltr: allow-comment(判断の理由)
+    """
+
+    def select() -> str:
+        old = windows_old_commit(repo, *windows_ci) if windows_ci else resolve_old_commit(repo, current)
+        require_ancestor(repo, old, current)
+        return old
+
+    def fetch(*options: str) -> None:
+        # 2つの参照を1回で取得すると、チェックアウト済みのコミットの履歴が浅いまま残る。 pyfltr: allow-comment(外部制約)
+        for ref in (current, "+refs/heads/master:refs/remotes/origin/master"):
+            run_command(("git", "-C", repo, "fetch", "--quiet", "--no-tags", *options, "origin", ref))
+
+    current = _git_value(repo, "rev-parse", "HEAD")
+    if _git_value(repo, "rev-parse", "--is-shallow-repository") == "false":
+        return select()
+    since = int(_git_value(repo, "show", "-s", "--format=%ct", current)) - _RECENT_DAYS * 24 * 60 * 60
+    try:
+        # 期間内のコミットがない参照では、取得自体が失敗する。 pyfltr: allow-comment(外部制約)
+        fetch(f"--shallow-since=@{since}")
+        return select()
+    except UpgradeCheckError as error:
+        print(f"最近の履歴では更新元を確かめられないため、全部の履歴を取得する: {error}", file=sys.stderr)
+    if _git_value(repo, "rev-parse", "--is-shallow-repository") == "true":
+        run_command(("git", "-C", repo, "fetch", "--quiet", "--no-tags", "--unshallow", "origin", current))
+    fetch()
+    return select()
+
+
 def old_python_pin(repo: pathlib.Path, old_oid: str, *, runner: Runner = subprocess.run) -> str | None:
     listed = run_command(("git", "-C", repo, "ls-tree", "--name-only", old_oid, "--", ".python-version"), runner=runner)
     if not listed.stdout.strip():
@@ -224,6 +256,20 @@ def create_local_remote(
     run_command(("git", "--git-dir", bare_repo, "update-ref", f"refs/heads/{_BRANCH}", old_oid), runner=runner)
 
 
+def refuse_unsafe_windows(platform_name: str) -> None:
+    if (platform_name == "windows" or sys.platform == "win32") and not (
+        os.environ.get("GITHUB_ACTIONS") == "true"
+        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+        and os.environ.get("RUNNER_OS") == "Windows"
+    ):
+        raise UnsafeWindowsUpgradeEnvironment(
+            Check.DATA.explain(
+                "Windowsの更新経路の検証は、HOMEを分けてもWinGetなどのユーザー単位の登録を共有し、実環境を変更し得るため開始しない。"
+                "使い捨てのGitHub-hosted Windows CIの update-dotfiles-upgrade (windows) ジョブで実行してください。"
+            )
+        )
+
+
 def run_upgrade_check(
     source_repo: pathlib.Path,
     platform_name: str,
@@ -237,17 +283,7 @@ def run_upgrade_check(
     r"""`keep_verification_root`は、ジョブ終了時に破棄される使い捨てのCIランナーで検証ルートの削除を省く。
     Windowsでは導入物を含む検証ルートの削除だけで約1分を要するためである。 pyfltr: allow-comment(判断の理由)
     """
-    if (platform_name == "windows" or sys.platform == "win32") and not (
-        os.environ.get("GITHUB_ACTIONS") == "true"
-        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-        and os.environ.get("RUNNER_OS") == "Windows"
-    ):
-        raise UnsafeWindowsUpgradeEnvironment(
-            Check.DATA.explain(
-                "Windowsの更新経路の検証は、HOMEを分けてもWinGetなどのユーザー単位の登録を共有し、実環境を変更し得るため開始しない。"
-                "使い捨てのGitHub-hosted Windows CIの update-dotfiles-upgrade (windows) ジョブで実行してください。"
-            )
-        )
+    refuse_unsafe_windows(platform_name)
     # 名前解決は親のmiseのshimを返し得るため、このスクリプトを起動したuv本体を環境変数`UV`から取る。
     # uvは0.6.0以降、起動したすべての子プロセスへ`UV`を渡す（https://docs.astral.sh/uv/reference/environment/ ）。
     # pyfltr: allow-comment(外部制約)
@@ -573,8 +609,9 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        if args.windows_ci:
-            args.old_ref = windows_old_commit(args.repo.resolve(), *args.windows_ci)
+        refuse_unsafe_windows(args.platform)
+        if args.old_ref is None:
+            args.old_ref = select_old_commit(args.repo.resolve(), args.windows_ci)
         run_upgrade_check(
             args.repo.resolve(), args.platform, keep_verification_root=args.keep_verification_root, old_ref=args.old_ref
         )

@@ -39,16 +39,24 @@ _RELEASE_PULL_REQUEST_CONDITIONS = (
 
 def test_only_the_calls_depend_on_the_ownership(workflow_data: dict[str, object]) -> None:
     entry = workflow_jobs(load_workflow_file("ci.yaml"))
+    candidate = "startsWith(github.ref, 'refs/heads/ci-candidate/')"
     conditions = {name: workflow_mapping(job).get("if") for name, job in entry.items() if "uses" in workflow_mapping(job)}
     assert conditions == {
-        "common-checks": "needs.common-ci-owner.outputs.owns == 'true'",
+        "common-checks": f"needs.common-ci-owner.outputs.owns == 'true' && !{candidate}",
+        "candidate-checks": candidate,
         "compare-base-lint": "needs.common-ci-owner.outputs.lint_base != ''",
     }
     for name in conditions:
         job = workflow_mapping(entry[name])
         # 飛ばした時にこの名前だけが出るよう、式を含めない。必須チェックの`common-checks / result`とも一致しない。
         # pyfltr: allow-comment(判断の理由)
-        assert job["name"] == name and job["needs"] == "common-ci-owner"
+        assert job["name"] == name.replace("candidate-checks", "common-checks")
+        assert job.get("needs") == (None if name == "candidate-checks" else "common-ci-owner")
+    # 統合候補は必ず全部の検査を動かす。省くと、その結果を`develop`で再利用できない。 pyfltr: allow-comment(判断の理由)
+    settings = workflow_mapping(workflow_mapping(entry["candidate-checks"])["with"])
+    assert {settings[name] for name in ("rust", "browser", "platform", "candidate")} == {"${{ 'true' }}"}
+    assert settings["required"] == "${{ 'false' }}"
+    assert workflow_mapping(workflow_mapping(entry["common-checks"])["with"])["candidate"] == "${{ 'false' }}"
     assert set(entry) == {"common-ci-owner", *conditions, "statusline-build", "atk-launcher-build", "plugin-version"}
     for name in ("common-checks.yaml", "python-lint.yaml"):
         text = (REPO_ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
