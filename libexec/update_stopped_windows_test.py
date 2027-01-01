@@ -240,7 +240,11 @@ import sys
 import time
 
 kernel = c.windll.kernel32
+kernel.GetConsoleWindow.restype = c.c_void_p
+
 def check_console(*expected):
+    if c.windll.user32.IsWindowVisible(c.c_void_p(kernel.GetConsoleWindow())):
+        raise RuntimeError("visible console")
     pids = (c.c_ulong * 4)()
     count = kernel.GetConsoleProcessList(pids, len(pids))
     if count != len(expected) or set(pids[:count]) != set(expected):
@@ -329,6 +333,7 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
         result = subprocess.run(
             [str(pathlib.Path(sys.base_exec_prefix) / "python.exe"), "-I", "-c", _CONSOLE_DRIVER, str(launcher)],
             creationflags=subprocess.CREATE_NEW_CONSOLE,
+            startupinfo=subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE),
             capture_output=True,
             env=environment,
             timeout=75,
