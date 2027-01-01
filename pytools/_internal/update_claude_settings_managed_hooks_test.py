@@ -65,6 +65,23 @@ class TestRemovedHookCommands:
 
 
 class TestWarnOrphanDotfilesHookCommands:
+    def test_warns_in_order_across_mixed_entries(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        managed = {"hooks": {"Start": [{"hooks": [{"command": "__HOME__/dotfiles/scripts/other"}]}]}}
+        (tmp_path / "managed.win32.json").write_text(json.dumps(managed), encoding="utf-8")
+        first = {"command": "dotfiles/scripts/z"}
+        second = {"command": "dotfiles/scripts/a"}
+        other = {"command": f"{Path.home().as_posix()}/dotfiles/scripts/other"}
+        hooks = {
+            "Invalid": 0,
+            "Start": [None, {"hooks": False}, {"hooks": [first, None, {"command": 1}, other]}],
+            "End": [{"hooks": [second, first]}],
+        }
+        result = _run(tmp_path, {"language": "japanese"}, {"hooks": hooks})
+        assert result["language"] == "japanese"
+        assert result["hooks"] == hooks
+        warnings = [m for m in caplog.messages if "配布原本に存在しないフックコマンド" in m]
+        assert [m.split(": ")[1].split("。")[0] for m in warnings] == [first["command"], second["command"], first["command"]]
+
     def test_warns_orphan_dotfiles_hook_command(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         orphan_command = "sh -c 'uv run --script ~/dotfiles/scripts/orphan_hook.py'"
 

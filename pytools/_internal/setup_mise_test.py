@@ -360,6 +360,32 @@ class TestEnsureGcloudPluginUsable:
         assert not mise_stub.calls_for("plugins")
 
 
+@pytest.mark.parametrize("windows", [True, False])
+@pytest.mark.parametrize("raises", [True, False])
+def test_install_failure_warns_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, windows: bool, raises: bool
+) -> None:
+    monkeypatch.setattr(setup_mise_common, "is_windows", lambda: windows)
+    calls: list[list[str]] = []
+
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        if raises:
+            raise OSError("起動失敗")
+        return subprocess.CompletedProcess(command, 1, "", "導入失敗")
+
+    monkeypatch.setattr(setup_mise_binary.common, "run_subprocess", run)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
+        assert setup_mise_binary.ensure_mise_installed(client) is False
+    (command,) = calls
+    assert command[0] == ("winget" if windows else "sh")
+    if not windows:
+        assert not Path(command[1]).exists()
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    reason = "起動失敗" if raises else "stderr: 導入失敗"
+    assert f"本体の導入に失敗: {reason}。https://mise.jdx.dev/getting-started.html の手順でmiseを手動導入する" in warning
+
+
 @pytest.mark.parametrize("failure", [503, httpx.ConnectError])
 def test_official_installer_download_retries_transient_failure(
     monkeypatch: pytest.MonkeyPatch, failure: int | type[httpx.TransportError]
