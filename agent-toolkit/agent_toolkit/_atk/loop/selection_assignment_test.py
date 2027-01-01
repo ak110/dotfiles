@@ -520,6 +520,41 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
         assert [(record["record_path"], record["wis"]) for record in records] == [(str(path), [running, improvement])]
 
 
+def test_another_open_lane_is_shown_with_the_value_that_reuses_it(
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo = _assignment_repo(tmp_path, notes, monkeypatch)
+    monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", 2)
+    branch = git_repository.run_git(repo, "branch", "--show-current").stdout.strip()
+
+    def create(lane: str, *wis: str) -> dict:
+        options = [value for wi in wis for value in ("--wi", wi)]
+        with pytest.raises(SystemExit) as result:
+            atk.main(["lane", "create", "--repo", str(repo), "--base-branch", branch, "--lane", lane, *options], home=tmp_path)
+        output = capsys.readouterr()
+        assert result.value.code == 0, output.err
+        return json.loads(output.out)
+
+    first, second, added = map(_name, range(1, 4))
+    created = {}
+    for name in (first, second):
+        _write_awi_file(notes, name)
+        record = create(f"lane-{name.removesuffix('.md')}", name)
+        created[record["display_lane"]] = name
+    _write_awi_file(notes, added)
+
+    shown = re.search(r"ほかに追加を受けられるレーン: (lane-\d+)（`--lane (\S+)`）\n", run("candidates"))
+
+    assert shown is not None
+    reused = create(shown[2], created[shown[1]], added)
+    assert reused["reused"] and reused["display_lane"] == shown[1]
+    assert len(lane_records.list_resources()["records"]) == 2
+
+
 @pytest.mark.parametrize("limit", [2, 3])
 @pytest.mark.parametrize(
     ("idle", "creator", "joins"),
