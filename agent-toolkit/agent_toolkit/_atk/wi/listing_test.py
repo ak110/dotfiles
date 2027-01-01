@@ -4,7 +4,6 @@ import pathlib
 import subprocess
 
 import pytest
-from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as _config
@@ -19,6 +18,7 @@ from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
+from agent_toolkit._testing.wi_listing_support import _run_wi
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
@@ -37,13 +37,6 @@ def test_scan_skips_unknown_entries(tmp_path, capsys, operation):
     assert "future-type.md" in result.err and "future-state.md" in result.err
     if operation[0] == "show":
         assert "broken.md" in result.err and "broken.md" not in result.out
-
-
-def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(argv, home=tmp_path)
-    assert exc_info.value.code == code
-    return capsys.readouterr()
 
 
 @pytest.fixture(autouse=True)
