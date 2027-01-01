@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# NOTE: 対応するWindows版 → bin/ssh-keygen-default.cmd
+# 新しく鍵を作る時だけ既定をECDSA P-384（-t ecdsa -b 384）にするssh-keygenラッパー。
+# pyfltr: allow-comment(連動先)
+set -u
+
+use_default=1
+skip_next=0
+
+for arg in "$@"; do
+    if ((skip_next)); then
+        skip_next=0
+        continue
+    fi
+    case "$arg" in
+    --)
+        break
+        ;;
+    --help)
+        use_default=0
+        break
+        ;;
+    -*)
+        opts="${arg#-}"
+        while [[ -n "$opts" ]]; do
+            ch="${opts:0:1}"
+            opts="${opts:1}"
+            case "$ch" in
+            t | b | A | B | F | H | K | L | M | Q | R | T | Y | c | e | i | k | l | p | r | s | u | y | h | '?')
+                use_default=0
+                break 2
+                ;;
+            C | D | G | I | J | N | O | P | S | U | V | W | Z | a | f | g | m | n | w | z)
+                if [[ -z "$opts" ]]; then
+                    skip_next=1
+                fi
+                break
+                ;;
+            esac
+        done
+        ;;
+    esac
+done
+
+if ((use_default)); then
+    exec ssh-keygen -t ecdsa -b 384 "$@"
+fi
+exec ssh-keygen "$@"
