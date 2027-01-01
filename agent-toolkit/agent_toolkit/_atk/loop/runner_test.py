@@ -63,7 +63,6 @@ def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Lo
     loop.directory = tmp_path
     loop.supervisor = cast(Any, types.SimpleNamespace(supervisor_id="sup"))
     loop.waiter = cast(Any, types.SimpleNamespace(close=lambda: None))
-    loop.host_waiter = cast(Any, types.SimpleNamespace(close=lambda: None))
     loop.stopping = False
     loop.stop_signal = None
     loop.launched_code = False
@@ -114,8 +113,8 @@ def _run_loop(
     class Waiter:
         process = None
 
-        def __init__(self, path: pathlib.Path, *, status_host: str | None = None) -> None:
-            del path, status_host
+        def __init__(self, path: pathlib.Path) -> None:
+            del path
 
         def close(self) -> None:
             pass

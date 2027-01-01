@@ -405,7 +405,7 @@ def test_initialization_failure_resolves_before_host_moves_call_to_background() 
         state.SESSION_INITIALIZATION_TIMEOUT * state.SESSION_INITIALIZATION_ATTEMPTS
         + state.SESSION_INITIALIZATION_RETRY_INTERVAL
     )
-    assert failure_path + server_manager.START_AVAILABILITY_TIMEOUT < state.HOST_BACKGROUND_THRESHOLD_SECONDS
+    assert failure_path + server_manager.START_AVAILABILITY_TIMEOUT < state.START_RESULT_DEADLINE_SECONDS
 
 
 @pytest.mark.asyncio

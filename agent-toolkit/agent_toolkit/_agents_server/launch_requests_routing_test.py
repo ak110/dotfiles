@@ -28,7 +28,7 @@ from agent_toolkit._testing.agents_server_support import (
     _write_declared_task_document,
     install_backend,
 )
-from agent_toolkit._testing.launch_requests_support import TaskManager, _prepare_exec_review_plan
+from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -164,8 +164,6 @@ async def test_start_rejects_role_without_model_type_declaration(
 def test_observed_delegation_prompts_include_required_inputs(task_name: str, tmp_path: pathlib.Path) -> None:
     task_document = launch_requests.resolve_task_document_path(task_name.removesuffix(".subagent.md"))
     extra_params = _observed_input_params(task_name, tmp_path)
-    if task_name == "exec-review.subagent.md":
-        _prepare_exec_review_plan(tmp_path)
 
     assert launch_requests._validate_required_prompt_inputs(task_document, extra_params) is None
 
@@ -366,7 +364,6 @@ async def test_exec_review_public_start_records_round_for_initial_review(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     task = launch_requests.resolve_task_document_path("exec-review")
-    _prepare_exec_review_plan(tmp_path)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "exec-review"}))
     manager_conversation.use(monkeypatch, manager)
     params = {**_observed_input_params(task.name, tmp_path), "round": "6"}
@@ -381,7 +378,6 @@ async def test_exec_review_public_start_accepts_previous_revision(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     task = launch_requests.resolve_task_document_path("exec-review")
-    _prepare_exec_review_plan(tmp_path)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "exec-review"}))
     manager_conversation.use(monkeypatch, manager)
     params = {
@@ -454,8 +450,6 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
 )
 @pytest.mark.asyncio
 async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_path, monkeypatch, role, expected):
-    if role == "exec-review":
-        _prepare_exec_review_plan(tmp_path)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
     manager_conversation.use(monkeypatch, manager)
     additional_inputs = {

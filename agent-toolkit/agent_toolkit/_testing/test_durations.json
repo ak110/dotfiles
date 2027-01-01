@@ -658,7 +658,6 @@
     "agent-toolkit/agent_toolkit/_hooks/rules_context_test.py": 4.9,
     "agent-toolkit/agent_toolkit/_hooks/shell_forms_test.py": 1.6,
     "agent-toolkit/agent_toolkit/_hooks/stop_intermission_test.py": 0.5,
-    "agent-toolkit/agent_toolkit/_hooks/upstream_notice_test.py": 0.6,
     "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py": 10.5,
     "agent-toolkit/agent_toolkit/_testing/fork_runner_test.py": 2.3,
     "agent-toolkit/agent_toolkit/_testing/isolation_probe_test.py": 1.8,

@@ -162,7 +162,7 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
     assert _git(worktree, "rev-parse", "HEAD") == new
     assert prepared["start"]["params"]["開始時のHEAD"] == _git(repo, "rev-parse", f"{new}^")
     assert prepared["start"]["params"]["開始時のHEAD"] == old
-    assert pathlib.Path(prepared["start"]["params"]["計画"]).read_text(encoding="utf-8").startswith("# 計画\n")
+    assert pathlib.Path(prepared["start"]["params"]["検証結果のファイル"]).read_text(encoding="utf-8").startswith("# 計画\n")
     assert prepared["table"].endswith("01-0000_case.exec-review.tsv")
     assert prepared["start"]["role"] == "exec-review"
     assert base != old
@@ -227,7 +227,12 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
     manager_conversation.use(monkeypatch, manager)
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: 評価用生成から公開startへの入力を検証する。\n", encoding="utf-8")
-    params = {"レビュー基準": "計画", "計画": str(plan_dir / "01-0000_case.md"), "引き継ぎ記録先": "/x/handoff.md（新規）"}
+    params = {
+        "レビュー基準": "WI",
+        "WI記録": "20261001-000000-001.md",
+        "開始時のHEAD": old,
+        "引き継ぎ記録先": "/x/handoff.md（新規）",
+    }
     without_originals = await agent_operations.start(
         str(tmp_path), role="exec-review", params=params, whole_contract_path=str(whole)
     )
@@ -252,7 +257,10 @@ async def test_prepare_passes_saved_wi_originals_accepted_by_launch_preflight(tm
     repeated = trial_paths.temp_root() / "repeated"
     assert review_eval.main(["prepare", "--out", str(repeated), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (again,) = _results(capsys)
-    assert pathlib.Path(again["start"]["params"]["計画"]).read_bytes() == pathlib.Path(extra_params["計画"]).read_bytes()
+    assert (
+        pathlib.Path(again["start"]["params"]["検証結果のファイル"]).read_bytes()
+        == pathlib.Path(extra_params["検証結果のファイル"]).read_bytes()
+    )
     assert (
         pathlib.Path(again["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
         == pathlib.Path(prepared["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
@@ -432,7 +440,7 @@ def test_store_then_prepare_uses_saved_plan(tmp_path, monkeypatch, capsys) -> No
 
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "saved"), *arguments]) == 0
     (saved,) = _results(capsys)
-    plan_text = pathlib.Path(saved["start"]["params"]["計画"]).read_text(encoding="utf-8")
+    plan_text = pathlib.Path(saved["start"]["params"]["検証結果のファイル"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{saved['start']['cwd']}`" in plan_text
     assert "実機証拠は欠測として扱う" in plan_text and "指摘1を採用した" not in plan_text
     assert saved["temporary_evidence"] == {"referenced": 0, "missing": []}

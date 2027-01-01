@@ -108,7 +108,7 @@ update_managed_python() {
     done <<<"$installed"
     "$uv" python install "cpython-3.15.$patch"
 }
-if [[ "${AGENT_TOOLKIT_PROCESS_LOOP_SESSION:-}" != 1 ]]; then
+if [[ "${UPDATE_DOTFILES_SKIP_UV_UPDATE:-}" != 1 ]]; then
     run_stage 'uvの自己更新' continue 300 "$uv_path" self update
     export -f update_managed_python
     run_stage '管理Pythonの更新' continue 900 update_managed_python "$uv_path"

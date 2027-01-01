@@ -26,7 +26,7 @@ from agent_toolkit._testing.agents_server_support import (
     _role_document_text,
     _write_declared_task_document,
 )
-from agent_toolkit._testing.launch_requests_support import TaskManager, _prepare_exec_review_plan
+from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -126,7 +126,6 @@ async def test_start_accepts_exec_review_prompt_with_documented_input_names(
 ) -> None:
     task_document = launch_requests.resolve_task_document_path("exec-review")
     called = False
-    _prepare_exec_review_plan(tmp_path)
 
     async def fake_start(*_args: object, **_kwargs: object) -> dict[str, Any]:
         nonlocal called
@@ -550,7 +549,7 @@ def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_pat
     "guidance",
     [
         user_utterance.launch_for_uwi("20261226-115746-102.md"),
-        user_utterance.launch_for_message("msg-1798259569842778503-circe-2092"),
+        user_utterance.launch_for_wi("20261226-115746-102.md"),
     ],
 )
 def test_the_reply_delegate_command_has_an_accepted_label(guidance: str) -> None:

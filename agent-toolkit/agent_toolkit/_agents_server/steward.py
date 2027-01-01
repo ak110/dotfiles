@@ -59,7 +59,7 @@ def _environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
         if name not in storage_locations.RESOLUTION_ENVIRONMENT_NAMES
     }
     environment |= {name: caller[name] for name in storage_locations.RESOLUTION_ENVIRONMENT_NAMES if name in caller}
-    environment = mcp_environment.shared_service_environment(
+    environment = mcp_environment.agent_process_environment(
         environment, retained=(*storage_locations.RESOLUTION_ENVIRONMENT_NAMES, "AGENT_TOOLKIT_RUNTIME_DATA")
     )
     for name in agents_db.RUNNER_ENV_NAMES:

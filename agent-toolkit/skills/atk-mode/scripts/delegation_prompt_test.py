@@ -359,7 +359,7 @@ def test_continuation_resolves_ci_table_in_target_repository(
 
 @pytest.mark.parametrize("record_kind", ["session", "legacy"])
 @pytest.mark.parametrize("saved_cwd", ["absent", "empty", "absolute"])
-@pytest.mark.parametrize("mode", ["ci", "nonci-plan", "nonci-wi", "nonci-other"])
+@pytest.mark.parametrize("mode", ["ci", "nonci-wi", "nonci-other"])
 @pytest.mark.parametrize("caller_inside", [False, True], ids=["outside", "inside"])
 def test_history_file_cwd_matrix(
     tmp_path: pathlib.Path,
@@ -375,11 +375,9 @@ def test_history_file_cwd_matrix(
     repo = git_repository.init_repository(tmp_path / "対象", commit_message="対象の基点")
     full = git_repository.git_output(repo, "rev-parse", "HEAD")
     short = git_repository.git_output(repo, "rev-parse", "--short=7", "HEAD")
-    plan = tmp_path / "計画.md"
     ci_inputs = f"CI記録: 合成の結果\n修正系列の開始時のHEAD: {full}"
     inputs = {
         "ci": ci_inputs,
-        "nonci-plan": f"計画: {plan}\n{ci_inputs}",
         "nonci-wi": "レビュー基準: WI\nWI記録: 合成のWI",
         "nonci-other": ci_inputs,
     }[mode]
@@ -415,12 +413,8 @@ def test_history_file_cwd_matrix(
     expected = f"{instruction}\nレビュー指摘管理表: {findings}" if mode == "nonci-other" else "再レビューせよ\nround: 3"
     success = (0, {"kind": "continuation", "prompt": expected})
     assert _generate(tmp_path, capsys, request) == success
-    if mode in {"ci", "nonci-plan"}:
-        table = (
-            plan.with_suffix(".exec-review.tsv")
-            if mode == "nonci-plan"
-            else (tmp_path / ".claude" / "plans" / f"ci-{short}.exec-review.tsv")
-        )
+    if mode == "ci":
+        table = tmp_path / ".claude" / "plans" / f"ci-{short}.exec-review.tsv"
         table.parent.mkdir(parents=True, exist_ok=True)
         review_table.init(table)
         review_table.add(table, "2", "exec-review", "module.py:10", "指摘")

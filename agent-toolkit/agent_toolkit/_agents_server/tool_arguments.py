@@ -316,11 +316,7 @@ REQUEST_ID = Argument(
     metavar="REQUEST_ID",
 )
 
-START_STATUS = (
-    dataclasses.replace(
-        REQUEST_ID, text="`atk agents start-submit`で使ったUUID v4か、前任の`atk agents show`が返した`handoff_request_id`"
-    ),
-)
+START_STATUS = (dataclasses.replace(REQUEST_ID, text="`atk agents start-submit`で使ったUUID v4"),)
 
 
 OPERATIONS: Mapping[str, tuple[Argument, ...]] = {

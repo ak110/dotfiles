@@ -18,7 +18,6 @@ from agent_toolkit._common import agents_db, plugin_environment, process_tree, s
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
-STATUS_HOST_ENV = "AGENT_TOOLKIT_STATUS_HOST_SESSION"
 KILL_WAIT_SECONDS = 270
 KILL_SECONDS = KILL_WAIT_SECONDS + 30
 _CRASH_HEADER = "Fatal Python error: "
@@ -34,12 +33,10 @@ def pin_service_scope(scope: str) -> None:
     _service_scope = scope
 
 
-def environment(session_id: str | None, *, status_host: str | None = None) -> dict[str, str]:
+def environment(session_id: str | None) -> dict[str, str]:
     env = plugin_environment.launch_environment(PLUGIN_ROOT, orchestrator.child_env(drop=(agents_db.AGENT_ENV,)))
     if session_id:
         env[SESSION_ENV] = session_id
-    if status_host:
-        env[STATUS_HOST_ENV] = status_host
     if _service_scope is not None:
         env[service_distribution.SCOPE_ENV] = _service_scope
     return env

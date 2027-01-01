@@ -358,7 +358,7 @@ def _run_exact_python_bootstrap(
 ) -> subprocess.CompletedProcess[str]:
     for key, value in environment.items():
         monkeypatch.setenv(key, str(value))
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    monkeypatch.delenv("UPDATE_DOTFILES_SKIP_UV_UPDATE", raising=False)
     assert _PS is not None
     return subprocess.run(
         [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrintPython"],

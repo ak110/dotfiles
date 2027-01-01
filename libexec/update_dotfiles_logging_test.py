@@ -157,7 +157,6 @@ def test_update_logs_retains_path_limit_diagnostics_without_requesting_retry(
     monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
     monkeypatch.setattr(update_dotfiles.update_dotfiles_stages, "run_stages", lambda *_args, **_kwargs: 0)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     child = r"""
 import os
 import pathlib

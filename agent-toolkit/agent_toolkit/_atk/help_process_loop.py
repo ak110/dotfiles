@@ -59,7 +59,7 @@ PROCESS_LOOP_HELP: dict[str, dict[str, str]] = {
             "dotfilesの公開担当が別の場所にあり、`develop`を追跡するホストでは、dotfilesの更新は、前回の成功した更新の開始から3時間空ける。"
             "効率の点検は24時間ごとに期日を渡す。"
             "オーケストレーターが止まったとき、`handoff`で交代を求めたとき、配布物が更新されたとき、コンテキスト使用量が上限を超えたときは後任を起動する。"
-            "スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用マーケットプレイス（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。"
+            "スーパーバイザーと、スーパーバイザーが起動する担当は、update-dotfilesが作るローカル導入用マーケットプレイス（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。"
             "作業ツリーから起動したときは公開中の配布物で起動し直し、`source`が別の配布物へ変わったときだけ自分を起動し直す（作業ツリーの変化では起動し直さない）。"
             "ローカル導入用マーケットプレイスがないか`source`を読めない時と`--launched-code`を指定したときは、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。"
             "`stop`かシグナル（SIGTERM・SIGINT）で終了コード0で終わる。"

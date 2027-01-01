@@ -156,9 +156,7 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
                 line += f"外す条件: {item['until']}"
         if item.get("note"):
             line += f"\n  - {NOTE_HEADING}: {item['note']}"
-        return line + RECEIPT_LINE.format(
-            guidance=user_utterance.classification(shown) + user_utterance.launch_for_message(item["id"])
-        )
+        return line + RECEIPT_LINE.format(guidance=user_utterance.classification(shown))
     if "note" in item:
         return f"{head} {NOTE_HEADING}: {item['note']}" + RECEIPT_LINE.format(guidance=user_utterance.CORRECTION_GUIDANCE)
     if "audit" in item:

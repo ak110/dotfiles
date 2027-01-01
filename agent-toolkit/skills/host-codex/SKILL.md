@@ -58,10 +58,6 @@ Codexの全担当は、第三者の個人・システム・サービス・リポ
 
 共通手順書にあるClaude Codeのツール名（`Read`・`Edit`・`Write`・`Grep`・`Glob`・`Bash`・`AskUserQuestion`）は、Codexの対応手段（ファイル読取・`apply_patch`・`exec_command`・対話応答など）へ読み替える。
 
-### agents_serverの二層待機
-
-`atk agents wait --root-session-id <ROOT_SESSION_ID>`等の長時間待機が途中終了（終了コード3等）したら完了まで待機を継続し、委譲先を放置してターンを終えない。
-
 ### サンドボックス環境での`atk`実行
 
 サンドボックスが`workspace-write`だと、シェルの`atk`は`uv`のキャッシュと状態ディレクトリへ書き込めないため、コマンド実行ツールの権限昇格で承認を求め、サンドボックスの外で実行する。

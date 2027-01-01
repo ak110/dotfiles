@@ -838,16 +838,16 @@ CREDENTIAL_SUFFIXES = (
 )
 
 
-def shared_service_environment(environment: Mapping[str, str], *, retained: Iterable[str]) -> dict[str, str]:
-    """共有管理サービスの起動環境を、起動者の環境から除外リストで作る。
+def agent_process_environment(environment: Mapping[str, str], *, retained: Iterable[str]) -> dict[str, str]:
+    """担当のプロセスと世話役の起動環境を、起動者の環境から除外リストで作る。
 
-    管理サービスは複数の会話が共有し、各要求の設定・認証は要求ごとに受け取る呼出元の環境から使う。
+    どちらも起動者の会話より長く生き、設定・認証は、要求ごとに受け取る呼出元の環境から使う。
     Claude Agent SDKは本プロセスの環境へ委譲先の環境を重ねるため、ここに残った名前は呼出元にないときの値になる。
     そのため会話に固有の名前、呼出元ごとに受け取る設定・認証（atkと委譲先・提供元の接頭辞）、
     資格情報の形の名前（`*_TOKEN`・`*_API_KEY`・`*_SECRET`・`*_PASSWORD`・`*_CREDENTIALS`など）、
-    起動者のログイン・端末・作業中のプロジェクトに固有で、より長く生きるサービスでは古くなる名前を除き、
+    起動者のログイン・端末・作業中のプロジェクトに固有で、より長く生きるプロセスでは古くなる名前を除き、
     それ以外（OS・ロケール・プロキシ・証明書など）は起動者の値をそのまま渡す。
-    `retained`はサービスの起動自体が使う名前で、除外の対象でも残す。
+    `retained`はプロセスの起動自体が使う名前で、除外の対象でも残す。
     許可した名前だけを渡す案は採らない。2026-12-04、Windowsで子が`PROCESSOR_ARCHITECTURE`を持たず
     別の共有依存環境を探して起動に失敗し、ロケール・プロキシ・証明書などの通常の名前も同じ理由で落ちていた。
     pyfltr: allow-comment(判断の理由)

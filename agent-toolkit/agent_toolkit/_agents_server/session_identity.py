@@ -48,7 +48,7 @@ class _RegistryValidator:
                 f"duplicate session_id: {session_id}; existing={category}; "
                 "委譲先CLIが起動元の会話識別子を継承した可能性があります",
                 next_action=(
-                    "起動元の会話コンテキストの除去を確認してagents_serverを再起動し、`atk agents start`を再実行する。"
+                    "起動元の会話コンテキストの除去を確認して、`atk agents start`を再実行する。"
                     "既存セッションの結果は`atk agents wait`で回収する"
                 ),
             )
