@@ -9,21 +9,25 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk as atk_cli
-from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import periodic, snapshot
 from agent_toolkit._atk.wi import assignments
 from agent_toolkit._common import private_notes
-from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes, write_wi
+from agent_toolkit._testing.process_loop_snapshot_support import (
+    init_notes,
+    setup_supervisor_and_lanes,
+    unavailable_resources,
+    write_wi,
+)
 
 
 def _case(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, int]:
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
-    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
-    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    unavailable_resources(monkeypatch)
     return notes, sup_dir, now
 
 

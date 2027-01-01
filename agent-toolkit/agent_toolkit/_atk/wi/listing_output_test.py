@@ -7,11 +7,12 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
-from agent_toolkit._testing.wi_listing_support import _AGENT_ENVIRONMENT_VARIABLES, _run_wi
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
+from agent_toolkit._testing.wi_listing_support import _run_wi
 from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_file, _write_uwi_file
 
 
@@ -186,7 +187,7 @@ class TestListJson:
         assert " blocked_reason=invalid-dependency " in lines["broken.md"]
         assert "dependency-unmet" not in "\n".join(lines.values())
 
-    @pytest.mark.parametrize("environment_name", _AGENT_ENVIRONMENT_VARIABLES)
+    @pytest.mark.parametrize("environment_name", AGENT_ENVIRONMENT_VARIABLES)
     def test_agent_environment_defaults_to_json_lines(
         self,
         environment_name: str,

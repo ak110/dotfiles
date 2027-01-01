@@ -85,10 +85,9 @@ def _sentence_ends(masked: str) -> list[int]:
     return ends
 
 
-def _sentence_breaks(text: str) -> list[int]:
-    masked = _mask(text)
+def _sentence_breaks(text: str, ends: list[int]) -> list[int]:
     breaks = []
-    for end in _sentence_ends(masked):
+    for end in ends:
         while end < len(text):
             closing = re.match(r"\*\*|__|~~|\*|_", text[end:])
             if closing and text[:end].count(closing[0]) % 2:
@@ -100,9 +99,9 @@ def _sentence_breaks(text: str) -> list[int]:
                     end = link_end + 1
                     continue
             break
-        line_end = masked.find("\n", end)
+        line_end = text.find("\n", end)
         if line_end < 0:
-            line_end = len(masked)
+            line_end = len(text)
         if text[end:line_end].strip():
             breaks.append(end)
     return breaks
@@ -182,8 +181,14 @@ def _inspect(
                 depth += 1
             elif char == "）":
                 depth = max(0, depth - 1)
-        if token.type == "inline" and paragraph and long_paragraphs:
-            count = len(_sentence_ends(masked))
+        if token.type != "inline" or not paragraph:
+            continue
+        check_breaks = sentences and not token.content.lstrip().startswith("逐語引用:")
+        if not (long_paragraphs or check_breaks):
+            continue
+        ends = _sentence_ends(masked)
+        if long_paragraphs:
+            count = len(ends)
             shown = "".join(child.content for child in token.children or [] if child.type in {"text", "code_inline"})
             if count >= _LONG_PARAGRAPH_SENTENCES or len(shown) >= _LONG_PARAGRAPH_CHARACTERS:
                 issues.append(
@@ -194,12 +199,12 @@ def _inspect(
                         f"（{_LONG_PARAGRAPH_SENTENCES}文以上か{_LONG_PARAGRAPH_CHARACTERS}字以上で失敗する）",
                     )
                 )
-        if token.type != "inline" or not sentences or not paragraph or token.content.lstrip().startswith("逐語引用:"):
+        if not check_breaks:
             continue
         first_content = token.content.split("\n", maxsplit=1)[0]
         content_column = lines[start].find(first_content)
         indent = " " * content_column if lists and content_column >= 0 else (lists[-1] if lists else "")
-        for end in _sentence_breaks(raw):
+        for end in _sentence_breaks(raw, ends):
             position = offsets[start] + end
             issues.append(_Issue(position - 1, "1文1行へ改行する（--fixで修正可能）"))
 

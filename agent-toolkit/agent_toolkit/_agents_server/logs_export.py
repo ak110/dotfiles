@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import pathlib
@@ -11,10 +12,11 @@ from agent_toolkit._agents_server import logs_markdown, record_paths
 from agent_toolkit._atk import logs_since, outcome, session_record_format
 from agent_toolkit._common import agents_db, display_time, host_homes
 from agent_toolkit._common.next_action import recover_from_failure, report
+from agent_toolkit._common.record_rows import RowHistory
 
 MISSING_RECORD_NEXT_ACTION = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
-UNREADABLE_RECORD_NEXT_ACTION = "記録ファイルの権限を確かめてから再実行してください"
-BROKEN_LINES_NEXT_ACTION = recover_from_failure(
+_UNREADABLE_RECORD_NEXT_ACTION = "記録ファイルの権限を確かめてから再実行してください"
+_BROKEN_LINES_NEXT_ACTION = recover_from_failure(
     component="ログの解析",
     evidence="元ログ",
     first_step="解析できなかった行が記録形式に従っているか確認してください",
@@ -62,6 +64,35 @@ def replaced_line(previous: str, following: str) -> str:
     return f"--- 会話が替わった: {previous} → {following} ---"
 
 
+class LogReader:
+    def __init__(self, path: pathlib.Path) -> None:
+        self.path = path
+        self.stream: typing.BinaryIO | None = None
+        self.pending = b""
+        self.history = RowHistory()
+
+    def read(self, session_id: str, follow: contextlib.ExitStack | None = None) -> list[dict[str, typing.Any]] | None:
+        try:
+            if follow is None:
+                with self.path.open("rb") as stream:
+                    complete, _ = session_record_format.split_unfinished_line(stream.read())
+            else:
+                if self.stream is None:
+                    self.stream = follow.enter_context(self.path.open("rb"))
+                if not (data := self.stream.read()):
+                    return []
+                complete, _, self.pending = (self.pending + data).rpartition(b"\n")
+        except OSError as error:
+            outcome.report_failure(
+                f"セッションの記録を読めません: {session_id}: {error}", next_action=_UNREADABLE_RECORD_NEXT_ACTION
+            )
+            return None
+        records, broken = session_record_format.parse_records(complete, history=self.history)
+        if broken:
+            report(f"解析できない行: {broken}: {self.path}", next_action=_BROKEN_LINES_NEXT_ACTION)
+        return records
+
+
 def export_logs(
     *,
     session_id: str | None,
@@ -104,17 +135,9 @@ def export_logs(
 
     parts: list[tuple[pathlib.Path, list[dict[str, typing.Any]]]] = []
     for index, target in enumerate(targets):
-        try:
-            records, broken = session_record_format.parse_records(
-                session_record_format.split_unfinished_line(target.path.read_bytes())[0]
-            )
-        except OSError as error:
-            outcome.report_failure(
-                f"セッションの記録を読めません: {target.session_id}: {error}", next_action=UNREADABLE_RECORD_NEXT_ACTION
-            )
+        records = LogReader(target.path).read(target.session_id)
+        if records is None:
             return 2
-        if broken:
-            report(f"解析できない行: {broken}: {target.path}", next_action=BROKEN_LINES_NEXT_ACTION)
         if output_format == "markdown":
             parts.append((target.path, records))
             if (

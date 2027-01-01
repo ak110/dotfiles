@@ -53,6 +53,7 @@ from session_evidence_stats import (
     _stats_events,
 )
 lazy import session_evidence_failures
+lazy import session_evidence_text_scan
 lazy import session_evidence_user_index
 lazy from session_evidence_bundle import (
     _bundle_events,
@@ -207,6 +208,27 @@ def main(
         and boundary < since
     ):
         return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
+    if args.scan_all and args.grep is not None:
+        scan_next_action = "`--scan-all --grep '<正規表現>' --since '<開始の時刻>'`の形にする。足せるのは`--observation-boundary`と`--summary-only`だけ"
+        if (
+            not args.grep
+            or since is None
+            or any(
+                value is not None and value is not False
+                for name, value in vars(args).items()
+                if name not in {"scan_all", "grep", "since", "observation_boundary", "summary_only"}
+            )
+        ):
+            return _print_error("全会話の語句検索の指定が不正", next_action=scan_next_action)
+        try:
+            text_pattern: re.Pattern[str] = re.compile(str(args.grep))
+        except re.error as error:
+            return _print_error(f"正規表現が不正: {error}", next_action="`--grep`の正規表現の構文を直して再実行する")
+        events, code = session_evidence_text_scan.scan_text(
+            text_pattern, since, boundary or datetime.datetime.now(datetime.UTC)
+        )
+        _print_events(_summary_events(events) if args.summary_only else events)
+        return code
     if args.scan_all:
         if (
             not args.user_events

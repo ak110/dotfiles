@@ -9,6 +9,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import add_cli
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._testing import plan_fixture
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_add_support import (
     _cmd_add_args,
     _patch_cmd_add_operations,
@@ -50,8 +51,7 @@ def test_public_add_and_edit_accept_freeform_cause_analysis_without_warnings(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    for variable in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-        monkeypatch.delenv(variable, raising=False)
+    clear_agent_environment(monkeypatch)
     if agent:
         monkeypatch.setenv("CLAUDECODE", "1")
     body = f"# 表題\n\n説明\n\n## 反映内容と反映先\n対象\n\n## 原因分析\n\n{section}\n"

@@ -7,6 +7,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._common import display_time
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
@@ -237,8 +238,7 @@ class TestEditBodyFile:
             "---\nstate: processing\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n編集前\n",
             encoding="utf-8",
         )
-        for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
-            monkeypatch.delenv(name, raising=False)
+        clear_agent_environment(monkeypatch)
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as exc_info:
