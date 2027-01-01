@@ -32,19 +32,16 @@ _PROBE = textwrap.dedent("""\
 """)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windowsのスレッド方式は打ち切った値を出さずにプロセスを終える")
-@pytest.mark.parametrize(
-    ("floor", "expected"),
-    [
-        ("0.5", {"test_short_marker": "0.5", "test_long_marker": "0.9", "test_unmarked": "0.5"}),
-        (None, {"test_short_marker": "0.2", "test_long_marker": "0.9", "test_unmarked": "1.2"}),
-    ],
-    ids=["environment-floor", "config-default"],
-)
-def test_environment_timeout_floors_shorter_markers_and_detects_hangs(
-    tmp_path: pathlib.Path, floor: str | None, expected: dict[str, str]
-) -> None:
-    (tmp_path / "probe_test.py").write_text(_PROBE, encoding="utf-8")
+def _run_timeout_probe(
+    tmp_path: pathlib.Path,
+    filename: str,
+    probe: str,
+    *,
+    default_timeout: str,
+    floor: str | None = None,
+    extra_args: tuple[str, ...] = (),
+) -> str:
+    (tmp_path / filename).write_text(probe, encoding="utf-8")
     environment = dict(os.environ)
     environment.pop("PYTEST_ADDOPTS", None)
     environment.pop("PYTEST_TIMEOUT", None)
@@ -66,12 +63,13 @@ def test_environment_timeout_floors_shorter_markers_and_detects_hangs(
             "-o",
             "addopts=",
             "-o",
-            "timeout=1.2",
+            f"timeout={default_timeout}",
             "-o",
             "timeout_method=signal",
+            *extra_args,
             "-q",
             "-rfE",
-            "probe_test.py",
+            filename,
         ],
         cwd=tmp_path,
         env=environment,
@@ -81,7 +79,22 @@ def test_environment_timeout_floors_shorter_markers_and_detects_hangs(
         timeout=60,
         check=False,
     )
-    output = result.stdout + result.stderr
+    return result.stdout + result.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsのスレッド方式は打ち切った値を出さずにプロセスを終える")
+@pytest.mark.parametrize(
+    ("floor", "expected"),
+    [
+        ("0.5", {"test_short_marker": "0.5", "test_long_marker": "0.9", "test_unmarked": "0.5"}),
+        (None, {"test_short_marker": "0.2", "test_long_marker": "0.9", "test_unmarked": "1.2"}),
+    ],
+    ids=["environment-floor", "config-default"],
+)
+def test_environment_timeout_floors_shorter_markers_and_detects_hangs(
+    tmp_path: pathlib.Path, floor: str | None, expected: dict[str, str]
+) -> None:
+    output = _run_timeout_probe(tmp_path, "probe_test.py", _PROBE, default_timeout="1.2", floor=floor)
     observed = dict(re.findall(r"FAILED probe_test\.py::(\w+) - Failed: Timeout \(>([0-9.]+)s\)", output))
     assert observed == expected, output
     assert "1 passed" in output, output
@@ -135,3 +148,30 @@ def test_lane_timeout_applies_to_browser_and_agent_conversation_unless_specified
     config = _Config(markexpr, option)
     pytest_timeout_floor.apply_lane_default(typing.cast(pytest.Config, config), environ)
     assert config.option.timeout == expected
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsのスレッド方式は打ち切った値を出さずにプロセスを終える")
+def test_cpu_limit_raises_timeout_floor_above_short_default(tmp_path: pathlib.Path) -> None:
+    probe = textwrap.dedent("""\
+        import time
+        import pytest
+
+        @pytest.mark.cpu_limit(0.25, reason="境界確認")
+        def test_with_cpu_limit():
+            time.sleep(30)
+
+        @pytest.mark.cpu_limit(0.25, reason="無制限は保つ")
+        @pytest.mark.timeout(0)
+        def test_with_disabled_timeout():
+            pass
+    """)
+    output = _run_timeout_probe(
+        tmp_path,
+        "probe_cpu_test.py",
+        probe,
+        default_timeout="0.2",
+        extra_args=("-o", "markers=cpu_limit: test"),
+    )
+    observed = dict(re.findall(r"FAILED probe_cpu_test\.py::(\w+) - Failed: Timeout \(>([0-9.]+)s\)", output))
+    assert observed == {"test_with_cpu_limit": "1.0"}, output
+    assert "1 passed" in output, output
