@@ -4,7 +4,6 @@ import pathlib
 import subprocess
 
 import pytest
-from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config
@@ -14,6 +13,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _mark_fetched
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
+from agent_toolkit._testing.wi_listing_support import _run_wi
 from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_file, _write_uwi_file
 
 
@@ -22,13 +22,6 @@ def set_process_loop_repositories(monkeypatch: pytest.MonkeyPatch, paths: list[p
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
         json.dumps({str(path): {"edit": "allow", "process_loop": True} for path in paths}),
     )
-
-
-def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(argv, home=tmp_path)
-    assert exc_info.value.code == code
-    return capsys.readouterr()
 
 
 @pytest.fixture(autouse=True)

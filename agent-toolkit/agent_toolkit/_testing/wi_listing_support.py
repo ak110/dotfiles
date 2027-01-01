@@ -3,7 +3,9 @@ import os
 import pathlib
 
 import pytest
+from _pytest.capture import CaptureResult
 
+from agent_toolkit import atk
 from agent_toolkit._testing import git_repository
 
 _AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
@@ -25,3 +27,10 @@ def _git_repository_with_old_later_commit(root: pathlib.Path) -> str:
 
 
 _NOTICE = {"status": "notice", "old_commit_count": 1, "later_commit_count": 1}
+
+
+def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(argv, home=tmp_path)
+    assert exc_info.value.code == code
+    return capsys.readouterr()

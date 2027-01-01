@@ -110,10 +110,15 @@ def _draft_sources(body_files: list[str]) -> list[str]:
 def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool) -> None:
     if not (hold or start):
         return
-    if args.type != WI_TYPE_AWI or getattr(args, "batch", None) or (hold and start):
+    immediate_report = args.question_type == QUESTION_TYPE_REPORT and getattr(args, "notice", None) == NOTICE_NOW
+    accepted = args.type == WI_TYPE_AWI or (start and immediate_report)
+    if not accepted or getattr(args, "batch", None) or (hold and start):
         raise WebInputError(
-            Check.MISTAKE.explain("--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"),
-            next_action="--type=awiで、--holdか--start-processingの一方だけを指定して再投入する",
+            Check.MISTAKE.explain(
+                "--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"
+                "（--start-processingは、--question-type=reportに--notice=nowを付けたUWIでも使える）"
+            ),
+            next_action="AWIでは一方だけを指定し、報告のUWIでは--notice=nowを付け、ほかのUWIでは両方を外して再投入する",
         )
     if hold:
         reject_agent_hold(

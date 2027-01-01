@@ -3,21 +3,14 @@ import pathlib
 import subprocess
 
 import pytest
-from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
+from agent_toolkit._testing.wi_listing_support import _run_wi
 from agent_toolkit._testing.wi_show_support import _write_awi_state_file
 from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_file, _write_uwi_file
-
-
-def _run_wi(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, code: int, argv: list[str]) -> CaptureResult[str]:
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(argv, home=tmp_path)
-    assert exc_info.value.code == code
-    return capsys.readouterr()
 
 
 @pytest.fixture(autouse=True)
