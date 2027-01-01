@@ -46,6 +46,68 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 jobs:
+  candidate-scope:
+    # 統合候補で、比較元と当たる総当たり試験を決める。この結果を使わないジョブは、終わりを待たずに始まる。
+    # 実行枠が埋まっている時は上のジョブから始まりやすいため、静的検査を遅らせないよう先頭に置く。
+    if: inputs.candidate == 'true'
+    name: candidate-scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    outputs:
+      compare_base: ${{ steps.scope.outputs.compare_base }}
+      interleavings: ${{ steps.interleavings.outputs.names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: '0'
+          # 判定に使うのは履歴とファイルの一覧だけのため、過去のファイルの中身を取得しない。
+          filter: blob:none
+      # Linuxでは打ち切った回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
+      # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
+      - &stop-first-checkout
+        name: 打ち切った取得の残りを止める
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: '0'
+          filter: blob:none
+      - &stop-second-checkout
+        name: 打ち切った取り直しの残りを止める
+        if: steps.checkout-retry.outcome == 'failure'
+        shell: bash
+        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
+        timeout-minutes: 3
+        with:
+          fetch-depth: '0'
+          filter: blob:none
+      - name: 比較元の判定
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        shell: bash
+        run: python3 scripts/ci_scope.py
+      - name: 変更に当たる総当たり試験を選ぶ
+        id: interleavings
+        shell: bash
+        run: |
+          set -euo pipefail
+          names=$(python3 scripts/interleaving_checks.py select refs/remotes/origin/develop)
+          echo "選んだ総当たり試験: ${names:-なし}"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
   test-linux:
     if: inputs.platform != 'false'
     name: test-linux
@@ -60,13 +122,7 @@ jobs:
         continue-on-error: true
         with:
           path: dotfiles
-      # Linuxでは打ち切った回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
-      # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
-      - &stop-first-checkout
-        name: 打ち切った取得の残りを止める
-        if: steps.checkout.outcome == 'failure'
-        shell: bash
-        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
+      - *stop-first-checkout
       - &checkout-dotfiles-retry
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
@@ -75,11 +131,7 @@ jobs:
         continue-on-error: true
         with:
           path: dotfiles
-      - &stop-second-checkout
-        name: 打ち切った取り直しの残りを止める
-        if: steps.checkout-retry.outcome == 'failure'
-        shell: bash
-        run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
+      - *stop-second-checkout
       - &checkout-dotfiles-final
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
@@ -357,57 +409,6 @@ jobs:
           - 2/4
           - 3/4
           - 4/4
-  candidate-scope:
-    # 統合候補で、比較元と当たる総当たり試験を決める。この結果を使わないジョブは、終わりを待たずに始まる。
-    if: inputs.candidate == 'true'
-    name: candidate-scope
-    runs-on: ubuntu-latest
-    timeout-minutes: 7
-    outputs:
-      compare_base: ${{ steps.scope.outputs.compare_base }}
-      interleavings: ${{ steps.interleavings.outputs.names }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          fetch-depth: '0'
-          # 判定に使うのは履歴とファイルの一覧だけのため、過去のファイルの中身を取得しない。
-          filter: blob:none
-      - *stop-first-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout-retry
-        if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          fetch-depth: '0'
-          filter: blob:none
-      - *stop-second-checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout-retry.outcome == 'failure'
-        timeout-minutes: 3
-        with:
-          fetch-depth: '0'
-          filter: blob:none
-      - name: 比較元の判定
-        id: scope
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref }}
-          BEFORE_SHA: ${{ github.event.before }}
-          CURRENT_SHA: ${{ github.sha }}
-        shell: bash
-        run: python3 scripts/ci_scope.py
-      - name: 変更に当たる総当たり試験を選ぶ
-        id: interleavings
-        shell: bash
-        run: |
-          set -euo pipefail
-          names=$(python3 scripts/interleaving_checks.py select refs/remotes/origin/develop)
-          echo "選んだ総当たり試験: ${names:-なし}"
-          echo "names=$names" >> "$GITHUB_OUTPUT"
   interleaving:
     # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
     needs: candidate-scope
