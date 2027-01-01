@@ -12,7 +12,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import Mapping
-from typing import Any, BinaryIO
+from typing import Any
 
 from agent_toolkit._agents_server import (
     logs_export,
@@ -23,17 +23,15 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
-from agent_toolkit._atk import logs_since, outcome, session_record_format
+from agent_toolkit._atk import logs_since, outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._common import agents_db, delegated_session, effort_requests, session_state
 from agent_toolkit._common.next_action import (
     ActionableError,
     for_error,
     recover_from_failure,
-    report,
     with_next_action,
 )
-from agent_toolkit._common.record_rows import RowHistory
 lazy from agent_toolkit._agents_server import agents_wait, runner_client, session_views
 
 _WATCH_INTERVAL_SECONDS = 2.0
@@ -480,19 +478,12 @@ def _show_conversation(
     printed = False
     try:
         with contextlib.ExitStack() as stack:
-            readers = [_LogReader(path) for path in conversation.record.paths]
+            readers = [logs_export.LogReader(path) for path in conversation.record.paths]
             while True:
                 for reader in readers:
-                    try:
-                        records, broken = reader.read(stack if follow else None)
-                    except OSError as error:
-                        outcome.report_failure(
-                            f"セッションの記録を読めません: {session_id}: {error}",
-                            next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION,
-                        )
+                    records = reader.read(session_id, stack if follow else None)
+                    if records is None:
                         return None
-                    if broken:
-                        report(f"解析できない行: {broken}: {reader.path}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)
                     if not records:
                         continue
                     for item in logs_export.text_items(conversation.record.engine, records, reader.path, view):
@@ -506,23 +497,3 @@ def _show_conversation(
     except KeyboardInterrupt:
         pass
     return printed
-
-
-class _LogReader:
-    def __init__(self, path: pathlib.Path) -> None:
-        self.path = path
-        self.stream: BinaryIO | None = None
-        self.pending = b""
-        self.history = RowHistory()
-
-    def read(self, follow: contextlib.ExitStack | None) -> tuple[list[dict[str, Any]], int]:
-        if follow is None:
-            with self.path.open("rb") as stream:
-                complete, _ = session_record_format.split_unfinished_line(stream.read())
-        else:
-            if self.stream is None:
-                self.stream = follow.enter_context(self.path.open("rb"))
-            if not (data := self.stream.read()):
-                return [], 0
-            complete, _, self.pending = (self.pending + data).rpartition(b"\n")
-        return session_record_format.parse_records(complete, history=self.history)
