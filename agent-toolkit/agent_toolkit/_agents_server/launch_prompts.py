@@ -357,8 +357,10 @@ def _reading_ranges(root: pathlib.Path, _version: str) -> str:
 
 def _reading_notice(toolkit: pathlib.Path, basics: pathlib.Path) -> str:
     lines = [
-        f"長いskills/*/SKILL.mdの区間末尾行を示す。{output_policy.CODEX_BATCH_READING}する。1行目から各末尾まで順に、"
-        "次はその翌行から別セルで読む。指定節だけなら必要部分に限り、既に届いた本文は除く。"
+        "長いskills/*/SKILL.mdの区間末尾行を示す。表に載る条件は長さだけで、必読の指定ではない。"
+        "読む資料は、表にないものも含め、担当の仕事と適用される規範で先に決める。"
+        f"{output_policy.CODEX_BATCH_READING}する。選んだ資料の全文が要る時は、表の区間を1行目から最初の末尾まで、"
+        "次はその翌行からと順に別セルで読む。指定節だけなら必要部分に限り、既に届いた本文は除く。"
         "表にない資料や省略時はhost-codex「出力の上限と省略時の取り直し」に従う。"
     ]
     for name, root in (("agent-toolkit", toolkit), ("agent-basics", basics)):

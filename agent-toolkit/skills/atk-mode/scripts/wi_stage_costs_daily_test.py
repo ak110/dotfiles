@@ -351,3 +351,25 @@ def test_saved_days_recalculates_existing_days_missing_reads(tmp_path: pathlib.P
     assert updated[DAY.isoformat()]["cells"] == [["exec", MODEL, "normal", 5.0, 1.0]]
     assert updated[DAY.isoformat()]["missing"] == 0
     assert updated[DAY.isoformat()]["reads"] == [["handoff.md", 1.25, 2, 4000, 2500]]
+
+
+def test_old_names_do_not_make_a_document_look_new(tmp_path: pathlib.Path) -> None:
+    old = {"cells": [["exec", MODEL, "normal", 5.0, 1.0]], "missing": 0, "reads": [["起動:delivery", 2.0, 1, 50, 50]]}
+    past = DAY - datetime.timedelta(days=1)
+    path = tmp_path / "session-review" / "daily-costs.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({day.isoformat(): old for day in (DAY, past)}), encoding="utf-8")
+
+    def price(day: datetime.date) -> dict[str, Any]:
+        return {
+            "pruned": day < DAY,
+            "usd_by_role_model_kind": [],
+            "missing_sessions": [],
+            "read_items": {"起動資料:lane.md": [2.0, 1, 50, 50]},
+        }
+
+    here = saved_days(tmp_path, datetime.datetime(2026, 12, 7, 9).astimezone(), price)
+    assert here[DAY.isoformat()]["cells"] == old["cells"]
+    lines = comparison({"here": here}, _adopted(dict.fromkeys(here, {"normal": 5})), DAY, {})
+    assert any(line.startswith("| 起動資料:lane.md |") and line.endswith("|  |") for line in lines)
+    assert any("前の日々の中央値（0日分）" in line for line in lines)

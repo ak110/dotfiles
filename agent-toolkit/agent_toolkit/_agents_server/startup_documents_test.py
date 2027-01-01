@@ -4,8 +4,10 @@ import json
 import pathlib
 import shutil
 import subprocess
+import textwrap
 
 import pytest
+import yaml
 
 from agent_toolkit._agents_server import agent_operations
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
@@ -222,3 +224,31 @@ async def test_first_launch_and_successors_receive_startup_documents(
             _complete(predecessor)
             started = await manager.start_handoff(predecessor.session_id, record_only=True)
         assert [prompt.count(_body(SERVER_PLUGIN_ROOT / "skills" / document)) for prompt in backend.prompts] == [1, 1, 1]
+
+
+@pytest.mark.asyncio
+async def test_worker_receives_role_document_without_server_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
+) -> None:
+    assert record_extractor.is_file()
+    _recording_candidates(monkeypatch)
+    same_form = "---\nmode: 入力の例\nrequired_inputs:\n- 入力の例\n---"
+    params = _observed_input_params("exec.subagent.md", tmp_path) | {"固有指示": same_form}
+    role = task_documents.require_role_document(SERVER_PLUGIN_ROOT, "exec").read_text(encoding="utf-8")
+    declared = yaml.safe_load(role.split("---\n")[1])
+    async with _manager_with_fake("codex") as (manager, backend):
+        manager_conversation.use(monkeypatch, manager)
+        started = await agent_operations.start(str(tmp_path), subagent_md_path="exec", extra_params=params)
+        predecessor = manager.sessions[started["session_id"]]
+        _complete(predecessor)
+        await manager.start_handoff(predecessor.session_id, record_only=True)
+        assert role in predecessor.prompt
+        saved = [session.prompt for session in manager.sessions.values()]
+    assert len(backend.prompts) == 2
+    for prompt in backend.prompts:
+        assert textwrap.indent(same_form, "  ") in prompt
+        before, _, body = prompt.partition("\n---\n\n# レーン実行タスク\n")
+        assert body.startswith(role.partition("\n# レーン実行タスク\n")[2])
+        settings = yaml.safe_load(before.rpartition("\n---\n")[2])
+        assert settings == {key: declared[key] for key in ("result_heads", "writes_worktree", "continuations", "skills")}
+    assert all(role in prompt for prompt in saved)

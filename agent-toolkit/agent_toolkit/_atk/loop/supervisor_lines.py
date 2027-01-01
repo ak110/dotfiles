@@ -104,11 +104,16 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         )
     if "awi" in item:
         what = "にコメントした" if item.get("commented") else "を登録した"
+        prev_host = item.get("prev_host") if isinstance(item.get("prev_host"), str) else None
+        prev_session = item.get("prev_session") if isinstance(item.get("prev_session"), str) else None
+        previous = user_utterance.resolve_previous(prev_host, prev_session) or user_utterance.resolve_previous_by_label(
+            f"{user_utterance.ROLE}-{pathlib.PurePath(item['awi']).stem}"
+        )
         return (
             f"{head} ユーザーがAWI {item['awi']}（{item.get('target_repo') or 'リポジトリ未定'}）{what}。"
             "atk wi showで読み、`agent-toolkit:process-loop`「ユーザーのAWIとコメント」で対応を決める。"
             + user_utterance.classification(shown)
-            + user_utterance.launch_for_wi(item["awi"])
+            + user_utterance.launch_for_wi(item["awi"], previous=previous)
         )
     if "policies" in item:
         rows = "".join(f"\n  - {label}: {'、'.join(names)}" for label, names in item["policies"].items() if names)
@@ -127,7 +132,10 @@ def _item_line(item: PendingItem, shown: set[str]) -> str:
         elif item.get("choice_only"):
             guidance = ""
         else:
-            guidance = user_utterance.launch_for_uwi(item["uwi_answered"], shown=shown)
+            prev_host = item.get("prev_host") if isinstance(item.get("prev_host"), str) else None
+            prev_session = item.get("prev_session") if isinstance(item.get("prev_session"), str) else None
+            previous = user_utterance.resolve_previous(prev_host, prev_session)
+            guidance = user_utterance.launch_for_uwi(item["uwi_answered"], shown=shown, previous=previous)
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
             f"atk wi show {item['uwi_answered']}で回答を読む。"

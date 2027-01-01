@@ -13,7 +13,6 @@ import sys
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
-lazy import _pyfltr_precommit_listing as listing
 lazy import _pyfltr_precommit_rerun as rerun
 lazy import _pyfltr_precommit_selection as selection
 lazy import _pyfltr_precommit_static as static_record
@@ -88,11 +87,6 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="atk lane submitへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
     )
-    parser.add_argument(
-        "--list-checks",
-        action="store_true",
-        help="--integrationと組で指定し、同じ選択で実行する検査の名前を、検査を起動せずにJSONの配列で出す。",
-    )
     parser.add_argument("--comment-check", action="store_true", help="除外設定を適用してコメントだけを検査する。")
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
     args = parser.parse_args(argv)
@@ -104,7 +98,6 @@ def main(argv: list[str] | None = None) -> int:
             or args.review_static
             or args.integration
             or args.verification_manages_slot
-            or args.list_checks
             or args.whole
         ):
             parser.error(Check.MISTAKE.explain("--comment-checkには対象パスだけを指定する"))
@@ -118,8 +111,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(Check.MISTAKE.explain("--verification-manages-slotは--integrationと組で指定する"))
     if args.whole and args.review_static is None:
         parser.error(Check.MISTAKE.explain("--wholeは--review-staticと組で指定する"))
-    if args.list_checks and args.integration is None:
-        parser.error(Check.MISTAKE.explain("--list-checksは--integrationと組で指定する"))
     if args.hook and (not args.files or args.static_record is not None or base is not None):
         parser.error(Check.MISTAKE.explain("--hookにはprekの対象パスを指定する"))
     if base is not None and args.files:
@@ -133,8 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     if base is not None:
         label = "統合時の検証" if args.integration is not None else "レビュー前チェック"
         try:
-            run = functools.partial(
-                _run_changed,
+            code = _run_changed(
                 pathlib.Path.cwd(),
                 pyfltr,
                 base,
@@ -142,9 +132,6 @@ def main(argv: list[str] | None = None) -> int:
                 tests=args.integration is not None,
                 whole=args.whole,
             )
-            if args.list_checks:
-                return listing.run(run)
-            code = run()
             if args.review_static is not None and (notice := interleaving_checks.skill_notice(base)):
                 print(f"{label}: {notice}", flush=True)
             return code
@@ -241,9 +228,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     ci_record = None
     if tests:
         ci_record = verification_records.exact_ci_record(root, commit)
-        if listing.active():
-            listing.add_preconditions(root, commit, ci_passed=ci_record is not None, timeout=_QUERY_TIMEOUT_SECONDS)
-        elif impact_error := verification_records.check_integration_impact_record(root, commit):
+        if impact_error := verification_records.check_integration_impact_record(root, commit):
             return impact_error
     else:
         verification_records.start_review_static(root)
@@ -390,8 +375,6 @@ def _narrowed_after_failure(
 
 
 def _integration_slot(label: str) -> contextlib.AbstractContextManager[object]:
-    if listing.active():
-        return contextlib.nullcontext()
     return execution_slot.hold(
         label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
     )
@@ -565,7 +548,6 @@ def _run_pyfltr(
         *(prefix or []),
         executable,
         "ci",
-        *(["--plan"] if listing.active() else []),
         "--disable",
         ",".join(excluded),
         *([] if always_targets else ["--no-always-targets"]),
@@ -573,8 +555,6 @@ def _run_pyfltr(
         "--no-quiet",
         *paths,
     ]
-    if listing.active():
-        return listing.add_pyfltr(root, argv, excluded, env=env, timeout=_QUERY_TIMEOUT_SECONDS)
     if summary.active() is not None and "pytest" not in excluded:
         argv.insert(argv.index("--no-quiet"), f"--pytest-args={shlex.quote(summary.junit_argument())}")
         return _launch(argv, root, env, paths)

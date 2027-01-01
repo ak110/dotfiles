@@ -141,9 +141,19 @@ _PYPI_FILES = {
 _DIGEST = "sha256:" + "a" * 64
 
 
-def _mock_publications(monkeypatch, repository, responses, *, tag_source=None, before_response=None):
+def _mock_publications(monkeypatch, repository, responses, *, tag_source=None, before_response=None, limited=False):
     original = httpx.Client
     requests = []
+
+    original_command = releaser._run_release_command
+
+    def command(args, **kwargs):
+        if args[0] != "gh":
+            return original_command(args, **kwargs)
+        assert limited and args == ["gh", "auth", "token", "--hostname", "github.com", "--no-refresh"]
+        return subprocess.CompletedProcess(args, 0, stdout="test-release-read\n")
+
+    monkeypatch.setattr(releaser, "_run_release_command", command)
 
     def respond(request):
         assert request.method in {"GET", "HEAD"}
@@ -151,7 +161,15 @@ def _mock_publications(monkeypatch, repository, responses, *, tag_source=None, b
         requests.append((request.method, url))
         if before_response is not None:
             before_response(url)
+        if limited and request.url.host == "api.github.com":
+            if "Authorization" not in request.headers:
+                return httpx.Response(403)
+            assert request.headers["Authorization"] == "Bearer test-release-read"
+        else:
+            assert "test-release-read" not in str(request.headers.raw)
         response = responses[url]
+        if isinstance(response, list):
+            response = response[int(request.url.params["page"]) - 1]
         if url.startswith("https://ghcr.io/v2/"):
             assert request.headers["Authorization"] == "Bearer anonymous-read"
         return response
@@ -226,7 +244,7 @@ class TestMainSmoke:
                 responses[image_url] = (
                     httpx.Response(200, headers={"Docker-Content-Digest": _DIGEST}) if image else httpx.Response(404)
                 )
-        requests = _mock_publications(monkeypatch, repository, responses)
+        requests = _mock_publications(monkeypatch, repository, responses, limited=True)
         code, output = _run_unreleased(capsys)
         assert code == 0
         assert f"部分公開 {partial}:" in output
@@ -284,7 +302,7 @@ class TestMainSmoke:
                 responses[f"https://ghcr.io/v2/ak110/pyfltr/manifests/{tag}"] = httpx.Response(
                     status, headers={"Docker-Content-Digest": _DIGEST}
                 )
-        requests = _mock_publications(monkeypatch, repository, responses)
+        requests = _mock_publications(monkeypatch, repository, responses, limited=state == "release-error")
         code, output = _run_unreleased(capsys)
         pypi = [url for _, url in requests if url.startswith("https://pypi.org/")]
         assert git_repository.run_git(tmp_path, "show-ref").stdout == refs
@@ -398,6 +416,7 @@ class TestMainSmoke:
                 ),
                 f"https://pypi.org/pypi/pytilpack/{tag[1:]}/json": httpx.Response(200, json={"urls": files}),
             },
+            limited=True,
         )
         code, output = _run_unreleased(capsys)
         assert code == 0
@@ -426,6 +445,7 @@ class TestMainSmoke:
                 "https://pypi.org/pypi/pytilpack/json": httpx.Response(old_status, json={"urls": []}),
                 "https://pypi.org/pypi/pytilpack2/json": httpx.Response(new_status, json={"urls": []}),
             },
+            limited=True,
         )
         code, output = _run_unreleased(capsys)
         unavailable = old_status != 404 or new_status != 404
@@ -437,6 +457,33 @@ class TestMainSmoke:
             assert "初回公開" not in output and "未リリースコミット無し" not in output
         else:
             assert "初回公開" in output and "init" in output
+
+    @pytest.mark.parametrize("state", ["drafts", "published", "unreadable", "denied"])
+    def test_authenticated_release_list_skips_only_drafts(self, tmp_path, monkeypatch, capsys, caplog, state):
+        setup_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        make_commit(tmp_path, "init")
+        last = [] if state == "drafts" else [_released("v1.0.0")]
+        pages = [
+            httpx.Response(200, json=[{"draft": True}] * 100),
+            httpx.Response(403, text="test-release-read") if state == "unreadable" else httpx.Response(200, json=last),
+        ]
+        _mock_publications(monkeypatch, "gv", {"https://api.github.com/repos/ak110/gv/releases": pages}, limited=True)
+        if state == "denied":
+            command = releaser._run_release_command
+
+            def denied(args, **kwargs):
+                if args[0] == "gh":
+                    return subprocess.CompletedProcess(args, 1, stdout="test-release-read", stderr="test-release-read")
+                return command(args, **kwargs)
+
+            monkeypatch.setattr(releaser, "_run_release_command", denied)
+        code, output = _run_unreleased(capsys)
+        assert "test-release-read" not in output + caplog.text
+        if state == "drafts":
+            assert code == 0 and "初回公開" in output
+        else:
+            assert code == 1 and "要否は未判定" in caplog.text and "初回公開" not in output
 
     def test_incomplete_lookup_does_not_omit_tagged_changes(self, tmp_path, monkeypatch, capsys, caplog) -> None:
         setup_git_repo(tmp_path)
