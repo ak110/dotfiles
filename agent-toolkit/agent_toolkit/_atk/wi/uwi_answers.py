@@ -102,35 +102,49 @@ def _delegate_handler_from_meta(meta: Mapping[str, object]) -> PreviousHandler |
     return None
 
 
-def last_delegate_handler(root: pathlib.Path, filename: str, *, max_commits: int = 30) -> PreviousHandler | None:
-    """UWIを最後に扱ったdelegate担当のホストと会話IDを、現在のfrontmatterまたはGit履歴から取得する。
+def delegate_history(root: pathlib.Path, filename: str, *, max_commits: int = 30) -> tuple[PreviousHandler | None, bool]:
+    """UWIを最後に扱ったdelegate担当と、過去に閉じた状態を経たかを現在のfrontmatterまたはGit履歴から取得する。
     閉じたUWIではfrontmatterからownerが消えるため、履歴を新しい順にたどる。 pyfltr: allow-comment(判断の理由)
     """
+    handler: PreviousHandler | None = None
+    was_closed = False
     try:
         path = entry_path(root, filename)
     except ActionableError:
-        return None
+        return None, False
     try:
         if path.is_file():
             parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
-            if parsed is not None and (found := _delegate_handler_from_meta(parsed[0])) is not None:
-                return found
+            if parsed is not None:
+                if parsed[0].get("state") in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
+                    was_closed = True
+                handler = _delegate_handler_from_meta(parsed[0])
     except OSError, UnicodeDecodeError:
         pass
     if not (root / ".git").exists():
-        return None
+        return handler, was_closed
     rel = f"{filename[:4]}/{filename[4:6]}/{filename}"
     commits = git.output(["log", f"-n{max_commits}", "--format=%H", "--", rel], root).splitlines()
     if not commits:
-        return None
+        return handler, was_closed
     texts = blobs.read(root, [f"{commit}:{rel}" for commit in commits])
     for text in texts:
         if text is None:
             continue
         parsed = parse_frontmatter(text)
-        if parsed is not None and (found := _delegate_handler_from_meta(parsed[0])) is not None:
-            return found
-    return None
+        if parsed is None:
+            continue
+        if parsed[0].get("state") in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
+            was_closed = True
+        if handler is None:
+            handler = _delegate_handler_from_meta(parsed[0])
+        if handler is not None and was_closed:
+            break
+    return handler, was_closed
+
+
+def last_delegate_handler(root: pathlib.Path, filename: str, *, max_commits: int = 30) -> PreviousHandler | None:
+    return delegate_history(root, filename, max_commits=max_commits)[0]
 
 
 def last_delegate_handler_for_wi(root: pathlib.Path, wi_filename: str) -> PreviousHandler | None:

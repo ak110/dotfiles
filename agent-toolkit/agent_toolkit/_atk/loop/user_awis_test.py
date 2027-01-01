@@ -433,3 +433,42 @@ def test_last_delegate_handler_for_wi_finds_report_uwi_owner(notes: Notes) -> No
     uwi.save("adopted")
     found = uwi_answers.last_delegate_handler_for_wi(notes.root, "20270115-080000-001.md")
     assert found is not None and found.host == "circe" and found.session == "s"
+
+
+def test_closed_without_closing_post_still_defers_for_other_hosts(notes: Notes, monkeypatch: pytest.MonkeyPatch) -> None:
+    here = place.Place("euryale", "u", "Linux")
+    elsewhere = place.Place("stheno", "u", "Windows")
+    monkeypatch.setattr(place, "current", lambda: here)
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: publisher.Publisher("euryale", "u", "Linux"))
+    monkeypatch.setattr(user_awis.config_access, "remote_hosts", lambda: ("eco@circe", "ms@stheno"))
+
+    uwi = Thread(notes)
+    uwi.save("processing", elsewhere)
+    uwi.save("adopted")
+    uwi.user("終了の投稿なしで閉じた後の続き")
+    uwi.save("inbox")
+    text = (notes.root / _UWI[:4] / _UWI[4:6] / _UWI).read_text(encoding="utf-8")
+    now = datetime.datetime.now(datetime.UTC)
+    assert not user_awis.uwi_claimable_here(notes.root, _UWI, _REPO, text, now=now + datetime.timedelta(seconds=60))
+    assert user_awis.uwi_claimable_here(notes.root, _UWI, _REPO, text, now=now + datetime.timedelta(seconds=310))
+
+
+def test_broken_publisher_falls_back_to_single_host_without_raising(monkeypatch: pytest.MonkeyPatch) -> None:
+    all_hosts = ("euryale", "circe", "stheno")
+    remote_map = {
+        "euryale": ("eco@circe", "ms@stheno"),
+        "circe": ("aki@euryale", "ms@stheno"),
+        "stheno": ("aki@euryale", "eco@circe"),
+    }
+
+    def broken(_repo: str) -> publisher.Publisher | None:
+        raise ValueError("broken publisher config")
+
+    monkeypatch.setattr(publisher, "get_publisher", broken)
+    winners = []
+    for host in all_hosts:
+        monkeypatch.setattr(place, "current", lambda h=host: place.Place(h, "u", "Linux"))
+        monkeypatch.setattr(user_awis.config_access, "remote_hosts", lambda h=host: remote_map[h])
+        if user_awis.fallback_responsible(_REPO, "stheno"):
+            winners.append(host)
+    assert winners == ["circe"]

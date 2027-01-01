@@ -83,7 +83,9 @@ skills:
      以後は、このUWIをUWIの発話と同じに扱う。
 4. 調査の要否は`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」で決め、要らなければ手順5へ進む。
    ユーザーの指摘か疑問に答える時は、調査に入る前に前の担当の記録（別のホストなら接続して読む）から誤りや判断が初めて出た所とその前後を読んで理由を特定する（読めなければ読めなかったことを調査の記録に書く）。
-   所在は入力`前の担当`を使い、渡されていない時はUWIのGit履歴（`git -C ~/private-notes log -p -- <年>/<月>/<UWI>`）から最新の`owner`（`kind: delegate`）の`host`と`session`を探す。
+   所在は入力`前の担当`を使う。
+   渡されていない時は`atk config get private_notes`のリポジトリでUWIのGit履歴（`git -C <private_notes> log -p -- <年>/<月>/<UWI>`）から、自分以外の最新の`owner`（`kind: delegate`）の`host`と`session`を探す。
+   前の担当が見つからない初回などの時は、前の担当なしとして進む。
    指摘でも疑問でもない追加の依頼や補足では、前の担当の記録は読まずに進む。
    同じスレッドの前の返事の内容に指摘が付いた時は、直した状態が1つに見えても、必ず調べさせる。
    調べさせる時は、起動の本文に入っている`agent-toolkit:delegate/references/neutral-investigation.md`「発話を受けた中立な調査の頼み方」に従う。

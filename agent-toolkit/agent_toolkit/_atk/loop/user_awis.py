@@ -81,9 +81,16 @@ def find(notes: pathlib.Path, before: str, after: str) -> Changes:
     return found
 
 
+def _read_publisher(repo: str) -> publisher.Publisher | None:
+    try:
+        return publisher.get_publisher(repo)
+    except OSError, ValueError:
+        return None
+
+
 def fallback_responsible(repo: str, last_host: str) -> bool:
     """最後に扱ったホストが止まっているか着手しない時、ほかのホストのうちちょうど1台だけが引き取る。
-    公開担当が別のホストなら公開担当の1台だけ、公開担当が未登録か最後に扱ったホスト自身なら、
+    公開担当が別のホストなら公開担当の1台だけ、公開担当が未登録・読めないか最後に扱ったホスト自身なら、
     自ホストとremote_hostsからそのホストを除いた先頭1台だけとする。
     pyfltr: allow-comment(判断の理由)
     """
@@ -91,7 +98,7 @@ def fallback_responsible(repo: str, last_host: str) -> bool:
     last_key = place.host_key(last_host)
     if here_key == last_key:
         return False
-    pub = publisher.get_publisher(repo)
+    pub = _read_publisher(repo)
     if pub is not None and place.host_key(pub.host) != last_key:
         return place.host_key(pub.host) == here_key
     remotes = config_access.remote_hosts()
@@ -120,9 +127,9 @@ def uwi_claimable_here(
     """一度閉じた後の未着手UWIは、最後に扱ったホストを優先し、別ホストは猶予の後に引き取り役の1台だけが候補に出す。
     pyfltr: allow-comment(判断の理由)
     """
-    if not uwi_scan.has_final_post(text):
+    prev, was_closed = uwi_answers.delegate_history(notes, filename)
+    if not (was_closed or uwi_scan.has_final_post(text)):
         return True
-    prev = uwi_answers.last_delegate_handler(notes, filename)
     if prev is None:
         return True
     if place.host_key(prev.host) == place.host_key(place.current().host):
