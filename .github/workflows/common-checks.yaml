@@ -23,6 +23,10 @@ on:
       platform:
         type: string
         required: true
+      # 統合候補か。統合候補では、次の2つを渡さず、`candidate-scope`が決める。
+      candidate:
+        type: string
+        required: true
       # 次の2つは、比較元を決められない時と、当たる総当たり試験がない時に空になる。
       compare_base:
         type: string
@@ -42,21 +46,25 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 jobs:
-  test-linux:
-    if: inputs.platform != 'false'
-    name: test-linux
+  candidate-scope:
+    # 統合候補で、比較元と当たる総当たり試験を決める。この結果を使わないジョブは、終わりを待たずに始まる。
+    # 実行枠が埋まっている時は上のジョブから始まりやすいため、静的検査を遅らせないよう先頭に置く。
+    if: inputs.candidate == 'true'
+    name: candidate-scope
     runs-on: ubuntu-latest
-    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、glabの導入（上限1分）、pytestのジョブで動かせない試験（上限5分）を順に実行する。
-    timeout-minutes: 26
+    timeout-minutes: 7
+    outputs:
+      compare_base: ${{ steps.scope.outputs.compare_base }}
+      interleavings: ${{ steps.interleavings.outputs.names }}
     steps:
-      - &checkout-dotfiles-full-first
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
         with:
-          fetch-depth: 0
-          path: dotfiles
+          fetch-depth: '0'
+          # 判定に使うのは履歴とファイルの一覧だけのため、過去のファイルの中身を取得しない。
+          filter: blob:none
       # Linuxでは打ち切った回の`git`が、コンテナーではcheckout自体も動き続け、取り直した作業ツリーを後から書き換えるため止める。
       # コンテナーのイメージには`pkill`も`kill`コマンドもないため、シェルの組み込みの`kill`を使う。
       - &stop-first-checkout
@@ -64,52 +72,48 @@ jobs:
         if: steps.checkout.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - &checkout-dotfiles-full-retry
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-retry
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
         continue-on-error: true
         with:
-          fetch-depth: 0
-          path: dotfiles
+          fetch-depth: '0'
+          filter: blob:none
       - &stop-second-checkout
         name: 打ち切った取り直しの残りを止める
         if: steps.checkout-retry.outcome == 'failure'
         shell: bash
         run: grep -lsaE '/actions/checkout/|/bin/git|/git-core/' /proc/[0-9]*/cmdline | cut -d/ -f3 | while read -r pid; do kill "$pid"; done || true
-      - &checkout-dotfiles-full-final
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout-retry.outcome == 'failure'
         timeout-minutes: 3
         with:
-          fetch-depth: 0
-          path: dotfiles
-      - name: Linuxの旧バージョン更新と新規導入
-        uses: ./dotfiles/.github/actions/ci-test-linux
-  update-dotfiles-upgrade-windows:
+          fetch-depth: '0'
+          filter: blob:none
+      - name: 比較元の判定
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        shell: bash
+        run: python3 scripts/ci_scope.py
+      - name: 変更に当たる総当たり試験を選ぶ
+        id: interleavings
+        shell: bash
+        run: |
+          set -euo pipefail
+          names=$(python3 scripts/interleaving_checks.py select refs/remotes/origin/develop)
+          echo "選んだ総当たり試験: ${names:-なし}"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+  test-linux:
     if: inputs.platform != 'false'
-    name: update-dotfiles-upgrade (windows)
-    runs-on: windows-latest
-    timeout-minutes: 24
-    steps:
-      - *checkout-dotfiles-full-first
-      - *stop-first-checkout
-      - *checkout-dotfiles-full-retry
-      - *stop-second-checkout
-      - *checkout-dotfiles-full-final
-      - uses: ./dotfiles/.github/actions/ci-update-dotfiles-upgrade-windows
-  test-windows-tests:
-    if: inputs.platform != 'false'
-    name: test-windows (tests, ${{ matrix.shard }})
-    runs-on: windows-latest
-    timeout-minutes: 21
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - 1/2
-          - 2/2
+    name: test-linux
+    runs-on: ubuntu-latest
+    # 取得の取り直し（最大5分）、旧バージョンの更新（上限6分）、新規導入・確認（上限4分45秒）、PowerShellの静的検査（上限2分）、glabの導入（上限1分）、pytestのジョブで動かせない試験（上限5分）を順に実行する。
+    timeout-minutes: 26
     steps:
       - &checkout-dotfiles-first
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,6 +138,37 @@ jobs:
         timeout-minutes: 3
         with:
           path: dotfiles
+      - name: Linuxの旧バージョン更新と新規導入
+        uses: ./dotfiles/.github/actions/ci-test-linux
+  update-dotfiles-upgrade-windows:
+    if: inputs.platform != 'false'
+    name: update-dotfiles-upgrade (windows)
+    runs-on: windows-latest
+    timeout-minutes: 24
+    steps:
+      - *checkout-dotfiles-first
+      - *stop-first-checkout
+      - *checkout-dotfiles-retry
+      - *stop-second-checkout
+      - *checkout-dotfiles-final
+      - uses: ./dotfiles/.github/actions/ci-update-dotfiles-upgrade-windows
+  test-windows-tests:
+    if: inputs.platform != 'false'
+    name: test-windows (tests, ${{ matrix.shard }})
+    runs-on: windows-latest
+    timeout-minutes: 21
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/2
+          - 2/2
+    steps:
+      - *checkout-dotfiles-first
+      - *stop-first-checkout
+      - *checkout-dotfiles-retry
+      - *stop-second-checkout
+      - *checkout-dotfiles-final
       - uses: ./dotfiles/.github/actions/ci-test-windows
         with:
           shard: ${{ matrix.shard }}
@@ -172,11 +207,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 18
     steps:
-      - *checkout-dotfiles-full-first
+      - *checkout-dotfiles-first
       - *stop-first-checkout
-      - *checkout-dotfiles-full-retry
+      - *checkout-dotfiles-retry
       - *stop-second-checkout
-      - *checkout-dotfiles-full-final
+      - *checkout-dotfiles-final
       - uses: ./dotfiles/.github/actions/ci-install-windows
   browser-e2e-shards:
     if: inputs.browser != 'false'
@@ -360,7 +395,9 @@ jobs:
           - 4/4
   interleaving:
     # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
-    if: inputs.interleavings != ''
+    needs: candidate-scope
+    # 統合候補でないrunでは`candidate-scope`が飛ばされるため、飛ばされた時も始められる条件にする。
+    if: ${{ !failure() && !cancelled() && (inputs.interleavings != '' || needs.candidate-scope.outputs.interleavings != '') }}
     name: interleaving
     runs-on: ubuntu-latest
     timeout-minutes: 17
@@ -382,15 +419,17 @@ jobs:
         run: uv sync --all-groups --all-extras
       - name: 変更に当たる総当たり試験の実行
         env:
-          NAMES: ${{ inputs.interleavings }}
+          NAMES: ${{ inputs.interleavings || needs.candidate-scope.outputs.interleavings }}
         run: |
           set -euo pipefail
           read -r -a names <<< "$NAMES"
           uv run --frozen python scripts/interleaving_checks.py run --jobs "$(nproc)" "${names[@]}"
   python-lint:
+    needs: candidate-scope
+    if: ${{ !failure() && !cancelled() }}
     uses: ./.github/workflows/python-lint.yaml
     with:
-      compare_base: ${{ inputs.compare_base }}
+      compare_base: ${{ inputs.compare_base || needs.candidate-scope.outputs.compare_base }}
   skip-check:
     # 全件を動かすジョブの全部でスキップだった試験を失敗にする。待つ相手のジョブはブラウザーE2Eより先に終わる。
     # 名前に`test`を入れない。入れると、ブランチのCIの確認（`merge_verification.py`）が、飛ばした時に試験の未実行とみなす。
@@ -430,6 +469,7 @@ jobs:
       - rust-lint
       - pytest-root
       - pytest-toolkit
+      - candidate-scope
       - interleaving
       - python-lint
       - skip-check

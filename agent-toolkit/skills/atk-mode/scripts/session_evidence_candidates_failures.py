@@ -12,9 +12,8 @@ from session_evidence_candidates_commands import (
     _failure_command_parts,
     _failure_exit_code,
     _is_check_detected,
-    _is_negative_search_command,
+    _is_negative_shell_result,
     _shell_command_tokens,
-    _single_read_predicate,
 )
 from session_evidence_candidates_hooks import _hook_originated_event, _same_hook_event
 from session_evidence_extract import _HOOK_FAILURE_PREFIX, _OMISSION_MARK, _json_object
@@ -164,10 +163,7 @@ def _is_normal_negative_result(event: dict[str, Any]) -> bool:
     if executable in {"bash", "sh", "zsh"}:
         if len(args) < 3 or args[1] not in {"-c", "-lc"}:
             return False
-        tokens = _shell_command_tokens(args[2])
-        return (
-            _single_read_predicate(args[2], exit_code) or tokens is not None and _is_negative_search_command(tokens, exit_code)
-        )
+        return _is_negative_shell_result(args[2], exit_code)
     return exit_code == 1 and is_read_predicate(args)
 
 
@@ -210,9 +206,7 @@ def _is_normal_negative_tool_failure(event: dict[str, Any]) -> bool:
     command = operation.get("command") if isinstance(operation, dict) else None
     if not isinstance(command, str):
         return False
-    tokens = _shell_command_tokens(command)
-    code = int(matched.group(1))
-    return _single_read_predicate(command, code) or tokens is not None and _is_negative_search_command(tokens, code)
+    return _is_negative_shell_result(command, int(matched.group(1)))
 
 
 def _failure_diagnostic(event: dict[str, Any]) -> str:

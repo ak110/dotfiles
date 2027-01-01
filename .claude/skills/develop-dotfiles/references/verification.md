@@ -82,19 +82,23 @@
 
 所要は`agent-toolkit/agent_toolkit/_testing/test_durations.json`にまとめる。
 
-- `linux_files`・`windows_files`: CIの分割に使う、OS別の合計2秒以上の試験ファイル。
+- `linux_files`・`windows_files`: CIの分割に使う、OS別の合計0.5秒以上の試験ファイル。
   Linuxは直下の試験も含め、性能の比較は除く。
 - `short`: 手元で少数の試験を実行する時の共有枠の判定に使う、LinuxのtoolkitとブラウザーE2Eの1秒以上の試験。
 - ワーカーが先に始める5秒以上の試験は、Linuxでは`short`の該当分と`linux_extra`（直下の試験と性能の比較）、Windowsでは`windows`にある。
 
-CIの所要を調べるか縮める作業の始めに、その担当が、直近の成功runから作り直す。
-全件を実行した同じ成功run（統合候補のプッシュなど）から、名前が`pytest-*-junit-*`・`browser-e2e-junit-*`・`perf-work-linux`の記録をすべて`gh run download`で取得する。
+CIの所要を調べるか縮める作業の始めに、その担当が、直近の成功run 10回から作り直す。
+1回分だけでは、実行環境の速さの揺れ（1.3〜1.5倍）が重みに入り、組の偏りが残る。
+全件を実行した成功run（統合候補のプッシュなど）ごとに、名前が`pytest-*-junit-*`・`browser-e2e-junit-*`・`perf-work-linux`の記録をすべて、別々のディレクトリへ取得する。
 本書「pytest分割の計測例」で記録を作り直してコミットする。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じコミットの収集集合と一致し分割間で重ならないことを確かめる。
 
 ## pytest分割の計測例
 
 ```bash
-uv run --no-project python scripts/update_test_durations.py pytest-*-junit-*/*.xml browser-e2e-junit-*/*.xml perf-work-linux/*.xml \
+for run in <run ID>...; do
+  gh run download "$run" -p 'pytest-*-junit-*' -p 'browser-e2e-junit-*' -p perf-work-linux -D "<managed-temp>/junit/$run"
+done
+uv run --no-project python scripts/update_test_durations.py <managed-temp>/junit/* \
   --output agent-toolkit/agent_toolkit/_testing/test_durations.json
 ```

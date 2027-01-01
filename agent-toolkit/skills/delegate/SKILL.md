@@ -45,6 +45,8 @@ description: >
 - 専用のエージェント定義を使うか、フォークの条件（本書「会話を引き継ぐ委譲」）を満たす。
 - ユーザーが組み込みの委譲を明示した。
 
+Claude Codeの担当でツールの一覧に`Agent`がなければ、上の場合も代えられない。
+
 汎用の定義（`general-purpose`・`claude`・省略、Antigravityでは`self`・`research`と役割名も）で代える時は、依頼本文に`Agentを使う理由: <理由>`の行を書く（ないと起動が拒否される）。
 `run_workflow`では、同じ行を`Description`に書く。
 組み込みの委譲で役割文書を渡す時は、共通の返却契約が届かないため、`agent-toolkit:delegate/references/subagent.md`も読むよう依頼文に書く。

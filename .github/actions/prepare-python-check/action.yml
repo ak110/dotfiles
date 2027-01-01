@@ -1,9 +1,6 @@
 name: prepare-python-check
 description: prepare-python-checkの実処理
 inputs:
-  cache-mise:
-    description: ツールを追加導入する検査でmiseのキャッシュを保存する
-    default: 'false'
   native:
     description: ネイティブ依存を導入する
     default: 'true'
@@ -27,22 +24,6 @@ runs:
       with:
         bin-dir: /usr/local/bin
       if: inputs.native == 'true'
-    - name: イメージ同梱のpyfltrのバージョン
-      id: image
-      if: inputs.cache-mise == 'true'
-      run: |
-        set -euo pipefail
-        version="$(pyfltr --version 2>&1 | sed -n 's/^pyfltr //p')"
-        test -n "$version"
-        echo "pyfltr-version=$version" >> "$GITHUB_OUTPUT"
-      shell: bash
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      if: inputs.cache-mise == 'true'
-      with:
-        path: /cache/mise
-        # 同梱したpyfltrのバージョンと依存入力が変わったときだけ作り直す。uv・pnpmの大きな同梱キャッシュは保存しない。
-        # 保存を静的検査の1ジョブに限り、試験分割数による同じ内容の重複保存を避ける。
-        key: pyfltr-mise-${{ runner.os }}-${{ steps.image.outputs.pyfltr-version }}-${{ hashFiles('mise.toml', 'mise.lock') }}
     - name: Install dependencies
       run: uv sync --all-groups --all-extras
       shell: bash

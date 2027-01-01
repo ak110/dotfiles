@@ -195,9 +195,9 @@ def _candidate_events(
                 if _is_response_language_notice(event):
                     excluded["response-language-notice"] += 1
                     continue
-            key = _candidate_key(event_kind, event, normalized_text)
             if event_kind in FAILURE_CANDIDATE_KINDS:
                 event["failure_signature"], event["failure_summary"] = failure_signature(event_kind, event)
+            key = _candidate_key(event_kind, event, normalized_text)
             groups.setdefault(key, []).append(event)
 
     selected_groups: list[tuple[tuple[str, ...], list[dict[str, Any]], int, int]] = []
@@ -313,8 +313,8 @@ def _candidate_key(candidate_kind: str, event: dict[str, Any], normalized_text: 
             _normalize_hook_candidate_text(normalized_text),
             _candidate_mechanism(candidate_kind, event),
         )
-    if candidate_kind in {"command-failure", "tool-failure"}:
-        return candidate_kind, failure_signature(candidate_kind, event)[0]
+    if candidate_kind in FAILURE_CANDIDATE_KINDS:
+        return candidate_kind, event["failure_signature"]
     if candidate_kind == "escalation":
         return candidate_kind, _normalize_candidate_kind_text(normalized_text), _candidate_mechanism(candidate_kind, event)
     if candidate_kind == "adhoc-processing":

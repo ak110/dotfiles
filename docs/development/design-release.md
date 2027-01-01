@@ -67,6 +67,8 @@ statusLineは2026年12月25日まで`Cargo.toml`のバージョンからタグ�
 最新の`master`を含むことを求める設定により、マージ結果のツリーはheadのツリーと同じで、検証したツリーがそのまま入る。
 
 共通の検証は、再利用ワークフロー（`common-checks.yaml`）の1ファイルに置き、`ci.yaml`が1つのジョブで呼ぶ。
+統合候補（`ci-candidate/*`）だけは、判定を待たずに始めるため、同じ表示名の別のジョブ（`candidate-checks`）で呼ぶ。
+必ず全部を検証するので、判定の結果で飛ばすことがないためである。
 同じ内容を検証済みのrunと、リリースPRの`pull_request` runでは、`common-ci-owner`（`scripts/ci_owner.py`）の判定で呼び出しごと飛ばす。
 飛ばしたチェックは、必須チェックでは合格として扱われる。
 呼び出しを飛ばした時に出るチェックは`common-checks`か`common-checks / required`だけなので、必須チェックの代わりにはならない。

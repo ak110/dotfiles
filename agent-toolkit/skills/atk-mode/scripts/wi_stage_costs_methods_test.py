@@ -99,6 +99,26 @@ def test_period_splits_costs_and_adoptions_by_method(
     assert api["adopted"] == 2 and api["usd_per_adopted"] is not None
 
 
+def test_nested_lane_costs_follow_the_outer_lane_in_both_breakdowns(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _register(homes["state"], OTHER_LANE, task_role="exec.subagent.md", launcher_session_id=LANE)
+    outer = homes["notes"] / "2026" / "12" / WI_1
+    text = outer.read_text(encoding="utf-8")
+    outer.write_text(text.replace("state:", "source: surplus-improvement\nstate:", 1), encoding="utf-8")
+    api = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]
+    roles = api["known_usd_by_role"]
+    methods = api["methods"]["by_method"]
+    assert methods["exec"]["known_usd"] == pytest.approx(roles["exec"] + roles["exec-review"])
+    assert methods["merge"]["known_usd"] == 0
+    assert methods["other"]["known_usd"] == roles["オーケストレーター"]
+    assert {(role, kind) for role, _, kind, *_ in api["usd_by_role_model_kind"]} == {
+        ("exec", "surplus"),
+        ("exec-review", "surplus"),
+        ("オーケストレーター", "shared"),
+    }
+
+
 def test_agents_started_without_a_role_document_are_named(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
