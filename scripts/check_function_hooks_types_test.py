@@ -235,16 +235,11 @@ def _missing_types_error(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     *,
-    running: str | None,
     version: str = "2.1.312",
     argv: tuple[str, ...] = (),
 ) -> str:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("FUNCTION_HOOKS_TYPES", raising=False)
-    if running is None:
-        monkeypatch.delenv("AI_AGENT", raising=False)
-    else:
-        monkeypatch.setenv("AI_AGENT", running)
     monkeypatch.setattr(check_function_hooks_types.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(check_function_hooks_types, "_bundled_types", lambda: ([], version))
     monkeypatch.setattr("sys.argv", ["check", *argv])
@@ -258,48 +253,59 @@ def test_missing_explicit_types_names_the_path(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     missing = tmp_path / "missing.d.ts"
-    error = _missing_types_error(tmp_path, monkeypatch, capsys, running=None, argv=("--types", str(missing)))
+    error = _missing_types_error(tmp_path, monkeypatch, capsys, argv=("--types", str(missing)))
     assert f"明示した型が見つからない: {missing}" in error
     assert "plugin-authoring" not in error
 
 
-def test_missing_types_in_the_same_version_session_guides_skill_without_explicit_types(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _write_bundled(tmp_path, "2.1.310")
-    error = _missing_types_error(tmp_path, monkeypatch, capsys, running="claude-code_2-1-312_agent")
-    assert "対象バージョン: 2.1.312" in error
-    assert "ツールSkillでplugin-authoringを起動" in error and "型の指定は不要" in error
-    assert "FUNCTION_HOOKS_TYPES" not in error and "2.1.310" not in error
-
-
-def test_missing_types_in_another_version_session_lists_matching_other_types_newest_first(
+def test_missing_types_guide_expansion_in_a_separate_process_then_other_versions_newest_first(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     paths = {version: _write_bundled(tmp_path, version) for version in ("2.1.9", "2.1.310", "2.1.311", "2.1.299")}
     _write_bundled(tmp_path, "2.1.400", header="2.1.311", base="claude-2000")
-    error = _missing_types_error(tmp_path, monkeypatch, capsys, running="claude-code_2-1-311_agent")
-    assert "実行中のClaude Codeが2.1.311のため" in error
-    assert "PATH上のclaude（2.1.312）で新しく起動したClaude Codeの担当" in error
+    error = _missing_types_error(tmp_path, monkeypatch, capsys)
+    assert "対象バージョン: 2.1.312" in error
+    assert check_function_hooks_types.EXPAND_COMMAND in error and "型の指定は不要" in error
     assert "FUNCTION_HOOKS_TYPES=<下のパス> uv run --frozen pyfltr run --commands=function-hooks-types" in error
-    assert "--types <下のパス>" in error
-    listed = [line.strip() for line in error.splitlines() if line.startswith("  ")]
+    assert "--types <下のパス>" in error and "暫定" in error
+    listed = [line.strip() for line in error.splitlines() if line.startswith("  2.")]
     assert listed == [f"{version}: {paths[version]}" for version in ("2.1.311", "2.1.310", "2.1.299")]
 
 
-def test_missing_types_outside_claude_code_without_other_types_points_to_a_claude_session(
+def test_missing_types_without_other_types_returns_the_reason_when_expansion_fails(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    error = _missing_types_error(tmp_path, monkeypatch, capsys, running=None)
-    assert "Claude Codeの外（Codexなど）で実行している" in error
-    assert "一時領域に別バージョンの型も無いため、(1)を取る" in error
+    error = _missing_types_error(tmp_path, monkeypatch, capsys)
+    assert check_function_hooks_types.EXPAND_COMMAND in error
+    assert "型を用意できない理由を委譲元へ返す" in error and "FUNCTION_HOOKS_TYPES" not in error
+
+
+@pytest.mark.parametrize("available", ["2.1.312", "2.1.311"])
+def test_find_reports_only_same_version_types_without_running_the_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], available: str
+) -> None:
+    path = _write_bundled(tmp_path, available)
+    monkeypatch.chdir(tmp_path)
+    worktree = tmp_path / "types/claude-code.d.ts"
+    worktree.parent.mkdir()
+    worktree.write_text("// Written by Claude Code 2.1.312.\n", encoding="utf-8")
+    monkeypatch.setattr(check_function_hooks_types.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(check_function_hooks_types, "_claude_version", lambda: "2.1.312")
+    monkeypatch.setattr(check_function_hooks_types, "run_subprocess", lambda *_a, **_k: pytest.fail("型検査を実行した"))
+    monkeypatch.setattr("sys.argv", ["check", "--find"])
+    status = check_function_hooks_types.main()
+    captured = capsys.readouterr()
+    if available == "2.1.312":
+        assert (status, captured.out.strip()) == (0, str(path.resolve()))
+    else:
+        assert status == 2 and check_function_hooks_types.EXPAND_COMMAND in captured.err
 
 
 def test_missing_types_without_claude_on_path_guides_both_entrypoints(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     version = "取得不能（PATH上のclaude --versionを確認）"
-    error = _missing_types_error(tmp_path, monkeypatch, capsys, running="claude-code_2-1-312_agent", version=version)
+    error = _missing_types_error(tmp_path, monkeypatch, capsys, version=version)
     assert f"対象バージョンを決められない（{version}）" in error
     assert "FUNCTION_HOOKS_TYPES=" in error and "--types" in error
 
