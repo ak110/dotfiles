@@ -200,7 +200,8 @@ RECORDS_SCANNED = NoticeText(
     "blocked: 全部の会話の記録を読む走査は、数分かかって時間切れになりやすい。",
     "ユーザーの発話は、`atk run-script session-review-evidence -- --scan-all --user-events --user-match-fixed '<語句>'`"
     "（正規表現なら`--user-match-regex`）で、索引から数秒で探せます。"
-    "ほかの内容は、`find <記録の親ディレクトリ> -name '*.jsonl' -mmin -<分>`などで更新の新しい記録に絞ってから探してください。"
+    "ほかの内容は、`atk run-script session-review-evidence -- --scan-all --grep '<正規表現>' --since '<開始の時刻>'`で探し、"
+    "期間を絞るほど速くなります。"
     "全部の走査が要るなら、同じコマンドをもう一度実行すれば動きます（この案内は1つの会話で1回だけ出ます）。",
 )
 PROCESS_SEARCH_MATCHES_SELF = NoticeText(
