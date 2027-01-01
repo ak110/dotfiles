@@ -15,6 +15,7 @@ from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._testing import fork_runner as _fork_runner
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
@@ -289,19 +290,10 @@ _POSTTOOLUSE_PAYLOAD = {
 )
 def test_hooks_attach_notice_only_after_interval(subcommand: str, payload: dict, tmp_path: pathlib.Path) -> None:
     sid = _session_id()
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git_env = {
-        **os.environ,
-        "GIT_AUTHOR_NAME": "test",
-        "GIT_AUTHOR_EMAIL": "test@example.com",
-        "GIT_COMMITTER_NAME": "test",
-        "GIT_COMMITTER_EMAIL": "test@example.com",
-    }
-    subprocess.run(["git", "init", "-q"], cwd=repo, env=git_env, check=True)
-    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "init"], cwd=repo, env=git_env, check=True)
+    repo = git_repository.init_repository(tmp_path / "repo")
+    git_repository.run_git(repo, "commit", "-q", "--allow-empty", "-m", "initial")
     orphan = repo / ".claude" / "worktrees" / "process-wi-lane-01"
-    subprocess.run(["git", "worktree", "add", "-q", "-b", "orphan-lane", str(orphan)], cwd=repo, env=git_env, check=True)
+    git_repository.run_git(repo, "worktree", "add", "-q", "-b", "orphan-lane", str(orphan))
     payload = {**payload, "cwd": str(repo)}
     first = _additional_context(_run_hook(subcommand, {**payload, "session_id": sid}))
     assert _OPENING not in first
