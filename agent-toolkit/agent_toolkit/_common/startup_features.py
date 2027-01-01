@@ -32,8 +32,10 @@ def codex_arguments() -> list[str]:
     return [argument for feature in CODEX_DISABLED for argument in ("--disable", feature)]
 
 
-def codex_thread_config(params: dict[str, Any]) -> dict[str, Any]:
+def codex_thread_config(params: dict[str, Any], *, delegated: bool = False) -> dict[str, Any]:
     config = params.get("config") or {}
+    if delegated:
+        config = {**config, "agents": {**(config.get("agents") or {}), "enabled": False}}
     return {
         **params,
         "config": {**config, "features": {**(config.get("features") or {}), **dict.fromkeys(CODEX_DISABLED, False)}},

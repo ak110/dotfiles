@@ -287,7 +287,7 @@ class CodexStartMixin:
             config = await run_file_operation(self._explore_config, config)
         params: dict[str, Any] = {**start_params, "config": config}
         if profile != "full":
-            params = startup_features.codex_thread_config(params)
+            params = startup_features.codex_thread_config(params, delegated=True)
         params.update(await run_file_operation(codex_instruction_fields, launch_kind))
         try:
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
