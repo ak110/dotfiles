@@ -270,15 +270,12 @@ def _show_unreleased(parser: argparse.ArgumentParser) -> None:
     print(output or "（未リリースコミット無し）")
 
 
+def _query_git(*args: str, check: bool) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=check)
+
+
 def _find_git_root() -> Path | None:
-    result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    result = _query_git("rev-parse", "--show-toplevel", check=False)
     return Path(result.stdout.strip()) if result.returncode == 0 else None
 
 
@@ -297,14 +294,7 @@ def _ensure_default_branch() -> str:
 
 
 def _get_current_branch() -> str:
-    result = subprocess.run(
-        ["git", "branch", "--show-current"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-    )
+    result = _query_git("branch", "--show-current", check=True)
     branch = result.stdout.strip()
     if not branch:
         raise _ReleaserError("HEADが分離されています。デフォルトブランチへチェックアウトしてください。")
@@ -312,14 +302,7 @@ def _get_current_branch() -> str:
 
 
 def _get_default_branch() -> str:
-    result = subprocess.run(
-        ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    result = _query_git("symbolic-ref", "refs/remotes/origin/HEAD", check=False)
     if result.returncode != 0:
         raise _ReleaserError("origin/HEADを解決できません。`git remote set-head origin --auto`を試してください。")
     name = result.stdout.strip()
@@ -327,14 +310,7 @@ def _get_default_branch() -> str:
 
 
 def _ensure_clean_working_tree() -> None:
-    result = subprocess.run(
-        ["git", "status", "--porcelain"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-    )
+    result = _query_git("status", "--porcelain", check=True)
     if result.stdout.strip():
         raise _ReleaserError(
             "未コミットまたは追跡外の変更があります。"
@@ -343,14 +319,7 @@ def _ensure_clean_working_tree() -> None:
 
 
 def _push_to_remote() -> None:
-    result = subprocess.run(
-        ["git", "rev-list", "@{u}..HEAD", "--count"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    result = _query_git("rev-list", "@{u}..HEAD", "--count", check=False)
     if result.returncode != 0:
         raise _ReleaserError("上流ブランチが設定されていません。`git push -u origin <branch>`で初回プッシュを行ってください。")
     count = int(result.stdout.strip() or "0")
@@ -391,14 +360,7 @@ def _has_non_release_workflow(git_root: Path) -> bool:
 
 
 def _get_head_sha() -> str:
-    result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-    )
+    result = _query_git("rev-parse", "HEAD", check=True)
     return result.stdout.strip()
 
 
@@ -766,14 +728,7 @@ def _sync_local_repo() -> None:
     """
     logger.info("ローカルリポジトリを最新化する。")
     branch = _get_current_branch()
-    result = subprocess.run(
-        ["git", "config", "--get", f"branch.{branch}.remote"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    result = _query_git("config", "--get", f"branch.{branch}.remote", check=False)
     remote = result.stdout.strip()
     if result.returncode != 0 or not remote:
         raise _ReleaserError(

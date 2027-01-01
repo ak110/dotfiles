@@ -6,7 +6,9 @@ import pytest
 import update_test_durations
 
 
-def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
+def _inputs(tmp_path: Path, browser_reports: int = 1, *, name: str = "run", scale: float = 1.0) -> list[Path]:
+    tmp_path = tmp_path / name
+    tmp_path.mkdir()
     paths: list[Path] = []
     for index, duration in enumerate((0.999, 1.0, 3.0, 1.5, 1.2, 1.1, 1.3, 1.4, 2.0, 4.0, 5.0)[: 8 + browser_reports]):
         job, number, count = ("pytest-toolkit", index + 1, 8) if index < 8 else ("browser-e2e", index - 7, browser_reports)
@@ -14,7 +16,7 @@ def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
         classname = "pkg.sample_test.Class" if index < 8 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
         path.write_text(
             f'<testsuites><testsuite><testcase classname="{classname}" '
-            f'name="test_value[{index}]" time="{duration}"/></testsuite></testsuites>',
+            f'name="test_value[{index}]" time="{duration * scale}"/></testsuite></testsuites>',
             encoding="utf-8",
         )
         paths.append(path)
@@ -26,7 +28,7 @@ def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
     ):
         path = tmp_path / f"{job}-junit-{number}-of-{count}.xml"
         path.write_text(
-            f'<testsuite><testcase classname="{module}" name="test_{number}" time="{seconds}"/></testsuite>',
+            f'<testsuite><testcase classname="{module}" name="test_{number}" time="{seconds * scale}"/></testsuite>',
             encoding="utf-8",
         )
         paths.append(path)
@@ -35,9 +37,9 @@ def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
 
 @pytest.mark.parametrize("browser_reports", [1, 2, 3])
 def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser_reports: int) -> None:
-    paths = _inputs(tmp_path, browser_reports)
+    runs = [str(_inputs(tmp_path, browser_reports, name=f"run{scale}", scale=scale)[0].parent) for scale in (1.0, 1.5, 0.7)]
     output = tmp_path / "durations.json"
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--output", str(output)])
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *runs, "--output", str(output)])
     assert update_test_durations.main() == 0
     first = output.read_bytes()
     expected = {
@@ -65,7 +67,7 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
         },
         "windows_files": {"pkg/sample_test.py": 7.5},
     }
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, reversed(paths)), "--output", str(output)])
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *reversed(runs), "--output", str(output)])
     assert update_test_durations.main() == 0
     assert output.read_bytes() == first
 
@@ -76,7 +78,7 @@ def test_invalid_duration_rejected(
 ) -> None:
     paths = _inputs(tmp_path)
     paths[0].write_text(paths[0].read_text().replace('time="0.999"', f'time="{value}"'))
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--output", str(tmp_path / "out.json")])
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", str(paths[0].parent), "--output", str(tmp_path / "out.json")])
     with pytest.raises(SystemExit) as error:
         update_test_durations.main()
     assert error.value.code == 2
@@ -104,15 +106,17 @@ def test_invalid_inputs_rejected(
     paths = _inputs(tmp_path)
     output = tmp_path / "out.json"
     if mode == "duplicate-path":
-        paths[1] = paths[0]
+        (paths[0].parent / "again").mkdir()
+        (paths[0].parent / "again" / paths[0].name).write_bytes(paths[0].read_bytes())
     elif mode == "duplicate-test":
         paths[1].write_bytes(paths[0].read_bytes())
     elif mode == "missing-shard":
-        paths.pop(0)
+        paths[0].unlink()
     elif mode == "missing-job":
-        paths.pop(-3)
+        paths[-3].unlink()
     elif mode == "read":
         paths[0].unlink()
+        paths[0].mkdir()
     elif mode == "save":
         output = tmp_path / "missing" / "out.json"
     else:
@@ -123,7 +127,7 @@ def test_invalid_inputs_rejected(
             "identifier": '<testsuite><testcase classname="invalid" name="test_x" time="1"/></testsuite>',
         }[mode]
         paths[0].write_text(text, encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--output", str(output)])
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", str(paths[0].parent), "--output", str(output)])
     with pytest.raises(SystemExit) as error:
         update_test_durations.main()
     assert error.value.code == 2
@@ -145,10 +149,12 @@ def test_invalid_inputs_rejected(
 
 @pytest.mark.parametrize("job", ["pytest-toolkit", "pytest-root", "browser-e2e", "perf-controls", "pytest-windows"])
 def test_missing_job_keeps_previous_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str) -> None:
-    paths = [str(path) for path in _inputs(tmp_path) if not path.name.startswith(job)]
+    for path in _inputs(tmp_path):
+        if path.name.startswith(job):
+            path.unlink()
     output = tmp_path / "out.json"
     output.write_bytes(b"{}")
-    monkeypatch.setattr(sys, "argv", ["update_test_durations", *paths, "--output", str(output)])
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", str(tmp_path / "run"), "--output", str(output)])
     with pytest.raises(SystemExit) as error:
         update_test_durations.main()
     assert error.value.code == 2
