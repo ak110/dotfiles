@@ -51,7 +51,7 @@ BASE_SYSTEM = "起動時の土台（システム等）"
 BASE_PROMPT = "起動時の依頼文"
 _FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])", re.ASCII)
 _BRACE_GROUP = re.compile(r"\{([^{},]+(?:,[^{},]+)+)\}")
-_ATK_AUTO_BLOCK = re.compile(r"<atk-auto\b([^>]*)>(.*?)</atk-auto>", re.DOTALL | re.ASCII)
+_ATK_AUTO_TAG = re.compile(r"(?<!`)(?:<atk-auto(\s[^>]*)?>|</atk-auto>)", re.ASCII)
 _ATK_AUTO_KIND = re.compile(r'\bkind="([^"]+)"', re.ASCII)
 _STARTUP_DOC_PATH = re.compile(r"^資料:\s*(\S+)", re.MULTILINE)
 _SUBCOMMAND_WORD = re.compile(r"^[a-z][a-z0-9_-]{0,31}$", re.ASCII)
@@ -428,7 +428,7 @@ def _starts(runtime: str, entries: list[dict[str, Any]], prices: list[session_co
 
 
 def _base_segments(text: str) -> list[tuple[str, int, int]]:
-    """最初のユーザー発言を`<atk-auto>`の種別ごとと依頼文に分け、(区分, バイト数, 文字数)の組を返す。
+    """起動時の委譲本文か最初のユーザー発言を`<atk-auto>`の種別ごとと依頼文に分け、(区分, バイト数, 文字数)の組を返す。
     pyfltr: allow-comment(判断の理由)
     """
     if not text:
@@ -436,10 +436,20 @@ def _base_segments(text: str) -> list[tuple[str, int, int]]:
     segments: list[tuple[str, int, int]] = []
     pos = 0
     outside: list[str] = []
-    for match in _ATK_AUTO_BLOCK.finditer(text):
-        if match.start() > pos:
-            outside.append(text[pos : match.start()])
-        attrs, body = match.group(1), match.group(2)
+    stack: list[tuple[str, list[str]]] = []
+    for match in _ATK_AUTO_TAG.finditer(text):
+        parts = stack[-1][1] if stack else outside
+        parts.append(text[pos : match.start()])
+        pos = match.end()
+        if match[0] != "</atk-auto>":
+            stack.append((match[1] or "", [match[0]]))
+            continue
+        parts.append(match[0])
+        if not stack:
+            continue
+        attrs, chunks = stack.pop()
+        full = "".join(chunks)
+        body = full[len(chunks[0]) : -len(chunks[-1])]
         kind_match = _ATK_AUTO_KIND.search(attrs)
         kind = kind_match.group(1) if kind_match else "auto"
         if kind == "startup-document" and (doc_match := _STARTUP_DOC_PATH.search(body)):
@@ -450,11 +460,10 @@ def _base_segments(text: str) -> list[tuple[str, int, int]]:
             label = f"起動資料:{doc_name}"
         else:
             label = f"起動:{kind}"
-        full = match.group(0)
         segments.append((f"{BASE}{_DOCUMENT_SEPARATOR}{label}", len(full.encode("utf-8", errors="replace")), len(full)))
-        pos = match.end()
-    if pos < len(text):
-        outside.append(text[pos:])
+    for _, chunks in stack:
+        outside.extend(chunks)
+    outside.append(text[pos:])
     rest = "".join(outside).strip()
     if rest:
         segments.append((f"{BASE}{_DOCUMENT_SEPARATOR}{BASE_PROMPT}", len(rest.encode("utf-8", errors="replace")), len(rest)))
@@ -622,7 +631,13 @@ class _Conversation:
         if isinstance(attachment, dict) and attachment.get("type") == "poll_events":
             self._add_result((_tool_use(UNKNOWN_TOOL),), _text_of(attachment.get("envelopes")))
         source, text = _said(entry, self._runtime)
-        if source is None and text and not self.first_user_text:
+        # Codexは委譲本文より前にAGENTS.mdもuserとして記録する。 pyfltr: allow-comment(外部制約)
+        if (
+            source is None
+            and text
+            and (self._runtime != "codex" or entry["payload"].get("role") == "user")
+            and (not self.first_user_text or ('kind="delivery"' in text and 'kind="delivery"' not in self.first_user_text))
+        ):
             self.first_user_text = text
         self._add(self._results.get(source, (UNSPLIT,)), text)
 

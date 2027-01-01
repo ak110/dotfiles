@@ -294,6 +294,13 @@ def test_unexpected_failure_is_logged_but_not_repeated_on_the_terminal(
 
 
 def _worker_refusal(case: str) -> ActionableError:
+    if case in ("answered_quota", "answered_mixed"):
+        quota = case == "answered_quota"
+        cls = CandidatesQuotaExhausted if quota else session_errors.ActionableRuntimeError
+        reasons = [{"reason": "利用枠"}] if quota else [{"reason": "利用枠"}, {"reason": "認証障害"}]
+        error = cls(f"候補なし: {reasons}", next_action="確認する")
+        session_errors.attach_start_failure(error, "quota_exhausted" if quota else "unavailable", reasons)
+        return error
     if case == "answered_cwd":
         with pytest.raises(ActionableError) as raised:
             launch_requests_preflight.require_working_directory("/missing/directory")
@@ -308,6 +315,8 @@ def _worker_refusal(case: str) -> ActionableError:
     [
         ("full", "full"),
         ("quota", "quota_exhausted"),
+        ("answered_quota", "quota_exhausted"),
+        ("answered_mixed", "unexpected_error"),
         ("input", "invalid_input"),
         ("role", "invalid_input"),
         ("prompt", "invalid_input"),
