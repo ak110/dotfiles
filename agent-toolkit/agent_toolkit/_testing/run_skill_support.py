@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import argparse
+import datetime
 import html
 import io
 import json
@@ -18,7 +20,8 @@ import psutil
 import pytest
 
 from agent_toolkit import atk, hook
-from agent_toolkit._atk import run_skill
+from agent_toolkit._atk import run_script, run_skill
+from agent_toolkit._atk.wi import add
 from agent_toolkit._common import process_identity, process_tree, session_activity, session_review, session_review_analysis
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
@@ -51,6 +54,23 @@ def record_completed_batch_analysis(manifest: str | pathlib.Path) -> None:
 def prepare_and_record_batch_analysis(manifest: str | pathlib.Path) -> None:
     session_review_analysis.ensure(session_review.BatchWriter(pathlib.Path(manifest)))
     record_completed_batch_analysis(manifest)
+
+
+def save_report_and_finish(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, args: argparse.Namespace, body: str) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", args.run_id)
+    monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
+    add.add_entries(
+        notes,
+        messages=[f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n{body}"],
+        target_repo=args.target_repo,
+        source="run-skill",
+        now=datetime.datetime.now(datetime.UTC),
+        entry_type="uwi",
+        scope=session_review.BATCH_SCOPE,
+        question_type="post-approval",
+    )
+    prepare_and_record_batch_analysis(args.batch_manifest)
+    assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
 
 
 _FAKE_ENGINE = """\

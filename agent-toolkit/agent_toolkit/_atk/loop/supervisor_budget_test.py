@@ -30,13 +30,14 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 @pytest.fixture
 def budget(monkeypatch):
+    monkeypatch.setattr(usage_settings, "time", types.SimpleNamespace(time=lambda: NOW))
     status = payg_budget.PaygBudgetStatus(
         engine="claude",
         raw="100",
         budget_usd=100,
         unlimited=False,
         used_usd=90,
-        week_start=payg_budget.week_start_jst(),
+        week_start=payg_budget.week_start_jst(datetime.datetime.fromtimestamp(NOW, datetime.UTC)),
         allowed=True,
         peer_reserved_usd=3,
         margin_usd=1,
@@ -381,11 +382,11 @@ def test_an_answer_given_while_closing_is_finished(stopped, monkeypatch):
 
 def test_other_temporary_settings_do_not_last_longer(stopped):
     host, state, name = stopped
-    tonight = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=30)).isoformat()
-    config_usage_view.update_temporary("claude_code_mode", "true", tonight)
+    earlier = datetime.datetime.fromtimestamp(NOW + 1800, datetime.UTC).isoformat()
+    config_usage_view.update_temporary("claude_code_mode", "true", earlier)
     _reply(host, name, config_approvals.ALLOW_CHOICE)
     supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 1, waiting=True)
-    assert _temporary() == ("104", tonight)
+    assert _temporary() == ("104", earlier)
 
 
 def test_a_crash_after_setting_does_not_use_the_approval_twice(stopped, monkeypatch):

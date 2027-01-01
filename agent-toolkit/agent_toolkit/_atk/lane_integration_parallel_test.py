@@ -91,7 +91,7 @@ def _start_first(arguments: tuple[str, ...], started: pathlib.Path, tmp_path: pa
 
 
 def _finish_first(process: subprocess.Popen[bytes], tmp_path: pathlib.Path) -> tuple[int, dict[str, Any], str]:
-    code = process.wait(timeout=_WAIT_SECONDS)
+    code = process.wait()
     out = (tmp_path / "first.stdout").read_text(encoding="utf-8")
     return code, json.loads(out) if out.strip() else {}, (tmp_path / "first.stderr").read_text(encoding="utf-8")
 

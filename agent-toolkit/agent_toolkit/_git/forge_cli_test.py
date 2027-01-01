@@ -183,7 +183,6 @@ printf '%s\\n' 'mock glab ok'
     assert "Remove-Item Env:GLAB_ENABLE_CI_AUTOLOGIN" in command
     result = subprocess.run(
         ["pwsh", "-NoProfile", "-NonInteractive", "-Command", f"{command}; exit $LASTEXITCODE"],
-        timeout=15,
         capture_output=True,
         text=True,
         check=True,

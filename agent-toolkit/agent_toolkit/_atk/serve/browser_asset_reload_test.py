@@ -24,6 +24,9 @@ async def _serve_newer_assets(page: playwright.async_api.Page) -> None:
         await route.fulfill(response=response, headers=headers)
 
     await page.route("**/api/branches", newer)
+    # 書きかけが消えた画面はすぐに読み直しうるので、消した後に試験から操作を送らず、先に置いた繰り返しに知らせを届けさせる。
+    # pyfltr: allow-comment(判断の理由)
+    await page.evaluate("void setInterval(() => void fetch('/api/branches'), 200)")
 
 
 async def _assert_kept(page: playwright.async_api.Page) -> None:
@@ -33,7 +36,6 @@ async def _assert_kept(page: playwright.async_api.Page) -> None:
 
 
 async def _assert_reloaded(page: playwright.async_api.Page) -> None:
-    await page.evaluate(f"void {_FETCH}")
     await page.wait_for_function("window.beforeReload === undefined")
     await page.unroute_all(behavior="wait")
 

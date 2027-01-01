@@ -100,6 +100,7 @@ def continuation_prompt(
     supplement: str | None = None,
     cwd: object = "",
     followups: Sequence[str] = (),
+    include_review_list: bool = True,
 ) -> str:
     first_line = launch_prompt.split("\n", 1)[0]
     documents = task_documents.find_task_documents(first_line)
@@ -215,7 +216,7 @@ def continuation_prompt(
     )
     body = "\n".join([contract.instruction, *named_input_lines(inputs)])
     breakage = ""
-    if review_round is not None:
+    if review_round is not None and include_review_list:
         given = {**_launch_inputs(launch_prompt, documents[0]), **params}
         breakage = review_breakage.section(documents[0].name, given, cwd, shown=launch_prompt)
     attached = "\n\n".join(filter(None, (supplement, breakage)))

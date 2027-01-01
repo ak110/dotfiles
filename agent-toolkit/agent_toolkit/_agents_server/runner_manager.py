@@ -47,6 +47,9 @@ class _Sent:
 
 
 class RunnerManager(AgentsServerManager):
+    # まとめて届ける後続の依頼にも一覧が要るため、runner_clientが保存前に各依頼へ添える。 pyfltr: allow-comment(判断の理由)
+    _include_review_list = False
+
     def __init__(self, agent: sqlite3.Row, connection: sqlite3.Connection) -> None:
         super().__init__(
             launcher=agent["launcher"], root_session_id=agent["owner_root"], log_directory=agents_db.event_log_directory()
