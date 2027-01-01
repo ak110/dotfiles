@@ -8,9 +8,14 @@ from agent_toolkit._common import claude_connection, delegated_session, inherite
 
 _INHERITED: dict[str, str] = {}
 
-THREAD_LIMITS = ("RAYON_NUM_THREADS", "RIPGREP_THREADS")
-"""ty・ruffの静的検査とrgの検索は、指定がなければ論理CPUと同じ数のスレッドを一度に動かす。
-担当が並ぶホストでは、検索に時間がかかる代わりに、動くか待つスレッドを減らす。
+THREAD_LIMITS = {
+    "RAYON_NUM_THREADS": "2",
+    "RIPGREP_THREADS": "2",
+    "DOTNET_PROCESSOR_COUNT": "2",
+    "CARGO_BUILD_JOBS": "4",
+}
+"""静的検査・検索・C#とRustのコンパイルは、指定がなければ論理CPUと同じ数の処理を一度に動かす。
+担当が並ぶホストでは、所要が延びる代わりに、動くか待つスレッドを減らす。
 測定はdocs/development/design-agents-server.md「同時に動かす委譲先の上限」にある。
 pyfltr: allow-comment(外部制約)
 """
@@ -40,5 +45,5 @@ def inherited(environment: Mapping[str, str] | None = None) -> dict[str, str]:
 
 
 def limit_threads(environment: MutableMapping[str, str]) -> None:
-    for name in THREAD_LIMITS:
-        environment.setdefault(name, "2")
+    for name, limit in THREAD_LIMITS.items():
+        environment.setdefault(name, limit)
