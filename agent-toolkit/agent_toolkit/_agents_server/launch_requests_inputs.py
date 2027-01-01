@@ -2,18 +2,25 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_materials import _check_explore_materials, check_lane_owner_inputs
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import parse_headings
-from agent_toolkit._common.message_format import auto_message
+from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
 from agent_toolkit._common.next_action import ActionableError, LaunchInputError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._review import table_inputs
 
 _PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}"
+_FRONTMATTER_START = "---\n"
+_FRONTMATTER_END = "\n---\n"
+_FRONTMATTER_KEY = re.compile(r"([A-Za-z_]+):")
+_SERVER_ONLY_KEYS = frozenset(
+    {"mode", "model_type", "required_inputs", "optional_inputs", "required_inputs_when", "startup_documents"}
+)
 
 
 def wrap_delivery_body(body: str) -> str:
@@ -41,6 +48,44 @@ def _with_task_reference(body: str, reference: str) -> str:
     instructions, boundary, remainder = body.partition(task_documents.TASK_PROMPT_REFERENCES)
     assert boundary
     return instructions + boundary + reference + "\n\n" + remainder
+
+
+def role_document_start(prompt: str) -> int | None:
+    if task_documents.launched_task_document(prompt) is None:
+        return None
+    _, boundary, document = prompt.partition(task_documents.TASK_PROMPT_REFERENCES)
+    start = len(prompt) - len(document)
+    if not boundary:
+        return None
+    if document.startswith(_FRONTMATTER_START):
+        return start
+    # `with_startup_documents`と`with_launcher_record`は、役割文書の前へ自動挿入の要素を並べる。
+    # pyfltr: allow-comment(連動先)
+    inserted_end = f"\n</{AUTO_INSERTED_ELEMENT}>\n\n"
+    position = document.find(inserted_end + _FRONTMATTER_START)
+    return None if position < 0 else start + position + len(inserted_end)
+
+
+def without_server_settings(prompt: str) -> str:
+    """担当へ送る本文から、起動側だけが使う役割宣言の項目を省く。
+
+    会話の再開と交代が宣言を読み直すため、保存する起動の本文には使わない。 pyfltr: allow-comment(判断の理由)
+    """
+    start = role_document_start(prompt)
+    if start is None:
+        return prompt
+    begin = start + len(_FRONTMATTER_START)
+    end = prompt.find(_FRONTMATTER_END, begin)
+    if end < 0:
+        return prompt
+    kept: list[str] = []
+    dropping = False
+    for line in prompt[begin : end + 1].splitlines(keepends=True):
+        if key := _FRONTMATTER_KEY.match(line):
+            dropping = key[1] in _SERVER_ONLY_KEYS
+        if not dropping:
+            kept.append(line)
+    return prompt[:begin] + "".join(kept) + prompt[end + 1 :]
 
 
 def check_declared_inputs(
