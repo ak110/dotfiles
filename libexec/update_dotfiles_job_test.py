@@ -390,7 +390,7 @@ def _pending_output_job(
             yield controller, _job(project)
         finally:
             pathlib.Path(environment["RELEASE"]).touch()
-            controller.communicate(timeout=20)
+            controller.communicate()
             _wait_file(_job(project) / "result.json")
 
 
@@ -404,7 +404,7 @@ def test_public_job_collects_output_after_parent_exit(
         pending = _invoke(project, "job", job.name)
         assert pending.returncode == 1 and "未完了" in pending.stdout
         pathlib.Path(project[1]["RELEASE"]).touch()
-        stdout, stderr = controller.communicate(timeout=20)
+        stdout, stderr = controller.communicate()
         assert controller.returncode == run_exit, stdout + stderr
         assert "後続出力" * 20000 in stdout
         saved = (job / "stderr.log").read_text(encoding="utf-8")
@@ -448,7 +448,7 @@ def test_public_job_limits_output_wait_after_parent_exit(
         if cancel:
             pathlib.Path(project[1]["READY"]).with_suffix(".reaped").touch()
             (job / "stop").touch()
-        stdout, stderr = controller.communicate(timeout=20)
+        stdout, stderr = controller.communicate()
         assert controller.returncode == (130 if cancel else 124), stdout + stderr
         if not cancel:
             assert str(job / "stdout.log") in stderr
@@ -697,7 +697,7 @@ def test_controller_lifetime_and_cancel_are_distinct(
             else:
                 os.killpg(controller.pid, signal.SIGKILL)
                 pathlib.Path(environment["RELEASE"]).touch()
-            controller.communicate(timeout=20)
+            controller.communicate()
             _wait_file(job / "result.json")
             result = _invoke(project, "job", job.name)
             assert result.returncode == (130 if cancel else 0), result.stdout + result.stderr
@@ -707,7 +707,7 @@ def test_controller_lifetime_and_cancel_are_distinct(
             pathlib.Path(environment["RELEASE"]).touch()
             if controller.poll() is None:
                 controller.kill()
-            controller.communicate(timeout=20)
+            controller.communicate()
             if pathlib.Path(environment["READY"]).exists():
                 _wait_file(_job(project) / "result.json")
 

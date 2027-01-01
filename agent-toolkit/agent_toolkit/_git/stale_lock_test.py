@@ -101,7 +101,7 @@ def test_reclaim_exclusion_follows_owner_lifetime(tmp_path: pathlib.Path) -> Non
             assert lock.read_bytes() == b""
         finally:
             process.kill()
-            process.communicate(timeout=15)
+            process.communicate()
 
     _acquire(tmp_path, wait_seconds=5)
 

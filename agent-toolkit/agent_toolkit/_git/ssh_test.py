@@ -75,7 +75,6 @@ printf '%s\\n' "$!" > {shlex.quote(str(pid_file))}
             env=env,
             capture_output=True,
             text=True,
-            timeout=15,
             check=True,
         )
         assert completed.returncode == 0

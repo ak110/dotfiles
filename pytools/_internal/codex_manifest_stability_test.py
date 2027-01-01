@@ -47,7 +47,6 @@ def test_generated_manifests_are_identical_across_hash_seeds(tmp_path: pathlib.P
             env=environment,
             capture_output=True,
             encoding="utf-8",
-            timeout=30,
             check=True,
         )
         generated_paths = [

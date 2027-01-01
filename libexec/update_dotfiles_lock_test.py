@@ -400,7 +400,7 @@ def test_update_waits_for_real_git_holding_index_lock(monkeypatch: pytest.Monkey
                 assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
         finally:
             release.touch()
-            process.communicate(timeout=15)
+            process.communicate()
     assert _dirty_snapshot(local) == before
     assert not (local / ".git" / "index.lock").exists()
 

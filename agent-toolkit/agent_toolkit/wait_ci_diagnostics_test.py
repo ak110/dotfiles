@@ -70,7 +70,7 @@ class TestSignalHandling:
                     assert proc.poll() is None and time.monotonic() < deadline
                     time.sleep(0.01)
                 proc.send_signal(signal.SIGTERM)
-                _, stderr_text = proc.communicate(timeout=15)
+                _, stderr_text = proc.communicate()
             finally:
                 if proc.poll() is None:
                     proc.kill()

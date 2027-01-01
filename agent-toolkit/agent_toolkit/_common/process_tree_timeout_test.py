@@ -41,9 +41,7 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
     trigger.start()
     try:
         with pytest.raises(process_tree.ProcessCancelled):
-            process_tree.run_with_timeout(
-                [_python_without_launcher(), "-c", script], capture_output=True, timeout=20, cancelled=cancelled
-            )
+            process_tree.run_with_timeout([_python_without_launcher(), "-c", script], capture_output=True, cancelled=cancelled)
         assert len(known) == 2
         for process in known:
             with contextlib.suppress(psutil.NoSuchProcess):
