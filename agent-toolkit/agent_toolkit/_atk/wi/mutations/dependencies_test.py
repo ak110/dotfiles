@@ -4,6 +4,7 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi import user_comment
@@ -12,6 +13,7 @@ from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_mutations_support import (
     _disable_convert_git,
     _disable_transition_git,
@@ -26,7 +28,6 @@ from agent_toolkit.atk_test import (
     _write_awi_file,
 )
 
-_AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
 _USER_COMMENT_ERROR = "失敗: " + user_comment.AGENT_USER_COMMENT_EDIT_ERROR
 
 
@@ -287,7 +288,7 @@ class TestRejectMultiple:
         assert "chore: process 2 entries (rejected)" in commit_cmds[0]
 
 
-@pytest.mark.parametrize("environment_name", _AGENT_ENVIRONMENT_VARIABLES)
+@pytest.mark.parametrize("environment_name", AGENT_ENVIRONMENT_VARIABLES)
 @pytest.mark.parametrize("route", ("message", "editor", "append"))
 def test_agent_environment_rejects_user_comment_change_in_each_cli_route(
     route: str,
@@ -302,8 +303,7 @@ def test_agent_environment_rejects_user_comment_change_in_each_cli_route(
     original = path.read_bytes()
     body_file = tmp_path / "body.md"
     body_file.write_text("変更後\n\n## ユーザーコメント\n\n変更する", encoding="utf-8")
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     monkeypatch.setenv(environment_name, "1")
 
     argv = ["wi", "edit", filename, "--body-file", str(body_file)]

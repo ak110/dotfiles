@@ -495,6 +495,7 @@ def main(argv: list[str] | None = None) -> int:
             update_dotfiles_runtime.logger.info(
                 "%sroot=%s%s", _START_MESSAGE, update_dotfiles_runtime.DOTFILES_ROOT, request_note
             )
+            update_dotfiles_runtime.log_host_load("開始時")
             if log_handler is None:
                 update_dotfiles_runtime.continue_after_failure(
                     "永続ログの開始",

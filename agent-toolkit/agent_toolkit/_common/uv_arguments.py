@@ -150,35 +150,6 @@ _UV_RUN_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
 )
 
 
-def _uv_option_values(tokens: list[str], start: int, end: int, values: frozenset[str]) -> list[tuple[str, str | None]]:
-    options: list[tuple[str, str | None]] = []
-    index = start
-    while index < end:
-        word = tokens[index]
-        if word == "--":
-            break
-        name, equal, value = word.partition("=")
-        if name in values:
-            if not equal:
-                index += 1
-                value = tokens[index]
-            options.append((name, value))
-        elif word.startswith("-") and not word.startswith("--"):
-            for offset, letter in enumerate(word[1:], 2):
-                option = "-" + letter
-                if option in values:
-                    attached = word[offset:]
-                    if not attached:
-                        index += 1
-                    options.append((option, attached or tokens[index]))
-                    break
-                options.append((option, None))
-        else:
-            options.append((name, None))
-        index += 1
-    return options
-
-
 def is_python_token(token: str) -> bool:
     return _PYTHON_TOKEN_PATTERN.match(token) is not None
 
@@ -201,40 +172,6 @@ def resolve_uv_execution_index(tokens: list[str], uv_index: int) -> int | None:
     if state != "reached":
         return None
     return index
-
-
-def is_agent_toolkit_script_invocation(tokens: Sequence[str], uv_index: int, execution_index: int) -> bool:
-    index, state = _scan_uv_options(list(tokens), uv_index + 1, _UV_GLOBAL_OPTIONS_WITH_VALUE, _UV_GLOBAL_OPTIONS_WITHOUT_VALUE)
-    if state != "reached" or index >= len(tokens) or tokens[index] != "run":
-        return False
-    run_index = index
-    index, state = _scan_uv_options(list(tokens), run_index + 1, _UV_RUN_OPTIONS_WITH_VALUE, _UV_RUN_OPTIONS_WITHOUT_VALUE)
-    if state != "reached" or index != execution_index:
-        return False
-    script_path = tokens[execution_index]
-    normalized = script_path.replace("\\", "/")
-    if any(option in tokens[run_index + 1 : execution_index] for option in ("--script", "-s")):
-        return normalized.endswith(
-            (
-                "/agent-toolkit/scripts/atk_serve_plans_remote_helper.py",
-                "/agent-toolkit/scripts/atk_serve_sessions_remote_helper.py",
-            )
-        )
-    projects = [
-        value
-        for name, value in _uv_option_values(
-            list(tokens), uv_index + 1, execution_index, _UV_GLOBAL_OPTIONS_WITH_VALUE | _UV_RUN_OPTIONS_WITH_VALUE
-        )
-        if name == "--project"
-    ]
-    project = projects[-1] if projects else None
-    if project is None or not normalized.endswith(".py"):
-        return False
-    normalized_project = project.replace("\\", "/").rstrip("/")
-    if not normalized.startswith(f"{normalized_project}/"):
-        return False
-    relative = normalized.removeprefix(f"{normalized_project}/")
-    return relative.startswith("agent_toolkit/") or (relative.startswith("skills/") and "/scripts/" in relative)
 
 
 def _scan_uv_options(

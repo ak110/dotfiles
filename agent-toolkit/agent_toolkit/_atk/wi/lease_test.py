@@ -16,6 +16,7 @@ from agent_toolkit._common import session_activity, work_holder
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.session_registry import Phase
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
@@ -344,10 +345,7 @@ def test_start_processing_writes_an_owner_without_deadline(tmp_path: pathlib.Pat
     path = _write_awi_file(notes, _NAME)
     git_repository.commit_all(notes, "投入")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "owner-session")
-    monkeypatch.delenv("CLAUDECODE", raising=False)
-    monkeypatch.delenv("AI_AGENT", raising=False)
-    monkeypatch.delenv("CODEX_CI", raising=False)
-    monkeypatch.delenv("CURSOR_AGENT", raising=False)
+    clear_agent_environment(monkeypatch)
     with pytest.raises(SystemExit):
         atk.main(["wi", "start-processing", _NAME, "--target-repo", "github.com/example/foo"], home=tmp_path, now=_NOW)
     held = _held(path)

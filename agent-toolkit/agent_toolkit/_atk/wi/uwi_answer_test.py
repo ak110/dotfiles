@@ -7,15 +7,16 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._atk.wi import cli_input, frontmatter, uwi_thread
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._common import operation_approvals
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing.agent_environment import clear_agent_environment
 from agent_toolkit._testing.wi_bodies import question_message
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
-from agent_toolkit._testing.wi_uwi_support import _AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import (
     _FIXED_TIMESTAMP,
@@ -295,7 +296,7 @@ class TestUwiAnswerNonInteractive:
         assert "回答はUWIのエントリにのみ適用できます" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("environment_name", _AGENT_ENVIRONMENT_VARIABLES)
+@pytest.mark.parametrize("environment_name", AGENT_ENVIRONMENT_VARIABLES)
 def test_agent_environment_rejects_uwi_answer_before_writing(
     environment_name: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -306,8 +307,7 @@ def test_agent_environment_rejects_uwi_answer_before_writing(
     filename = f"{_FIXED_TIMESTAMP}-001.md"
     path = _write_uwi_file(notes, filename, question="q?", answer=f"{uwi_module.ANSWER_MARKER}\n")
     before = path.read_bytes()
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+    clear_agent_environment(monkeypatch)
     monkeypatch.setenv(environment_name, "1")
 
     with pytest.raises(SystemExit) as exc_info:

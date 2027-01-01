@@ -245,6 +245,7 @@ def test_update_keeps_lock_and_explains_when_owner_is_not_gone(
     assert str(lock) in log
     if cause == "git-running":
         assert "PID 4242" in err
+        assert "終了待ちの合計（1.0秒）、相手: git（PID 4242）" in log
     assert lock.exists()
     assert _dirty_snapshot(local) == before
 
