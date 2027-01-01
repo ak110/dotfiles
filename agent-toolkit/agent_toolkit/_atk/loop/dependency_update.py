@@ -326,6 +326,7 @@ def _wait_ci(repo: str, commit: str, atk: Atk, log: pathlib.Path) -> None:
     start = monotonic()
     elapsed = 0.0
     failures: set[str] = set()
+    resuming = False
     complete = False
     while elapsed < _CI_SECONDS:
         remaining = _CI_SECONDS - elapsed
@@ -336,6 +337,9 @@ def _wait_ci(repo: str, commit: str, atk: Atk, log: pathlib.Path) -> None:
             reason = "wait-ciの応答が時限内に届かなかった"
             break
         if result.returncode == 0:
+            if resuming:
+                reason = "失敗を確認した後の再照会でwait-ciが終了0を返した"
+                break
             return
         reason = f"wait-ciの終了{result.returncode}"
         output = result.stdout
@@ -351,6 +355,7 @@ def _wait_ci(repo: str, commit: str, atk: Atk, log: pathlib.Path) -> None:
         if result.returncode != wait_ci_records.EXIT_NEW_FAILURE:
             complete = result.returncode == wait_ci_records.EXIT_CI_FAILED
             break
+        resuming = True
         elapsed = monotonic() - start
     else:
         reason = "CIの待機時限に達した"

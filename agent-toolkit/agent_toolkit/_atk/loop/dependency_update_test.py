@@ -253,12 +253,13 @@ def test_repeated_failures_are_filed_once_and_land_nothing(loop: _Loop, broken: 
     assert loop.version() == "2" and set(loop.branches()) == {"develop"}
 
 
-@pytest.mark.parametrize("completed", [True, False])
+@pytest.mark.parametrize("outcome", ["failure", "timeout", "missing"])
 def test_ci_handoff_keeps_each_failed_job_outside_the_excerpt(
-    loop: _Loop, monkeypatch: pytest.MonkeyPatch, completed: bool
+    loop: _Loop, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     loop.ci(passes=False)
     assert "もう一度試す" in loop.run()
+    before = loop.branches()["develop"]
     url = f"https://{REPO}/actions/runs/42"
     jobs: list[JobRecord] = [
         JobRecord(
@@ -270,20 +271,21 @@ def test_ci_handoff_keeps_each_failed_job_outside_the_excerpt(
     poll = wait_ci.wait_for_ci
 
     def simulate(sha, timeout, interval, grace, *args: Any, **kwargs: Any) -> int:
-        final = completed and len(calls) == 2
+        missing = outcome == "missing" and len(calls) == 3
+        final = outcome == "failure" and len(calls) == 2
         run = _run(
             db_id=42, head_sha=sha, status="completed" if final else "in_progress", conclusion="failure" if final else None
         )
         run["url"] = url
         return poll(
             sha,
-            timeout if final else 0,
+            timeout if final or missing else 0,
             interval,
             0,
             *args,
             **kwargs,
-            run_list_fn=lambda _: [run],
-            job_list_fn=lambda _: jobs[: len(calls)],
+            run_list_fn=lambda _: [_run(db_id=43, head_sha=sha)] if missing else [run],
+            job_list_fn=lambda _: [] if missing else jobs[: len(calls)],
         )
 
     def wait(args, **_kwargs: Any):
@@ -300,8 +302,9 @@ def test_ci_handoff_keeps_each_failed_job_outside_the_excerpt(
     assert "AWIを登録した" in loop.run(NOW + 1800)
     ((_, _, body),) = loop.filed()
     assert all(f"{url}/job/{i}" in body for i in (11, 12))
-    assert ("未確定" in body) is not completed
-    assert len(calls) == (2 if completed else 3)
+    assert ("未確定" in body) == (outcome != "failure")
+    assert loop.branches()["develop"] == before
+    assert len(calls) == (2 if outcome == "failure" else 3)
     assert [float(args[args.index("--timeout") + 1]) for args in calls] == [2700, 2670, 2640][: len(calls)]
 
 
