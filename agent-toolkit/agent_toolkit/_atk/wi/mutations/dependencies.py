@@ -9,6 +9,7 @@ import typing
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import entry_text
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -141,13 +142,12 @@ def set_entry_dependencies(
 def _other_dependencies(private_notes: pathlib.Path, updated: str) -> dict[str, set[str]]:
     states = (WI_STATE_INBOX, WI_STATE_HOLD, WI_STATE_PROCESSING)
     graph: dict[str, set[str]] = {}
-    for entry_path, *_rest in _wi_entries.iter_entries(private_notes, states, None, archive_states=()):
+    for entry_path, _, text, _, kind in _wi_entries.iter_entries(private_notes, states, None, archive_states=()):
         name = entry_path.name
         if name == updated:
             continue
-        entry_text = entry_path.read_text(encoding="utf-8")
-        parsed = _frontmatter.parse_frontmatter(entry_text)
-        if parsed is not None and _wi_entries.entry_type_of(entry_path, entry_text) != WI_TYPE_AWI:
+        parsed = entry_text.parse_frontmatter(text)
+        if parsed is not None and kind != WI_TYPE_AWI:
             continue
         dependencies = None if parsed is None else _listed_dependencies(parsed[0])
         if dependencies is None:
