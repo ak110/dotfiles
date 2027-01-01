@@ -309,25 +309,30 @@ def test_from_import_object_falls_back_to_parent_module(_isolate_repo_root: path
     assert check_script_imports.main() == 0
 
 
-def test_transitive_module_can_extend_search_paths(_isolate_repo_root: pathlib.Path) -> None:
+def test_transitive_module_can_extend_search_paths(
+    _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     first = _isolate_repo_root / "first"
     second = _isolate_repo_root / "second"
     first.mkdir()
     second.mkdir()
     (first / "bridge.py").write_text(
-        "import sys\nfrom pathlib import Path\n"
-        "sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'second'))\n"
-        "import destination\n",
+        "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'second'))\n",
         encoding="utf-8",
     )
-    (second / "destination.py").write_text("VALUE = 1\n", encoding="utf-8")
+    destination = second / "destination.py"
+    destination.write_text("import missing_external\n", encoding="utf-8")
     _write_pep723_script(
         _isolate_repo_root / "scripts/main.py",
         body=(
             "import sys\nfrom pathlib import Path\n"
-            "sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'first'))\nimport bridge"
+            "sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'first'))\nimport bridge\nimport destination"
         ),
     )
+    assert check_script_imports.main() == 1
+    output = capsys.readouterr().err
+    assert "missing_external" in output and "`destination`" not in output
+    destination.write_text("VALUE = 1\n", encoding="utf-8")
     assert check_script_imports.main() == 0
 
 
