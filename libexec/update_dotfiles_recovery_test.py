@@ -247,6 +247,7 @@ class TestGitConflictRecovery:
         1.0,
         reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.385秒。"),
     )
+    @pytest.mark.timeout(30)
     @pytest.mark.parametrize(
         "untracked_name",
         [
@@ -436,16 +437,16 @@ class TestStashLifecycle:
         assert f"git stash show -p --include-untracked {copied}" in capsys.readouterr().err
 
     @pytest.mark.windows
+    @pytest.mark.timeout(30)
     @pytest.mark.parametrize("origin", ["conflict", "drop-failure", "reclaim-failure"])
     def test_left_backup_is_announced_then_deleted_after_retention(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str
     ) -> None:
         local, seed, _remote = _create_git_pair(tmp_path)
-        _push_upstream_change(local, seed)
         if origin == "conflict":
+            _push_upstream_change(local, seed)
             (local / "tracked.txt").write_text("unsaved\n", encoding="utf-8")
         else:
-            _git(local, "merge", "--quiet", "--ff-only", "@{upstream}")
             _edit_both_ends(local, seed)
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
         created = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=8)
