@@ -9,11 +9,11 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import background_priority, file_times, host_homes, json_lines, session_record_paths
+from agent_toolkit._common import background_priority, file_times, json_lines, session_record_paths
 from agent_toolkit._common.session_record_data import _timestamp_value
 from session_evidence_detail import _grep_events
 from session_evidence_extract import _error_event, _load_records_checked, _unresolved_events, _UnresolvedRecord
-from session_evidence_records import _collect_records
+from session_evidence_records import _collect_records, scan_roots, walk_records
 
 _HEAD_BYTES = 64 * 1024
 _WORKERS = 4
@@ -98,25 +98,16 @@ def _search(paths: list[Path], query: _Query) -> Iterator[_Found]:
 def scan_text(
     pattern: re.Pattern[str], since: datetime.datetime, boundary: datetime.datetime
 ) -> tuple[list[dict[str, Any]], int]:
-    projects = host_homes.claude_config_dir() / "projects"
-    codex_home = host_homes.codex_home().absolute()
-    sessions, archive = session_record_paths.codex_record_roots(codex_home)
+    directories = scan_roots()
+    projects, sessions, _ = directories
+    codex_home = sessions.parent
     unresolved: list[_UnresolvedRecord] = []
 
     def unreadable(error: OSError) -> None:
         if not isinstance(error, FileNotFoundError):
             unresolved.append(_UnresolvedRecord(str(error.filename), 0, reason=str(error)))
 
-    listed: dict[str, Path] = {}
-    # Codexは会話の保管と解除で記録を移すため、両方向の移動を見つけられるよう保管先を前後に調べる。
-    # pyfltr: allow-comment(外部制約)
-    for root in (projects, archive, sessions, archive):
-        for directory, _, names in root.walk(on_error=unreadable):
-            for name in names:
-                if name.endswith(session_record_paths.RECORD_SUFFIX) and (
-                    root == projects or name.startswith(session_record_paths.CODEX_ROLLOUT_PREFIX)
-                ):
-                    listed[str(directory / name) if root == projects else name] = directory / name
+    listed = {key: path for key, path, _ in walk_records(directories, unreadable)}
     selected = []
     for path in listed.values():
         try:
@@ -138,7 +129,7 @@ def scan_text(
         read += found.read
     matches.sort(key=lambda event: (_timestamp_value(event["timestamp"]) or boundary, event["path"], event["line"]))
     diagnostics = _unresolved_events(list(dict.fromkeys(unresolved)))
-    roots = [str(root) for root in (projects, sessions, archive)]
+    roots = [str(root) for root in directories]
     if not listed or (selected and not read):
         reason = "会話の記録がない" if not listed else f"期間に当たる{len(selected)}件の記録を1件も読めない"
         error = _error_event(
