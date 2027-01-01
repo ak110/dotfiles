@@ -1,6 +1,7 @@
 import datetime
 import json
 import pathlib
+import re
 import time
 
 import pytest
@@ -505,8 +506,18 @@ def test_a_lane_under_submission_is_shown_when_only_surplus_work_remains(
 
     table = run("candidates", "--all")
     assert "検証中" not in table
-    assert ("今足せる余り枠のレーン: improvement-lane-01（claude）\n" in table) == limited
+    shown = re.search(r"今足せる余り枠のレーン: improvement-lane-01（claude、`--lane (\S+)`）\n", table)
+    assert (shown is not None) == limited
     assert improvement in table
+    if shown is not None:
+        create = ["lane", "create", "--repo", str(repo), "--base-branch", branch, "--lane", shown[1], *option]
+        with pytest.raises(SystemExit) as result:
+            atk.main([*create, "--wi", running, "--wi", improvement], home=tmp_path)
+        output = capsys.readouterr()
+        assert result.value.code == 0, output.err
+        assert json.loads(output.out)["reused"]
+        records = [row["record"] for row in lane_records.list_resources()["records"]]
+        assert [(record["record_path"], record["wis"]) for record in records] == [(str(path), [running, improvement])]
 
 
 @pytest.mark.parametrize("limit", [2, 3])

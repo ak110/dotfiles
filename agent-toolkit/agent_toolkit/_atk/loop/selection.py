@@ -626,7 +626,7 @@ def _surplus_lanes(queue: _Queue) -> list[str]:
     lines = []
     for target, snapshot in _targets_of(queue, queue.surplus).items():
         lanes = [
-            f"{registered.title}（{registered.record['subscription_only']}）"
+            f"{registered.title}（{registered.record['subscription_only']}、`--lane {registered.record['lane']}`）"
             for lane, registered in queue.own[target].items()
             if registered.subscription_only and lane.addable
         ]
