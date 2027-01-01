@@ -14,9 +14,18 @@ from collections.abc import Collection, Generator, Mapping
 from filelock import Timeout
 
 from agent_toolkit._atk import launch_admission_port
-from agent_toolkit._atk.loop import assignment, judgment, periodic, replied_wis, selection_lanes, selection_low, surplus
+from agent_toolkit._atk.loop import (
+    assignment,
+    judgment,
+    periodic,
+    replied_wis,
+    selection_lanes,
+    selection_low,
+    surplus,
+    user_awis,
+)
 from agent_toolkit._atk.loop_state import drain, state_file
-from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_scan
+from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_answers, uwi_scan
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source
@@ -332,7 +341,10 @@ def _reply_guidance(entry: tuple[pathlib.Path, str, str, str, str | None], shown
     path, _repo, text, _state, kind = entry
     if kind != WI_TYPE_UWI or uwi_scan.only_choices_pending(text):
         return ""
-    return f"\n  - {user_utterance.launch_for_uwi(path.name, shown=shown)}"
+    notes_root = path.parents[2] if len(path.parents) >= 3 else None
+    prev = uwi_answers.last_delegate_handler(notes_root, path.name) if notes_root is not None else None
+    previous = user_utterance.resolve_previous(prev.host, prev.session) if prev is not None else None
+    return f"\n  - {user_utterance.launch_for_uwi(path.name, shown=shown, previous=previous)}"
 
 
 def _full(rows: list[_Row]) -> list[str]:
@@ -473,6 +485,12 @@ def _queue(
         for snapshot in snapshots
         for entry in snapshot.candidates
         if divisions[snapshot.repository.key].of[entry[0].name] in listing_candidates.UNSELECTED
+        and not (
+            entry[4] == WI_TYPE_UWI
+            and entry[3] == WI_STATE_INBOX
+            and len(entry[0].parents) >= 3
+            and not user_awis.uwi_claimable_here(entry[0].parents[2], entry[0].name, entry[1], entry[2])
+        )
     ]
     immediate = {
         entry[0].name
@@ -754,10 +772,30 @@ def table(
             f"## ユーザーへの応答を確認する新しいWI {len(written)}件（同じ本文では1回だけ出す）",
             f"対象: {'、'.join(path.name for path in written)}",
         ]
-        lines.append(
-            user_utterance.classification(guidance_shown)
-            + f"作業の完了を待たずに答える問い・是正・調査が要る提案が本文にあれば: {user_utterance.launch_for_wi()}"
-        )
+        wi_previous: list[tuple[pathlib.Path, user_utterance.PreviousSession]] = []
+        for path in written:
+            notes_root = path.parents[2] if len(path.parents) >= 3 else None
+            prev = uwi_answers.last_delegate_handler_for_wi(notes_root, path.name) if notes_root is not None else None
+            resolved = (
+                user_utterance.resolve_previous(prev.host, prev.session)
+                if prev is not None
+                else user_utterance.resolve_previous_by_label(f"{user_utterance.ROLE}-{path.stem}")
+            )
+            if resolved is not None:
+                wi_previous.append((path, resolved))
+        if wi_previous:
+            lines.append(user_utterance.classification(guidance_shown))
+            for path, resolved in wi_previous:
+                lines.append(f"- {path.name}: {user_utterance.launch_for_wi(path.name, previous=resolved)}")
+            if len(wi_previous) < len(written):
+                lines.append(
+                    f"作業の完了を待たずに答える問い・是正・調査が要る提案が本文にあれば: {user_utterance.launch_for_wi()}"
+                )
+        else:
+            lines.append(
+                user_utterance.classification(guidance_shown)
+                + f"作業の完了を待たずに答える問い・是正・調査が要る提案が本文にあれば: {user_utterance.launch_for_wi()}"
+            )
     counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")
     lines += ["", f"## 割り当ての列 {len(found.queue)}件（{counts}）"]
 

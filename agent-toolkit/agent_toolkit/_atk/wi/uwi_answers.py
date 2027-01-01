@@ -11,6 +11,8 @@ from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metadata
 from agent_toolkit._common import uwi_watch
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import read_state, update_state
+from agent_toolkit._git import blobs
+from agent_toolkit._git import command as git
 
 DELIVERED_KEY = "uwi_answers_delivered"
 """届けた回答の鍵の一覧を保持するセッション状態キー。
@@ -84,6 +86,82 @@ def handled_elsewhere(root: pathlib.Path, filename: str) -> bool:
 
 def held_by_delegate(root: pathlib.Path, filename: str) -> bool:
     return owned_by_delegate(_processing(root, filename))
+
+
+class PreviousHandler(NamedTuple):
+    host: str
+    session: str
+    user: str | None = None
+    system: str | None = None
+
+
+def _delegate_handler_from_meta(meta: Mapping[str, object]) -> PreviousHandler | None:
+    holder = lease_owner.holder_of(meta)
+    if isinstance(holder, lease_owner.Owner) and holder.kind is lease_owner.Kind.DELEGATE and holder.host and holder.session:
+        return PreviousHandler(holder.host, holder.session, holder.user, holder.system)
+    return None
+
+
+def delegate_history(root: pathlib.Path, filename: str, *, max_commits: int = 30) -> tuple[PreviousHandler | None, bool]:
+    """UWIを最後に扱ったdelegate担当と、過去に閉じた状態を経たかを現在のfrontmatterまたはGit履歴から取得する。
+    閉じたUWIではfrontmatterからownerが消えるため、履歴を新しい順にたどる。 pyfltr: allow-comment(判断の理由)
+    """
+    handler: PreviousHandler | None = None
+    was_closed = False
+    try:
+        path = entry_path(root, filename)
+    except ActionableError:
+        return None, False
+    try:
+        if path.is_file():
+            parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
+            if parsed is not None:
+                if parsed[0].get("state") in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
+                    was_closed = True
+                handler = _delegate_handler_from_meta(parsed[0])
+    except OSError, UnicodeDecodeError:
+        pass
+    if not (root / ".git").exists():
+        return handler, was_closed
+    rel = f"{filename[:4]}/{filename[4:6]}/{filename}"
+    commits = git.output(["log", f"-n{max_commits}", "--format=%H", "--", rel], root).splitlines()
+    if not commits:
+        return handler, was_closed
+    texts = blobs.read(root, [f"{commit}:{rel}" for commit in commits])
+    for text in texts:
+        if text is None:
+            continue
+        parsed = parse_frontmatter(text)
+        if parsed is None:
+            continue
+        if parsed[0].get("state") in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
+            was_closed = True
+        if handler is None:
+            handler = _delegate_handler_from_meta(parsed[0])
+        if handler is not None and was_closed:
+            break
+    return handler, was_closed
+
+
+def last_delegate_handler(root: pathlib.Path, filename: str, *, max_commits: int = 30) -> PreviousHandler | None:
+    return delegate_history(root, filename, max_commits=max_commits)[0]
+
+
+def last_delegate_handler_for_wi(root: pathlib.Path, wi_filename: str) -> PreviousHandler | None:
+    """WIへの返事を担った報告用UWIがあれば、そのUWIを最後に扱ったdelegate担当を返す。 pyfltr: allow-comment(判断の理由)"""
+    if not (root / ".git").exists():
+        return None
+    marker = f"発話の元: WI {wi_filename}"
+    matched = git.query(["grep", "-l", "-F", marker, "HEAD", "--", "20*/*/*.md"], root, absent=(1,))
+    if not matched:
+        return None
+    names = sorted(
+        (pathlib.PurePosixPath(line.partition(":")[2]).name for line in matched.splitlines() if ":" in line), reverse=True
+    )
+    for name in names:
+        if (found := last_delegate_handler(root, name)) is not None:
+            return found
+    return None
 
 
 def owned_by_delegate(processing: dict) -> bool:
