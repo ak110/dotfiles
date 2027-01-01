@@ -17,7 +17,6 @@ import typing
 from collections.abc import Callable, Iterable, Iterator
 
 from agent_toolkit._common import private_notes as _private_notes
-from agent_toolkit._common import storage_locations
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import creation_times as _creation_times
 from agent_toolkit._plan import locations as _locations
@@ -164,16 +163,6 @@ def _is_listed_name(path: pathlib.Path) -> bool:
         main_name = _bundle_kinds.main_name_of(path.name)
         main_exists = main_name is not None and path.with_name(main_name).is_file()
     return _bundle_kinds.is_listed_name(path.name, main_exists=main_exists)
-
-
-def host_info(root: pathlib.Path) -> dict[str, str]:
-    home = str(storage_locations.process_home()).replace("\\", "/")
-    return {
-        "root": str(root).replace("\\", "/"),
-        "home": home,
-        "os_type": os.name,
-        "os_name": os.name,
-    }
 
 
 def root_info(spec: RootSpec) -> dict[str, typing.Any]:

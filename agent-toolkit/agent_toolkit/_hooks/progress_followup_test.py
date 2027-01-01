@@ -177,9 +177,7 @@ def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_pa
     a, b = (
         ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git", branch) for branch in ("develop", "stable")
     )
-    snapshot = ProgressWiSnapshot(
-        (), tuple(RepositorySnapshot(repo, (), ReadinessResult(), tmp_path) for repo in (a, b)), (a, b)
-    )
+    snapshot = ProgressWiSnapshot(tuple(RepositorySnapshot(repo, (), ReadinessResult(), tmp_path) for repo in (a, b)), (a, b))
     head = "a" * 40
     issue = "公開CIの修正待ち"
     assigned = progress_evidence.Assignments(publication_results={tmp_path: (10.0, issue, head)})

@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from agent_toolkit._common.uv_arguments import (
     is_agent_toolkit_script_invocation,
     is_python_token,
-    resolve_runtime_invocation,
     resolve_uv_execution_index,
 )
 
@@ -103,8 +102,6 @@ class ExecutionSegment:
     tokens: tuple[str, ...]
     resolved: bool
     is_agent_toolkit_script: bool = False
-    invocation_kind: str = "command"
-    directories: tuple[str, ...] = ()
 
 
 def shell_c_argument(tokens: Sequence[str]) -> str | None:
@@ -162,15 +159,7 @@ def shell_execution_target_index(tokens: Sequence[str]) -> tuple[str, int] | Non
     return ("command" if command else "script", index)
 
 
-def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = False) -> ExecutionSegment:
-    if runtime_options:
-        invocation = resolve_runtime_invocation(tokens)
-        return ExecutionSegment(
-            invocation.tokens,
-            invocation.kind != "unresolved",
-            invocation_kind=invocation.kind,
-            directories=invocation.directories,
-        )
+def resolve_execution_segment(tokens: list[str]) -> ExecutionSegment:
     index = skip_env_assignments(tokens, 0)
     is_agent_toolkit_script = False
     while index < len(tokens):

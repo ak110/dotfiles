@@ -92,8 +92,6 @@ class BroadcastState:
 
     remote_watchers: dict[str, RemoteWatcher] = dataclasses.field(default_factory=dict)
 
-    host_info: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
-
     root_info: dict[str, dict[str, dict[str, typing.Any]]] = dataclasses.field(default_factory=dict)
 
     root_status: dict[str, dict[str, dict[str, str]]] = dataclasses.field(default_factory=dict)
@@ -156,11 +154,6 @@ async def deliver_host_removed(state: BroadcastState, host: str) -> None:
     await deliver_host_status(state, host, None)
     await deliver_root_info(state, host, None)
     await deliver_root_status(state, host, {})
-
-
-async def deliver_host_info(state: BroadcastState, host: str, info: dict[str, str] | None) -> None:
-    payload = json.dumps({"type": "host_info_update", "host": host, "info": info}, ensure_ascii=False)
-    await _broadcast(state, f"host-info:{host}", payload)
 
 
 async def deliver_root_info(

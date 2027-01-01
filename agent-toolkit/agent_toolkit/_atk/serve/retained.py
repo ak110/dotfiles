@@ -173,7 +173,6 @@ class Observations:
                 documents.state.remote_files,
                 documents.state.root_info,
                 documents.state.root_status,
-                documents.state.host_info,
             ):
                 kept.pop(host, None)
         records.remote_hosts = hosts

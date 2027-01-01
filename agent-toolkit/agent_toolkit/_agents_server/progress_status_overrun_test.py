@@ -78,7 +78,7 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
         )
 
     scope = listing.RepositorySnapshot(repo, (), ReadinessResult(), tmp_path)
-    queue = listing.ProgressWiSnapshot((), (scope,), (repo,))
+    queue = listing.ProgressWiSnapshot((scope,), (repo,))
     assigned = progress_evidence.Assignments(
         complete=True,
         lane_records={

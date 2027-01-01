@@ -16,7 +16,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agent_toolkit._plan import (  # noqa: E402
     bundle_kinds,
     creation_times,
-    locations,
     viewer_files,
 )
 
@@ -34,13 +33,6 @@ _PING_INTERVAL_SEC = 30.0
 # 標準出力への書き込みは観測スレッドとRPC応答スレッドの双方から発生し得る。
 # print内のwrite/flushが分割されると行JSONが破損するため、emit側で排他する。 pyfltr: allow-comment(判断の理由)
 _STDOUT_LOCK = threading.Lock()
-
-
-def _host_info() -> dict[str, str]:
-    """`root`は作業中の計画ルート（`~/.claude/plans`）とし、正規化は`viewer_files.host_info`が定める（クライアント側
-    `copySelectedPath`が`root`・`home`を`/`区切り前提で解析するため）。 pyfltr: allow-comment(連動先)
-    """
-    return viewer_files.host_info(locations.working_plans_root().resolve())
 
 
 def _scan_snapshot() -> tuple[list[dict[str, typing.Any]], dict[str, dict[str, typing.Any]], dict[str, dict[str, str]]]:
@@ -131,7 +123,7 @@ def _emit(payload: dict[str, typing.Any]) -> None:
 def _start_observer(stop_event: threading.Event) -> typing.Any:
     """行プロトコル（行区切りJSON）:
     - {"type":"snapshot","entries":[{"path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}, ...],
-    "host_info":{"root":..., "home":..., "os_type":..., "os_name":...}}
+    "root_info":{"<保存元>":{"portable_root":..., ...}}, "root_status":{"<保存元>":{"status":..., "message":...}}}
     - {"type":"upsert","path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}
     - {"type":"deleted","path":...}  ※一覧に出さない付属ファイルの変更も、画面の読み直しのためにこの形で送る。
     - {"type":"ping"}  ※30秒間隔。
@@ -253,7 +245,6 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
                 {
                     "type": "snapshot",
                     "entries": entries,
-                    "host_info": _host_info(),
                     "root_info": root_info,
                     "root_status": root_status,
                 }

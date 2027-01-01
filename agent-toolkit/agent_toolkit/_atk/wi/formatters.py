@@ -1,5 +1,4 @@
 import collections.abc
-import dataclasses
 import pathlib
 import re
 import shutil
@@ -11,14 +10,6 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 _SUMMARY_MAX_LEN = 40
 
 _ELLIPSIS = "..."
-
-
-@dataclasses.dataclass(frozen=True)
-class NewWorkItem:
-    filename: str
-    source: str
-    has_merge_branch: bool
-    answered_inbox: bool = False
 
 
 def display_width(text: str) -> int:
