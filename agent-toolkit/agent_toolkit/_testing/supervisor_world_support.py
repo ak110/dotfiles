@@ -322,6 +322,9 @@ class World(LaunchStops):
             raise OSError(proposal)
         return True
 
+    def apply_budget(self, budget: Mapping[str, Any]) -> None:
+        return None
+
     def registered_lanes(self) -> set[str] | None:
         return None
 

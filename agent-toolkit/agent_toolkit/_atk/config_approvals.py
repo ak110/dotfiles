@@ -311,14 +311,19 @@ def render_message(
     if budgets:
         changes.append(("共通の期限", tool_input["previous_until"] or "明示解除まで", deadline))
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in changes)
+    lead = "実行するコマンド"
     allow = f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"
     deny = "エージェントは設定を変えずに作業を続けます。"
     if proposal is not None:
-        allow = f"エージェントに同じコマンドの実行を{limit}回まで許可します。回答だけでは設定は変わりません。"
+        allow = "止まっているprocess-loopが、本文の設定に自分で変え、数分で再開します。"
         deny = "設定を変えず、利用枠の回復を待ちます。"
+        lead = "許可した後に、止まっているprocess-loopが自分で行う設定"
     setting = "週予算の期限を含む設定" if budgets else "接続・課金の設定"
+    asked = f"このホストの{setting}の変更を許可しますか？"
+    if proposal is not None:
+        asked = "Claudeの週予算を上げて、process-loopを再開しますか？"
     period = "" if budgets else f"\n\n期限: {deadline}"
-    background = f"""実行するコマンド:
+    background = f"""{lead}:
 
 ```sh
 {command}
@@ -338,7 +343,7 @@ def render_message(
 {operation_approvals.request_display(request)}
 ```"""
     question = _uwi_thread.QuestionInput(
-        question=f"このホストの{setting}の変更を許可しますか？",
+        question=asked,
         choices=(
             _uwi_thread.Choice(ALLOW_CHOICE, allow),
             _uwi_thread.Choice(DENY_CHOICE, deny),
@@ -462,6 +467,10 @@ def _approvals(root: pathlib.Path, tool_input: dict[str, Any]) -> Iterator[_Appr
         if parsed is None or parts is None:
             continue
         metadata, body = parsed
+        # process-loopが出した依頼は、止まったホストだけが使う。変更の内容だけで選ぶと、別のホストへの許可を使う。
+        # pyfltr: allow-comment(判断の理由)
+        if "proposal_id" in metadata:
+            continue
         saved = operation_approvals.parse_request(metadata.get("permission_request"))
         if saved is None or saved["tool_name"] != TOOL_NAME:
             continue

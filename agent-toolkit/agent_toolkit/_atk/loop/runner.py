@@ -452,6 +452,11 @@ class AgentsOperations:
 
         return failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
 
+    def apply_budget(self, budget: Mapping[str, Any]) -> Literal["applied", "outdated"] | None:
+        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
+
+        return failure_questions.apply_budget(_private_notes.default_private_notes(), budget)
+
 
 def _connection(session_id: str) -> str | None:
     record = session_registry.resolve(session_id).resume_info

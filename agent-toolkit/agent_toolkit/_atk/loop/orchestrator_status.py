@@ -49,7 +49,7 @@ def waits(state: Mapping[str, Any]) -> list[Wait]:
     budget = state.get("budget_wait")
     if isinstance(budget, dict):
         question = f"（承認依頼: {budget['uwi']}）" if budget.get("uwi") else ""
-        found.append(Wait("Claudeの週予算不足。設定変更で解除可能" + question))
+        found.append(Wait("Claudeの週予算不足。承認すると上限を上げて再開する" + question))
     elif (wait := _candidate_wait(state)) is not None:
         found.append(wait)
     if isinstance(handoff := state.get("pending_handoff"), dict):

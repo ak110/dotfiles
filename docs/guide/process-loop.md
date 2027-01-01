@@ -114,8 +114,8 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 
 ### 週予算が足りず止まっている
 
-`status`に理由と解除の方法が出て、上限を上げる承認のUWIが届く。
-回答した後に、UWIにあるコマンドを対象の端末で実行する。
+上限を上げる承認のUWIが届くので、金額と期限を見て「許可する」と答える。
+止まっている端末の設定が数分で変わり、再開する。
 
 ### GitHubのIssueとPRも取り込みたい
 
