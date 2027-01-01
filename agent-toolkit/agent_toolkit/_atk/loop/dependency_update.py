@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime
+import itertools
 import json
 import os
 import pathlib
@@ -44,11 +45,13 @@ _FILE = "dependency-updates.json"
 _SKILL = ".agents/skills/operate-ak110-projects/SKILL.md"
 _COLUMN = "一括更新コマンド"
 _REFLECT_COLUMN = "手元への反映コマンド"
-_ROW = re.compile(r"^\| `([\w.-]+/[\w.-]+)` \| `([^`|]+)` \| (?:`([^`|]+)`)?", re.MULTILINE)
+_EXCLUDED = "対象外"
+_NO_REFLECTION = "なし"
+_NAME = re.compile(r"`([\w.-]+/[\w.-]+)`")
+_COMMAND = re.compile(r"`([^`]+)`")
 _UPDATE_SECONDS = 3600.0
 _CI_SECONDS = 2700
 _REFLECT_SECONDS = 600.0
-_ACTIVE = frozenset({wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_PROCESSING})
 
 type State = dict[str, dict[str, float]]
 type Atk = Callable[[list[str], float], subprocess.CompletedProcess[str]]
@@ -87,9 +90,21 @@ def read_commands() -> dict[str, Commands]:
 
 def parse_commands(path: pathlib.Path) -> dict[str, Commands]:
     text = path.read_text(encoding="utf-8")
-    if f"| {_COLUMN} | {_REFLECT_COLUMN} |" not in text or not (rows := _ROW.findall(text)):
-        raise ValueError(f"{path}の「{_COLUMN}」と「{_REFLECT_COLUMN}」の表を読めない")
-    return {f"github.com/{name}": Commands(update, reflect or None) for name, update, reflect in rows}
+    _, found, rest = text.partition(f"| {_COLUMN} | {_REFLECT_COLUMN} |")
+    if not found:
+        raise ValueError(f"{path}に「{_COLUMN}」と「{_REFLECT_COLUMN}」の列を持つ表がない")
+    commands = {}
+    for line in itertools.takewhile(lambda row: row.startswith("|"), rest.splitlines()[2:]):
+        cells = [cell.strip() for cell in line.split("|")[1:4]]
+        if len(cells) == 3 and cells[1] == _EXCLUDED:
+            continue
+        name, update = (pattern.fullmatch(cell) for pattern, cell in zip((_NAME, _COMMAND), cells, strict=False))
+        reflect = _COMMAND.fullmatch(cells[2]) if len(cells) == 3 else None
+        if name is None or update is None or (reflect is None and cells[2:] != [_NO_REFLECTION]):
+            # 読めない行を飛ばすと、そのプロジェクトの更新が止まったことに誰も気付かない。 pyfltr: allow-comment(判断の理由)
+            raise ValueError(f"{path}の「{_COLUMN}」の表に読めない行がある: {line}")
+        commands[f"github.com/{name[1]}"] = Commands(update[1], reflect and reflect[1])
+    return commands
 
 
 def read_state(directory: pathlib.Path) -> State:
@@ -125,7 +140,9 @@ def due(
     """この仕事のAWIが終わっていないリポジトリは、日数を数え直す。閉じた直後に、同じ更新を始めないためである。
     pyfltr: allow-comment(判断の理由)
     """
-    unfinished = {str(row.metadata.get("target_repo")) for row in entries if row.state in _ACTIVE and _own(row)}
+    unfinished = {
+        str(row.metadata.get("target_repo")) for row in entries if row.state in wi_constants.WI_ACTIVE_STATES and _own(row)
+    }
     for repo in unfinished & commands.keys():
         _record(directory, repo, at=now)
     state = read_state(directory)

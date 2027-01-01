@@ -196,8 +196,18 @@ def test_work_ready_in_the_inbox_is_enough(loop: _Loop, monkeypatch: pytest.Monk
     assert loop.version() == "2"
 
 
-def test_an_unreadable_list_is_handed_over(loop: _Loop) -> None:
-    (loop.home / ".agents/skills/operate-ak110-projects/SKILL.md").write_text("# 表のない本文\n", encoding="utf-8")
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "# 表のない本文\n",
+        "{table}| `app` | `make update` | なし | 対象 |\n",
+        "{table}| `example/new` | make update | なし | 対象 |\n",
+        "{table}| `example/new` | `make update` | 対象 |\n",
+    ],
+)
+def test_an_unreadable_list_is_handed_over(loop: _Loop, broken: str) -> None:
+    path = loop.home / ".agents/skills/operate-ak110-projects/SKILL.md"
+    path.write_text(broken.format(table=path.read_text(encoding="utf-8")), encoding="utf-8")
     result = periodic_commands.execute("dependency-update", loop.context)
     assert result.handoff and "一括更新コマンド" in result.text
 
@@ -304,10 +314,12 @@ def test_a_repository_with_a_merge_queue_receives_a_branch(loop: _Loop) -> None:
     git(loop.worktree, "push")
     before = loop.branches()["develop"]
     assert "マージキューへ渡した" in loop.run()
-    ((_, data, body),) = loop.filed()
+    ((path, data, body),) = loop.filed()
     branch = str(data["merge_branch"])
     assert lane_merge_queue.waiting_branches(REPO, "develop") == [branch]
     assert set(loop.branches()) == {"develop", branch} and loop.branches()["develop"] == before
     assert loop.version(branch) == "2"
     assert lane_merge_queue.recorded_head(body) == loop.branches()[branch]
     assert loop.run(NOW + 3 * _DAY) == "", "取り込みを待つ間は、次の更新を始めない"
+    path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: hold"), encoding="utf-8")
+    assert loop.run(NOW + 5 * _DAY) == "" and branch in loop.branches(), "保留中のWIが渡したブランチを消さない"
