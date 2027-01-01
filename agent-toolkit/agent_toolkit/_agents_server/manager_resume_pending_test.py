@@ -31,15 +31,22 @@ from agent_toolkit._testing.helpers import delivery_payload
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
+def _expired_session_for_resume(
+    manager: server_manager.AgentsServerManager, tmp_path: pathlib.Path, session_id: str
+) -> tuple[BlockingResumeBackend, state.SessionState]:
+    backend = BlockingResumeBackend(manager.sessions, "claude")
+    install_backend(manager, "claude", backend)
+    session = state.SessionState(session_id, str(tmp_path), engine="claude")
+    _complete(session)
+    manager.expired_sessions[session_id] = state.SessionResumeState.from_session(session)
+    return backend, session
+
+
 @pytest.mark.asyncio
 async def test_pending_resume_does_not_block_another_session(tmp_path: pathlib.Path) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = BlockingResumeBackend(manager.sessions, "claude")
-        install_backend(manager, "claude", backend)
-        expired = state.SessionState("claude-expired", str(tmp_path), engine="claude")
+        backend, expired = _expired_session_for_resume(manager, tmp_path, "claude-expired")
         active = state.SessionState("claude-active", str(tmp_path), engine="claude")
-        _complete(expired)
-        manager.expired_sessions[expired.session_id] = state.SessionResumeState.from_session(expired)
         manager.sessions[active.session_id] = active
 
         pending = asyncio.create_task(manager.send_message(expired.session_id, "再開"))
@@ -60,11 +67,7 @@ async def test_concurrent_followup_takes_over_a_cancelled_resume(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = BlockingResumeBackend(manager.sessions, "claude")
-        install_backend(manager, "claude", backend)
-        session = state.SessionState("expired", str(tmp_path), engine="claude")
-        _complete(session)
-        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        backend, session = _expired_session_for_resume(manager, tmp_path, "expired")
         first = asyncio.create_task(manager.send_message(session.session_id, "先行"))
         try:
             await backend.resume_started.wait()
@@ -95,11 +98,7 @@ async def test_waiting_followup_is_delivered_after_the_earlier_resume_ends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ending: str
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = BlockingResumeBackend(manager.sessions, "claude")
-        install_backend(manager, "claude", backend)
-        session = state.SessionState("expired", str(tmp_path), engine="claude")
-        _complete(session)
-        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        backend, session = _expired_session_for_resume(manager, tmp_path, "expired")
         resume = backend.resume
         fail_first = asyncio.Event()
 
@@ -144,11 +143,7 @@ async def test_waiting_followup_is_delivered_after_the_earlier_resume_ends(
 @pytest.mark.asyncio
 async def test_waiting_followup_does_not_reopen_the_session_while_the_manager_closes(tmp_path: pathlib.Path) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = BlockingResumeBackend(manager.sessions, "claude")
-        install_backend(manager, "claude", backend)
-        session = state.SessionState("expired", str(tmp_path), engine="claude")
-        _complete(session)
-        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        backend, session = _expired_session_for_resume(manager, tmp_path, "expired")
         first = asyncio.create_task(manager.send_message(session.session_id, "先行"))
         await backend.resume_started.wait()
         backend.resume_started.clear()
@@ -192,11 +187,7 @@ async def test_kill_interrupts_the_turn_started_before_resume_returns(
 @pytest.mark.asyncio
 async def test_failed_scope_check_releases_the_pending_resume(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = BlockingResumeBackend(manager.sessions, "claude")
-        install_backend(manager, "claude", backend)
-        session = state.SessionState("expired", str(tmp_path), engine="claude")
-        _complete(session)
-        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        backend, session = _expired_session_for_resume(manager, tmp_path, "expired")
         connection_limit.bind_session(session.session_id, {connection_limit.ENV: "claude:subscription"})
         monkeypatch.setattr(connection_limit, "current", lambda: None)
         with pytest.raises(ActionableError, match="claude:subscription"):
@@ -210,11 +201,7 @@ async def test_failed_scope_check_releases_the_pending_resume(tmp_path: pathlib.
 @pytest.mark.asyncio
 async def test_send_message_timeout_covers_resume(tmp_path: pathlib.Path) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = BlockingResumeBackend(manager.sessions, "claude")
-        install_backend(manager, "claude", backend)
-        session = state.SessionState("claude-expired", str(tmp_path), engine="claude")
-        _complete(session)
-        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        backend, session = _expired_session_for_resume(manager, tmp_path, "claude-expired")
 
         manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
         await backend.resume_started.wait()
@@ -236,11 +223,7 @@ async def test_kill_cancels_pending_resume_without_followup_message(
     tmp_path: pathlib.Path,
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        backend = BlockingResumeBackend(manager.sessions, "claude")
-        install_backend(manager, "claude", backend)
-        session = state.SessionState(session_id, str(tmp_path), engine="claude")
-        _complete(session)
-        manager.expired_sessions[session.session_id] = state.SessionResumeState.from_session(session)
+        backend, session = _expired_session_for_resume(manager, tmp_path, session_id)
 
         manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
         await backend.resume_started.wait()
