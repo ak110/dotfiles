@@ -281,6 +281,22 @@ def test_a_call_is_named_by_what_it_brings(name: str, tool_input: dict[str, Any]
         ("Bash", {"command": 'cat "${dir}/20270101-123456-001.md"'}, {"*.md"}),
         ("Bash", {"command": 'for f in skills/a/SKILL.md; do cat "${f}"; done'}, {"skills/a/SKILL.md"}),
         ("Read", {"file_path": "/x/a\nb\tc.md"}, {"a b c.md"}),
+        (
+            "REPL",
+            {"code": "await file(R+'draft-wi/references/draft-uwi.md').text()"},
+            {"skills/draft-wi/references/draft-uwi.md"},
+        ),
+        ("REPL", {"code": "await file(R+'draft-wi/SKILL.md').text()"}, {"skills/draft-wi/SKILL.md"}),
+        ("Bash", {"command": "cat /x/skills/delegate/roles/*.md"}, {"skills/delegate/roles/*.md"}),
+        ("Bash", {"command": "cat rules/*.md"}, {"rules/*.md"}),
+        ("Bash", {"command": "cat /x/*.json; python3 run.py"}, {"変数パス/*.json", "python3"}),
+        ("Bash", {"command": 'head -n "$((N+1))" file.py | grep x.txt'}, {"file.py"}),
+        ("Bash", {"command": "cat /x/CHANGELOG* | head -0; grep -n 'a' /x/requirements.md | head -5"}, {"変数パス", "grep"}),
+        (
+            "Bash",
+            {"command": "cat \"$(ls -t /a/*.log | head -1)\"; python3 - <<'EOF'\nk=json.load(sys.argv)\nEOF"},
+            {"変数パス", "python3"},
+        ),
     ],
 )
 def test_the_same_document_has_one_name_wherever_it_is_read(

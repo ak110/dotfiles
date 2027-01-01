@@ -51,7 +51,8 @@ _SKILL_FILE = re.compile(
 )
 _CONTROL_OR_SENTINEL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ue000]")
 _LINE_BREAK_OR_TAB = re.compile(r"[\r\n\t\u2028\u2029]+")
-_DYNAMIC_CHARS = ("$", "*", "?", UNKNOWN_BASH_WORD, STATIC_UNKNOWN)
+_EXPANSION_CHARS = ("$", UNKNOWN_BASH_WORD, STATIC_UNKNOWN)
+_DYNAMIC_CHARS = (*_EXPANSION_CHARS, "*", "?")
 _DOCUMENT_SEPARATOR = "\0"
 UNKNOWN_TOOL = "不明な結果"
 BASE_SYSTEM = "起動時の土台（システム等）"
@@ -152,6 +153,10 @@ def sanitize_item_name(name: str, *, fallback: str = UNKNOWN_TOOL) -> str:
     cleaned = re.sub(r"/{2,}", "/", cleaned)
     cleaned = re.sub(r" {2,}", " ", cleaned).strip()
     return cleaned or fallback
+
+
+def _has_expansion(text: str) -> bool:
+    return any(ch in text for ch in _EXPANSION_CHARS)
 
 
 def _has_dynamic(text: str) -> bool:
@@ -259,7 +264,7 @@ def _document_use(path: str) -> str:
     """
     path = path.replace("\\", "/").strip().removesuffix(".tmpl")
     filename = path.rpartition("/")[2]
-    if _has_dynamic(filename):
+    if _has_expansion(filename):
         name = _variable_path_name(filename)
     elif found := _SKILL_FILE.search(path):
         name = f"skills/{found[1]}"
@@ -306,24 +311,46 @@ def _expand_braces(path: str) -> list[str]:
 
 
 def _path_uses(paths: list[str], source: str) -> set[str]:
-    """読む資料の区分。ファイル名が変数（`$`等）のパスは、入力`source`に現れるファイル名で決める。
+    """読む資料の区分。ファイル名が変数（`$`）のパスは、入力`source`に現れるファイル名で決める。
     pyfltr: allow-comment(判断の理由)
     """
     expanded = [item for path in paths for item in _expand_braces(path)]
-    if any(_has_dynamic(path.rpartition("/")[2]) and not _DOCUMENT_PATH.search(path) for path in expanded):
+    if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in expanded):
         expanded = [item for path in (_FILE_NAME.findall(source) or expanded) for item in _expand_braces(path)]
     return {_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path)) for path in expanded}
 
 
 def _cell_path(argument: str) -> str:
-    """`file(変数+'/a.md')`の引数を、変数を`$`に置き換えたパスにする。 pyfltr: allow-comment(判断の理由)"""
+    """`file(変数+'/a.md')`の引数を、変数を`${}`に置き換えたパスにする。 pyfltr: allow-comment(判断の理由)"""
     parts = _CELL_STRING.split(argument)
-    return "".join(part[1:-1] if n % 2 else "$" * bool(re.search(r"\w", part)) for n, part in enumerate(parts))
+    return "".join(part[1:-1] if n % 2 else "${}" * bool(re.search(r"\w", part)) for n, part in enumerate(parts))
 
 
 def _split_uses(uses: set[str]) -> tuple[str, ...]:
     """1つの結果に入った区分群を返す。空なら不明な結果とする。 pyfltr: allow-comment(判断の理由)"""
     return tuple(sorted(uses)) if uses else (_tool_use(UNKNOWN_TOOL),)
+
+
+def _unresolved_read_uses(item: BashInvocation, source: str) -> set[str]:
+    """パス候補が空だった読取コマンドで、バインディングまたは未解決置換から名前を決める。
+    pyfltr: allow-comment(判断の理由)
+    """
+    bound = [src for binding in item.bindings if binding.name in item.references for src in binding.sources]
+    if bound:
+        return _path_uses(bound, source)
+    tokens = item.displayed_tokens
+    name = PurePosixPath(tokens[0]).name if tokens else ""
+    skip_next = False
+    for word in tokens[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if name in {"head", "tail"} and word in {"-n", "-c", "--lines", "--bytes"}:
+            skip_next = True
+            continue
+        if not word.startswith("-") and (UNKNOWN_BASH_WORD in word or STATIC_UNKNOWN in word):
+            return {_tool_use("変数パス")}
+    return set()
 
 
 def _command_uses(commands: list[str], source: str) -> set[str]:
@@ -336,8 +363,10 @@ def _command_uses(commands: list[str], source: str) -> set[str]:
                 operands = read_operands(item)
                 if operands is None:
                     uses.add(_command_item_name(item))
-                else:
+                elif operands:
                     uses.update(_path_uses(operands, source))
+                else:
+                    uses.update(_unresolved_read_uses(item, source))
     return uses
 
 
