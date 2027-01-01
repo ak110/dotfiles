@@ -44,6 +44,7 @@ from check_update_dotfiles_environment import (
 
 _BRANCH = "upgrade-check"
 _AGE_HOURS = 72
+_RECENT_DAYS = 7
 
 
 class UnsafeWindowsUpgradeEnvironment(UpgradeCheckError):
@@ -132,18 +133,18 @@ def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner =
     return _git_value(repo, "rev-list", "--first-parent", "-1", f"--before=@{cutoff}", published, runner=runner)
 
 
-def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
+def windows_old_commit(repo: pathlib.Path, event: str, branch: str, *, runner: Runner = subprocess.run) -> str:
     """Windowsの検証で更新元にする旧バージョンの公開コミットを選ぶ。
 
     作業ブランチのプッシュでは、現在のコミットの祖先にある公開済みのバージョンから選ぶ。
     分岐後の公開を取り込んでいない作業ブランチでも検証できるようにするためである。
     pyfltr: allow-comment(判断の理由)
     """
-    current = _git_value(repo, "rev-parse", "HEAD")
+    current = _git_value(repo, "rev-parse", "HEAD", runner=runner)
     published = "refs/remotes/origin/master"
     if event == "push" and branch not in {"develop", "master"} and not branch.startswith(("release/", "ci-candidate/")):
-        ancestors = set(_git_value(repo, "rev-list", current).splitlines())
-        releases = _git_value(repo, "rev-list", "--first-parent", published).splitlines()
+        ancestors = set(_git_value(repo, "rev-list", current, runner=runner).splitlines())
+        releases = _git_value(repo, "rev-list", "--first-parent", published, runner=runner).splitlines()
         old = next((oid for oid in releases if oid in ancestors), None)
         if not old:
             raise UpgradeCheckError(
@@ -152,9 +153,9 @@ def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
                 )
             )
     else:
-        timestamp = _git_value(repo, "show", "-s", "--format=%ct", current)
-        old = _git_value(repo, "rev-list", "--first-parent", "-1", f"--before=@{timestamp}", published)
-    return _git_value(repo, "rev-parse", f"{old}^1") if old == current else old
+        timestamp = _git_value(repo, "show", "-s", "--format=%ct", current, runner=runner)
+        old = _git_value(repo, "rev-list", "--first-parent", "-1", f"--before=@{timestamp}", published, runner=runner)
+    return _git_value(repo, "rev-parse", f"{old}^1", runner=runner) if old == current else old
 
 
 def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runner: Runner = subprocess.run) -> None:
@@ -186,6 +187,42 @@ def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runn
         f"更新元と更新先の関係を判定できなかった（終了コード{result.returncode}）: {command!r}: {result.stderr.strip()}。"
         "git logで両コミットが手元にあるかを確かめ、浅いクローンならgit fetch --unshallowで履歴を取得して検証を再実行する。"
     )
+
+
+def select_old_commit(
+    repo: pathlib.Path, current: str, windows_ci: Sequence[str] | None, *, runner: Runner = subprocess.run
+) -> str:
+    """CIの浅いチェックアウトでは、選ぶのに足りる最近の履歴だけを先に取得する。
+    全履歴の取得は、転送が滞ると3分以上かかることがある。 pyfltr: allow-comment(判断の理由)
+    """
+
+    def select() -> str:
+        old = (
+            windows_old_commit(repo, *windows_ci, runner=runner)
+            if windows_ci
+            else resolve_old_commit(repo, current, runner=runner)
+        )
+        require_ancestor(repo, old, current, runner=runner)
+        return old
+
+    def fetch(*options: str) -> None:
+        # 2つの参照を1回で取得すると、チェックアウト済みのコミットの履歴が浅いまま残る。 pyfltr: allow-comment(外部制約)
+        for ref in (current, "+refs/heads/master:refs/remotes/origin/master"):
+            run_command(("git", "-C", repo, "fetch", "--quiet", "--no-tags", *options, "origin", ref), runner=runner)
+
+    if _git_value(repo, "rev-parse", "--is-shallow-repository", runner=runner) != "true":
+        return select()
+    since = int(_git_value(repo, "show", "-s", "--format=%ct", current, runner=runner)) - _RECENT_DAYS * 24 * 60 * 60
+    try:
+        # 期間内のコミットがない参照では、取得自体が失敗する。 pyfltr: allow-comment(外部制約)
+        fetch(f"--shallow-since=@{since}")
+        return select()
+    except UpgradeCheckError as error:
+        print(f"最近の履歴では更新元を確かめられないため、全部の履歴を取得する: {error}", file=sys.stderr)
+    if _git_value(repo, "rev-parse", "--is-shallow-repository", runner=runner) == "true":
+        run_command(("git", "-C", repo, "fetch", "--quiet", "--no-tags", "--unshallow", "origin", current), runner=runner)
+    fetch()
+    return select()
 
 
 def old_python_pin(repo: pathlib.Path, old_oid: str, *, runner: Runner = subprocess.run) -> str | None:
@@ -233,6 +270,7 @@ def run_upgrade_check(
     profile_env: Mapping[str, str] | None = None,
     keep_verification_root: bool = False,
     old_ref: str | None = None,
+    windows_ci: Sequence[str] | None = None,
 ) -> None:
     r"""`keep_verification_root`は、ジョブ終了時に破棄される使い捨てのCIランナーで検証ルートの削除を省く。
     Windowsでは導入物を含む検証ルートの削除だけで約1分を要するためである。 pyfltr: allow-comment(判断の理由)
@@ -258,7 +296,7 @@ def run_upgrade_check(
         )
     current_oid = _git_value(source_repo, "rev-parse", "HEAD", runner=runner)
     old_oid = (
-        resolve_old_commit(source_repo, current_oid, runner=runner)
+        select_old_commit(source_repo, current_oid, windows_ci, runner=runner)
         if old_ref is None
         else _git_value(source_repo, "rev-parse", "--verify", "--end-of-options", f"{old_ref}^{{commit}}", runner=runner)
     )
@@ -573,10 +611,12 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        if args.windows_ci:
-            args.old_ref = windows_old_commit(args.repo.resolve(), *args.windows_ci)
         run_upgrade_check(
-            args.repo.resolve(), args.platform, keep_verification_root=args.keep_verification_root, old_ref=args.old_ref
+            args.repo.resolve(),
+            args.platform,
+            keep_verification_root=args.keep_verification_root,
+            old_ref=args.old_ref,
+            windows_ci=args.windows_ci,
         )
     except UnsafeWindowsUpgradeEnvironment as error:
         print(error, file=sys.stderr)

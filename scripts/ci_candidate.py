@@ -342,8 +342,9 @@ def _waiting_priority(repository: str, deadline: float) -> str | None:
         jobs = json.loads(
             _run("gh", "run", "view", str(run["databaseId"]), "--repo", repository, "--json", "jobs", deadline=deadline)
         )["jobs"]
-        # 最初の数件のジョブが終わるまで、残りのジョブは一覧に出ない。 pyfltr: allow-comment(外部制約)
-        expanded = any(job["name"].startswith("common-checks / ") for job in jobs)
+        # 最初の数件のジョブが終わるまで、残りのジョブは一覧に出ない。
+        # 静的検査は、統合候補では比較元を決めるジョブを待ち、ほかのジョブより後に始まる。 pyfltr: allow-comment(外部制約)
+        expanded = any(job["name"].startswith("common-checks / python-lint / ") for job in jobs)
         if not expanded or any(job["status"] == "queued" for job in jobs):
             return f"始まっていないジョブがある: {run['url']}"
     if queue and all(run["status"] == "completed" for run in queue):

@@ -302,8 +302,64 @@ jobs:
         with:
           ssl-revoke-best-effort: ${{ runner.os == 'Windows' && 'true' || 'false' }}
 
+  rust-cache-linux:
+    # 候補のCIの`rust-lint`が使うキャッシュを保存する。同じキーになるよう、同じactionを動かす。
+    if: ${{ !inputs.interleaving_full_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - *checkout-first
+      - *stop-first-checkout
+      - *checkout-retry
+      - *stop-second-checkout
+      - *checkout-final
+
+      - uses: ./.github/actions/ci-rust-lint
+      - uses: ./.github/actions/ci-atk-launcher
+        with:
+          target: x86_64-unknown-linux-musl
+          binary: atk-launcher
+
+  rust-cache-windows:
+    # 候補のCIの`test-windows (codex, atk-launcher)`が使うキャッシュを保存する。
+    # キャッシュはパスでも分かれるため、チェックアウトの場所も同じにする。
+    if: ${{ !inputs.interleaving_full_only }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: dotfiles
+      - *stop-first-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout-retry
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: dotfiles
+      - *stop-second-checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout-retry.outcome == 'failure'
+        timeout-minutes: 3
+        with:
+          path: dotfiles
+
+      - uses: ./dotfiles/.github/actions/ci-atk-launcher
+        with:
+          source: dotfiles
+          target: x86_64-pc-windows-msvc
+          binary: atk-launcher.exe
+
   rust-audit:
-    # cargo-auditは、mise.lockがバージョンとチェックサムを固定した配布バイナリを、mise-actionが導入してキャッシュする。
+    # cargo-auditは、mise.lockがバージョンとチェックサムを固定した配布バイナリを、mise-actionが導入する。
     # Rustはpyfltrイメージに含まれないため、ci-rust-lintと同じく、ホストのランナーでmiseのRustを使う。
     if: ${{ !inputs.interleaving_full_only }}
     runs-on: ubuntu-latest
@@ -325,6 +381,8 @@ jobs:
       - *checkout-final
 
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Rust依存の監査
         run: |
