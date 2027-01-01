@@ -20,6 +20,15 @@ from pytools._internal import (
 )
 
 
+def _warn_install_failure(reason: str) -> None:
+    setup_mise_common.logger.warning(
+        log_format.format_status(
+            "mise",
+            f"本体の導入に失敗: {reason}。https://mise.jdx.dev/getting-started.html の手順でmiseを手動導入する",
+        ),
+    )
+
+
 def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
     if setup_mise_common.is_windows():
         try:
@@ -36,21 +45,10 @@ def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
                 tag="mise",
             )
         except Exception as error:  # noqa: BLE001  # 導入失敗で後続のセットアップ全体を止めない
-            setup_mise_common.logger.warning(
-                log_format.format_status(
-                    "mise",
-                    f"本体の導入に失敗: {error}。https://mise.jdx.dev/getting-started.html の手順でmiseを手動導入する",
-                ),
-            )
+            _warn_install_failure(str(error))
             return False
         if result is None or result.returncode != 0:
-            setup_mise_common.logger.warning(
-                log_format.format_status(
-                    "mise",
-                    f"本体の導入に失敗: {common.format_cli_error(result)}。"
-                    "https://mise.jdx.dev/getting-started.html の手順でmiseを手動導入する",
-                ),
-            )
+            _warn_install_failure(common.format_cli_error(result))
             return False
         return True
 
@@ -71,22 +69,11 @@ def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
                 env_overrides={"MISE_INSTALL_PATH": str(Path.home() / ".local" / "bin" / "mise")},
             )
             if result is None or result.returncode != 0:
-                setup_mise_common.logger.warning(
-                    log_format.format_status(
-                        "mise",
-                        f"本体の導入に失敗: {common.format_cli_error(result)}。"
-                        "https://mise.jdx.dev/getting-started.html の手順でmiseを手動導入する",
-                    ),
-                )
+                _warn_install_failure(common.format_cli_error(result))
                 return False
             return True
         except Exception as error:  # noqa: BLE001  # 取得・保存・実行の失敗を1件の警告へ集約する
-            setup_mise_common.logger.warning(
-                log_format.format_status(
-                    "mise",
-                    f"本体の導入に失敗: {error}。https://mise.jdx.dev/getting-started.html の手順でmiseを手動導入する",
-                ),
-            )
+            _warn_install_failure(str(error))
             return False
         finally:
             if temp_path is not None:

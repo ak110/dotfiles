@@ -5,6 +5,7 @@ import logging
 import re
 import sys
 import typing
+from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
 
@@ -659,51 +660,28 @@ def _strip_stale_labeled_list_items(data: dict, managed: dict, paths: tuple[str,
 
 
 def _warn_orphan_dotfiles_hook_commands(settings: dict, managed: dict, managed_path: Path, overrides: list[Path]) -> None:
-    managed_commands: set[str] = set()
-    _collect_hook_commands(managed, managed_commands)
+    managed_commands = set(_hook_commands(managed))
     for suffix in (".posix.json", ".win32.json"):
         path = managed_path.with_suffix(suffix)
         if path not in overrides and path.exists():
-            _collect_hook_commands(
-                effective_managed_settings(json.loads(path.read_text(encoding="utf-8")), []), managed_commands
+            other = effective_managed_settings(json.loads(path.read_text(encoding="utf-8")), [])
+            managed_commands.update(_hook_commands(other))
+
+    for command in _hook_commands(settings):
+        if "dotfiles/scripts/" in command and command not in managed_commands:
+            logger.warning(
+                "配布原本に存在しないフックコマンド（settings.json）: "
+                f"{command}。"
+                f"{log_format.home_short(claude_common.settings_json_path())}のhooksでこのコマンドの参照先を確認し、"
+                "不要なら該当フックを削除する",
             )
 
-    settings_hooks = settings.get("hooks")
-    if not isinstance(settings_hooks, dict):
-        return
 
-    for _event_name, matchers in settings_hooks.items():
-        if not isinstance(matchers, list):
-            continue
-        for matcher in matchers:
-            if not isinstance(matcher, dict):
-                continue
-            inner_hooks = matcher.get("hooks")
-            if not isinstance(inner_hooks, list):
-                continue
-            for hook in inner_hooks:
-                if not isinstance(hook, dict):
-                    continue
-                command = hook.get("command")
-                if not isinstance(command, str):
-                    continue
-                if "dotfiles/scripts/" not in command:
-                    continue
-
-                if command not in managed_commands:
-                    logger.warning(
-                        "配布原本に存在しないフックコマンド（settings.json）: "
-                        f"{command}。"
-                        f"{log_format.home_short(claude_common.settings_json_path())}のhooksでこのコマンドの参照先を確認し、"
-                        "不要なら該当フックを削除する",
-                    )
-
-
-def _collect_hook_commands(data: dict, commands: set[str]) -> None:
+def _hook_commands(data: dict) -> Iterator[str]:
     hooks_root = data.get("hooks")
     if not isinstance(hooks_root, dict):
         return
-    for _event_name, matchers in hooks_root.items():
+    for matchers in hooks_root.values():
         if not isinstance(matchers, list):
             continue
         for matcher in matchers:
@@ -717,7 +695,7 @@ def _collect_hook_commands(data: dict, commands: set[str]) -> None:
                     continue
                 command = hook.get("command")
                 if isinstance(command, str):
-                    commands.add(command)
+                    yield command
 
 
 def _merge(data: dict, managed: dict) -> None:
