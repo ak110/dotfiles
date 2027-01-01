@@ -56,7 +56,8 @@ description: >
   `再レビュー`にはこの結果を渡し、直しに関係する試験のうち、このコマンドで動かなかったものだけを足す。
   統合先を取り込んだだけで直しがなければ、実行しない。
   Pythonか役割文書などを変えた候補は、CIの成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`と`platform_reasons`にある）。
-  CIを待つ候補では、`atk lane submit`がCIの前に動かす横断テストは`scripts/merge_queue_verify.py`の`_CROSS_FILE_TESTS`だけで、全体の型チェックとほかの横断テストはCIまで動かない。
+  CIを待つ候補では、同じHEADで横断テストの全部に合格した記録があれば、`atk lane submit`は横断テストをやり直さずにCIへ進む。
+  直した後に対象を絞って合格しただけの候補などでは、`scripts/merge_queue_verify.py`の`_CROSS_FILE_TESTS`と、変えたPythonファイルの`ruff check`だけをCIの前に動かし、全体の型チェックとほかの横断テストはCIまで動かない。
   直しが変えていない利用先を壊しうる時は、当たる横断テストと、全体の型チェック（`uv run --frozen pyfltr ci --commands=ty`）を先に動かす。
   プッシュの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで`--whole`を足して全部を実行し直す。
 - 公開担当は、プッシュの前に`公開前チェック`を実行する。
@@ -118,6 +119,17 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 コミットのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
 共通のメッセージ方針を変えるときは、`<plugin root>/skills/commit-changes/SKILL.md`、`<plugin root>/skills/process-wi/references/lane.md`「実装」、`.gitmessage`（Gitで入力する人が読む）へ反映する。
+
+更新の後に、普段の`update-dotfiles`以外の操作が要る環境がある変更では、コミットの本文に次の段落を書く。
+公開担当が、その変更を含む便のリリースPRの冒頭に載せる。
+
+```text
+リリース案内: <対象の環境と、更新の後に行う操作。手順の文書があればmaster上のURL>
+```
+
+段落の文はPRにそのまま載るので、読む人に向けた完成した文にする。
+この段落を含むコミットを取り消す時は、本文に`This reverts commit <元のコミットの完全OID>.`の行を置く（`git revert`の初期の本文にある）。
+この行がないと、取り消した変更の案内が載る。
 
 ## 文書の語調の診断
 

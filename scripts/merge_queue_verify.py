@@ -24,10 +24,13 @@ import check_function_hooks_types
 import ci_candidate
 import ci_owner
 import pyfltr_precommit
+import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import lane_merge_queue, lane_records, managed_temp
 from agent_toolkit._common import short_pytest
 from agent_toolkit._git import command as git
+from pyfltr.command import targets
+from pyfltr.config.config import load_config
 
 PASSED, FAILED, UNKNOWN, REBUILD, PENDING = 0, 1, 3, 4, 75
 _PREFIX = "ci-candidate/"
@@ -62,8 +65,12 @@ _CROSS_FILE_TESTS = (
     "agent-toolkit/agent_toolkit/_atk/serve/assets_style_tokens_test.py",
     "agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py",
     "decision_dates_invariant_test.py",
+    "agent-toolkit/agent_toolkit/_hooks/message_language_invariant_test.py",
+    "agent-toolkit/task_documents_invariant_test.py",
+    "agent-toolkit/agent_toolkit/warning_actionability_invariant_test.py",
+    "agent-toolkit/agent_toolkit/_plan/structure/cause_record_contract_invariant_test.py",
 )
-"""横断の試験は全部で約50秒かかるため、候補を実際に不合格にしたものに絞る。
+"""横断の試験は全部で約96秒かかるため（2027年1月1日）、候補を実際に不合格にしたものに絞る。
 pyfltr: allow-comment(判断の理由)
 """
 
@@ -77,7 +84,17 @@ def _tests_before_integration(root: pathlib.Path, changed: list[str]) -> tuple[s
     return ()
 
 
-def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> list[list[str]]:
+def _python_files(root: pathlib.Path, changed: list[str]) -> list[str]:
+    """直接起動したruffにはpyfltrの除外が効かず、CIが調べないファイルで候補を落とす。 pyfltr: allow-comment(外部制約)"""
+    config = load_config(config_dir=root)
+    return [
+        path
+        for path in changed
+        if path.endswith(".py") and (root / path).is_file() and targets.excluded(pathlib.Path(path), config) is None
+    ]
+
+
+def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...], python_files: list[str]) -> list[list[str]]:
     """共有の実行枠は優先しても実行中の検証の終わりを待つため、短い検査はpyfltrとxdistを使わずに枠の外で動かす。
     枠を待った検査で、マージキューの全員が最長20分止まった（2026年12月25日）。 pyfltr: allow-comment(判断の理由)
     """
@@ -89,6 +106,7 @@ def _local_checks(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> list
         ["git", "diff", "--exit-code", "--stat"],
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
+        *([[sys.executable, "-m", "ruff", "check", "--", *python_files]] if python_files else []),
         *(
             [sys.executable, "-m", "pytest", "-q", "-rfE", *batch]
             for batch in itertools.batched(tests, short_pytest.MAX_TARGETS, strict=False)
@@ -155,8 +173,8 @@ def _check_generated_files(argv: list[str], root: pathlib.Path) -> int:
         return _run_check(argv, copy)
 
 
-def _failed_local_check(root: pathlib.Path, base: str, tests: tuple[str, ...]) -> bool:
-    for argv in _local_checks(root, base, tests):
+def _failed_local_check(root: pathlib.Path, base: str, tests: tuple[str, ...], python_files: list[str]) -> bool:
+    for argv in _local_checks(root, base, tests, python_files):
         code = _check_generated_files(argv, root) if _SYNC in argv else _run_check(argv, root)
         if code:
             if _PLUGIN_CHECK in argv:
@@ -297,7 +315,14 @@ def verify(root: pathlib.Path, candidate: str, *, precheck: bool = False, lane: 
     needs_new_ci = needs_ci and not lane_passed and not _ci_usable(candidate, prefix)
     if needs_new_ci and (missing := _missing_release_result(root, candidate, lane=lane)) is not None:
         return missing
-    if _failed_local_check(root, base, _CROSS_FILE_TESTS if needs_ci else _tests_before_integration(root, changed)):
+    tests, python_files = (), []
+    if lane and verification_records.passed_all_cross_file_tests(root, candidate):
+        print("merge-queue: レビュー前チェックが横断の試験の全部に合格済みのため、手元では繰り返さない。", flush=True)
+    elif needs_ci:
+        tests, python_files = _CROSS_FILE_TESTS, _python_files(root, changed)
+    else:
+        tests = _tests_before_integration(root, changed)
+    if _failed_local_check(root, base, tests, python_files):
         return FAILED
     if result := _function_hooks_result(root, changed):
         return result
