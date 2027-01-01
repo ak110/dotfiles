@@ -41,7 +41,7 @@
 <!-- quality-principles:role-division:end -->
 
 確認・提案・合意の相手は委譲元とする（自律モードで処理中のWIを持つ担当は、自分で質問UWIを登録する）。
-委譲元が認可の所在を添えて頼んだ操作も、認可済みとして行う。
+委譲元が認可の所在を添えて頼んだ操作も認可済みとする。
 
 ### エージェントの判断基準（QCD）
 
@@ -70,7 +70,7 @@
 
 ### Claude CodeのAgentツールで委譲された場合
 
-シェルで環境変数`AGENT_TOOLKIT_OWNER_SESSION`の有無だけを確かめ（値は表示も記録もせず）、設定されていれば`atk agents notify`で送る。
+シェルで環境変数`AGENT_TOOLKIT_OWNER_SESSION`の有無だけを確かめ（環境変数はプロンプトには現れないため値は表示も記録もせず）、設定されていれば`atk agents notify`で送る。
 未設定の場合に限り、Claude Codeの`Agent`ツールの委譲先だけが`SendMessage`（`to: "main"`）を使える（送信失敗は未送達が確実なときだけ再送する。送れなかった場合は完了報告へ含める）。
 
 ### agents_serverで委譲された場合
