@@ -14,7 +14,6 @@ import filelock
 import pytest
 
 from agent_toolkit._atk import (
-    run_script,
     run_skill_batch,
     run_skill_batch_failures,
     run_skill_batch_hook,
@@ -26,7 +25,7 @@ from agent_toolkit._common import atomic_file, display_time, session_activity, s
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.failure_records import failure_entries
 from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host_sessions
-from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
+from agent_toolkit._testing.run_skill_support import save_report_and_finish
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -322,20 +321,7 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
                 host="claude",
                 target_repo="https://example.com/team/repo",
             )
-        monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", args.run_id)
-        monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
-        add.add_entries(
-            notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n2件を確認した。\n\n## 背景\n\n一覧が長い。"],
-            target_repo=args.target_repo,
-            source="run-skill",
-            now=datetime.datetime.now(datetime.UTC),
-            entry_type="uwi",
-            scope=session_review.BATCH_SCOPE,
-            question_type="post-approval",
-        )
-        prepare_and_record_batch_analysis(args.batch_manifest)
-        assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
+        save_report_and_finish(notes, monkeypatch, args, "2件を確認した。\n\n## 背景\n\n一覧が長い。")
         return 0
 
     assert run_skill_batch.dispatch(_args(), execute) == 0
@@ -527,20 +513,7 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
     def execute(args):
         manifest = session_review.read(pathlib.Path(args.batch_manifest))
         calls.append([target["session_id"] for target in manifest["targets"]])
-        monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", args.run_id)
-        monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
-        add.add_entries(
-            notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n対象を確認した。\n\n## 背景\n\n一覧が長い。"],
-            target_repo=args.target_repo,
-            source="run-skill",
-            now=datetime.datetime.now(datetime.UTC),
-            entry_type="uwi",
-            scope=session_review.BATCH_SCOPE,
-            question_type="post-approval",
-        )
-        prepare_and_record_batch_analysis(args.batch_manifest)
-        assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
+        save_report_and_finish(notes, monkeypatch, args, "対象を確認した。\n\n## 背景\n\n一覧が長い。")
         return 0
 
     assert run_skill_batch.dispatch(_args("manual"), execute) == (1 if other == "broken" else 0)
@@ -585,20 +558,7 @@ def _report_and_finish(notes, monkeypatch, calls):
 
     def execute(args):
         calls.append(session_review.read(pathlib.Path(args.batch_manifest)))
-        monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", args.run_id)
-        monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
-        add.add_entries(
-            notes,
-            messages=["---\nrun_skill_report: true\n---\n# 振り返り結果\n\n確認した。\n\n## 背景\n\n一覧が長い。"],
-            target_repo=args.target_repo,
-            source="run-skill",
-            now=datetime.datetime.now(datetime.UTC),
-            entry_type="uwi",
-            scope=session_review.BATCH_SCOPE,
-            question_type="post-approval",
-        )
-        prepare_and_record_batch_analysis(args.batch_manifest)
-        assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
+        save_report_and_finish(notes, monkeypatch, args, "確認した。\n\n## 背景\n\n一覧が長い。")
         return 0
 
     return execute

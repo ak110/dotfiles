@@ -10,12 +10,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._atk import managed_temp, run_script, run_skill_batch
+from agent_toolkit._atk import managed_temp, run_skill_batch
 from agent_toolkit._atk.managed_temp import paths, sweep, sweep_lock
-from agent_toolkit._atk.wi import add, layout
+from agent_toolkit._atk.wi import layout
 from agent_toolkit._common import session_activity, session_review, session_review_storage
 from agent_toolkit._testing import git_repository, session_evidence_support
-from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
+from agent_toolkit._testing.run_skill_support import save_report_and_finish
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -33,23 +33,6 @@ def _register(path: pathlib.Path) -> session_review_storage.PendingTarget:
     with session_review.locked():
         session_review.TargetGeneration("claude", path.stem).register(dict(target))
     return target
-
-
-def _save_report_and_finish(notes, monkeypatch, args, body):
-    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", args.run_id)
-    monkeypatch.setenv(session_review.BATCH_ENV, args.batch_manifest)
-    add.add_entries(
-        notes,
-        messages=[f"---\nrun_skill_report: true\n---\n# 振り返り結果\n\n{body}"],
-        target_repo=args.target_repo,
-        source="run-skill",
-        now=datetime.datetime.now(datetime.UTC),
-        entry_type="uwi",
-        scope=session_review.BATCH_SCOPE,
-        question_type="post-approval",
-    )
-    prepare_and_record_batch_analysis(args.batch_manifest)
-    assert run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"])) == 0
 
 
 def _assert_sweeps_keep(monkeypatch, work_dirs: set[pathlib.Path], now: datetime.datetime) -> None:
@@ -103,7 +86,7 @@ def test_batch_finishes_after_codex_child_rollout_moves(tmp_path, monkeypatch):
         assert not manifest["prepared"][0].get("unconfirmed_scope")
         run_skill_batch.record_executor(args, os.getpid())
         archived.rename(live)
-        _save_report_and_finish(notes, monkeypatch, args, "移動した子の記録を含む振り返り")
+        save_report_and_finish(notes, monkeypatch, args, "移動した子の記録を含む振り返り")
         return 0
 
     args = argparse.Namespace(skill="agent-toolkit:review-session", args="batch", timeout=60, target_repo=None, work_dir=None)
@@ -184,7 +167,7 @@ def test_partial_batch_finishes_with_gaps_and_reclaims_relocated_bundle(tmp_path
         writer = session_review.BatchWriter(pathlib.Path(args.batch_manifest))
         with pytest.raises(ValueError, match="report-unsynced"):
             writer.complete(report_synced=False)
-        _save_report_and_finish(
+        save_report_and_finish(
             notes,
             monkeypatch,
             args,
@@ -386,7 +369,7 @@ def test_batch_finishes_and_saves_report_for_codex_fork(tmp_path, monkeypatch):
 
     def execute(args):
         calls.append(session_review.read(pathlib.Path(args.batch_manifest)))
-        _save_report_and_finish(notes, monkeypatch, args, "分岐後の依頼を確認した。")
+        save_report_and_finish(notes, monkeypatch, args, "分岐後の依頼を確認した。")
         return 0
 
     args = argparse.Namespace(skill="agent-toolkit:review-session", args="batch", timeout=60, target_repo=None, work_dir=None)
