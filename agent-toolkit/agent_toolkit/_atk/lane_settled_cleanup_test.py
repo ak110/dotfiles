@@ -264,8 +264,7 @@ def test_delete_of_settled_lane_with_submodule_keeps_only_unsaved_work(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], settled: _Settled, case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if case in {"clean", "open", "open-child"}:
-        inaccessible = Mock(info={"username": psutil.Process().username()})
-        inaccessible.open_files.side_effect = psutil.AccessDenied()
+        inaccessible = Mock(pid=1, info={"username": psutil.Process().username()})
         processes = psutil.process_iter
         monkeypatch.setattr(psutil, "process_iter", lambda *args, **kwargs: iter([inaccessible, *processes(*args, **kwargs)]))
 

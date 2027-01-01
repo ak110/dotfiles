@@ -24,6 +24,14 @@
 - {{ . }}（{{ $target.os }}）: `ssh {{ $target.user }}@{{ . }}`
 {{- end }}
 
+検索と集計は、手元で打ち切っても接続先で動き続けるため、接続先の側で終わる期限を付ける。
+レーンなら`atk lane delete --list`のように、場所を返すコマンドがあれば、ホーム全体の検索より先に使う。
+
+- Linux: `ssh <ユーザー>@<ホスト> "timeout 300 sh -c 'grep -rl <語> ~/<場所> | head'"`
+{{- if $hasStheno }}
+- Windows: `ssh-unelevated --timeout 300 ms@stheno 'Get-ChildItem C:\Users\ms\<場所> -Recurse -Filter <名前>'`
+{{- end }}
+
 {{ if $hasStheno -}}
 sthenoではUAC昇格と認証境界による権限破損・ハングを防ぐため次の手段を使い分ける。
 

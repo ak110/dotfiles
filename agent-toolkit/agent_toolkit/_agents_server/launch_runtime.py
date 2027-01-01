@@ -173,6 +173,8 @@ def main() -> int:
                 raise FileNotFoundError("共有依存環境が回収されたため、update-dotfilesで再準備してください")
             arguments = [str(python), str(target), *options.arguments]
             environment = plugin_environment.launch_environment(root, caller_environment, selected=selected)
+            if os.name == "nt" and target in (root / "agent_toolkit/hook.py", root / _AGENTS_SERVER_TARGET):
+                windows_job.contain_children()
             if target == root / "agent_toolkit/_hooks/git_commit_msg.py":
                 inherited_venv.record_launch_changes(environment, caller_environment)
                 if os.name == "nt" and sys.flags.no_site and Path(sys.executable) == python and Path(sys.prefix) == selected:
