@@ -279,16 +279,21 @@ def unreadable_next_action(private_notes: pathlib.Path) -> str:
     return f"{_recovery_command(private_notes, 'status')}で失敗の原因を確かめて直してから、{_RETRY}してください。"
 
 
+_RETRY_AFTER_FIX = "解消後、失敗した`atk`操作を再実行すると同期を完了できる"
+
+
+def auth_next_action(notes: pathlib.Path) -> str:
+    return (
+        f"`git -C {notes} remote -v`で接続先を確認し、認証情報（SSH鍵または資格情報）を設定する。{_RETRY_AFTER_FIX}。"
+        "認証情報を設定できない場合はユーザーへ報告する"
+    )
+
+
 def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledProcessError) -> tuple[str, str]:
     outputs = [output for output in (error.output, error.stderr) if isinstance(output, str)]
     text = "\n".join(outputs)
-    retry = "解消後、失敗した`atk`操作を再実行すると同期を完了できる"
-    if any(marker.lower() in text.lower() for marker in network_failures.AUTH_FAILURE_MARKERS):
-        return (
-            "リモートの認証に失敗した",
-            f"`git -C {resolved} remote -v`で接続先を確認し、認証情報（SSH鍵または資格情報）を設定する。{retry}。"
-            "認証情報を設定できない場合はユーザーへ報告する",
-        )
+    if network_failures.is_auth_failure(text):
+        return "リモートの認証に失敗した", auth_next_action(resolved)
     if network_failures.is_transient_process_failure(error.returncode, text):
         return (
             "リモートへ接続できなかった",
@@ -307,7 +312,7 @@ def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledPr
         )
     return (
         "直前のgitの出力が失敗理由である。認証、ネットワーク接続、リモートの状態のいずれかを解消する",
-        f"確認: `git -C {resolved} status`\n{retry}",
+        f"確認: `git -C {resolved} status`\n{_RETRY_AFTER_FIX}",
     )
 
 
