@@ -234,19 +234,15 @@ def _parsed(command: str) -> tuple[BashInvocation, ...] | None:
 @functools.lru_cache(maxsize=256)
 def _cached_bash_invocations(command: str) -> tuple[tuple[BashInvocation, ...] | None, tuple[str, ...]]:
     unread: list[str] = []
-    functions = _FUNCTIONS.set({})
-    collected = _UNREAD.set(unread)
-    try:
-        tokens = bash_tokens(command)
-        invocations, end = _bash_command_list(tokens, 0)
-        if end != len(tokens):
+    with _FUNCTIONS.set({}), _UNREAD.set(unread):
+        try:
+            tokens = bash_tokens(command)
+            invocations, end = _bash_command_list(tokens, 0)
+            if end != len(tokens):
+                return None, (command,)
+            return tuple(_resolve_path_variables(invocations) if "$" in command else invocations), tuple(unread)
+        except ValueError:
             return None, (command,)
-        return tuple(_resolve_path_variables(invocations) if "$" in command else invocations), tuple(unread)
-    except ValueError:
-        return None, (command,)
-    finally:
-        _UNREAD.reset(collected)
-        _FUNCTIONS.reset(functions)
 
 
 def _forget_modified_variables(tokens: tuple[str, ...], values: dict[str, str]) -> None:
@@ -315,13 +311,8 @@ def bash_reference_words(command: str) -> tuple[str | None, ...]:
         tokens = bash_tokens(pending.pop())
         sources: list[str] = []
         replacements: dict[int, str | None] = {}
-        token = _REFERENCE_SOURCES.set(sources)
-        replacing = _REFERENCE_REPLACEMENTS.set(replacements)
-        try:
+        with _REFERENCE_SOURCES.set(sources), _REFERENCE_REPLACEMENTS.set(replacements):
             _, end = _bash_command_list(tokens, 0)
-        finally:
-            _REFERENCE_REPLACEMENTS.reset(replacing)
-            _REFERENCE_SOURCES.reset(token)
         if end != len(tokens):
             raise ValueError("本文全体の参照候補を確定できない")
         for item in tokens:
@@ -721,11 +712,8 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
 
 def _define_function(tokens: Sequence[BashToken], start: int, body: int) -> int:
     functions = _FUNCTIONS.get()
-    token = _FUNCTIONS.set(None)
-    try:
+    with _FUNCTIONS.set(None):
         _, end = _bash_command_list(tokens, body + 1, ")" if tokens[body].value == "(" else "}")
-    finally:
-        _FUNCTIONS.reset(token)
     if functions is not None:
         name = tokens[start + (tokens[start].value == "function")].value
         functions[name] = *functions.get(name, ()), (tokens, body)
@@ -740,15 +728,12 @@ def _function_invocations(name: str) -> list[BashInvocation] | None:
     if functions is None or name not in functions:
         return None
     # 本体の中の同じ名前は読まず、自分を呼ぶ関数でも終わるようにする。 pyfltr: allow-comment(判断の理由)
-    token = _FUNCTIONS.set({key: value for key, value in functions.items() if key != name})
-    result: list[BashInvocation] = []
-    try:
+    with _FUNCTIONS.set({key: value for key, value in functions.items() if key != name}):
+        result: list[BashInvocation] = []
         for tokens, body in functions[name]:
             subshell = tokens[body].value == "("
             found, _ = _bash_command_list(tokens, body + 1, ")" if subshell else "}")
             result.extend(_subshell(found) if subshell else _conditional(found, frozenset({object()})))
-    finally:
-        _FUNCTIONS.reset(token)
     return result
 
 

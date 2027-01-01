@@ -42,11 +42,8 @@ def codex_thread_config(params: dict[str, Any]) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def selection(profile: StartupProfile | None) -> Generator[None]:
-    token = _REQUESTED.set(profile)
-    try:
+    with _REQUESTED.set(profile):
         yield
-    finally:
-        _REQUESTED.reset(token)
 
 
 def requested() -> StartupProfile | None:

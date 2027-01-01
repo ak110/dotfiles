@@ -13,9 +13,5 @@ class LedgerSaveError(OSError):
 
 @contextlib.contextmanager
 def batch() -> Generator[None]:
-    with contextlib.ExitStack() as stack:
-        token = resources.set(stack)
-        try:
-            yield
-        finally:
-            resources.reset(token)
+    with contextlib.ExitStack() as stack, resources.set(stack):
+        yield
