@@ -389,9 +389,9 @@ async def test_the_launch_and_both_displays_share_the_reason_and_the_deadline(
             record_codex_weekly(100.0)
             supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
         else:
-            error = _subscription_weekly_error(int(NOW + 4 * 86400))
+            error = _subscription_weekly_error(int(time.time() + 4 * 86400))
             if reason == "waits":
-                error = samples.waiting_error(monkeypatch, tmp_path, resets_at=int(NOW + 3 * 3600))
+                error = samples.waiting_error(monkeypatch, tmp_path, resets_at=int(time.time() + 3 * 3600))
             supervisor, _orchestrator = await orchestrator_failed(server, ops, tmp_path, error)
         capsys.readouterr()
         assert await supervisor_step(supervisor, NOW + 10) == "continue"
