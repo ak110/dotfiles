@@ -189,11 +189,14 @@ def test_slot_priority_requires_exec_role_and_ci_fix_input_line() -> None:
     assert delegated_session.launch_environment("役割: レーン実行タスク（exec）\n- `担当種別: CI修正担当`の時\n") == {}
 
 
-@pytest.mark.parametrize(("user", "expected"), [(None, "2"), ("8", "8")], ids=["user-unset", "user-set"])
+_LIMITED = {"RAYON_NUM_THREADS": "2", "RIPGREP_THREADS": "2", "DOTNET_PROCESSOR_COUNT": "2", "CARGO_BUILD_JOBS": "4"}
+
+
+@pytest.mark.parametrize("inherited", [{}, dict.fromkeys(_LIMITED, "8")], ids=["user-unset", "user-set"])
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
 @pytest.mark.asyncio
-async def test_agents_limit_the_threads_of_checks_and_searches(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, user: str | None, expected: str
+async def test_agents_limit_the_threads_of_checks_searches_and_compilers(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, inherited: dict[str, str]
 ) -> None:
     captured: dict[str, str] = {}
 
@@ -201,12 +204,10 @@ async def test_agents_limit_the_threads_of_checks_and_searches(
         captured.update(kwargs["env"])
         raise OSError("起動境界で停止")
 
-    if user is None:
-        monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
-        monkeypatch.delenv("RIPGREP_THREADS", raising=False)
-    else:
-        monkeypatch.setenv("RAYON_NUM_THREADS", user)
-        monkeypatch.setenv("RIPGREP_THREADS", "3")
+    for name in _LIMITED:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in inherited.items():
+        monkeypatch.setenv(name, value)
     if engine == "claude":
         captured = {**os.environ, **claude._build_options(str(tmp_path), "model", "high").env}
     elif engine == "agy":
@@ -215,8 +216,7 @@ async def test_agents_limit_the_threads_of_checks_and_searches(
         monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
         with pytest.raises(codex.AppServerError, match="failed to start"):
             await codex.JsonRpcProcess(_ignore_message, _ignore_message).start()
-    assert captured["RAYON_NUM_THREADS"] == expected
-    assert captured["RIPGREP_THREADS"] == ("2" if user is None else "3")
+    assert {name: captured[name] for name in _LIMITED} == _LIMITED | inherited
 
 
 def test_inherited_drops_a_distribution_pythonpath_from_the_caller(tmp_path: pathlib.Path) -> None:

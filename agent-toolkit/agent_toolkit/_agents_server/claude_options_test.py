@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, claude_options, claude_skills, launch_prompts, state
+from agent_toolkit._agents_server import child_environment, claude, claude_options, claude_skills, launch_prompts, state
 from agent_toolkit._common import claude_connection as claude_settings
 from agent_toolkit._common import module_launch, plugin_environment, startup_features
 from agent_toolkit._testing.agents_server_claude_support import _capture_options, _lightweight_environment
@@ -155,8 +155,7 @@ async def test_claude_options_use_owned_base_instructions(tmp_path: pathlib.Path
         "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": "1h",
         "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
         "UV_THREADPOOL_SIZE": "4",
-        "RAYON_NUM_THREADS": "2",
-        "RIPGREP_THREADS": "2",
+        **child_environment.THREAD_LIMITS,
     }
 
 
