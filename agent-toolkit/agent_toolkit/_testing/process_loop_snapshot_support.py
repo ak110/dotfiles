@@ -8,9 +8,14 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
+
+
+def unavailable_resources(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
 
 
 def git(repo: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> None:
