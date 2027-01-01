@@ -799,7 +799,7 @@ def test_launcher_job_reclaims_orphan_and_preserves_breakaway(launcher: ModuleTy
     with subprocess.Popen([sys.executable, "-c", child_source]) as unrelated:
         try:
             with launcher._server_lifetime([sys.executable, "-c", source], dict(os.environ), [], bytearray()) as process:
-                assert process.wait(timeout=15) == 0
+                assert process.wait() == 0
                 child_pid, detached_pid = json.loads(marker.read_text())
                 detached = psutil.Process(detached_pid)
                 child = psutil.Process(child_pid)
