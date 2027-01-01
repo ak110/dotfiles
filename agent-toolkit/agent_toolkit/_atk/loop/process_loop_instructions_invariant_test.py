@@ -59,7 +59,7 @@ def test_launch_commands_give_every_required_input_of_the_role() -> None:
         words for words in _commands(_SKILLS[0].read_text(encoding="utf-8")) if words[:3] == ["agents", "start", "--role"]
     ]
     roles = {words[3]: words for words in commands if words[3] != "PLACEHOLDER"}
-    assert set(roles) == {"exec", "publication", "add-wi"}
+    assert set(roles) == {"exec", "publication", "add-wi", "improvement-survey"}
     for role, words in roles.items():
         given = dict(word.split("=", 1) for option, word in itertools.pairwise(words) if option == "--param")
         front = yaml.safe_load((_ROOT / "delegate" / "roles" / f"{role}.subagent.md").read_text("utf-8").split("---\n")[1])
