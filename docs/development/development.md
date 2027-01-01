@@ -109,7 +109,8 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 - ロックファイル尊重: Python依存は`Makefile`とCIが常時有効化する`UV_FROZEN=1`により、`uv.lock`を再resolveせず使用する。
   mise管理ツールはルートと配布用設定に対応する2つの`mise.lock`を優先する。
   textlint・markdownlint・oxlintは`pnpm-lock.yaml`のバージョンを使い、`pnpm-workspace.yaml`の設定がチェックの起動時に導入をそろえる
-- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`、mise管理ツールは`mise.toml`の`minimum_release_age`、lintツールは`pnpm-workspace.yaml`の`minimumReleaseAge`が定める期間を過ぎたものだけを採用する
+- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`とパッケージ別の例外（`exclude-newer-package`）に従う。
+  mise管理ツールは`mise.toml`の`minimum_release_age`、lintツールは`pnpm-workspace.yaml`の`minimumReleaseAge`が定める期間を過ぎたものだけを採用する
 - ピン留め運用: GitHub Actionsはコミットハッシュで固定し、pinactで更新を管理する
 - 脆弱性検知: dotfilesは実行可能なコマンドラインツール群を配布するため、依存がエンドユーザーの実行環境へ
   波及する。
@@ -133,12 +134,13 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 `pyproject.toml`の`dependencies`または`override-dependencies`でパッケージのバージョン指定を変更した場合、
 `uv lock`・`uv sync`・`uv run`の成功だけでは配布時の依存解決の成立を確認できない。
 `override-dependencies`による上書きは本リポジトリの依存解決にのみ適用され、配布物のメタデータには含まれない。
-上書き設定が適用されない状態で依存解決が成立することを
-`uvx --exclude-newer "1 day" --from . dirsize --help`で実際に動かして確かめる。
-この`uvx`コマンドはエンドユーザーの環境と同じ方法で配布物の依存を解決する。
-そのため、上書き設定を前提としたバージョン指定を検出できる。
-`uvx`は`pyproject.toml`の`[tool.uv]`を読まず`exclude-newer`が適用されない。
-公開待機を維持するため`--exclude-newer`を明示する。
+配布時と同じ条件で上書きなしの依存解決を試すため、次のコマンドを実行する。
+公開待機は両OSに配る`uv.toml`に、待機の例外はLinuxとWindowsの`run_after_post-apply`が渡す引数に合わせる。
+
+```bash
+uvx --exclude-newer "1 day" --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false --from . dirsize --help
+```
+
 `dirsize`は`[project.scripts]`が登録するコマンドのうち標準ライブラリだけに依存し副作用を持たないため代表として用いる。
 本リポジトリのコマンドはいずれも`--version`を受理しないため`--help`を用いる。
 ただし、この方法で解決できるのは、配布物のメタデータが宣言する実行時依存に限る。
