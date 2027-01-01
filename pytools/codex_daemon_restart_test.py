@@ -117,7 +117,7 @@ def test_restart_child_does_not_inherit_the_launching_conversation_marks(tmp_pat
     environment["CODEX_INSTALL_DIR"] = str(codex.parent)
     environment["CODEX_RESTART_KEPT"] = "kept"
     result = process_tree.run_with_timeout(
-        [sys.executable, str(runner)], capture_output=True, encoding="utf-8", env=environment, timeout=30
+        [sys.executable, str(runner)], capture_output=True, encoding="utf-8", env=environment
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
     names = set(json.loads(record.read_text(encoding="utf-8")))

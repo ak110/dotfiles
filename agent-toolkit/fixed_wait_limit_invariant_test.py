@@ -16,9 +16,12 @@ _SUBPROCESS_ATTRS = frozenset({"run", "call", "check_call", "check_output"})
 _POSITIONAL_WAIT_ATTRS = frozenset({"wait", "join", "poll", "result"})
 _SYNC_ATTRS = _POSITIONAL_WAIT_ATTRS | {"communicate", "acquire", "get", "wait_for"}
 _DIAGNOSTIC_RUN = "run_with_timeout_diagnostics"
-_WAIT_ATTRS = _SUBPROCESS_ATTRS | _SYNC_ATTRS | {_DIAGNOSTIC_RUN, "timeout", "fail_after", "wait_procs"}
+_TREE_RUN = "run_with_timeout"
+_WAIT_ATTRS = _SUBPROCESS_ATTRS | _SYNC_ATTRS | {_DIAGNOSTIC_RUN, _TREE_RUN, "timeout", "fail_after", "wait_procs"}
+_CHILD_ATTRS = frozenset({"subprocess", "communicate", _DIAGNOSTIC_RUN, _TREE_RUN})
 _TIMEOUT_NAMES = ("Timeout", "Empty", "BrokenBarrier")
 _LIMIT_SECONDS = 10
+_CHILD_LIMIT_SECONDS = 20
 _PYTHON_CHILD_LIMIT_SECONDS = 30
 _SCHEDULING_FLOOR_SECONDS = 1
 
@@ -52,7 +55,7 @@ def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
     if attr not in _WAIT_ATTRS:
         return None, ""
     owner = node.func.value.id if isinstance(node.func.value, ast.Name) else ""
-    if attr == _DIAGNOSTIC_RUN:
+    if attr in {_DIAGNOSTIC_RUN, _TREE_RUN}:
         return _argument(node, "timeout"), attr
     if owner == "asyncio":
         if attr == "wait_for":
@@ -159,6 +162,8 @@ class _Source:
         names = ("TimeoutError",) if asynchronous else _TIMEOUT_NAMES
         if attr == _DIAGNOSTIC_RUN:
             names = ("Failed",)
+        elif attr == _TREE_RUN:
+            names = (*_TIMEOUT_NAMES, "ReclaimError")
         inner = node
         for ancestor in self.ancestors(node):
             if isinstance(ancestor, ast.With | ast.AsyncWith) and any(
@@ -283,8 +288,10 @@ def _violations(source: str) -> list[tuple[int, float]]:
             called = _threaded_call(node)
             expression, attr = _call_limit(called)
             limit = parsed.number(expression)
-            python_child = attr in {"subprocess", _DIAGNOSTIC_RUN} and parsed.is_python_child(called)
-            threshold = _PYTHON_CHILD_LIMIT_SECONDS if python_child else _LIMIT_SECONDS
+            threshold = _LIMIT_SECONDS
+            if attr in _CHILD_ATTRS:
+                python_child = attr != "communicate" and parsed.is_python_child(called)
+                threshold = _PYTHON_CHILD_LIMIT_SECONDS if python_child else _CHILD_LIMIT_SECONDS
             if (
                 limit is not None
                 and 0 < limit <= threshold
@@ -325,7 +332,12 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ("run_with_timeout_diagnostics([sys.executable], timeout=31)", []),
         ("run_with_timeout_diagnostics(['echo'], timeout=30)", []),
         ("with pytest.raises(Failed):\n    run_with_timeout_diagnostics([sys.executable], timeout=0.3)", []),
-        ("def t():\n    subprocess.run(['echo'], timeout=10)\n", [(2, 10.0)]),
+        ("def t():\n    subprocess.run(['echo'], timeout=20)\n", [(2, 20.0)]),
+        ("def t():\n    process.communicate(timeout=20)\n", [(2, 20.0)]),
+        ("def t():\n    process.communicate(timeout=21)\n", []),
+        ("def t():\n    process_tree.run_with_timeout(['echo'], timeout=20)\n", [(2, 20.0)]),
+        ("def t():\n    process_tree.run_with_timeout([sys.executable], timeout=30)\n", [(2, 30.0)]),
+        ("with pytest.raises(process_tree.ReclaimError):\n    process_tree.run_with_timeout(['echo'], timeout=1)", []),
         ("def t():\n    assert peer.poll(5)\n", [(2, 5.0)]),
         ("def t():\n    q.get(True, 5)\n", [(2, 5.0)]),
         ("def t():\n    assert not event.wait(0.2)\n", []),

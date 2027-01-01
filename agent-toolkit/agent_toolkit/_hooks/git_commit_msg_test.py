@@ -52,7 +52,7 @@ def _assert_no_notice(result: subprocess.CompletedProcess[str]) -> None:
 
 
 def _git(repo: pathlib.Path, *arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *arguments], cwd=repo, input=stdin, capture_output=True, text=True, check=False, timeout=20)
+    return subprocess.run(["git", *arguments], cwd=repo, input=stdin, capture_output=True, text=True, check=False)
 
 
 @pytest.mark.parametrize("kind", ["direct", "function", "file", "stdin"])
@@ -74,7 +74,6 @@ def test_warns_about_same_git_body_in_every_input(repo: pathlib.Path, kind: str)
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,
         )
 
     result = attempt(_BAD)
@@ -100,7 +99,6 @@ def test_pre_commit_checks_the_repository_that_the_command_text_does_not_name(
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=20,
     )
     denied = edit == "deny"
     assert (result.returncode != 0) is denied, result.stderr

@@ -25,10 +25,15 @@ class _SilenceableRelay:
     def __init__(self, port: int) -> None:
         self._port = port
         self._open: dict[int, asyncio.Event] = {}
+        self.unanswered_requests = 0
 
     def silence_open_connections(self) -> None:
         for alive in self._open.values():
             alive.clear()
+
+    def revive(self) -> None:
+        for alive in self._open.values():
+            alive.set()
 
     def silence(self, upstream_port: int) -> None:
         self._open[upstream_port].clear()
@@ -41,9 +46,14 @@ class _SilenceableRelay:
 
         async def copy(source: asyncio.StreamReader, target: asyncio.StreamWriter) -> None:
             while data := await source.read(65536):
+                self.unanswered_requests += source is reader and not alive.is_set()
                 await alive.wait()
                 target.write(data)
                 await target.drain()
+            # サーバーは使われない接続を5秒で閉じる。沈黙した接続では、その知らせも画面へ届かない。
+            # pyfltr: allow-comment(外部制約)
+            if source is upstream_reader:
+                await alive.wait()
 
         copies = [asyncio.create_task(copy(reader, upstream_writer)), asyncio.create_task(copy(upstream_reader, writer))]
         try:
@@ -63,6 +73,7 @@ async def _relayed(port: int) -> AsyncGenerator[tuple[_SilenceableRelay, str]]:
     try:
         yield relay, f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/"
     finally:
+        relay.revive()
         server.close()
 
 
@@ -128,15 +139,19 @@ async def test_returning_to_the_page_reads_again_without_waiting_for_silent_conn
             if others_alive:
                 relay.silence(listing.connection)
             else:
+                await page.evaluate("""() => Promise.all(Array.from({length: 2}, () =>
+                    fetch("/api/runtime-identity", {cache: "no-store"}).then(response => response.arrayBuffer())))""")
                 relay.silence_open_connections()
             listing.holding = False
             entry = _entry_path(tmp_path, _FILENAME)
             entry.write_text(
                 entry.read_text(encoding="utf-8").replace("表示する項目", "離れている間に変わった項目"), encoding="utf-8"
             )
+            relay.unanswered_requests = 0
             await page.evaluate(_SHOW, "visible")
             await _expect(page.get_by_text("離れている間に変わった項目")).to_be_visible(timeout=20_000)
             if not others_alive:
+                assert relay.unanswered_requests, "前提の不足: 沈黙した接続で確認の要求を送っていない"
                 assert "pytilpack-transport-release-reads" in await page.evaluate("workerMessages")
         finally:
             listing.release.set()

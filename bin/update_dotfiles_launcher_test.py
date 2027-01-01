@@ -587,7 +587,6 @@ def test_launcher_bootstrap_diagnostic_survives_runtime_launch_failure(
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=15,
     )
     assert result.returncode == 19
     assert result.stderr.count("詳細: fixture.log") == 1
