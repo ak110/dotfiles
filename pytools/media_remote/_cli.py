@@ -61,36 +61,24 @@ def _build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="HTTPサーバーを起動する（Windows専用）")
     serve.add_argument("--host", default=DEFAULT_HOST, help=f"bindアドレス（省略時: {DEFAULT_HOST}）")
-    serve.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"ポート（省略時: {DEFAULT_PORT}）")
-    serve.add_argument(
-        "--token-file",
-        type=pathlib.Path,
-        default=None,
-        help="トークン保存先パス（省略時: %%LOCALAPPDATA%%/dotfiles/media-remote/token.txt）",
-    )
 
     url_cmd = sub.add_parser("url", help="アクセスURLとQRコードを表示する")
     url_cmd.add_argument("--host", default=None, help="表示するホスト名/IP（省略時: ローカルIP自動検出）")
-    url_cmd.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"ポート（省略時: {DEFAULT_PORT}）")
-    url_cmd.add_argument(
-        "--token-file",
-        type=pathlib.Path,
-        default=None,
-        help="トークン保存先パス（省略時: %%LOCALAPPDATA%%/dotfiles/media-remote/token.txt）",
-    )
 
     doctor = sub.add_parser(
         "doctor",
         help="listen状態・FW規則・プロファイル・URL等を一括診断する（Windows専用）",
     )
     doctor.add_argument("--host", default=None, help="アクセスURL表示用ホスト名/IP（省略時: ローカルIP自動検出）")
-    doctor.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"ポート（省略時: {DEFAULT_PORT}）")
-    doctor.add_argument(
-        "--token-file",
-        type=pathlib.Path,
-        default=None,
-        help="トークン保存先パス（省略時: %%LOCALAPPDATA%%/dotfiles/media-remote/token.txt）",
-    )
+
+    for command in (serve, url_cmd, doctor):
+        command.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"ポート（省略時: {DEFAULT_PORT}）")
+        command.add_argument(
+            "--token-file",
+            type=pathlib.Path,
+            default=None,
+            help="トークン保存先パス（省略時: %%LOCALAPPDATA%%/dotfiles/media-remote/token.txt）",
+        )
 
     enable_completion(parser)
     return parser
@@ -128,8 +116,7 @@ def _serve_command(args: argparse.Namespace) -> int:
             sys.platform,
         )
         return 1
-    token_path = args.token_file if args.token_file is not None else _token.default_token_path()
-    token = _token.load_or_create_token(token_path)
+    token = _command_token(args)
     app = _app.create_app(token)
     logger.info("Serving media remote at http://%s:%s/", args.host, args.port)
     asyncio.run(_serve(app, args.host, args.port))
@@ -230,12 +217,15 @@ def _doctor_firewall(port: int) -> tuple[str, bool]:
     return f"{_section('firewall')}\n{body}\n", has_rule
 
 
-def _doctor_url(args: argparse.Namespace) -> str:
+def _command_token(args: argparse.Namespace) -> str:
     token_path = args.token_file if args.token_file is not None else _token.default_token_path()
-    token = _token.load_or_create_token(token_path)
+    return _token.load_or_create_token(token_path)
+
+
+def _command_url(args: argparse.Namespace) -> str:
+    token = _command_token(args)
     host = args.host if args.host else detect_local_ip()
-    url = build_access_url(host, args.port, token)
-    return f"{_section('url')}\n{url}\n"
+    return build_access_url(host, args.port, token)
 
 
 def _doctor_recommendations(port: int, listening: bool, has_rule: bool, has_public: bool) -> str:
@@ -278,17 +268,14 @@ def _doctor_command(args: argparse.Namespace) -> int:
     sections.append(profile_text)
     fw_text, has_rule = _doctor_firewall(args.port)
     sections.append(fw_text)
-    sections.append(_doctor_url(args))
+    sections.append(f"{_section('url')}\n{_command_url(args)}\n")
     sections.append(_doctor_recommendations(args.port, listening, has_rule, has_public))
     print("\n".join(sections))
     return 0
 
 
 def _url_command(args: argparse.Namespace) -> int:
-    token_path = args.token_file if args.token_file is not None else _token.default_token_path()
-    token = _token.load_or_create_token(token_path)
-    host = args.host if args.host else detect_local_ip()
-    url = build_access_url(host, args.port, token)
+    url = _command_url(args)
     print(url)
     print()
     print(render_qr_ansi(url))
@@ -300,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
-        args = argparse.Namespace(command="serve", host=DEFAULT_HOST, port=DEFAULT_PORT, token_file=None)
+        args = parser.parse_args(["serve"])
     if args.command == "serve":
         return _serve_command(args)
     if args.command == "url":
