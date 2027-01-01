@@ -89,10 +89,10 @@ def _credit_connections(monkeypatch):
 @pytest.mark.usefixtures("_credit_connections")
 def test_fixed_connection_order_and_payg_budget(monkeypatch):
     assert config_module.connection_order("claude", "cli") == ("subscription",)
-    assert config_module.connection_order("claude", "orchestrate") == ("subscription",)
+    assert config_module.connection_order("claude", "orchestrate") == ("credits", "subscription")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
     assert config_module.connection_order("codex", "cli") == ("subscription",)
-    assert config_module.connection_order("codex", "orchestrate") == ("subscription",)
+    assert config_module.connection_order("codex", "orchestrate") == ("credits", "subscription")
     assert config_module.connection_order("codex", "delegate") == ("credits", "subscription")
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
@@ -101,9 +101,9 @@ def test_fixed_connection_order_and_payg_budget(monkeypatch):
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     assert config_module.connection_order("claude", "cli") == ("payg", "subscription")
     assert config_module.connection_order("codex", "cli") == ("payg", "subscription")
-    assert config_module.connection_order("claude", "orchestrate") == ("subscription", "payg")
+    assert config_module.connection_order("claude", "orchestrate") == ("credits", "subscription", "payg")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
-    assert config_module.connection_order("codex", "orchestrate") == ("subscription", "payg")
+    assert config_module.connection_order("codex", "orchestrate") == ("credits", "subscription", "payg")
     assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
 
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 12.0)
@@ -230,8 +230,8 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
         ("subscription", "openai"),
         ("payg", "paid"),
     )
-    for role in ("cli", "orchestrate"):
-        assert "credits" not in dict(codex_connection.provider_entries(role))
+    assert codex_connection.provider_entries("orchestrate") == codex_connection.provider_entries("delegate")
+    assert "credits" not in dict(codex_connection.provider_entries("cli"))
     assert codex_connection.configured_provider("credits") == "credits-only"
     assert codex_connection.recorded_explicit_kind("credits-only", None) == "credits"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "openai")

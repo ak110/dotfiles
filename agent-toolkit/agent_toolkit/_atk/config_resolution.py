@@ -623,7 +623,7 @@ def _configured_connection_order(
 ) -> tuple[ConnectionKind, ...]:
     effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
     if effective_mode == "exclude":
-        return PREPAID_ORDER if role == "delegate" else ("subscription",)
+        return ("subscription",) if role in {"cli", "orchestrator"} else PREPAID_ORDER
     budget = payg_budget_status(engine)
     if effective_mode == "only":
         return ("payg",) if budget.allowed else ()
@@ -636,8 +636,6 @@ def _configured_connection_order(
             )
         if prefer_payg:
             return ("payg", "subscription")
-        return ("subscription", "payg") if budget.allowed else ("subscription",)
-    if role == "orchestrate":
         return ("subscription", "payg") if budget.allowed else ("subscription",)
     return (*PREPAID_ORDER, "payg") if budget.allowed else PREPAID_ORDER
 
