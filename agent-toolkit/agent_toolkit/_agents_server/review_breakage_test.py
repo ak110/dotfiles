@@ -8,8 +8,11 @@ import pytest
 from agent_toolkit._agents_server import agent_operations, review_breakage
 from agent_toolkit._agents_server.launch_requests_continuation import continuation_prompt
 from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 from agent_toolkit._testing.launch_requests_support import TaskManager
+from agent_toolkit._testing.runner_support import Place, conversation, ended
+from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -218,3 +221,34 @@ async def test_the_list_reaches_the_reviewer_at_launch_and_again_when_it_grows(
 def test_a_failure_to_read_the_change_is_told_to_the_reviewer(tmp_path: pathlib.Path) -> None:
     repo = init_repository(tmp_path / "repo", commit_message="初期")
     assert "抽出できなかった" in _section(repo, "f" * 40)
+
+
+@pytest.mark.asyncio
+async def test_runner_delivers_each_review_list_once(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = init_repository(caller / "repo", files={"a.py": "def run(): ...\ndef stop(): ...\n"}, commit_message="初期")
+    base = git_output(repo, "rev-parse", "HEAD")
+    first = _write(repo, {"a.py": "def run(): ...\n"})
+    params = {"レビュー基準": "WI", "WI記録": "記録なし", "開始時のHEAD": base, "対象HEAD": first}
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch):
+        started = await agent_operations.start(str(repo), subagent_md_path="exec-review", extra_params=params)
+        agent = started["session_id"]
+        await ended(agent)
+
+        async def again(number: str, head: str, supplement: str | None = None) -> str:
+            await agent_operations.send_message(
+                agent, supplement, instruction="再レビューせよ", extra_params={"round": number, "対象HEAD": head}
+            )
+            await ended(agent)
+            body = place.prompts[-1]
+            assert f"round: {number}" in body and f"対象HEAD: {head}" in body
+            assert body.count("補足の文") == int(supplement is not None)
+            return body
+
+        same = await again("2", first, "補足の文")
+        assert same.count(_MARK) == same.count("起動時の一覧から増えていない") == 1
+        changed = await again("3", _write(repo, {"a.py": ""}))
+        assert changed.count(_MARK) == changed.count("- 公開の定義 a.py: run（1行）、stop（2行）") == 1
+        assert _MARK not in await again("4", base, "補足の文")
