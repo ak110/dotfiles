@@ -49,6 +49,7 @@
 - 当てはまる条件: `~/dotfiles/plugins/<名前>/`のリポジトリが、個人の規範かスキルを`~/.claude/`・`~/.codex/`・`~/.config/agent-toolkit/rules/`のどれかへ配っている
 - 適用方法: 先に`update-dotfiles`を実行し、新しい場所をつなぐ処理が入ったdotfilesにする。
   配布元の規範を`.chezmoi-source/dot_agents/rules/`（サブディレクトリに分けてよい）へ、スキルを`.chezmoi-source/dot_agents/skills/`へ移す。
+  規範を移す時は、agent-toolkitとagent-basicsに既にある文を消し、ほかの人や環境でも成り立つ文は、個人の規範に残さず`github.com/ak110/dotfiles`宛てのAWIに分ける。
   移す先（配布元と、各PCの`~/.agents/`）に同じ名前で中身の違うものがある時は、上書きせずに中身を比べ、要る内容を1つにまとめる。
   CLIごとに配る処理（`post_apply.py`など）は、要らなくなった分を外す。
   chezmoiは配布元から消したファイルを配布先に残すため、旧い配備を消す処理を`post_apply.py`に書き、同じリポジトリを使うLinuxとWindowsの別のPCでも、更新だけで片付くようにする。
