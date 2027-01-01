@@ -142,14 +142,14 @@ def _fake_pytest(
 def test_run_reports_a_failure_after_running_every_selected_check(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], full: bool
 ) -> None:
-    calls = _fake_pytest(monkeypatch, [], lambda arguments: int("operation_permissions" in arguments[-1]))
-    assert checks.main(["run", *(["--full"] if full else []), "runner-agent", "operation-approval"]) == 1
-    assert "operation-approval-interleavings/SKILL.md" in capsys.readouterr().out
+    calls = _fake_pytest(monkeypatch, [], lambda arguments: int("lane_merge_queue" in arguments[-1]))
+    assert checks.main(["run", *(["--full"] if full else []), "runner-agent", "lane-allocation"]) == 1
+    assert "lane-allocation-interleavings/SKILL.md" in capsys.readouterr().out
     assert [arguments[-1].rsplit("/", 1)[1] for arguments, _ in calls] == [
-        "operation_permissions_interleaving_test.py",
+        "lane_merge_queue_interleaving_test.py",
         "runner_interleaving_test.py",
     ]
-    assert calls[0][1]["AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS"] == "all"
+    assert calls[0][1]["AGENT_TOOLKIT_LANE_INTERLEAVINGS"] == "all"
     assert calls[1][1]["AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS"] == ("all" if full else "short")
 
 

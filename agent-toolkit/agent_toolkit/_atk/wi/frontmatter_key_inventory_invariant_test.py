@@ -25,7 +25,6 @@ _FIELD_REASONS = {
     "cooldown_recheck": "時刻の分からない出来事を待ち直した回数を数え、待ち直しの続く項目をユーザーへ示す。手入力しない",
     "upstream_releases": "待つパッケージと確かめ終えたバージョンを残し、新しいバージョンが取り込めるようになった時だけ着手の候補へ戻す。手入力しない",
     "lease": "旧バージョンが書いた期限付きの所有を読み、期限で戻すか所有へ移す。手入力しない",
-    "legacy_operation_approval": "旧形式の承認の消費を記録する。手入力しない",
     "merge_branch": "取り込むブランチを識別する",
     "merge_ci_workflow": "マージ前に成功を求めるCIを識別する",
     "merge_local_verification": "作業ブランチと取り込み先のCIが使えない時の同等検証を記録する",
@@ -67,6 +66,8 @@ _FIELD_REASONS = {
 
 # 保存済みの値を扱う関数に限る。投入時の検査も同じ辞書名とキーを使うため。 pyfltr: allow-comment(判断の理由)
 _SAVED_READERS = {
+    "../_common/operation_approvals.py": {"matches"},
+    "config_approvals.py": {"_approvals"},
     "run_skill_batch_failures.py": {"failure_entry"},
     "run_skill_batch_observation.py": {"_has_report_identity"},
     "wi/add_drafts.py": {"_registered", "registered_retries"},
@@ -84,7 +85,6 @@ _SAVED_READERS = {
     "wi/mutations/transition_cli.py": {"_report_next_step"},
     "wi/mutations/transitions.py": {"_unchecked"},
     "wi/notices.py": {"_read"},
-    "wi/operation_permissions.py": {"permission_status"},
     "wi/prevention.py": {"missing"},
     "wi/rating.py": {"rating_of"},
     "wi/readiness.py": {"_queue_entry", "_dependency_names", "awaits_release"},
@@ -259,7 +259,7 @@ def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> N
         add_drafts.RETRY_FINGERPRINT,
     }
     read: set[str] = set()
-    for path in scan_files(__file__):
+    for path in [*scan_files(__file__), *scan_files(__file__, "approvals")]:
         in_wi = path.is_relative_to(_WI_ROOT)
         if in_wi or f"{_SERIALIZER}(" in path.read_text(encoding="utf-8"):
             stored |= _stored_keys(path)
@@ -270,7 +270,7 @@ def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> N
                 - add_validation._UNSAVED_ADD_KEYS
                 - {add_drafts.KEY, add_drafts.NEEDS}
             )
-        readers = _SAVED_READERS.get(path.relative_to(_WI_ROOT.parent).as_posix())
+        readers = _SAVED_READERS.get(path.relative_to(_WI_ROOT.parent, walk_up=True).as_posix())
         if readers:
             module = _module(path)
             for node in module.nodes:
