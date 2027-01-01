@@ -97,12 +97,10 @@ def test_running_codex_updates_and_preserves_previous_cache(kind: str, tmp_path:
     codex_home = home / ".codex"
     old_hook = codex_home / "plugins/cache/ak110-dotfiles/agent-basics/1.2.2/skills/old/SKILL.md"
     stub_bin, stub_log = make_command_stubs(tmp_path)
-    sleep = shutil.which("sleep")
-    assert sleep is not None
     session_executable = tmp_path / "resident-bin" / "codex"
     session_executable.parent.mkdir()
-    session_executable.symlink_to(sleep)
-    with process_tree.process_scope([str(session_executable), "600"]):
+    session_executable.symlink_to(pathlib.Path(sys.executable).resolve())
+    with process_tree.process_scope([str(session_executable), "-c", "import time; time.sleep(600)"]):
         result = run_installer(
             kind,
             home,
