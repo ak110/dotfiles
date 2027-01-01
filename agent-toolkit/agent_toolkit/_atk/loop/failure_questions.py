@@ -14,6 +14,8 @@ from agent_toolkit._common import display_time, operation_approvals, payg_budget
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _CAUSE_CHARS = 300
+_RAISE_CHOICE = "上げる"
+_KEEP_CHOICE = "上げない"
 
 
 def _repository() -> str:
@@ -88,6 +90,24 @@ def _budget_message(host: str, proposal: str, budget: Mapping[str, Any]) -> str:
     return uwi_thread.question_message(question, frontmatter={"permission_request": request, "proposal_id": proposal})
 
 
+def _shared_budget_message(host: str, proposal: str, budget: Mapping[str, Any]) -> str:
+    question = uwi_thread.QuestionInput(
+        question=f"{host}のprocess-loopがClaudeの週予算の不足で止まっています。設定画面でアカウントの週予算を上げますか？",
+        choices=(
+            uwi_thread.Choice(_RAISE_CHOICE, "設定画面で上げると、数分で再開します。この回答だけでは上限は変わりません。"),
+            uwi_thread.Choice(_KEEP_CHOICE, "利用枠の回復を待ちます。"),
+        ),
+        body=(
+            f"再開に要る額: {budget['amount']}ドル以上（今の上限は{budget['limit']:g}ドル）\n\n"
+            f"今週の使用額: {budget['used']:.2f}ドル（実行中の作業の見込みを含む）\n\n"
+            f"同じ従量課金アカウントを使う別の端末の上限も足りないため、{host}の設定だけを変えても再開しません。"
+            "要る額はこの質問を出した時のもので、作業が続くと増えるため、余裕を持たせて上げてください。\n\n"
+            "再開すると、この質問は自動で閉じます。"
+        ),
+    )
+    return uwi_thread.question_message(question, frontmatter={"proposal_id": proposal})
+
+
 def open_question(
     notes: pathlib.Path,
     proposal: str,
@@ -99,7 +119,8 @@ def open_question(
         return saved
     host = socket.gethostname()
     if context and (budget := context.get("weekly_budget")):
-        return _store(notes, proposal, _budget_message(host, proposal, budget))
+        message = _shared_budget_message if budget["shared"] else _budget_message
+        return _store(notes, proposal, message(host, proposal, budget))
     ctx = context or {}
     kind = failure_kinds.KINDS[ctx["kind"]]
     cause, first_step = kind.explain(str(ctx.get("cause") or "不明"))
@@ -136,7 +157,7 @@ def _store(notes: pathlib.Path, proposal: str, message: str) -> str:
 
 
 def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> bool:
-    """ユーザーが承認以外を答えていた時だけ偽を返す（断った依頼を、金額を変えて聞き直さないため）。
+    """ユーザーが承認か「上げる」以外を答えていた時だけ偽を返す（断った依頼を、金額を変えて聞き直さないため）。
     pyfltr: allow-comment(判断の理由)
     """
     name = name or add_drafts.registered_filename(notes, proposal)
@@ -238,12 +259,12 @@ def _finish_answered(notes: pathlib.Path, name: str, text: str, metadata: Mappin
 
     parts = uwi_body.approval_parts(body)
     post = uwi_thread.last_user_post(text)
-    if (
-        "permission_request" not in metadata
-        or parts is None
-        or post is None
-        or parts.answer.strip() not in (config_approvals.ALLOW_CHOICE, config_approvals.DENY_CHOICE)
-    ):
+    choices = (
+        (config_approvals.ALLOW_CHOICE, config_approvals.DENY_CHOICE)
+        if "permission_request" in metadata
+        else (_RAISE_CHOICE, _KEEP_CHOICE)
+    )
+    if parts is None or post is None or parts.answer.strip() not in choices:
         return
     reason = "依頼を出したprocess-loopが回答を確かめ、この依頼を終えた"
     transitions.transition_entries(
@@ -265,6 +286,8 @@ def _approved(metadata: Mapping[str, Any], body: str) -> bool:
 
     request = operation_approvals.parse_request(metadata.get("permission_request"))
     parts = uwi_body.approval_parts(body)
+    if "permission_request" not in metadata:
+        return parts is not None and parts.answer.strip() == _RAISE_CHOICE
     return (
         request is not None
         and parts is not None

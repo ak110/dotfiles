@@ -424,22 +424,58 @@ def test_a_higher_budget_set_meanwhile_is_kept(stopped, monkeypatch):
 
 
 @pytest.mark.parametrize(("peer", "asked"), [("103", False), ("104", True), ("unlimited", True)])
-def test_a_budget_limited_by_another_host_is_not_asked(tmp_path, budget, peer, asked):
+def test_a_budget_limited_by_another_host_is_told_without_asking_approval(tmp_path, budget, peer, asked):
     budget[0] = dataclasses.replace(
         budget[0], shared_hosts=("peer",), budget_settings=(("", "100"), ("peer", peer)), wallet_protocol=True
     )
     state = supervisor.Supervisor(tmp_path / "supervisor", ops := FakeOps(tmp_path)).state
     supervisor_budget.reconcile(state, ops, lambda: None, NOW, waiting=True)
     (wait,) = orchestrator_status.launch_waits({"budget_wait": state.budget_wait})
-    assert (len(ops.notified) == 1, "承認すると" in wait, "アカウントの週予算を上げる" in wait) == (asked, asked, not asked)
+    told = supervisor_budget.SHARED_NOTICE
+    assert ops.notified == [supervisor_budget.NOTICE if asked else told]
+    assert ("承認すると" in wait, "アカウントの週予算を上げる" in wait) == (asked, not asked)
     assert not supervisor_payg.available("claude", "orchestrate")
     budget[0] = dataclasses.replace(budget[0], budget_settings=())
     supervisor_budget.reconcile(state, ops, lambda: None, NOW + 1, waiting=True)
     assert state.budget_wait is not None and state.budget_wait["shared"]
-    assert len(ops.notified) == asked and not supervisor_payg.available("claude", "orchestrate")
+    assert ops.notified == ([supervisor_budget.NOTICE, told] if asked else [told])
+    assert not supervisor_payg.available("claude", "orchestrate")
     budget[0] = dataclasses.replace(budget[0], budget_usd=104)
     supervisor_budget.reconcile(state, ops, lambda: None, NOW + 2, waiting=True)
     assert state.budget_wait is None and supervisor_payg.available("claude", "orchestrate")
+
+
+@pytest.mark.parametrize("answer", [None, "上げる", "上げない", "来週まで待って"])
+def test_a_shared_shortage_is_told_once_until_the_budget_changes(hosts, monkeypatch, budget, answer):
+    (host,) = hosts("local")
+    for name in ("open_question", "close_question", "apply_budget"):
+        monkeypatch.setattr(
+            host.ops, name.replace("question", "failure"), functools.partial(getattr(failure_questions, name), host.notes)
+        )
+    budget[0] = dataclasses.replace(
+        budget[0], shared_hosts=("peer",), budget_settings=(("", "100"), ("peer", "100")), wallet_protocol=True
+    )
+    state = supervisor.Supervisor(host.directory, host.ops, box=host.notes).state
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW, waiting=True)
+    assert state.budget_wait is not None
+    name = state.budget_wait["uwi"]
+    text = layout.entry_path(host.notes, name).read_text(encoding="utf-8")
+    assert "permission_request" not in text and "104ドル以上" in text
+    if answer is not None:
+        _reply(host, name, answer)
+    budget[0] = dataclasses.replace(budget[0], used_usd=98)
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 1, waiting=True)
+    assert state.budget_wait["uwi"] == name and _temporary()[0] is None
+    budget[0] = dataclasses.replace(budget[0], budget_usd=105, budget_settings=(("", "105"), ("peer", "105")))
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 2, waiting=True)
+    assert (state.budget_wait["uwi"] != name) == (answer in (None, "上げる")), "断られた後は聞き直さない"
+    last = state.budget_wait["uwi"]
+    budget[0] = dataclasses.replace(budget[0], budget_usd=200)
+    supervisor_budget.reconcile(state, host.ops, lambda: None, NOW + 3, waiting=True)
+    assert state.budget_wait is None
+    for proposal, saved in state.recovered_failures.items():
+        host.ops.close_failure(proposal, saved)
+    assert _closed(host, last) == (answer != "来週まで待って"), "書かれた文は、読む担当に残す"
 
 
 @pytest.mark.parametrize("changed", ["cost", "week", "setting"])
