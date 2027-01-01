@@ -23,6 +23,7 @@ from agent_toolkit._testing.lane_push_support import (
     _bare_origin,
     _delete,
     _finished,
+    _queued_lane_with_two_wis,
     _ready_handoff,
     _states,
     _submit,
@@ -206,10 +207,7 @@ def test_ended_lane_does_not_continue_a_wi_that_left_it(flow: _Flow, monkeypatch
 def test_previous_branch_that_lands_before_the_rerun_of_a_stopped_submission_stays_recorded(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     head = _implement(flow, record, first)
     handed = json.loads(flow.ok(*_submit(flow, head, "--continue", second)))
     args = _submit(flow, head, "--reject", f"{second}=不要になった")
@@ -268,10 +266,7 @@ def test_a_recorded_partial_result_of_an_unassigned_wi_is_handed_off(flow: _Flow
 
 
 def test_check_shows_mistakes_while_the_previous_branch_waits(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     flow.ok(*_submit(flow, _implement(flow, record, first), "--continue", second))
     tree = pathlib.Path(record["worktree"])
     malformed = "空行がない\n空行がない\n\nCo-Authored-By: テスト用モデル <noreply@example.com>"
@@ -431,10 +426,7 @@ def test_a_commit_of_an_answered_uwi_is_refused_before_asking_to_read_the_answer
 
 
 def test_cleanup_keeps_lane_when_one_returned_wi_is_restarted(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, _ = _queued_lane_with_two_wis(flow, monkeypatch)
     _implement(flow, record, first)
     head = _implement(flow, record, second)
     branch = json.loads(flow.ok(*_submit(flow, head)))["branch"]
@@ -512,10 +504,7 @@ def test_stopped_handoff_finishes_after_publisher_started(flow: _Flow, monkeypat
 
 
 def test_a_wi_continued_after_a_handoff_never_leaves_its_worker(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     head = _implement(flow, record, first)
     args = _submit(flow, head, "--continue", second)
     before = entries.entry_path(flow.notes, second).read_text(encoding="utf-8")
@@ -533,10 +522,7 @@ def test_a_wi_continued_after_a_handoff_never_leaves_its_worker(flow: _Flow, mon
 
 
 def test_a_continued_wi_left_in_the_inbox_is_started_again(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     args = _submit(flow, _implement(flow, record, first), "--continue", second)
     for _ in range(2):
         flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
@@ -549,10 +535,7 @@ def test_a_continued_wi_left_in_the_inbox_is_started_again(flow: _Flow, monkeypa
 
 @pytest.mark.parametrize("retry", [False, True])
 def test_continue_respects_reassignment_in_the_same_session(flow: _Flow, monkeypatch: pytest.MonkeyPatch, retry: bool) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     args = _submit(flow, _implement(flow, record, first), "--continue", second)
     if retry:
         flow.ok(*args)
@@ -567,10 +550,7 @@ def test_continue_respects_reassignment_in_the_same_session(flow: _Flow, monkeyp
 
 
 def test_a_continued_wi_put_on_hold_stops_before_the_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     args = _submit(flow, _implement(flow, record, first), "--continue", second)
     flow.ok("wi", "hold", second, "--target-repo", str(flow.repo))
     code, _, err = flow.atk(*args)
@@ -580,10 +560,7 @@ def test_a_continued_wi_put_on_hold_stops_before_the_push(flow: _Flow, monkeypat
 
 
 def test_a_continued_wi_started_elsewhere_stops_before_any_change(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    record = _create_lane(flow, "lane-01", first, second)
-    bare = _bare_origin(flow, monkeypatch)
-    _use_queue(monkeypatch)
+    first, second, record, bare = _queued_lane_with_two_wis(flow, monkeypatch)
     args = _submit(flow, _implement(flow, record, first), "--continue", second)
     path = entries.entry_path(flow.notes, second)
     data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
