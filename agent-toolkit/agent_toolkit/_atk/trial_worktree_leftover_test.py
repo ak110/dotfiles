@@ -250,6 +250,12 @@ def _fail_midway(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, trial: tri
     assert str(trial.path) not in git_repository.git_output(repo, "worktree", "list", "--porcelain")
 
 
+def _overwrite_keeping_size_and_time(item: pathlib.Path) -> None:
+    metadata = item.stat()
+    item.write_bytes(b"x" * metadata.st_size)
+    os.utime(item, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+
+
 @pytest.mark.parametrize("sweep", [False, True])
 def test_retry_removes_what_a_failed_git_removal_left(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sweep: bool) -> None:
     trial = trial_worktree.create(repo, target(), branch=True)
@@ -266,10 +272,14 @@ def test_retry_preserves_changes_in_leftover(repo: pathlib.Path, monkeypatch: py
     _fail_midway(monkeypatch, repo, trial)
     (trial.path / ".gitignore").unlink()
     item = trial.path / name
-    item.write_text("後発", encoding="utf-8")
+    if name == "tracked.txt":
+        _overwrite_keeping_size_and_time(item)
+    else:
+        item.write_text("後発", encoding="utf-8")
+    later = item.read_bytes()
     assert not one_retry().removed
     assert not trial_worktree.finish(trial.id, discard=True).removed
-    assert item.read_text(encoding="utf-8") == "後発"
+    assert item.read_bytes() == later
     item.unlink()
     assert one_retry().removed
     assert_removed(repo, trial)
@@ -349,7 +359,7 @@ def test_retry_checks_deinitialized_submodule_files(repo, submodule_trial, sweep
 
 
 @pytest.mark.parametrize("sweep", [False, True])
-@pytest.mark.parametrize("case", ["unchanged", "overwrite", "new"])
+@pytest.mark.parametrize("case", ["unchanged", "overwrite", "replace", "new"])
 def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_are_lost(repo, monkeypatch, sweep, case):
     (repo / ".gitignore").write_text("cache/\n", encoding="utf-8")
     git_repository.commit_all(repo, "ignore cache")
@@ -357,8 +367,16 @@ def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_
     _fail_midway(monkeypatch, repo, trial)
     (trial.path / ".gitignore").unlink()
     item = trial.path / "cache" / ("new" if case == "new" else "output.ignored")
-    if case != "unchanged":
+    if case == "new":
         item.write_text("後発", encoding="utf-8")
+    elif case == "overwrite":
+        item.write_bytes(b"x" * item.stat().st_size)
+    elif case == "replace":
+        replacement = item.with_name("replacement")
+        shutil.copy2(item, replacement)
+        _overwrite_keeping_size_and_time(replacement)
+        replacement.replace(item)
+    later = item.read_bytes() if case != "unchanged" else b""
 
     result = one_retry() if sweep else trial_worktree.finish(trial.id, discard=True)
     if case == "unchanged":
@@ -366,7 +384,7 @@ def test_retry_checks_ignored_directory_after_git_registration_and_ignore_rules_
         assert_removed(repo, trial)
     else:
         assert not result.removed
-        assert item.read_text(encoding="utf-8") == "後発"
+        assert item.read_bytes() == later
 
 
 def test_ignored_junction_keeps_its_target(repo, tmp_path):

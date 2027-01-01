@@ -404,7 +404,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         raise ValueError(Check.DATA.explain(reason))
     elif not missing and record.phase == "removing" and record.directory == _directory_id(trial.path):
         _ensure_caller_outside(trial.path)
-        trial_snapshot.require_recorded(record, trial_snapshot.contents(trial.path))
+        trial_snapshot.require_recorded_leftover(record)
         removal.remove_tree(trial.path)
     elif not missing and record.phase == "removing":
         raise trial_git.Retained(
