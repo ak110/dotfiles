@@ -102,6 +102,9 @@ def _without_entries_under(path_value: str, base: pathlib.Path, kept: Sequence[p
     return os.pathsep.join(entry for entry in path_value.split(os.pathsep) if not (entry and is_excluded(entry)))
 
 
+_PREVIOUS_SKIP_UV_UPDATE = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"
+
+
 def _parent_tool_settings(env: Mapping[str, str]) -> set[str]:
     return {
         name
@@ -184,7 +187,9 @@ def isolated_environment(
             "UV_PYTHON_INSTALL_DIR": str(home / ".local" / "share" / "uv" / "python"),
             "CODEX_HOME": str(codex_home),
             "CODEX_INSTALL_DIR": str(codex_bin),
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+            "UPDATE_DOTFILES_SKIP_UV_UPDATE": "1",
+            # 更新元のランチャーが前の名前の印だけを読む間は、両方を渡す。 pyfltr: allow-comment(外部制約)
+            _PREVIOUS_SKIP_UV_UPDATE: "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "PYTHONIOENCODING": "utf-8",
             # miseは作業ディレクトリの祖先から設定を探す。
@@ -328,8 +333,8 @@ def require_inside(root: pathlib.Path, label: str, value: str | pathlib.Path) ->
 
 def verify_upgrade_environment(root: pathlib.Path, env: Mapping[str, str], platform_name: str) -> pathlib.Path:
     foreign = _parent_tool_settings(env)
-    if env.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1":
-        foreign.discard("AGENT_TOOLKIT_PROCESS_LOOP_SESSION")
+    if env.get(_PREVIOUS_SKIP_UV_UPDATE) == "1":
+        foreign.discard(_PREVIOUS_SKIP_UV_UPDATE)
     if foreign:
         raise UpgradeCheckError(Check.DATA.explain(f"検証環境に親の設定が残っている: {', '.join(sorted(foreign))}"))
     names = ["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "UV_PYTHON_INSTALL_DIR", "UV_CACHE_DIR", "UV_TOOL_BIN_DIR"]

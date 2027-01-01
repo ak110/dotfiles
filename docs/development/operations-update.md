@@ -5,7 +5,8 @@
 ## `update-dotfiles`のuv自己更新と実行環境
 
 uvの自己更新は補助の処理であり、失敗してもインストール済みのuvでdotfilesの更新を続け、最後に失敗と次回の再試行を案内する。
-WindowsでMCPなどが`uvx`を使用中だと実行ファイルを置換できずに失敗することがあるため、`atk wi process-loop`からの起動では自己更新を省き、次回の手動起動まで延期する。
+WindowsでMCPなどが`uvx`を使用中だと、実行ファイルを置換できずに失敗することがある。
+自己更新は、process-loopの定期の更新を含むどの起動でも行う（省くのは、`UPDATE_DOTFILES_SKIP_UV_UPDATE`を渡す更新の検証と、更新ジョブの実行環境の準備だけである）。
 
 ## `update-dotfiles`のgit pull工程と未コミットの変更
 

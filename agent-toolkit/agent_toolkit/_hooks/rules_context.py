@@ -172,7 +172,6 @@ def _is_automated_session_start(*, delegated: bool) -> bool:
         or delegated_session.is_delegated(os.environ)
         or bool(os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID"))
         or bool(os.environ.get(mcp_environment.SESSION_START_INPUT_ENV))
-        or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1"
         or session_activity.started_by_agent_tool("SessionStart")
     )
 

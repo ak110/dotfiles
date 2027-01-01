@@ -55,7 +55,7 @@ set "UV_LOCKED="
 set "UPDATE_DOTFILES_RESUMES_SERVICES=1"
 if "%~1"=="logs" goto normal
 if "%~1"=="job" goto job_route
-if "%AGENT_TOOLKIT_PROCESS_LOOP_SESSION%"=="1" goto dispatch
+if "%UPDATE_DOTFILES_SKIP_UV_UPDATE%"=="1" goto dispatch
 call :update_uv %*
 if errorlevel 1 goto update_uv_failed
 :dispatch

@@ -430,7 +430,7 @@ def test_windows_python_bootstrap_process_ownership(
         BOOTSTRAP_LOG=str(log),
         TOOL_BASE=str(tmp_path / "tools"),
         UPGRADE_EXIT=str(upgrade_exit),
-        AGENT_TOOLKIT_PROCESS_LOOP_SESSION="0",
+        UPDATE_DOTFILES_SKIP_UV_UPDATE="0",
         PREVIEW_PATH="C:\\uv\\python\\cpython-3.15.0a7\\python.exe" if preview else "",
         FIND_EXIT="2" if missing else "0",
         CIM_FAIL="1" if inventory_error is True else "0",

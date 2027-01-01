@@ -71,7 +71,6 @@ def _copy_update_sources(checkout: pathlib.Path) -> None:
         ("current", 0, 0),
         ("current", 7, 7),
         ("legacy-noninteractive", 0, 0),
-        ("legacy-process-loop", 0, 0),
         ("legacy-interactive", 0, 0),
         ("legacy-interactive", 7, 1),
         ("legacy-home-uv", 0, 0),
@@ -147,9 +146,6 @@ raise SystemExit(update_dotfiles.main(['--no-sudo']))
     env = {**os.environ, "XDG_STATE_HOME": str(tmp_path / "state"), "LOCALAPPDATA": str(tmp_path / "local")}
     env.pop("UV_FROZEN", None)
     env["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = env["LOCALAPPDATA"]
-    env.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
-    if entry == "legacy-process-loop":
-        env["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
     if entry == "legacy-home-uv":
         env.pop("UV", None)
         home = tmp_path / "home"
