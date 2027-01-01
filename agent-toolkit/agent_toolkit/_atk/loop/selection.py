@@ -626,9 +626,7 @@ def _surplus_lanes(queue: _Queue) -> list[str]:
     lines = []
     for target, snapshot in _targets_of(queue, queue.surplus).items():
         lanes = [
-            f"{registered.title}（{registered.record['subscription_only']}）"
-            for lane, registered in queue.own[target].items()
-            if registered.subscription_only and lane.addable
+            registered.choice for lane, registered in queue.own[target].items() if registered.subscription_only and lane.addable
         ]
         place = f"{target_name(snapshot)}で今足せる" if len(queue.own) > 1 else "今足せる"
         if lanes:
@@ -687,7 +685,7 @@ def _following(queue: _Queue, snapshots: Mapping[str, RepositorySnapshot]) -> st
     if lane is not None:
         lines.append(f"足すWI: {'、'.join(found.names)}")
         if others := [
-            entry.title
+            entry.choice
             for key, entry in own[found.target].items()
             if key != found.lane and key.addable and not entry.subscription_only
         ]:
