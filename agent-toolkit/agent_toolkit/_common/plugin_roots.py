@@ -98,13 +98,8 @@ def plugin_resolution_scope() -> Generator[None]:
     if _inventories.get() is not None:
         yield
         return
-    token = _inventories.set({})
-    selected_token = _selected.set({})
-    try:
+    with _inventories.set({}), _selected.set({}):
         yield
-    finally:
-        _selected.reset(selected_token)
-        _inventories.reset(token)
 
 
 def _plugin_inventory(host: str, project: pathlib.Path) -> object:

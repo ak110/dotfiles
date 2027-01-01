@@ -116,11 +116,8 @@ _supplement: contextvars.ContextVar[Mapping[str, ModelPrice]] = contextvars.Cont
 
 @contextlib.contextmanager
 def supplemented(prices: Mapping[str, ModelPrice]) -> Generator[None]:
-    token = _supplement.set(prices)
-    try:
+    with _supplement.set(prices):
         yield
-    finally:
-        _supplement.reset(token)
 
 
 def _price(model: str | None) -> ModelPrice | None:

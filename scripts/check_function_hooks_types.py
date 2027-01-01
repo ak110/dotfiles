@@ -42,11 +42,12 @@ _VERSION = re.compile(r"\d+\.\d+\.\d+")
 MATCH_LABEL = "型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 "
 _OTHER_VERSIONS_SHOWN = 3
 _COMMAND = "uv run --frozen pyfltr run --commands=function-hooks-types"
-
-
-def _running_claude_version() -> str | None:
-    match = re.fullmatch(r"claude-code_(\d+)-(\d+)-(\d+)(?:_.*)?", os.environ.get("AI_AGENT", ""))
-    return ".".join(match.groups()) if match else None
+# 担当の会話はスキルを絞られていてplugin-authoringを起動できないことがあるため、別プロセスに展開させる。
+# 展開に要らない設定・ツール・履歴は読み書きさせない。 pyfltr: allow-comment(判断の理由)
+EXPAND_COMMAND = (
+    "claude -p --model=haiku --setting-sources= --strict-mcp-config --tools= --no-session-persistence "
+    '"/plugin-authoring 型の展開だけが目的。okとだけ返す"'
+)
 
 
 def _other_bundled_types(version: str) -> list[tuple[str, pathlib.Path]]:
@@ -76,30 +77,21 @@ def _missing_bundled_guidance(version: str) -> str:
             f"（pyfltr経由はFUNCTION_HOOKS_TYPES=<claude-code.d.tsの絶対パス> {_COMMAND}、"
             "スクリプトを直接呼ぶ時は--types <絶対パス>）。"
         )
-    running = _running_claude_version()
-    lines = [f"Claude Code生成型が見つからない（対象バージョン: {version}、探した一時領域: {tempfile.gettempdir()}）。"]
-    if running == version:
-        lines.append(
-            f"実行中のClaude Codeも{version}のため、ツールSkillでplugin-authoringを起動して型を一時領域へ展開し、"
-            "同じコマンドをそのまま再実行する（展開後は自動で見つかるため、型の指定は不要）。"
-        )
-        return "".join(lines)
-    session = f"実行中のClaude Codeが{running}の" if running else "Claude Codeの外（Codexなど）で実行している"
-    lines.append(f"{session}ため、このセッションでplugin-authoringを起動しても{version}の型は得られない。次のどちらかを取る。")
-    lines.append(
-        f"(1) PATH上のclaude（{version}）で新しく起動したClaude Codeの担当へ、ツールSkillでplugin-authoringを起動してから"
-        f"「{_COMMAND}」を再実行するよう渡す（委譲先で起動できなければ、委譲元へ頼む）。"
-    )
+    lines = [
+        f"Claude Code生成型が見つからない（対象バージョン: {version}、探した一時領域: {tempfile.gettempdir()}）。"
+        "次のどちらかを取る。",
+        f"(1) シェルで次を実行して型を一時領域へ展開し、止まったコマンドをそのまま再実行する（型の指定は不要）。\n  {EXPAND_COMMAND}",
+    ]
     others = _other_bundled_types(version)
     if others:
         lines.append(
-            "(2) 一時領域にある別バージョンの型で、バージョン差の警告付きで検査する"
+            "(2) (1)が失敗する時だけ、一時領域にある別バージョンの型で、バージョン差の警告付きで検査する"
             f"（pyfltr経由はFUNCTION_HOOKS_TYPES=<下のパス> {_COMMAND}、スクリプトを直接呼ぶ時は--types <下のパス>）。"
             "型の差で失敗か見逃しが起き得るため、結果は(1)で確かめ直すまで暫定として報告する。"
         )
         lines.extend(f"  {value}: {path}" for value, path in others)
     else:
-        lines.append("(2) 一時領域に別バージョンの型も無いため、(1)を取る。")
+        lines.append("(2) (1)が失敗したら、その出力を添えて、型を用意できない理由を委譲元へ返す。")
     return "\n".join(lines)
 
 
@@ -155,7 +147,19 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--types", type=pathlib.Path, default=os.environ.get("FUNCTION_HOOKS_TYPES"))
+    parser.add_argument(
+        "--find",
+        action="store_true",
+        help="検査せず、PATH上のClaude Codeと同じバージョンの型が一時領域にあるかだけを確かめる。なければ用意の方法を示して終了2を返す。",
+    )
     args = parser.parse_args()
+    if args.find:
+        found, version = _bundled_types()
+        if not found:
+            print(_missing_bundled_guidance(version), file=sys.stderr)
+            return 2
+        print(found[0])
+        return 0
     root = pathlib.Path.cwd()
     plugin = root / "agent-toolkit"
     version = "明示指定またはworktree内生成型"
@@ -195,7 +199,7 @@ def main() -> int:
         _report_types(
             "明示した型",
             definitions,
-            "バージョンを揃える場合は実行中のClaude Codeで型を生成し、--typesまたはFUNCTION_HOOKS_TYPESで指定する。",
+            "同じバージョンで確かめるには、--typesとFUNCTION_HOOKS_TYPESの指定を外して再実行する（型がなければ用意するコマンドを示す）。",
         )
     elif worktree_types:
         _report_types(
