@@ -62,8 +62,9 @@ def _walk(path: pathlib.Path) -> Iterator[tuple[pathlib.Path, os.stat_result]]:
 def _fingerprint(path: pathlib.Path, item: pathlib.Path, metadata: os.stat_result, *, read: bool) -> str:
     digest = hashlib.sha256(os.fsencode(item.relative_to(path)) + b"\0")
     directory = stat.S_ISDIR(metadata.st_mode) and not paths.is_link(metadata)
-    # 消す直前に、ディレクトリへ所有者の権限を補うため、その差を変更とみなさない。 pyfltr: allow-comment(判断の理由)
-    mode = metadata.st_mode | stat.S_IRWXU if directory else metadata.st_mode
+    # 消す処理が、ディレクトリの権限と、Windowsでは読み取り専用のファイルの書き込み権限を補う。
+    # その差は変更とみなさない。 pyfltr: allow-comment(判断の理由)
+    mode = metadata.st_mode | (0o222 | stat.S_IRWXU if directory else 0o222)
     digest.update(f"{mode:06o}".encode("ascii"))
     if not directory:
         digest.update(_content_digest(item, metadata, read=read))
@@ -87,6 +88,15 @@ def _changed(record: registry.Record) -> trial_git.Retained:
 def require_recorded(record: registry.Record, current: frozenset[str]) -> None:
     if record.contents is None or not current <= record.contents:
         raise _changed(record)
+
+
+def _index_fingerprint(index: bytes) -> str:
+    return hashlib.sha256(b"\0index\0" + index).hexdigest()
+
+
+def require_recorded_index(record: registry.Record, admin: pathlib.Path) -> None:
+    index = trial_git.git(admin, "--git-dir=.", "--work-tree=.", "ls-files", "-v", "--stage", "-z").stdout
+    require_recorded(record, frozenset({_index_fingerprint(index)}))
 
 
 def require_recorded_leftover(record: registry.Record) -> None:
@@ -190,6 +200,11 @@ def _inspect_submodule(
     return b"init\0" + digest.digest(), sub_dirty, ignored
 
 
+def require_no_operation(admin: pathlib.Path) -> None:
+    if any(registry.exists(admin / item) for item in _GIT_OPERATIONS):
+        raise trial_git.Retained(Check.DATA.explain("試行でGit操作が進行中"))
+
+
 def take(
     record: registry.Record,
     admin: pathlib.Path,
@@ -198,8 +213,7 @@ def take(
     allow_integrated_head: bool = False,
 ) -> Snapshot:
     path = record.trial.path
-    if any(registry.exists(admin / item) for item in _GIT_OPERATIONS):
-        raise trial_git.Retained(Check.DATA.explain("試行でGit操作が進行中"))
+    require_no_operation(admin)
     index = trial_git.git(path, "ls-files", "-v", "--stage", "-z").stdout
     tracked: list[pathlib.Path] = []
     submodules: list[tuple[pathlib.Path, str]] = []
@@ -296,7 +310,7 @@ def take(
         digest.update(sub_digest + b"\0")
     return Snapshot(
         (head, digest.hexdigest()),
-        _contents(path, ignored | submodule_ignored) | lost,
+        _contents(path, ignored | submodule_ignored) | lost | {_index_fingerprint(index)},
         bool(status) or submodule_dirty,
         changed or bool(untracked),
         bool(submodules),
