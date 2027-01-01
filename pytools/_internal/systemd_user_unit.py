@@ -110,19 +110,19 @@ def setup(
     if active is None:
         raise SetupError(f"{service_name}の稼働状態を取得できません")
     _raise_if_user_manager_unavailable(service_name, "稼働状態の取得", active)
-    needs_restart = changed or restart_needed or resumed or enabled.returncode != 0 or active.returncode != 0
+    reasons = []
+    if changed:
+        reasons.append("ユニット更新")
+    if restart_needed:
+        reasons.append(restart_reason)
+    if resumed:
+        reasons.append("前回の反映の再試行")
+    if enabled.returncode != 0:
+        reasons.append("初回有効化")
+    if active.returncode != 0:
+        reasons.append("非稼働")
+    needs_restart = bool(reasons)
     if needs_restart:
-        reasons = []
-        if changed:
-            reasons.append("ユニット更新")
-        if restart_needed:
-            reasons.append(restart_reason)
-        if resumed:
-            reasons.append("前回の反映の再試行")
-        if enabled.returncode != 0:
-            reasons.append("初回有効化")
-        if active.returncode != 0:
-            reasons.append("非稼働")
         if journal_identifier is not None:
             message = f"{service_name}を再起動します: {', '.join(reasons)}"
             try:
