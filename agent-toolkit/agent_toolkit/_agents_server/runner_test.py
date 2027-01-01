@@ -9,6 +9,7 @@ import os
 import pathlib
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -286,6 +287,15 @@ def test_handoff_lost_before_its_input_was_recorded_returns_to_the_previous_conv
     ]
 
 
+def _use_claude_client(monkeypatch: pytest.MonkeyPatch, factory: Callable[[Any], FakeClaudeClient]) -> None:
+    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
+        if engine not in self._backends:
+            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
+        return self._backends[engine]
+
+    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
+
+
 @pytest.mark.parametrize("model_type", ["execute", "orchestrate"])
 @pytest.mark.parametrize("worked", [False, True])
 def test_credit_shortage_moves_to_subscription_in_the_runner(
@@ -308,12 +318,7 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(
             messages = [SystemMessage(identifier), AssistantMessage("再開"), ResultMessage("状態: completed\n結果: 完了")]
         return FakeClaudeClient([messages])
 
-    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
-        if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
-        return self._backends[engine]
-
-    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
+    _use_claude_client(monkeypatch, factory)
     _create(tmp_path, model_type=model_type)
     assert runner.run(_AGENT) == 0
     with agents_db.connect() as connection:
@@ -351,11 +356,6 @@ def test_followup_around_a_credit_shortage_reaches_the_restarted_conversation(
         clients.append((options, client))
         return client
 
-    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
-        if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
-        return self._backends[engine]
-
     if moment == "after_failure":
         switchable = runner.Runner._switchable
         posted: list[bool] = []
@@ -368,7 +368,7 @@ def test_followup_around_a_credit_shortage_reaches_the_restarted_conversation(
             return found
 
         monkeypatch.setattr(runner.Runner, "_switchable", observe)
-    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
+    _use_claude_client(monkeypatch, factory)
     _create(tmp_path)
     if moment == "before_start":
         followup()
@@ -440,12 +440,7 @@ def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.P
         rejected = ResultMessage("API Error: 429", is_error=True, api_error_status=429)
         return FakeClaudeClient([[SystemMessage("conversation"), AssistantMessage("着手"), _limit("seven_day"), rejected]])
 
-    def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
-        if engine not in self._backends:
-            self._backends[engine] = claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory)
-        return self._backends[engine]
-
-    monkeypatch.setattr(runner_manager.RunnerManager, "_backend", backend)
+    _use_claude_client(monkeypatch, factory)
     _create(tmp_path)
     assert runner.run(_AGENT) == 0
     with agents_db.connect() as connection:
