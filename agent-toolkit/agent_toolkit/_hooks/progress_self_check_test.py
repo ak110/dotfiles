@@ -3,7 +3,6 @@ import json
 import os
 import pathlib
 import subprocess
-import time
 import uuid
 from collections.abc import Mapping
 
@@ -14,7 +13,7 @@ from agent_toolkit._atk.wi import listing
 from agent_toolkit._common import session_state
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import notice as notice_module
-from agent_toolkit._hooks import progress_self_check, repeated_test_failures
+from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -42,11 +41,14 @@ def _session_id() -> str:
 
 
 _FAILING = "a_test.py::test_a"
+_ANSWERED_NOTICE = "回答が届いたのに、まだ着手していないUWIがある: 20261123-145959-001.md。"
 
 
 @pytest.fixture
-def failing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *_args: {_FAILING: 3})
+def pending_uwi(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
+    monkeypatch.setattr(progress_self_check, "answered_wi_notice", lambda _sid: _ANSWERED_NOTICE)
 
 
 def _transcript(path: pathlib.Path, outputs: list[tuple[float, str]]) -> str:
@@ -73,30 +75,32 @@ def test_first_observation_records_start_without_notice() -> None:
 
 
 def test_clean_conversation_stays_silent_and_is_checked_once_per_interval(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     sid = _session_id()
     path = _transcript(tmp_path / f"{sid}.jsonl", [(1500.0, "3 passed in 1.0s")])
     payload = {"session_id": sid, "transcript_path": path}
     checks = []
-    original = repeated_test_failures.repeated_failures
-    monkeypatch.setattr(repeated_test_failures, "repeated_failures", lambda *args: (checks.append(args[1]), original(*args))[1])
+    original = progress_self_check.answered_wi_notice
+    monkeypatch.setattr(
+        progress_self_check, "answered_wi_notice", lambda session: (checks.append(session), original(session))[1]
+    )
     assert progress_self_check.claim_notice(payload, now=1000.0) is None
     for offset in (_INTERVAL - 1, _INTERVAL, _INTERVAL + 1, 2 * _INTERVAL - 1, 2 * _INTERVAL):
         assert progress_self_check.claim_notice(payload, now=1000.0 + offset) is None
-    assert checks == [1000.0, 1000.0 + _INTERVAL]
+    assert checks == [sid, sid]
     assert _entries(sid)["main"] == {"started_at": 1000.0, "last_notified_at": 1000.0 + 2 * _INTERVAL}
 
 
-def test_test_failing_three_times_in_a_row_reaches_the_worker_with_its_name_and_count(tmp_path) -> None:
+def test_repeated_test_failures_do_not_trigger_progress_notice(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
     sid = _session_id()
     path = _transcript(tmp_path / f"{sid}.jsonl", [(1100.0 + n, _failed_run(n)) for n in (1, 2, 3)])
     payload = {"session_id": sid, "transcript_path": path}
     _seed(sid, "main", started_at=1000.0, last_notified_at=1000.0)
-    notice = progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL)
-    assert notice is not None and notice.startswith(_OPENING)
-    assert f"`{_FAILING}`（3回）" in notice and "agent-basics:bugfix" in notice
-    notice_module.record_delivery(notice)
+    assert progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL) is None
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
-    assert progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL) is None
 
 
 @pytest.mark.parametrize("mode", ["mixed", "empty", "failure", "delegated"])
@@ -147,9 +151,12 @@ def test_orphan_worktrees_are_named_until_the_list_changes(
     progress_self_check.reset_notice(payload["session_id"], "main")
     restored = progress_self_check.claim_notice(payload, now=1000.0 + 4 * _INTERVAL)
     assert restored is not None and recent in restored
+    notice_module.record_delivery(restored)
+    rows.clear()
+    assert progress_self_check.claim_notice(payload, now=1000.0 + 5 * _INTERVAL) is None
 
 
-@pytest.mark.usefixtures("failing")
+@pytest.mark.usefixtures("pending_uwi")
 def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     sid = _session_id()
     payload = {"session_id": sid}
@@ -191,8 +198,8 @@ def test_expired_progress_reservation_cannot_change_new_reservation(monkeypatch,
     assert _entries(sid)["main"] == {"started_at": 1.0, "last_notified_at": new_at}
 
 
-@pytest.mark.usefixtures("failing")
-def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:
+def test_parallel_claim_of_the_same_subject_is_suppressed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(progress_self_check, "_render_notice", lambda *_args: _OPENING)
     sid = _session_id()
     _seed(sid, "main", started_at=0.0, last_notified_at=0.0)
     _seed(sid, "sub-1", started_at=0.0, last_notified_at=0.0)
@@ -218,9 +225,10 @@ def test_broken_entry_is_reinitialized_without_notice() -> None:
 
 
 def _run_hook(subcommand: str, payload: dict) -> subprocess.CompletedProcess[str]:
-    return _fork_runner.run_script(
-        _SCRIPT, argv=(subcommand,), input=json.dumps(payload, ensure_ascii=False), env=os.environ.copy()
-    )
+    env = os.environ.copy()
+    env.pop("AGENT_TOOLKIT_DELEGATED_SESSION", None)
+    env.pop(OWNER_SESSION_ENV, None)
+    return _fork_runner.run_script(_SCRIPT, argv=(subcommand,), input=json.dumps(payload, ensure_ascii=False), env=env)
 
 
 def _additional_context(result: subprocess.CompletedProcess[str]) -> str:
@@ -256,9 +264,20 @@ _POSTTOOLUSE_PAYLOAD = {
 )
 def test_hooks_attach_notice_only_after_interval(subcommand: str, payload: dict, tmp_path: pathlib.Path) -> None:
     sid = _session_id()
-    now = time.time()
-    path = _transcript(tmp_path / f"{sid}.jsonl", [(now - 20, _failed_run(1.0)), (now - 10, _failed_run(2.0))])
-    payload = {**payload, "transcript_path": path}
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    subprocess.run(["git", "init", "-q"], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "init"], cwd=repo, env=git_env, check=True)
+    orphan = repo / ".claude" / "worktrees" / "process-wi-lane-01"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "orphan-lane", str(orphan)], cwd=repo, env=git_env, check=True)
+    payload = {**payload, "cwd": str(repo)}
     first = _additional_context(_run_hook(subcommand, {**payload, "session_id": sid}))
     assert _OPENING not in first
     assert set(_entries(sid)) == {"main"}
@@ -281,7 +300,7 @@ def _in_process(subcommand: str, payload: dict) -> str:
     return json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
 
 
-@pytest.mark.usefixtures("failing")
+@pytest.mark.usefixtures("pending_uwi")
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
@@ -316,7 +335,7 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
     assert notified == [10_000.0 + cycle * _INTERVAL for cycle in range(1, 4)]
 
 
-@pytest.mark.usefixtures("failing")
+@pytest.mark.usefixtures("pending_uwi")
 def test_two_wait_returns_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
     sid = _session_id()
     clock = {"now": 10_000.0}

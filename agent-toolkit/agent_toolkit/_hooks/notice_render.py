@@ -92,12 +92,6 @@ def _listed(items: Sequence[str]) -> str:
     return "、".join(items[:_LISTED]) + (templates.ASSEMBLY["LISTED_REST"].format(count=rest) if rest > 0 else "")
 
 
-def repeated_test_failures(*, failures: Mapping[str, int]) -> str:
-    ordered = sorted(failures.items(), key=lambda item: (-item[1], item[0]))
-    tests = [templates.ASSEMBLY["REPEATED_TEST_FAILURE"].format(test=test, count=count) for test, count in ordered]
-    return templates.ASSEMBLY["REPEATED_TEST_FAILURES"].format(tests=_listed(tests))
-
-
 def answered_uwis(*, names: Sequence[str]) -> str:
     return templates.ASSEMBLY["ANSWERED_UWIS"].format(names="、".join(names))
 
