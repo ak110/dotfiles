@@ -6,7 +6,8 @@ import pytest
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _write_config
-from agent_toolkit._testing.serve_app_support import _fixed_path, _patch_single_add_operations, _saved_files, _serve_app
+from agent_toolkit._testing.serve_app_support import _fixed_path, _saved_files, _serve_app
+from agent_toolkit._testing.serve_support import _disable_wi_git
 
 __all__ = ["_isolate_platformdirs"]
 
@@ -104,7 +105,7 @@ async def test_create_saves_selected_branch_and_defaults_when_omitted(
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(awi_repo, "resolve_repo_id_or_raise", lambda value, **_kwargs: value)
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     notes = tmp_path / "notes"
     client = _serve_app(notes).test_client()
 
@@ -130,7 +131,7 @@ async def test_create_rejects_unregistered_branch_and_branch_for_plain_repositor
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(awi_repo, "resolve_repo_id_or_raise", lambda value, **_kwargs: value)
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     notes = tmp_path / "notes"
     client = _serve_app(notes).test_client()
 

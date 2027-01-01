@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import datetime
 import pathlib
 import subprocess
@@ -20,11 +19,10 @@ from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing.serve_app_support import (
     _SINGLE_SHOW_TEXT,
     _fixed_path,
-    _patch_single_add_operations,
     _saved_files,
     _serve_app,
 )
-from agent_toolkit._testing.serve_support import _BATCH_TEXT, _patch_batch_repo_operations
+from agent_toolkit._testing.serve_support import _BATCH_TEXT, _disable_wi_git, _patch_batch_repo_operations
 
 
 @pytest.mark.asyncio
@@ -145,7 +143,7 @@ async def test_add_replaces_half_of_a_cut_emoji(tmp_path: pathlib.Path, monkeypa
 @pytest.mark.parametrize("failure", ["lock", "rebase", "commit", "commit-rebase"])
 @pytest.mark.asyncio
 async def test_resent_creation_returns_the_same_failure_and_a_new_press_runs_again(tmp_path, monkeypatch, path, failure):
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     client = _serve_app(tmp_path).test_client()
     payload = (
         {"type": "awi", "messages": ["本文"], "target_repo": "github.com/example/foo"}
@@ -181,7 +179,7 @@ async def test_resent_creation_returns_the_same_failure_and_a_new_press_runs_aga
 @pytest.mark.parametrize("partial", [False, True])
 @pytest.mark.asyncio
 async def test_resent_creation_after_write_denied(tmp_path, monkeypatch, partial):
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     client = _serve_app(tmp_path).test_client()
     payload = {"type": "awi", "messages": ["先頭", "本文"] if partial else ["本文"], "target_repo": "github.com/example/foo"}
     headers = {"X-Atk-Write-Id": "write-denied"}
@@ -248,7 +246,7 @@ async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatc
 
 @pytest.mark.asyncio
 async def test_add_confirm_plan_awi_and_rejects_uwi(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     client = _serve_app(tmp_path).test_client()
 
     created = await client.post(
@@ -284,7 +282,7 @@ async def test_batch_api_input_error_returns_reason_and_next_action(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     invalid = "### broken.md [inbox]\n---\ntype: awi\n---\n\n対象リポジトリの無い本文\n"
 
     response = await _serve_app(tmp_path).test_client().post("/api/entries/batch", json={"text": invalid})
@@ -310,7 +308,7 @@ async def test_batch_api_input_error_returns_reason_and_next_action(
     ],
 )
 async def test_web_batch_checks_later_draft_before_saving(tmp_path, monkeypatch, auto, body, problem):
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     draft = f"### draft.md\n---\ntarget_repo: github.com/example/foo\ntype: awi\nsource: agent\n---\n\n{body}"
     text = _BATCH_TEXT + "\n" + draft
     path = "/api/entries" if auto else "/api/entries/batch"
@@ -452,21 +450,8 @@ async def test_add_api_resolves_target_repo_into_frontmatter(
             return "github.com/example/specified"
         raise AssertionError(value)
 
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
     monkeypatch.setattr(awi_repo, "resolve_repo_id_or_raise", resolve)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    _disable_wi_git(monkeypatch)
     app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766),
@@ -513,7 +498,7 @@ async def test_single_entry_api_switches_show_format_to_batch_import(
     entry_type: str,
     text: str,
 ) -> None:
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     batch_root = tmp_path / "batch"
     single_root = tmp_path / "single"
     batch_response = await _serve_app(batch_root).test_client().post("/api/entries/batch", json={"text": text})
@@ -535,7 +520,7 @@ async def test_single_entry_api_reports_ignored_single_fields(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
 
     response = (
         await _serve_app(tmp_path)
@@ -579,7 +564,7 @@ async def test_single_entry_api_keeps_non_show_text_single(
     monkeypatch: pytest.MonkeyPatch,
     text: str,
 ) -> None:
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     payload: dict[str, object] = {"type": "awi", "messages": [text.strip()], "raw_text": text}
     if not text.startswith("---"):
         payload["target_repo"] = "github.com/Example/Repo"
@@ -599,7 +584,7 @@ async def test_single_entry_api_rejects_invalid_show_format_without_saving(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     invalid = "### broken.md [inbox]\n---\ntype: awi\n---\n\n対象リポジトリの無い本文\n"
     batch_response = await _serve_app(tmp_path / "batch").test_client().post("/api/entries/batch", json={"text": invalid})
 
@@ -621,7 +606,7 @@ async def test_single_entry_api_rejects_invalid_show_format_without_saving(
 @pytest.mark.parametrize("operation", ["add", "commit"])
 @pytest.mark.asyncio
 async def test_interrupted_git_keeps_draft(tmp_path, monkeypatch, operation):
-    _patch_single_add_operations(monkeypatch)
+    _disable_wi_git(monkeypatch)
     client = _serve_app(tmp_path).test_client()
 
     def interrupt(*_args, **_kwargs):

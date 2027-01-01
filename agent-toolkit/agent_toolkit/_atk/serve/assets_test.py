@@ -30,10 +30,7 @@ def test_web_transition_rejects_commit_without_resolvable_worktree(
         "---\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n本文\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
+    _disable_wi_git(monkeypatch)
 
     with pytest.raises(wi_operations.WebApiInputError, match="指定したエントリを操作できません"):
         wi_operations.Operations(tmp_path).transition("adopt", ["awi.md"], commit="abcdef1")
@@ -50,8 +47,6 @@ async def test_answer_api_rejects_awi_entry(tmp_path: pathlib.Path, monkeypatch:
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         yield
 
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
     monkeypatch.setattr(_wi_sync, "repo_lock", lock)
     monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
     inbox = tmp_path / "inbox"
@@ -77,14 +72,7 @@ async def test_answer_api_returns_edit_conflict_for_unreadable_expected_content(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    @contextlib.contextmanager
-    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
-        yield
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
+    _disable_wi_git(monkeypatch)
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     target = inbox / "question.md"
