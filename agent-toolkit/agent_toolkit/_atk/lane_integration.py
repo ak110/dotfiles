@@ -242,10 +242,6 @@ class _Judged:
     )
 
 
-def _labels(rows: typing.Iterable[lane_treatments.Row]) -> list[str]:
-    return [f"{row['name']}: {lane_treatments.LABELS[row['treatment']]}" for row in rows]
-
-
 def _checked(
     request: Request, record: dict[str, typing.Any], judged: _Judged, head: str, bypass_warnings: list[str]
 ) -> dict[str, typing.Any]:
@@ -432,14 +428,14 @@ def _judge(
         _check_finalization(request, record, state, target)
         rows = state["input"]["wis"]
         if not request.check_only or _lane_records.is_ancestor(worktree, head, target_head):
-            return _Judged(target, worktree, target_head, rows, _labels(rows), landed=state), []
+            return _Judged(target, worktree, target_head, rows, lane_treatments.describe(rows), landed=state), []
         # 本実行は、入った変更の採否を終えてから、その後に足したコミットを判定する。 pyfltr: allow-comment(判断の理由)
         closing = {row["name"]: row for row in rows if row["treatment"] in _lane_records.SETTLED_TREATMENTS}
         names = [name for name in names if name not in closing]
     if (saved := settled(record, head, request.chosen, allocation["remaining_wis"])) is not None:
         lane_judgment.require_owned(record, callers)
         rows = saved["input"]["wis"]
-        return _Judged(target, worktree, target_head, rows, _labels(rows), settled=saved), []
+        return _Judged(target, worktree, target_head, rows, lane_treatments.describe(rows), settled=saved), []
     unverified = unprepared = False
     interrupted = state if state is not None and state["phase"] not in {"git-integrated", "finalized"} else None
     if interrupted is not None:
