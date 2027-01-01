@@ -341,11 +341,13 @@ def test_saved_days_recalculates_existing_days_missing_reads(tmp_path: pathlib.P
         asked.append(day)
         return {
             "pruned": day < DAY,
-            "usd_by_role_model_kind": [["exec", MODEL, "normal", 5.0, 1.0]],
-            "missing_sessions": [],
+            "usd_by_role_model_kind": [],
+            "missing_sessions": ["gone"],
             "read_items": {"handoff.md": [1.25, 2, 4000, 2500]},
         }
 
     updated = saved_days(tmp_path, until, price)
     assert DAY in asked
+    assert updated[DAY.isoformat()]["cells"] == [["exec", MODEL, "normal", 5.0, 1.0]]
+    assert updated[DAY.isoformat()]["missing"] == 0
     assert updated[DAY.isoformat()]["reads"] == [["handoff.md", 1.25, 2, 4000, 2500]]

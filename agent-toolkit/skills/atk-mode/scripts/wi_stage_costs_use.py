@@ -46,11 +46,11 @@ _DOCUMENT_PATH = re.compile(
 """エージェントの手順書（スキルとその参照資料、役割、規範）のパス。 pyfltr: allow-comment(判断の理由)"""
 _SKILL_FILE = re.compile(r"[^/${}]+/(?:SKILL\.md|(?:references|roles)/.+)$")
 _DOCUMENT_SEPARATOR = "\0"
-MANY_DOCUMENTS = "分けられない複数の手順書"
 UNKNOWN_TOOL = "不明な結果"
 BASE_SYSTEM = "起動時の土台（システム等）"
 BASE_PROMPT = "起動時の依頼文"
 _FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])", re.ASCII)
+_BRACE_GROUP = re.compile(r"\{([^{},]+(?:,[^{},]+)+)\}")
 _ATK_AUTO_BLOCK = re.compile(r"<atk-auto\b([^>]*)>(.*?)</atk-auto>", re.DOTALL | re.ASCII)
 _ATK_AUTO_KIND = re.compile(r'\bkind="([^"]+)"', re.ASCII)
 _STARTUP_DOC_PATH = re.compile(r"^資料:\s*(\S+)", re.MULTILINE)
@@ -90,6 +90,7 @@ _SUBCOMMAND_COMMANDS = frozenset(
         "yarn",
     }
 )
+_ATK_TWO_LEVEL = frozenset({"wi", "agents", "config", "lane", "run-script", "review-table"})
 _OPTION_WITH_ARG = frozenset({"-C", "-c", "-f", "-m", "-p", "--cwd", "--config", "--git-dir", "--work-tree", "--directory"})
 _ID_PATTERNS = (
     re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", re.ASCII),
@@ -177,22 +178,32 @@ def _command_item_name(item: BashInvocation) -> str:
     if not tokens:
         return _tool_use(UNKNOWN_TOOL)
     cmd = PurePosixPath(tokens[0]).name.strip("'\"`")
-    if not cmd or any(ch in cmd for ch in ("$", "{", "}", " ", "\t")):
+    if not cmd or not re.search(r"[A-Za-z0-9]", cmd, re.ASCII) or any(ch in cmd for ch in ("$", "{", "}", " ", "\t")):
         return _tool_use(UNKNOWN_TOOL)
     if cmd not in _SUBCOMMAND_COMMANDS:
         return _tool_use(cmd)
     words = [cmd]
+    max_words = 2
     index = 1
-    while index < len(tokens) and len(words) < 5:
+    while index < len(tokens) and len(words) < max_words:
         token = tokens[index]
         if token == "--":
             break
         if token.startswith("-"):
+            if len(words) > 1:
+                break
             index += 2 if token in _OPTION_WITH_ARG and "=" not in token else 1
             continue
         if _SUBCOMMAND_WORD.fullmatch(token) and not _HEX_OID.fullmatch(token):
             words.append(token)
             index += 1
+            if cmd == "atk":
+                if len(words) == 2 and words[1] in _ATK_TWO_LEVEL:
+                    max_words = 3
+                elif words == ["atk", "wi", "process-loop"]:
+                    max_words = 4
+                elif words == ["atk", "wi", "process-loop", "judgment"]:
+                    max_words = 5
         else:
             break
     return _tool_use(" ".join(words))
@@ -239,18 +250,22 @@ def _statements(command: str) -> Iterator[tuple[str, BashInvocation]]:
         yield " ".join(source for item in group for source in item.sources), group[0]
 
 
-def _read_uses(operands: list[str], source: str) -> set[str]:
-    """表示コマンドが読む資料の区分群。 pyfltr: allow-comment(判断の理由)"""
-    return _path_uses(operands, source)
+def _expand_braces(path: str) -> list[str]:
+    match = _BRACE_GROUP.search(path)
+    if not match:
+        return [path]
+    prefix, suffix = path[: match.start()], path[match.end() :]
+    return [f"{prefix}{part}{suffix}" for part in match.group(1).split(",")]
 
 
 def _path_uses(paths: list[str], source: str) -> set[str]:
     """読む資料の区分。ファイル名が変数（`$`）のパスは、入力`source`に現れるファイル名で決める。
     pyfltr: allow-comment(判断の理由)
     """
-    if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in paths):
-        paths = _FILE_NAME.findall(source) or paths
-    return {_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path)) for path in paths}
+    expanded = [item for path in paths for item in _expand_braces(path)]
+    if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in expanded):
+        expanded = [item for path in (_FILE_NAME.findall(source) or expanded) for item in _expand_braces(path)]
+    return {_document_use(path) if _DOCUMENT_PATH.search(path) else _tool_use(_normalize_path_name(path)) for path in expanded}
 
 
 def _cell_path(argument: str) -> str:
@@ -275,7 +290,7 @@ def _command_uses(commands: list[str], source: str) -> set[str]:
                 if operands is None:
                     uses.add(_command_item_name(item))
                 else:
-                    uses.update(_read_uses(operands, source))
+                    uses.update(_path_uses(operands, source))
     return uses
 
 

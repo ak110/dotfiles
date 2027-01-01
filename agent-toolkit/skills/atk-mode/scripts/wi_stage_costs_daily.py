@@ -149,12 +149,15 @@ def saved_days(
         ]
         added[key] = {"cells": cells, "missing": len(value["missing_sessions"]), "reads": reads}
     if added:
-        # 集計の間に別の実行が足した日を消さず、readsが欠けた既存日だけは補う。 pyfltr: allow-comment(判断の理由)
+        # 集計の間に別の実行が足した日を消さず、readsが欠けた既存日には保存済みのcellsとmissingを保ったままreadsだけを足す。
+        # pyfltr: allow-comment(判断の理由)
         current = _load(state_dir)
         merged = {**current}
         for key, record in added.items():
-            if key not in merged or "reads" not in merged[key]:
+            if key not in merged:
                 merged[key] = record
+            elif "reads" not in merged[key]:
+                merged[key] = {**merged[key], "reads": record["reads"]}
         days = dict(sorted(merged.items()))
         atomic_file.atomic_write(_path(state_dir), json.dumps(days, ensure_ascii=False))
     return days
