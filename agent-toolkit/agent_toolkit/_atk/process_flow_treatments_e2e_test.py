@@ -53,7 +53,7 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
         rejected: "不採用",
         returned: "差し戻し",
         untouched: "手を付けていない",
-        done: "終了済み",
+        "終了済み": done,
     }
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base
 

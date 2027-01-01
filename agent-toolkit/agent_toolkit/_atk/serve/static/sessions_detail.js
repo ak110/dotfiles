@@ -467,7 +467,12 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const toolbar = document.getElementById("session-reading");
     const covered = toolbar.hidden ? 0 : toolbar.offsetHeight;
     const margin = parseFloat(getComputedStyle(target).scrollMarginBlockStart) || 0;
-    scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - covered - margin;
+    const distance = () => target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - covered - margin;
+    scroller.scrollTop += distance();
+    while (renderLimit < visibleEvents.length && distance() > 1) {
+      appendEvents(renderLimit + DETAIL_PAGE_SIZE);
+      scroller.scrollTop += distance();
+    }
   }
 
   function isReadingTail() {

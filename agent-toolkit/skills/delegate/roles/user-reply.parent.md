@@ -8,15 +8,16 @@
 
 ## 起動
 
-同じ名前の担当が動作中なら起動せず、投稿が増えたことを`atk agents send-message`で伝える。
-`UWI`を渡す時は、初回も再起動も`agent-toolkit:process-wi/references/selection.md`「選定」のレーンの外の担当へ渡す手順で、起動直前の着手に成功した時だけ起こす。
+同じ名前の担当が動作中なら着手せず、起動もしないで`atk agents send-message`で投稿を伝える。
+動作中でなければ、知らせと候補の表に示されたコマンドに従う。
+`UWI`は、終わって60分以内の返事の担当へ`--contract-changes`付きで同じ会話へ送る時も、新しい担当を起こす時も、`agent-toolkit:process-wi/references/selection.md`「選定」のレーンの外の担当へ渡す手順で直前の着手に成功した時だけ進める。
+最後の返事を終えずに止まった担当や`context_handoff`で終えた担当には同じ会話へ送らず、前の担当の所在を`--param 前の担当`へ付けて新しい担当を起こす。
 `WI`で渡す元のAWIはレーン担当が扱うため、返事のためには着手しない。
 
 ```sh
 atk agents start --role user-reply --param 発話='UWI <ファイル名>' --label user-reply-<ファイル名から.mdを除いた名前> --claude-quota-override 'ユーザーが返事を待っている'
 ```
 
-知らせと候補の表に示されたコマンドがあれば、それをそのまま使う。
 起動を断られたら着手したUWIを「選定」の手順で戻し、人数の上限なら空きの知らせで最初に頼み直す。
 
 ## 入力
@@ -25,6 +26,7 @@ atk agents start --role user-reply --param 発話='UWI <ファイル名>' --labe
 <!-- 生成元: skills/delegate/roles/user-reply.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 - 必須入力名: `発話`、`引き継ぎ記録先`
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
+- 任意入力名: `前の担当`
 
 - 定型の継続指示（`atk agents send-message`）:
   - この役割自身への定型の継続指示はない。
@@ -33,6 +35,7 @@ atk agents start --role user-reply --param 発話='UWI <ファイル名>' --labe
 
 - `発話`: `UWI <ファイル名>`か`WI <ファイル名>`を書く。
   通常要望と調査が要る項目が混在して実装を分担する時も、発話の一部を切り詰めず元の発話全体を渡し、自分の推測と推す答えは書かない。
+- `前の担当`: 前に扱った担当がある時は、ホスト・会話ID・記録を読むコマンド（別のホストなら接続先を含む）を渡す。
 
 ## 受領
 

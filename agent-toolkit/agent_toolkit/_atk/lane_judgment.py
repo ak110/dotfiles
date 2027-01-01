@@ -761,10 +761,7 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
     lane_treatments.resolve(chosen, tree, head, subject.target_head, no_merge=landed or subject.route is Route.BRANCH)
     decision = lane_treatments.decide(names, chosen, facts, orphans, foreign)
     judgment.rows = decision.rows
-    judgment.described = [lane_treatments.describe(row, facts[row["name"]]) for row in decision.rows]
-    if subject.check_only:
-        for line in judgment.described:
-            print(f"{outcome.INFO_PREFIX}{line}", file=sys.stderr)
+    judgment.described = lane_treatments.describe(decision.rows, facts)
     if not landed:
         judgment.finished = [row["name"] for row in decision.rows if row["treatment"] == "adopt" and facts[row["name"]].commits]
     judgment.returned = [
@@ -827,4 +824,7 @@ def judge(subject: Subject) -> Judgment:
             check(subject, judgment)
         except ValueError as error:
             judgment.problems.append(error)
+    if subject.check_only and judgment.problems:
+        for line in judgment.described:
+            print(f"{outcome.INFO_PREFIX}{line}", file=sys.stderr)
     return judgment

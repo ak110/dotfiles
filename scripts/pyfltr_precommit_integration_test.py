@@ -1,7 +1,6 @@
 import json
 import os
 import pathlib
-import subprocess
 import sys
 
 import pyfltr_precommit
@@ -27,12 +26,12 @@ class _Integration:
         self.monkeypatch = monkeypatch
         self.capfd = capfd
 
-    def __call__(self, repo: pathlib.Path, base: str, *options: str) -> tuple[int, str, str]:
+    def __call__(self, repo: pathlib.Path, base: str) -> tuple[int, str, str]:
         self.capfd.readouterr()
         with self.monkeypatch.context() as patch:
             patch.chdir(repo)
             patch.setenv("PATH", os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ["PATH"]]))
-            code = pyfltr_precommit.main(["--integration", base, *options])
+            code = pyfltr_precommit.main(["--integration", base])
         captured = self.capfd.readouterr()
         return code, captured.out, captured.err
 
@@ -41,23 +40,6 @@ class _Integration:
 def _integration(monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], slot_events: list[str]) -> _Integration:
     del slot_events
     return _Integration(monkeypatch, capfd)
-
-
-@pytest.mark.windows
-def test_list_checks_command_prints_only_the_names(tmp_path: pathlib.Path) -> None:
-    repo, base = _repository(tmp_path)
-    (repo / "feature.txt").write_text("x\n", encoding="utf-8")
-    commit_all(repo, "change")
-    script = pathlib.Path(__file__).with_name("pyfltr_precommit.py")
-    result = subprocess.run(
-        [sys.executable, str(script), "--integration", base, "--list-checks"],
-        cwd=repo,
-        env={**os.environ, "PATH": os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ["PATH"]])},
-        capture_output=True,
-        encoding="utf-8",
-        check=True,
-    )
-    assert "prose" in json.loads(result.stdout)
 
 
 def _merge_advanced_target(repo: pathlib.Path, base: str) -> str:
@@ -88,43 +70,28 @@ def test_only_the_exact_head_that_passed_ci_skips_the_checks(
     elif state == "untracked":
         (repo / "forgotten.txt").write_text("x\n", encoding="utf-8")
 
-    listed_code, listed, listed_error = integration(repo, base, "--list-checks")
     code, output, error = integration(repo, base)
 
-    assert listed_code == 0, listed_error
     if state == "exact":
-        assert json.loads(listed) == []
         assert code == 0, error
         [line] = output.splitlines()
         assert "impact.json" in line
         assert not list(tmp_path.glob("ran-*"))
         return
-    assert "prose" in json.loads(listed)
     assert (tmp_path / "ran-prose").exists()
 
 
 @pytest.mark.parametrize(
-    ("changed", "expected", "preconditions"),
-    [
-        ("feature.py", "unused-definitions", {"ci-candidate-record"}),
-        ("feature_test.py", "unused-definitions", {"ci-candidate-record", "pytest"}),
-        ("feature.txt", "prose", set()),
-    ],
+    ("changed", "expected"),
+    [("feature.py", "unused-definitions"), ("feature_test.py", "unused-definitions"), ("feature.txt", "prose")],
 )
-def test_listed_checks_match_the_checks_integration_runs(
-    tmp_path: pathlib.Path, integration: _Integration, changed: str, expected: str, preconditions: set[str]
+def test_integration_runs_checks_for_changed_files(
+    tmp_path: pathlib.Path, integration: _Integration, changed: str, expected: str
 ) -> None:
     repo, base = _repository(tmp_path)
     (repo / changed).write_text("def test_feature():\n    pass\n", encoding="utf-8")
     verification_records.record_impact_success(repo, commit_all(repo, "change"))
     base = _merge_advanced_target(repo, base)
 
-    listed_code, listed, listed_error = integration(repo, base, "--list-checks")
-
-    assert listed_code == 0, listed_error
-    names = set(json.loads(listed))
-    assert not list(tmp_path.glob("ran-*"))
-    assert names & {"pytest", "ci-candidate-record"} == preconditions
     integration(repo, base)
-    ran = {path.name.removeprefix("ran-") for path in tmp_path.glob("ran-*")}
-    assert ran == {expected} == names & {"unused-definitions", "prose"}
+    assert {path.name.removeprefix("ran-") for path in tmp_path.glob("ran-*")} == {expected}

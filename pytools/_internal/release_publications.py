@@ -59,7 +59,9 @@ def stable_release_tag(tag: str) -> bool:
 
 
 class PublicationReader:
-    def __init__(self, client: httpx.Client, repository: str, *, read_pypi_name: Callable[[str], str]) -> None:
+    def __init__(
+        self, client: httpx.Client, repository: str, *, read_pypi_name: Callable[[str], str], github_token: Callable[[], str]
+    ) -> None:
         self._client = client
         self._repository = repository.lower()
         requirements = _REQUIREMENTS.get(self._repository)
@@ -69,6 +71,8 @@ class PublicationReader:
             )
         self._requirements = requirements
         self._read_pypi_name = read_pypi_name
+        self._github_token = github_token
+        self._release_token: str | None = None
         self._image_token: str | None = None
 
     @property
@@ -79,7 +83,15 @@ class PublicationReader:
         self, method: str, url: str, *, headers: dict[str, str] | None = None, params: dict[str, str] | None = None
     ) -> httpx.Response | None:
         try:
+            release = url == self._release_url or url.startswith(f"{self._release_url}/tags/")
+            if release and self._release_token is not None:
+                headers = {"Authorization": f"Bearer {self._release_token}"}
             response = self._client.request(method, url, headers=headers, params=params)
+            if release and response.status_code in {403, 429} and self._release_token is None:
+                self._release_token = self._github_token()
+                response = self._client.request(
+                    method, url, headers={"Authorization": f"Bearer {self._release_token}"}, params=params
+                )
         except httpx.RequestError as error:
             raise PublicationLookupError(f"接続に失敗しました（{type(error).__name__}）") from error
         if response.status_code == 404:
@@ -204,9 +216,15 @@ class PublicationReader:
         return checks
 
     def confirm_first_release(self) -> None:
-        data = self._get_json(self._release_url, params={"per_page": "1"})
-        if data != []:
-            raise PublicationLookupError("対象履歴に安定版タグがありませんが、GitHub Releaseが空と確認できません")
+        # 認証すると公開前の下書きも返る。先頭が下書きでも後ろに公開済みのReleaseがあり得る。 pyfltr: allow-comment(外部制約)
+        page = 1
+        while True:
+            data = self._get_json(self._release_url, params={"per_page": "100", "page": str(page)})
+            if not isinstance(data, list) or any(not isinstance(item, dict) or item.get("draft") is not True for item in data):
+                raise PublicationLookupError("対象履歴に安定版タグがありませんが、GitHub Releaseが空と確認できません")
+            if len(data) < 100:
+                break
+            page += 1
         requirements = self._requirements
         for name in requirements.pypi_names:
             try:
