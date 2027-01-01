@@ -1,3 +1,4 @@
+import collections
 import logging
 import os
 import subprocess
@@ -9,6 +10,7 @@ import pytest
 from pytools._internal import common, setup_cli_common
 from pytools._internal._test_helpers import npm_cmd_shim_kinds, npm_windows_shims
 from pytools._internal.setup_cli_common_npm_test_helpers import (
+    _GlobalNpm,
     _install_global_npm,
     _migrate,
     _ps1_comment,
@@ -60,6 +62,31 @@ def test_npm_warning_does_not_remove_package_or_launchers(monkeypatch, tmp_path:
     assert "PATHで先に解決される間" in caplog.text
     assert str(tmp_path / "dotfiles" / "bin" / ("codex.cmd" if windows else "codex")) in caplog.text
     assert npm.removal() in caplog.text
+
+
+def test_windows_reuses_successful_queries_per_npm_and_scan(monkeypatch, tmp_path: Path, caplog) -> None:
+    first = _install_global_npm(monkeypatch, tmp_path, windows=True)
+    second = _GlobalNpm(tmp_path / "other", windows=True)
+    installs = {str(npm.npm): npm for npm in (first, second)}
+    monkeypatch.setenv("PATH", os.pathsep.join(str(npm.bin_dir) for npm in installs.values()))
+    queries: collections.Counter[tuple[str, str]] = collections.Counter()
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        query = command[0], command[1]
+        queries[query] += 1
+        if query == (str(first.npm), "prefix") and queries[query] == 1:
+            return subprocess.CompletedProcess(command, 1, "", "temporary failure")
+        return installs[command[0]].run(command, **kwargs)
+
+    monkeypatch.setattr(common, "run_subprocess", run)
+    for scan in (1, 2):
+        caplog.clear()
+        _migrate(tmp_path, windows=True)
+        assert ("temporary failure" in caplog.text) == (scan == 1)
+        for npm in installs.values():
+            assert caplog.text.count(npm.removal()) == 1
+            for subcommand in ("prefix", "root"):
+                assert queries[str(npm.npm), subcommand] == scan + (npm is first)
 
 
 def test_warn_about_npm_launchers_searches_extra_directories_once(monkeypatch, tmp_path: Path) -> None:

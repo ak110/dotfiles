@@ -11,6 +11,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable, Generator
+from typing import Never
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import output_file as _output_file
@@ -30,6 +31,11 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
+
+
+def reject_add(error: WebInputError) -> Never:
+    _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
+    sys.exit(1)
 
 
 @dataclasses.dataclass(frozen=True)
