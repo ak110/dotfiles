@@ -29,7 +29,7 @@ description: >
 
 ### 選定
 
-1. 候補は`atk wi process-loop candidates --pull`で見る。
+1. 通常枠も余り枠も、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で使い終えたレーンを回収してから、`atk wi process-loop candidates --pull`で候補を見る。
    担当・レーン・処理量・公開は、起動直後は起動依頼の「起動時点の状態」、その後は伝言で分かる変化を使い、足りない時だけ`atk agents list`と`atk lane delete --list --summary`で見る。
    読んだ量は以後の全応答で読み直されるため、`atk wi list`の全文と内部の記録は開かず、WIの本文は判断に要るものだけを読む。
 2. 表の「次の割り当て」のコマンドを順に実行し、外したWIの判断を`atk wi process-loop judgment selection --file <JSON>`で記録する。
@@ -133,7 +133,7 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
     その仕事だけの事情があれば`--param 固有指示=<本文>`を足す。
   - 公開: `atk agents start --role publication -C <主作業ツリー> --param bump種別=<種別> --param 引き継ぎ記録先=<記録>`。
     `bump種別`は手順書が定める採番の種類（採番しなければ`bump不要`）、リポジトリごとに1件ずつ起動する。
-    レーンの取り込みを公開する時は`--param 取り込みの報告=<最後に取り込んだレーンの「報告:」のパス>`を、CIに合格済みのコミットをリリースする時は`--param 確認済みのCI='<完全OID> <CIの結果の所在>'`を足す。
+    レーンの取り込みを公開する時は`--param 取り込みの報告=<最後に取り込んだ報告の写しの絶対パス>`を、CIに合格済みのコミットをリリースする時は`--param 確認済みのCI='<完全OID> <CIの結果の所在>'`を足す。
     記録は、自分の作業ディレクトリ（`<状態領域>/process-loop/supervisor/work`）の2つ上にある`publications/<名前>/pending.md`を絶対パスで渡し、`<名前>`は`develop-20261224-0855`のように、ほかの公開と重ならない名前にする。
   - WIの投入: `atk agents start --role add-wi -C <投入先の作業ツリー> --param 投入する要求=<ファイル> --param 投入経路=専念型`。
     ファイルは自分のmanaged-tempに作って絶対パスで渡し、要求ごとに、識別子、投入先のリポジトリとAWI・UWIの別、趣旨、確定した要件、自分の判断、`source`、確かめた観測、発話の原文を書く。
@@ -167,7 +167,7 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
 - ユーザーへの連絡はUWIで行い、同じ話には同じスレッドで答える（調査が要る発話には`agent-toolkit:delegate/roles/user-reply.parent.md`の担当を起こす）。
 - 公開・反映でユーザーだけができる操作を待つと分かったら、そのターンで、対象ホスト・操作・再開の方法を書いた通知付きの操作依頼UWIを登録し（`agent-toolkit:draft-wi/references/draft-uwi.md`）、保存を確かめる（同じ待ちには同じUWIを使う）。
   解けたら工程を再開し、結果を返信して閉じる。
-- レーンの`取り込み完了`の返却、公開待ちの知らせ、便の締切の伝言を受けたら、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で公開を決める。
+- レーンの`取り込み完了`の返却、公開待ちの知らせ、便の締切の伝言を受けたら、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」でレーンの回収と公開を進める。
 - Copilot・Dependabotの監査通知は`agent-toolkit:delegate/roles/copilot-review-audit.parent.md`で扱う。
 
 ### 終了待ち
@@ -178,5 +178,6 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
 ### 会話での単回実行
 
 `agent-toolkit:process-wi`の対象範囲（`all-repos`なら登録全体）で進め、取り込み・公開の可否は`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」で決める。
-レーンの終了・取り込み・公開ごとに候補を取り直し、取り込みごとに公開してCIを点検し、着手できるWIがなく、起動した担当と公開が済んだら終える。
+レーンの終了・取り込み・公開ごとに、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で報告の保存とレーンの回収を済ませてから候補を取り直す。
+この実行では選定分の完了を待たず、取り込みごとに公開してCIを点検し、着手できるWIがなく、起動した担当と公開が済んだら終える。
 定期の仕事・交代・監査役は使わない。

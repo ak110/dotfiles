@@ -4,6 +4,7 @@
 
 ## 選定
 
+- 通常枠も余り枠も、候補を取る前に`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で使い終えたレーンを回収する。
 - 候補は、常駐では`atk wi process-loop candidates --pull`、単回実行では次のコマンドの出力をファイルに保存して読む（CodexとAntigravityでは単独で呼び、示された保存先を読む）。
   新しく着手できるのは、`ready`が`true`で`state`が`inbox`のものだけである。
 
@@ -94,6 +95,8 @@
 後から加わるWIで変え方を選ぶ必要があれば、変え方の決定と実装を`--step`なしで起動する`実装担当`（`exec`）へ任せ、WIへの保存、`方針確認`の合意、`投入前レビュー`はレーン担当が行う。
 
 ## 余り枠のレーン
+
+本書「選定」で回収を済ませた後の候補から選ぶ。
 
 `source`が`surplus-improvement`のWIと、改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIを、サブスクの余った枠だけで進める。
 選ぶ順は、常駐と単回実行のどちらも`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」の着手の順に従う。
