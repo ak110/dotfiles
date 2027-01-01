@@ -17,7 +17,7 @@ runs:
   using: composite
   steps:
     # キャッシュの保存の条件は、ci-rust-lintと同じ。
-    - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+    - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
       with:
         working_directory: ${{ inputs.source }}
         cache_save: ${{ github.ref == 'refs/heads/master' }}
