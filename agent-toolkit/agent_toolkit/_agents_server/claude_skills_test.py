@@ -75,6 +75,7 @@ def _exec_prompt(tmp_path: pathlib.Path) -> str:
         ("wi-draft-review", "review", "5m"),
         ("defect-investigation", "execute", "5m"),
         ("copilot-review-audit", "execute", "5m"),
+        ("improvement-survey", "execute", "5m"),
         ("add-wi", "write", None),
         ("exec", "execute", None),
         ("exec-review", "review", None),

@@ -706,7 +706,7 @@ agents_serverがSDKで開始するセッションには、`share/claude_settings
 | 通常起動の種類 | 本体の保持期間 |
 | --- | --- |
 | 役割文書のない担当（調査、比較の試行、点検など） | 5分 |
-| `claude_options.py`の`_SHORT_CACHE_ROLES`の役割（`process-loop-audit`・`wi-draft-review`・`defect-investigation`・`copilot-review-audit`） | 5分 |
+| `claude_options.py`の`_SHORT_CACHE_ROLES`の役割（`process-loop-audit`・`wi-draft-review`・`defect-investigation`・`copilot-review-audit`・`improvement-survey`） | 5分 |
 | オーケストレーター（役割文書はなく、`model_type`が`orchestrate`） | 指定せず、ユーザー設定に従う（配布する値は1時間） |
 | そのほかの役割（`exec`・`exec-review`・`ui-ux-review`・`publication`・`user-reply`・`add-wi`など） | 指定せず、ユーザー設定に従う（配布する値は1時間） |
 
@@ -720,6 +720,7 @@ agents_serverがSDKで開始するセッションには、`share/claude_settings
 `add-wi`は70会話で22回空き、12月23日以降に限ると下がる額が4パーセント以下のため、1時間のままにする。
 2026年12月23〜31日のeuryaleの記録を同じ方法で計算すると、5分にすると、`defect-investigation`は12会話の43.13ドルが10.66ドル（25パーセント）減り、`copilot-review-audit`は9会話の2.18ドルが0.71ドル（33パーセント）減る。
 どちらも高くなる会話はなかった。
+`improvement-survey`は、役割文書のない担当として5分で動いていた調査を役割にしたもので、値を引き継ぐ。
 euryaleの30日以内の記録では、`user-reply`が37会話で1.88ドル、`publication`が310会話で13.85ドル増えるため、1時間のままにする。
 ここに額か割合を挙げていない役割は、前からの値を保つ。
 本体の値は会話ごとに決めるため、呼び出し元の環境変数と`--settings`からは引き継がない。
