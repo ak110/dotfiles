@@ -5,7 +5,8 @@ import pathlib
 from typing import Any
 
 import pytest
-from agent_toolkit._common import model_pricing
+from agent_toolkit._agents_server import launch_requests_inputs
+from agent_toolkit._common import model_pricing, startup_documents, task_documents
 from agent_toolkit._common import session_layout as shared_layout
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs_test import LANE, ORCHESTRATOR, OTHER_LANE, SUPERVISOR, _register, _rollout, _run, _said, _started
@@ -360,3 +361,45 @@ def test_read_items_separate_lane_reason_handoff_wi_and_unknown_file_preserving_
     assert "起動時の依頼文" in items
     use_total = sum(sum(api["known_usd_by_use"][k].values()) for k in (TOOL, BASE, DOCUMENT))
     assert sum(row[0] for row in items.values()) == pytest.approx(use_total)
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex", "agy"])
+def test_delivery_charges_each_startup_document_and_the_role_once(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], runtime: str
+) -> None:
+    paths = [tmp_path / "skills" / name / "SKILL.md" for name in ("first", "second")]
+    for path in paths:
+        path.parent.mkdir(parents=True)
+        path.write_text(f'資料の本文 {path.parent.name}: `<atk-auto source="..." kind="warn|notice|block">`', encoding="utf-8")
+    role = "役割: exec" + task_documents.TASK_PROMPT_REFERENCES + "役割文書の本文"
+    body = launch_requests_inputs.with_launcher_record(role, {"status": "missing"})
+    body = launch_requests_inputs.with_startup_documents(body, startup_documents.render(paths))
+    delivery = launch_requests_inputs.wrap_delivery_body(body)
+    instructions = _said(_at(0), "基本の指示")
+    instructions["payload"]["role"] = "developer"
+    records = {
+        "claude": [
+            {"type": "user", "timestamp": _at(0), "message": {"role": "user", "content": delivery}},
+            _claude(1, fresh=M),
+        ],
+        "codex": [
+            _started(_at(0)),
+            {"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}, "timestamp": _at(0)},
+            instructions,
+            _said(_at(0), "# AGENTS.md instructions"),
+            _said(_at(0), delivery),
+            _codex(1, 1, fresh=M),
+        ],
+        "agy": [_agy(0, "USER_INPUT", content=delivery), _planner(1, read=0, fresh=M)],
+    }
+    api = _uses(tmp_path, capsys, **{runtime: records[runtime]})
+    items = api["read_items"]
+    remainder = len(delivery)
+    for path in paths:
+        chars = len(startup_documents.render([path]))
+        remainder -= chars
+        assert tuple(items[f"起動資料:skills/{path.parent.name}/SKILL.md"][1:]) == (1, chars, chars)
+    remainder -= items["起動:launcher-record"][2]
+    assert tuple(items["起動:delivery"][1:]) == (1, remainder, remainder)
+    assert "起動時の依頼文" not in items
+    assert sum(row[0] for row in items.values()) == pytest.approx(sum(api["known_usd_by_use"][BASE].values()))

@@ -16,7 +16,15 @@ from unittest.mock import AsyncMock, Mock
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import claude, configured_model, manager, runner, runner_manager, runner_requests
+from agent_toolkit._agents_server import (
+    claude,
+    configured_model,
+    manager,
+    runner,
+    runner_manager,
+    runner_requests,
+    session_errors,
+)
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit
 from agent_toolkit._atk import config, operations
 from agent_toolkit._common import agents_db, agents_replacement, connection_limit, session_record_paths
@@ -65,14 +73,19 @@ def _state() -> Any:
         return agents_db.agent(connection, _AGENT)
 
 
-@pytest.mark.parametrize("restricted", [True, False])
-def test_start_alerts_only_for_unexpected_failures(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, restricted: bool
-) -> None:
+@pytest.mark.parametrize("case", ["restricted", "unexpected", "quota_exhausted", "unavailable"])
+def test_start_alerts_only_for_unexpected_failures(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     monkeypatch.setattr(operations, "_journal_available", lambda _: False)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
-    if restricted:
+    expected = "unexpected"
+    if case == "restricted":
+        expected = "一致する起動候補がありません"
         monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    elif case in ("quota_exhausted", "unavailable"):
+        expected = "利用枠" if case == "quota_exhausted" else "利用枠と認証障害"
+        cls = session_errors.CandidatesQuotaExhausted if case == "quota_exhausted" else session_errors.ActionableRuntimeError
+        failure = session_errors.attach_start_failure(cls(expected, next_action="確認する"), case, [{"reason": expected}])
+        monkeypatch.setattr(runner_manager.RunnerManager, "start", AsyncMock(side_effect=failure))
     else:
         monkeypatch.setattr(runner_manager.RunnerManager, "start", AsyncMock(side_effect=RuntimeError("unexpected")))
     logger = logging.getLogger("agent-toolkit.agents-server.runner")
@@ -86,12 +99,14 @@ def test_start_alerts_only_for_unexpected_failures(
                 assert runner.run(agent) == 0
                 with agents_db.connect() as connection:
                     error = json.loads(agents_db.message(connection, message)["response"])["error"]
-                assert ("一致する起動候補がありません" if restricted else "unexpected") in error["message"]
+                assert expected in error["message"]
+                if case in ("quota_exhausted", "unavailable"):
+                    assert error["start_failure"] == {"kind": case, "excluded": [{"reason": expected}]}
         finally:
             logger.removeHandler(handler)
     row = next(row for row in operations.check(tmp_path, [], time.time()) if row["name"] == "agents-server.log")
     assert row["status"] == "ok"
-    assert [item["count"] for item in row["candidates"]] == ([] if restricted else [3])
+    assert [item["count"] for item in row["candidates"]] == ([] if case in ("restricted", "quota_exhausted") else [3])
 
 
 def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
