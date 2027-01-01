@@ -26,6 +26,7 @@ KINDS = {"normal": "通常のWI", "surplus": "余り枠のWI", "shared": "WIに�
 """費用を分ける種類と見出し。通常と余り枠は、それぞれの採用で割り、残りは全部の採用で割る。
 pyfltr: allow-comment(判断の理由)
 """
+_READ_FORMAT = "nested-startup-documents"
 _KEPT_RECORDS = 6
 """保持期間（7日）で消える前に、さかのぼって集計する日数。 pyfltr: allow-comment(判断の理由)"""
 _GROWTH = 1.5
@@ -134,7 +135,7 @@ def saved_days(
     for back in reversed(range(_KEPT_RECORDS)):
         day = last - datetime.timedelta(days=back)
         key = day.isoformat()
-        if key in days and "reads" in days[key]:
+        if key in days and days[key].get("read_format") == _READ_FORMAT and "reads" in days[key]:
             continue
         value = price(day)
         if value["pruned"] or value.get("registration_gap"):
@@ -147,17 +148,17 @@ def saved_days(
             ]
             if usd > 0 or cnt > 0
         ]
-        added[key] = {"cells": cells, "missing": len(value["missing_sessions"]), "reads": reads}
+        added[key] = {"cells": cells, "missing": len(value["missing_sessions"]), "reads": reads, "read_format": _READ_FORMAT}
     if added:
-        # 集計の間に別の実行が足した日を消さず、readsが欠けた既存日には保存済みのcellsとmissingを保ったままreadsだけを足す。
+        # 集計の間に別の実行が足した日を消さず、古い区分の既存日には保存済みのcellsとmissingを保ったままreadsだけを足す。
         # pyfltr: allow-comment(判断の理由)
         current = _load(state_dir)
         merged = {**current}
         for key, record in added.items():
             if key not in merged:
                 merged[key] = record
-            elif "reads" not in merged[key]:
-                merged[key] = {**merged[key], "reads": record["reads"]}
+            elif merged[key].get("read_format") != _READ_FORMAT or "reads" not in merged[key]:
+                merged[key] = {**merged[key], "reads": record["reads"], "read_format": _READ_FORMAT}
         days = dict(sorted(merged.items()))
         atomic_file.atomic_write(_path(state_dir), json.dumps(days, ensure_ascii=False))
     return days
@@ -277,7 +278,16 @@ def _read_rows(places: list[dict[str, Any]], last: datetime.date, week: list[dat
     now_items = _aggregate_reads(places, last_key)
     if not now_items:
         return []
-    past_keys = [key for day in week if all((key := day.isoformat()) in place and "reads" in place[key] for place in places)]
+    past_keys = [
+        key
+        for key in (day.isoformat() for day in week)
+        if all(
+            "reads" in place[last_key]
+            and "reads" in place.get(key, {})
+            and place[key].get("read_format") == place[last_key].get("read_format")
+            for place in places
+        )
+    ]
     past_days = [_aggregate_reads(places, key) for key in past_keys]
     past_top_names = {name for day in past_days for name, _ in sorted(day.items(), key=lambda item: -item[1][0])[:_READ_TOP]}
     evaluated: list[tuple[bool, float, str, float | None, int, int, int]] = []
