@@ -180,17 +180,15 @@ def test_dead_and_reused_pid_records_expire(tmp_path: pathlib.Path) -> None:
     assert not session_activity.scan_activity(state_root=tmp_path, processes=()).has_activity
 
 
-def test_unreadable_record_is_activity_candidate(tmp_path: pathlib.Path) -> None:
+def test_unreadable_record_is_activity_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
     directory = session_activity.activity_directory(tmp_path)
     directory.mkdir()
     (directory / "broken.json").write_text("{", encoding="utf-8")
-    unreadable = session_activity.scan_activity(state_root=tmp_path, processes=())
+    unreadable = session_activity.review_activity({"broken"}, state_root=tmp_path)
     assert unreadable.uncertain and unreadable.active_session_ids == {"broken"}
-    assert not session_activity.scan_activity(
-        state_root=tmp_path,
-        processes=(),
-        excluded_session_ids={"broken"},
-    ).has_activity
+    other = session_activity.review_activity({"other"}, state_root=tmp_path)
+    assert not other.has_activity and not other.uncertain
 
 
 def test_loop_descendants_and_other_loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -204,27 +202,20 @@ def test_loop_descendants_and_other_loop(tmp_path: pathlib.Path, monkeypatch: py
             process=_host("codex"),
             state_root=tmp_path,
         )
-    snapshot = session_activity.scan_activity(state_root=tmp_path, processes=(), excluded_session_ids={"loop"})
-    assert snapshot.active_session_ids == {"other"}
-    assert not session_activity.scan_activity(
-        state_root=tmp_path,
-        processes=(),
-        excluded_pids={os.getpid()},
-    ).has_activity
+    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
+    snapshot = session_activity.review_activity({"loop"}, state_root=tmp_path)
+    assert snapshot.active_session_ids == {"loop", "child", "grandchild"}
+    assert session_activity.review_activity({"other"}, state_root=tmp_path).active_session_ids == {"other"}
 
 
-def test_registry_active_child_and_terminal(tmp_path: pathlib.Path) -> None:
+def test_registry_active_child_and_terminal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
     legacy_registry.publish(
         "child", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="loop", state_root=tmp_path
     )
-    assert session_activity.scan_activity(state_root=tmp_path, processes=()).active_session_ids == {"child"}
-    assert not session_activity.scan_activity(
-        state_root=tmp_path,
-        processes=(),
-        excluded_session_ids={"loop"},
-    ).has_activity
+    assert session_activity.review_activity({"loop"}, state_root=tmp_path).active_session_ids == {"child"}
     legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
-    assert not session_activity.scan_activity(state_root=tmp_path, processes=()).has_activity
+    assert not session_activity.review_activity({"loop"}, state_root=tmp_path).has_activity
 
 
 def test_parallel_child_hooks_keep_each_actor(tmp_path: pathlib.Path) -> None:
@@ -331,14 +322,12 @@ def test_codex_parent_precedes_inherited_owner(tmp_path: pathlib.Path, monkeypat
         process=_host("codex"),
         state_root=tmp_path,
     )
-    assert not session_activity.scan_activity(
-        state_root=tmp_path,
-        processes=(),
-        excluded_session_ids={"loop"},
-    ).has_activity
+    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
+    assert session_activity.review_activity({"loop"}, state_root=tmp_path).active_session_ids == {"child"}
+    assert not session_activity.review_activity({"old"}, state_root=tmp_path).has_activity
 
 
-def test_registered_host_of_excluded_session_is_not_unknown(tmp_path: pathlib.Path) -> None:
+def test_registered_child_is_known(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     host = _host("codex")
     legacy_registry.publish(
         "own",
@@ -347,11 +336,9 @@ def test_registered_host_of_excluded_session_is_not_unknown(tmp_path: pathlib.Pa
         launcher_session_id="loop",
         state_root=tmp_path,
     )
-    assert not session_activity.scan_activity(
-        state_root=tmp_path,
-        processes=[host],
-        excluded_session_ids={"loop"},
-    ).has_activity
+    monkeypatch.setattr(session_activity, "host_processes", lambda: [host])
+    snapshot = session_activity.review_activity({"loop"}, state_root=tmp_path)
+    assert snapshot.active_session_ids == {"own"} and not snapshot.uncertain
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])

@@ -142,7 +142,7 @@ def _activity(scene: _Scene) -> object:
     directory = session_registry.registry_directory(scene.root)
     directory.mkdir(parents=True)
     (directory / f"{_ID}.json").write_text("{}", encoding="utf-8")
-    scan = session_activity._scan(excluded_session_ids=None, excluded_pids=None, root=scene.root, processes=())
+    scan = session_activity._scan(root=scene.root, processes=())
     return "不明" if _ID in scan.uncertain_ids else _ID in scan.active
 
 
