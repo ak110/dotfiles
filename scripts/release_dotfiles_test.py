@@ -68,6 +68,7 @@ def test_candidate_is_newest_commit_whose_ci_succeeded_by_cutoff(repo):
     assert result["candidate"] == _git(repo, "rev-parse", "HEAD~1")
     assert result["ci_run"] == "https://example.org/HEAD~1"
     assert result["unreleased_commits"] == 2
+    assert result["release_notices"] == []
     bumps = result["plugins_to_bump"]
     assert isinstance(bumps, list) and len(bumps) == 1 and "demo" in bumps[0]
 
@@ -691,6 +692,68 @@ def test_release_assets_reports_unpublished_release(release_repo, monkeypatch, c
     [problem] = result["problems"]
     assert tag in problem and expected in problem
     assert "マージせずに止める" in result["next"]
+
+
+def _message(repo: pathlib.Path, body: str, *, name: str = "changed.md") -> str:
+    _write(repo, name, body)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", f"変更\n\n{body}\n\nWI: a.md\nCo-Authored-By: x <x@example.com>")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def test_notices_requested_by_unreleased_commits_must_open_the_pr_body(release_repo, monkeypatch, capsys):
+    repo = release_repo
+    monkeypatch.chdir(repo)
+    body = "## 変更\n\n- 直した\n"
+
+    def view(argv: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
+        if argv[0] != "gh":
+            return original(argv, **kwargs)
+        assert argv[1:4] == ["pr", "view", "7"]
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"headRefOid": _git(repo, "rev-parse", "HEAD"), "body": body}))
+
+    original = subprocess.run
+    monkeypatch.setattr(release_dotfiles.subprocess, "run", view)
+
+    def check() -> tuple[int, list[str], list[str]]:
+        code = release_dotfiles.main(["notices", "--pr", "7"])
+        result = json.loads(capsys.readouterr().out)
+        return code, result["release_notices"], result["missing"]
+
+    _message(repo, "リリース案内: 公開済みの便の案内")
+    _git(repo, "push", "--quiet", "origin", "HEAD:master")
+    assert check() == (0, [], [])
+
+    _message(repo, "リリース案内: 仕事のWindowsでは、\nhttps://example.org/a を一度だけ行う。")
+    _message(repo, "リリース案内: 2つ目\nリリース案内: 3つ目")
+    dropped = _message(repo, "リリース案内: 取り消した変更の案内")
+    restored = _message(repo, "リリース案内: 戻した変更の案内")
+    _git(repo, "revert", "--no-edit", restored)
+    _git(repo, "revert", "--no-edit", "HEAD")
+    _message(repo, f"This reverts commit {dropped}.")
+    wanted = ["仕事のWindowsでは、 https://example.org/a を一度だけ行う。", "2つ目", "3つ目", "戻した変更の案内"]
+    assert check() == (1, wanted, wanted)
+
+    listed = "".join(f"- {text}\n" for text in wanted)
+    body = f"## 変更\n\n- 直した\n\n## ほか\n\n{listed}"
+    assert check() == (1, wanted, wanted)
+    body = f"{listed}\n## 変更\n\n- 直した\n"
+    assert check() == (0, wanted, [])
+    body = body.replace("https://example.org/a", "手順書").replace("\n", "\r\n")
+    assert check() == (1, wanted, wanted[:1])
+
+
+def test_reverted_merge_drops_the_notices_it_brought(release_repo):
+    repo = release_repo
+    base = _git(repo, "rev-parse", "HEAD")
+    _message(repo, "リリース案内: 残る案内")
+    _git(repo, "switch", "--quiet", "-c", "lane", base)
+    _message(repo, "リリース案内: ブランチの案内", name="lane.md")
+    _git(repo, "switch", "--quiet", "-")
+    _git(repo, "merge", "--quiet", "--no-ff", "--no-edit", "lane")
+    assert sorted(release_dotfiles.release_notices(repo, base, "HEAD")) == ["ブランチの案内", "残る案内"]
+    _git(repo, "revert", "--no-edit", "-m", "1", "HEAD")
+    assert release_dotfiles.release_notices(repo, base, "HEAD") == ["残る案内"]
 
 
 @pytest.mark.parametrize("available", [False, True])

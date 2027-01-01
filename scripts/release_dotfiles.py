@@ -6,6 +6,7 @@
 originにないリリースブランチを作ってプッシュする。名前にかかわらずリリースブランチがoriginにあればプッシュせずに失敗する。
 `release-assets`はリリースブランチの先端に対応するatk-launcherとstatusLineのGitHub Releaseが公開済みかを確かめる。
 masterを追跡するホストは取り込んだソースのReleaseを名指しで取得するため、マージ前にこの確認を通す。
+`notices`は便の範囲のコミットが`リリース案内:`で頼んだ案内が、PRの本文の冒頭に全部載っているかを確かめる。
 採番と生成物の同期には候補自身のスクリプトを使うため、本スクリプトを持たない世代の候補も扱える。
 手順は`.claude/skills/release-dotfiles/SKILL.md`にある。
 """
@@ -35,6 +36,8 @@ _BUMP_KINDS = ("patch", "minor", "major")
 _SECTION_LINE = re.compile(r"[+-]#{2,} .*")
 _DESCRIPTION = re.compile(r"^description:.*(?:\n[ \t].*)*", re.MULTILINE)
 _WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
+_NOTICE = re.compile(r"^リリース案内[:：]\s*(.+(?:\n(?!リリース案内[:：]|[A-Za-z][A-Za-z-]*: ).+)*)", re.MULTILINE)
+_REVERTED = re.compile(r"^This reverts commit ([0-9a-f]{7,40})", re.MULTILINE)
 
 
 def _git(repo: pathlib.Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -43,6 +46,12 @@ def _git(repo: pathlib.Path, *args: str, check: bool = True) -> subprocess.Compl
 
 def _oid(repo: pathlib.Path, revision: str) -> str:
     return _git(repo, "rev-parse", "--verify", f"{revision}^{{commit}}").stdout.strip()
+
+
+def _fetched_oid(repo: pathlib.Path, revision: str) -> str:
+    if _git(repo, "cat-file", "-e", f"{revision}^{{commit}}", check=False).returncode != 0:
+        _git(repo, "fetch", "--quiet", "origin", revision)
+    return _oid(repo, revision)
 
 
 def _is_ancestor(repo: pathlib.Path, ancestor: str, descendant: str) -> bool:
@@ -91,12 +100,39 @@ def successful_develop_runs() -> list[dict[str, str]]:
     return [run for runs in by_commit.values() if commit_ci.judge(runs) is commit_ci.State.SUCCESS for run in runs]
 
 
+def _messages(repo: pathlib.Path, base: str, head: str) -> list[tuple[str, str]]:
+    log = _git(repo, "log", "--topo-order", "--format=%H%x00%B%x1e", f"{base}..{head}").stdout
+    records = (record.strip("\n").partition("\x00") for record in log.split("\x1e"))
+    return [(commit, message) for commit, separator, message in records if separator]
+
+
+def release_notices(repo: pathlib.Path, master: str, head: str) -> list[str]:
+    notices: list[str] = []
+    reverted: set[str] = set()
+    for commit, message in _messages(repo, master, head):
+        if commit in reverted:
+            continue
+        for target in _REVERTED.findall(message):
+            reverted.update(_git(repo, "rev-list", f"{target}^1..{target}", check=False).stdout.split())
+        notices += [" ".join(text.split()) for text in reversed(_NOTICE.findall(message))]
+    return list(dict.fromkeys(reversed(notices)))
+
+
+def check_notices(repo: pathlib.Path, pr: str) -> dict[str, object]:
+    argv = ["gh", "pr", "view", pr, "--json", "headRefOid,body"]
+    shown = json.loads(subprocess.run(argv, cwd=repo, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    head = _fetched_oid(repo, shown["headRefOid"])
+    notices = release_notices(repo, _oid(repo, "origin/master"), head)
+    opening = re.split(r"\n## ", shown["body"].replace("\r\n", "\n").strip(), maxsplit=1)[0]
+    missing = [text for text in notices if "".join(text.split()) not in "".join(opening.split())]
+    return {"head": head, "release_notices": notices, "missing": missing}
+
+
 def _wi_commits(repo: pathlib.Path, master: str, develop: str, names: tuple[str, ...]) -> list[str]:
-    log = _git(repo, "log", "--format=%H%x00%B%x1e", f"{master}..{develop}").stdout
-    records = [record.strip("\n").split("\x00", 1) for record in log.split("\x1e")]
+    messages = _messages(repo, master, develop)
     commits = []
     for name in names:
-        found = [fields[0] for fields in records if len(fields) == 2 and name in _WI_LINE.findall(fields[1])]
+        found = [commit for commit, message in messages if name in _WI_LINE.findall(message)]
         if not found:
             raise ValueError(Check.MISTAKE.explain(f"WI {name} を記すコミットがmasterへ未反映のdevelopに無い"))
         commits += found
@@ -175,6 +211,7 @@ def select_candidate(
         "candidate": candidate,
         "ci_run": best["url"],
         "unreleased_commits": int(commits),
+        "release_notices": release_notices(repo, master, candidate),
         "plugins_to_bump": bumps,
         "plugin_changes": _plugin_changes(repo, master, candidate),
         "fixes_after_candidate": _commits(repo, "-E", "--grep=^fix(\\(|!|:)", f"{candidate}..{develop}"),
@@ -225,7 +262,7 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
 
 
 def release_assets(repo: pathlib.Path, head: str) -> dict[str, object]:
-    head = _oid(repo, head)
+    head = _fetched_oid(repo, head)
     tags = []
     problems = []
     for binary in rust_releases.BINARIES:
@@ -273,6 +310,14 @@ def main(argv: list[str] | None = None) -> int:
         description=assets_help + "公開済みなら終了0で確かめたタグを、未公開なら終了1で欠けている内容と次の操作をJSONで出す。",
     )
     published.add_argument("--head", required=True, help="リリースブランチの先端のOID（PRのheadRefOid）。")
+    notices_help = "便の範囲のコミットが`リリース案内:`で頼んだ案内が、PRの本文の冒頭に全部載っているかを確かめる。"
+    notices = commands.add_parser(
+        "notices",
+        help=notices_help,
+        description=notices_help
+        + "冒頭は2つ目の章（`## `）の手前までとする。欠けた案内があれば、`missing`に出して終了1を返す。",
+    )
+    notices.add_argument("--pr", required=True, help="マージ前のリリースPRの番号かURL。")
     args = parser.parse_args(argv)
     try:
         repo = args.worktree if args.command == "prepare" else pathlib.Path.cwd()
@@ -302,13 +347,13 @@ def main(argv: list[str] | None = None) -> int:
                     with args.receipt.open("x", encoding="utf-8") as stream:
                         json.dump({**result, "exit": 0 if result["candidate"] else 1}, stream, ensure_ascii=False)
             elif args.command == "release-assets":
-                if _git(repo, "cat-file", "-e", f"{args.head}^{{commit}}", check=False).returncode != 0:
-                    _git(repo, "fetch", "--quiet", "origin", args.head)
                 result = release_assets(repo, args.head)
+            elif args.command == "notices":
+                result = check_notices(repo, args.pr)
             else:
                 result = prepare(repo, args.candidate, args.branch, args.bump)
             print(json.dumps(result, ensure_ascii=False, indent=2))
-            if result.get("candidate", True) and result.get("published", True):
+            if result.get("candidate", True) and result.get("published", True) and not result.get("missing"):
                 publication.pop_all()
                 return 0
             return 1

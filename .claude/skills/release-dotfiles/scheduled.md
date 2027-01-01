@@ -49,7 +49,9 @@ atk trial-worktree finish <ID> --expected-path <managed-temp>/release-wt --disca
 # 工程4（終わらなければ同じ引数で続ける）
 atk run-script wait-ci -- --wait-sha <head> --timeout 540 --failure-record <記録先>/ci-release-failure.json --repo ak110/dotfiles --forge github --ref refs/heads/release/<名前>
 uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>
-# 工程6（--accepted-headは、下節で許可を受けたOIDがある時だけ付ける）
+# 工程6のマージの前
+uv run --frozen python scripts/release_dotfiles.py notices --pr <PRのURL>
+# 工程6のマージの後（--accepted-headは、下節で許可を受けたOIDがある時だけ付ける）
 atk run-script merge-release -- --target-worktree <統合先> --release-head <マージ後のorigin/master> --upstream-head <origin/develop> --accepted-head <統合先HEAD>
 ```
 
