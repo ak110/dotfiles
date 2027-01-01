@@ -79,6 +79,16 @@ ACP通知のどちらにも子の会話IDや結果原本がなく、親の生成
 再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
 子の試行では子の開始と完了が別ターンにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
 
+### 作業の途中で渡す入力
+
+2027年1月2日、circeのagy 1.6.7で、`agy acp --dangerously-skip-permissions`の1つのターンに3回のコマンドを順に実行させた。
+`PreInvocation`フックはモデルを呼ぶたびに動き、フックのプロセスには担当の環境変数`AGENT_TOOLKIT_RUNNER_AGENT`と`AGENT_TOOLKIT_RUNNER_RUN`が届いた。
+2回目の呼び出しの前に`injectSteps`の`userMessage`で2件を渡すと、残りの作業を続けたまま、最終応答が両方の指示に従った。
+約3万字の`userMessage`も末尾まで届き、`transcript_full.jsonl`に全文が`type`は`USER_INPUT`、`source`は`SYSTEM_SDK`で残った。
+`ephemeralMessage`は記録が約16,000字で切れ、末尾の依頼の番号の印が消えた。
+同じホストの記録11,788件の`PLANNER_RESPONSE`のうち3件は、`status`が`CANCELED`だった。
+再検証は、作業ディレクトリの`.agents/hooks.json`に2回目の呼び出しで`userMessage`を返す`PreInvocation`を置き、同じ依頼を実行して、最終応答と`transcript_full.jsonl`を見る。
+
 ### サブスクリプション接続の認証
 
 2026年12月16日、euryaleでAntigravity ACP Server 1.5.31に`agy acp --dangerously-skip-permissions`で接続した。

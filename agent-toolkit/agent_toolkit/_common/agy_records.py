@@ -5,7 +5,7 @@ import re
 from collections import deque
 from typing import Any
 
-from agent_toolkit._common import record_rows
+from agent_toolkit._common import message_format, record_rows
 from agent_toolkit._common.json_lines import split_lines
 
 
@@ -109,7 +109,8 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
             text = user_text(body.get("content", body.get("text")))
             if text:
                 content.append({"type": "text", "text": text})
-            if body.get("source") not in {None, "USER_EXPLICIT"}:
+            # フックが作業の途中で渡した委譲元の追送は、出所がフックになる。 pyfltr: allow-comment(外部制約)
+            if body.get("source") not in {None, "USER_EXPLICIT"} and not message_format.has_request_marker(text):
                 normalized["isMeta"] = True
         elif kind == "GENERIC" and pending:
             role = "user"

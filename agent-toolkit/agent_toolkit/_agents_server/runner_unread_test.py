@@ -9,7 +9,15 @@ from unittest.mock import AsyncMock, Mock
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import agent_operations, claude, runner, runner_client, runner_manager, subagent_contract
+from agent_toolkit._agents_server import (
+    agent_operations,
+    claude,
+    runner,
+    runner_client,
+    runner_manager,
+    subagent_contract,
+    unread_sends,
+)
 from agent_toolkit._agents_server.runner_test import _AGENT, _create
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._agents_server.session_state import SessionState
@@ -305,6 +313,114 @@ async def test_sends_held_during_a_turn_reach_the_next_turn_together_in_order(
     with agents_db.connect() as connection:
         assert agents_replacement.carried(connection, agent_id)["received"] == [row["id"] for row in _sends(agent_id)]
     assert _reports(agent_id, "notice") == []
+
+
+def _steer(agent_id: str) -> list[str]:
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, agent_id)
+        assert agent is not None
+        given = agents_db.steer(connection, agent_id, agent["run_id"], agent["conv_id"])
+    return [unread_sends.marked(row) for row in given]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("reached", ["answered", "recorded", "lost"])
+async def test_sends_taken_during_a_turn_are_repeated_only_when_the_model_did_not_answer_them(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    record: pathlib.Path,
+    reached: str,
+    interrupted: bool,
+) -> None:
+    changed: list[Any] = []
+
+    async def record_followup(response: Any, changes: Any, _launch_prompt: str) -> None:
+        changed.append((response["delivery"], changes))
+
+    monkeypatch.setattr(subagent_contract, "record_followup", record_followup)
+    monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        for prompt, changes in (("変更", {"古い": "新しい"}), ("変更の取り消し", None)):
+            await agent_operations.send_message(agent_id, prompt, contract_changes=changes)
+        given = _steer(agent_id)
+        assert ["取り消し" in prompt for prompt in given] == [False, True]
+        with record.open("a", encoding="utf-8") as stream:
+            if reached != "lost":
+                stream.writelines(_line("user", prompt) for prompt in given)
+            if reached == "answered":
+                stream.write(_line("assistant", "続けます"))
+        if interrupted:
+            await agent_operations.kill(agent_id)
+        place.release.set()
+        await until(lambda: all(row["consumed_at"] is not None for row in _sends(agent_id)))
+        await ended(agent_id)
+    repeated = place.prompts[1:]
+    assert len(repeated) == (0 if reached == "answered" else 1)
+    assert all(prompt.index("変更\n") < prompt.index("変更の取り消し") for prompt in repeated)
+    assert [changes for _, changes in changed] == [{"古い": "新しい"}]
+    with agents_db.connect() as connection:
+        resume = json.loads((agents_db.agent(connection, agent_id) or {})["resume"])
+    assert json.dumps(resume, ensure_ascii=False).count('"変更の取り消し"') == 1
+    assert _reports(agent_id, "notice") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("record")
+async def test_a_lost_send_does_not_resume_the_work_cut_by_a_kill_when_the_runner_dies_again(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send = runner_manager.RunnerManager.send_message
+    died: list[bool] = []
+
+    async def die_once(self: Any, *args: Any, **options: Any) -> Any:
+        if not died:
+            died.append(True)
+            place.crashes = True
+            await asyncio.Event().wait()
+        return await send(self, *args, **options)
+
+    monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        await agent_operations.send_message(agent_id, "別の方針で進める")
+        assert len(_steer(agent_id)) == 1
+        monkeypatch.setattr(runner_manager.RunnerManager, "send_message", die_once)
+        await agent_operations.kill(agent_id)
+        await until(lambda: bool(died))
+        await _crash(place, agent_id)
+        place.release.set()
+        place.ensure()
+        await until(lambda: all(row["consumed_at"] is not None for row in _sends(agent_id)))
+        await ended(agent_id)
+    assert "別の方針で進める" in place.prompts[-1]
+    assert not any(runner._CONTINUE in prompt for prompt in place.prompts)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("record")
+async def test_a_send_taken_just_as_it_starts_the_next_turn_is_not_lost(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    take, raced = agents_db.take, []
+
+    def overtaken(connection: Any, message_id: int, run_id: str) -> bool:
+        if agents_db.message(connection, message_id)["kind"] == "send" and not raced:
+            raced.extend(_steer(agent_id))
+        return take(connection, message_id, run_id)
+
+    monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        await agent_operations.send_message(agent_id, "追加の指示")
+        monkeypatch.setattr(agents_db, "take", overtaken)
+        place.release.set()
+        await until(lambda: all(row["consumed_at"] is not None for row in _sends(agent_id)))
+        await ended(agent_id)
+    assert raced and sum("追加の指示" in prompt for prompt in place.prompts) == 1
 
 
 @pytest.mark.asyncio

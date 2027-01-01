@@ -5,6 +5,7 @@ import pytest
 
 from agent_toolkit._common import (
     agy_records,
+    message_format,
     record_metadata_scan,
     runtime_identity,
     session_cost,
@@ -115,6 +116,21 @@ def test_native_records_preserve_original_and_hook_view(tmp_path: Path) -> None:
     assert call["name"] == "Bash" and call["input"]["command"] == "pytest -q"
     assert transcript.read_transcript_bytes(str(path)) == raw.encode()
     assert canonical[3]["message"]["content"][0]["text"] == "修正を完了した"
+
+
+def test_only_a_send_injected_by_the_hook_counts_as_an_instruction() -> None:
+    marker = message_format.request_marker(12)
+    entries = [
+        {"step_index": index, "source": source, "type": "USER_INPUT", "content": f"<USER_REQUEST>\n{text}\n</USER_REQUEST>"}
+        for index, (source, text) in enumerate(
+            [
+                ("USER_EXPLICIT", "依頼"),
+                ("SYSTEM_SDK", message_format.auto_message(f"追送\n{marker}", source="agents-server", kind="delivery")),
+                ("SYSTEM_SDK", "裏の処理が終わった"),
+            ]
+        )
+    ]
+    assert [entry.get("isMeta", False) for entry in agy_records.normalize_entries(entries)] == [False, False, True]
 
 
 def test_result_is_not_given_to_a_call_interrupted_before_it(tmp_path: Path) -> None:

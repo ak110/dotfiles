@@ -28,6 +28,10 @@ def request_marker(message_id: int) -> str:
     return f"<!-- atk m{message_id} -->"
 
 
+def has_request_marker(text: str) -> bool:
+    return _REQUEST_MARKER.search(text.strip().removesuffix(_CLOSING_AUTO).rstrip()) is not None
+
+
 def without_request_marker(text: str) -> str:
     return _REQUEST_MARKER.sub("", text.strip()).strip()
 
