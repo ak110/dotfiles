@@ -197,7 +197,10 @@ def waiting_branches(repository: str, base_branch: str | None) -> list[str]:
 
 def unfinished_branches(repository: str, base_branch: str) -> list[str]:
     """`waiting_branches`が除く、検証中のブランチと依存などで待つブランチも含む。 pyfltr: allow-comment(連動先)"""
-    return sorted(_read(repository, base_branch))
+    scan = entry_index.EntryIndex.scan_cli(locations.private_notes_root())
+    if scan.warnings:
+        raise ValueError(f"WIの読み込みで警告が{len(scan.warnings)}件ある: {scan.warnings[0]}")
+    return sorted(_read(repository, base_branch, scan))
 
 
 def _waits(

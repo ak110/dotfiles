@@ -334,9 +334,13 @@ def _submitted(
         return lane.submit(*filled, *(["--check-only"] if check_only else []))
 
 
-def _shown(code: int, stderr: str) -> tuple[int, list[str], str]:
+def _shown(code: int, stdout: str, stderr: str) -> tuple[int, list[str], str]:
     """比べる基点の名前とコミット、検証の設定がない直接の取り込みにだけ出る検証の範囲は、渡し方で違ってよい。 pyfltr: allow-comment(判断の理由)"""
-    treatments = [line for line in stderr.splitlines() if line.startswith("情報: 2")]
+    if code:
+        treatments = [line for line in stderr.splitlines() if line.startswith(("情報: 2", "情報: 終了済み:"))]
+    else:
+        treatments = json.loads(stdout)["treatments"]
+        assert treatments and all(line not in stderr for line in treatments)
     problems = stderr.partition("失敗: ")[2].partition("次の操作: ")[0]
     problems = problems.replace(f"。{lane_judgment.VERIFICATION_SCOPE}", "")
     return code, treatments, re.sub(r"(?:origin/)?main(?:の[0-9a-f]{10})?", "<基点>", problems)
@@ -439,7 +443,7 @@ def test_both_routes_show_the_same_treatments_and_problems(
     prepare(lane)
     monkeypatch.setenv("AI_AGENT", "1")
     direct, branch = (_submitted(lane, monkeypatch, *options, pushes=pushes) for pushes in (False, True))
-    assert _shown(direct[0], direct[2]) == _shown(branch[0], branch[2])
+    assert _shown(*direct) == _shown(*branch)
     assert direct[0] == (2 if expected else 0) and expected in direct[2], direct[2]
 
 
@@ -459,7 +463,7 @@ def test_both_routes_take_over_the_choices_of_a_killed_submit(
     monkeypatch.setenv("AI_AGENT", "1")
     stop(lane, monkeypatch)
     direct, branch = (_submitted(lane, monkeypatch, pushes=pushes) for pushes in (False, True))
-    assert _shown(direct[0], direct[2]) == _shown(branch[0], branch[2])
+    assert _shown(*direct) == _shown(*branch)
     assert direct[0] == (2 if expected else 0) and expected in direct[2], direct[2]
 
 
@@ -496,8 +500,8 @@ def test_a_saved_return_that_is_already_done_does_not_stop_the_rerun(flow: _Flow
     lane = _Lane(flow, pushes=False)
     _killed_then_return_done_elsewhere(lane, monkeypatch)
     for pushes in _BOTH:
-        code, _, err = _submitted(lane, monkeypatch, pushes=pushes)
-        assert code == 0 and f"{lane.second}: 手を付けていない" in err, err
+        code, out, err = _submitted(lane, monkeypatch, pushes=pushes)
+        assert code == 0 and f"{lane.second}: 手を付けていない" in out, err
 
 
 @pytest.mark.usefixtures("own_process_tree")
@@ -531,8 +535,8 @@ def test_a_wi_returned_by_the_lane_is_judged_only_after_it_is_assigned_again(
 
     shown = [_submitted(lane, monkeypatch, *keep, *(["--leave", "{second}"] if again else []), pushes=p) for p in _BOTH]
     assert [code for code, _, _ in shown] == [0, 0], "\n".join(err for _, _, err in shown)
-    assert _shown(0, shown[0][2]) == _shown(0, shown[1][2])
-    assert (lane.second in shown[0][2]) is again
+    assert json.loads(shown[0][1])["treatments"] == json.loads(shown[1][1])["treatments"]
+    assert (lane.second in shown[0][1]) is again
     if again:
         return
     for option in ("--leave", "--adopt"):
@@ -599,8 +603,8 @@ def test_the_shown_commands_assign_a_returned_wi_again_without_releasing_the_oth
     _follow(lane, monkeypatch, err)
 
     assert git_repository.git_output(lane.tree, "rev-parse", "HEAD") == head
-    code, _, err = _submitted(lane, monkeypatch, *keep, pushes=pushes)
-    assert code == 0 and f"{lane.second}: 採用" in err and f"{lane.uwi}: 続ける" in err, err
+    code, out, err = _submitted(lane, monkeypatch, *keep, pushes=pushes)
+    assert code == 0 and f"{lane.second}: 採用" in out and f"{lane.uwi}: 続ける" in out, err
 
 
 def _accept_pushes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -815,11 +819,11 @@ def test_a_landed_wi_is_left_to_the_integrator(
     before = entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8")
     chosen = tuple(value for option in options for value in (option, "{first}"))
     for check_only in (True, False):
-        code, _, err = _submitted(lane, monkeypatch, "--adopt", "{second}", *chosen, pushes=True, check_only=check_only)
+        code, out, err = _submitted(lane, monkeypatch, "--adopt", "{second}", *chosen, pushes=True, check_only=check_only)
         if options:
             assert code == 2 and "採否は取り込み担当が終える" in err and err.count(f"{lane.first}: ") == 1, err
         else:
-            assert code == 0 and lane.first not in err, err
+            assert code == 0 and lane.first not in out + err, err
         assert entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8") == before
     if options:
         return
@@ -831,8 +835,8 @@ def test_a_landed_wi_is_left_to_the_integrator(
     assert not added["dropped_wis"]
     lane.commit("third", f"feat: さらに続き\n\nWI: {third}")
     # 記録に残る最後の受け渡しより前に渡したWIも、取り込み担当に任せる。 pyfltr: allow-comment(判断の理由)
-    code, _, err = _submitted(lane, monkeypatch, "--leave", "{uwi}", pushes=True)
-    assert code == 0 and lane.first not in err, err
+    code, out, err = _submitted(lane, monkeypatch, "--leave", "{uwi}", pushes=True)
+    assert code == 0 and lane.first not in out + err, err
     code, _, err = _submitted(lane, monkeypatch, "--leave", "{uwi}", "--return", "{first}", pushes=True)
     assert code == 2 and "採否は取り込み担当が終える" in err, err
     assert entries.entry_path(flow.notes, lane.first).read_text(encoding="utf-8") == before
@@ -938,3 +942,27 @@ def test_the_holder_of_a_returned_wi_is_shown_once(flow: _Flow, monkeypatch: pyt
     lane.commit("again", f"feat: 手放したWI\n\nWI: {lane.second}")
     code, _, err = _submitted(lane, monkeypatch, "--continue", "{uwi}", pushes=False)
     assert code == 2 and f"{lane.second}: 別の会話（会話another-session、場所" in err and err.count(lane.second) == 1, err
+
+
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.parametrize("pushes", _BOTH, ids=["branch", "direct"])
+def test_check_only_groups_finished_wis_and_prints_treatments_once(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, pushes: bool
+) -> None:
+    lane = _Lane(flow, pushes=pushes)
+    third = _add_awi(flow, "third")
+    _create_lane(flow, "lane-01", lane.first, lane.second, lane.uwi, third)
+    lane.edit(lane.second, state="adopted")
+    lane.edit(lane.uwi, state="rejected")
+    done = "終了済み: " + "、".join(sorted((lane.second, lane.uwi)))
+
+    code, out, err = _submitted(lane, monkeypatch, "--continue", third, pushes=pushes)
+    assert code == 0, err
+    lines = json.loads(out)["treatments"]
+    assert len(lines) == 3 and done in lines
+    assert any(line.startswith(f"{lane.first}: 採用（") for line in lines)
+    assert any(line.startswith(f"{third}: 続ける（指定") for line in lines)
+    assert all(line not in err for line in lines)
+
+    code, _, err = _submitted(lane, monkeypatch, "--reject", f"{lane.second}=不要", pushes=pushes)
+    assert code == 2 and done in err and f"{third}: 手を付けていない" in err, err
