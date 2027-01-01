@@ -570,6 +570,8 @@ def test_only_the_default_branch_saves_caches() -> None:
         for step in (step for job in jobs if "steps" in (found := workflow_mapping(job)) for step in workflow_steps(found)):
             action = str(step.get("uses", "")).partition("@")[0]
             assert action != "actions/cache", f"{path}: 保存の条件を付けられるactions/cache/saveを使う"
+            if action in settings and workflow_mapping(step["with"]).get("cache") == "false":
+                continue
             if action in settings:
                 assert workflow_mapping(step["with"])[settings[action]] == f"${{{{ {master} }}}}", path
             elif action == "actions/cache/save":
