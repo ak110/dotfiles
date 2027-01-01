@@ -3,7 +3,7 @@
 [設計記録の索引](design.md)
 
 常駐のWI処理（`atk wi process-loop`）について、コードから読めない理由、採らなかった案、外部の観測を残す。
-目的と制約は[process-loopの設計コンセプト](concepts-process-loop.md)、試走と通し確認の手順は[process-loopの検証](operations-process-loop.md)にある。
+目的と制約は[process-loopの設計コンセプト](concepts-process-loop.md)、稼働中の確認と通し確認の手順は[process-loopの検証](operations-process-loop.md)にある。
 
 2026年12月6日まで、オーケストレーターは「統括」、スーパーバイザーは「監督」、process-loop画面は「統括」画面と呼んでいた。
 同日のユーザーの指示（`20261206-180505-001.md`）で今の呼び方へ改めた。
