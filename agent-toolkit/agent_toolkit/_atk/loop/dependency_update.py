@@ -210,11 +210,8 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
         raise ValueError("統合先のブランチを決められない")
     base = _fetch(source, branch)
     queued = publication_scope.merge_queue_of(target.repo) is not None
-    local = f"refs/heads/{branch}"
-    if not queued and lane_records.git(source, "for-each-ref", "--format=%(objectname)", local):
-        ahead = lane_records.git(source, "rev-list", "--count", f"{base}..{local}")
-        if ahead != "0":
-            raise MovedError(f"公開前の変更が手元に{ahead}件ある")
+    if not queued:
+        _check_local(source, branch, base)
     _delete_leftovers(source)
     with _tree(source, target.repo, base) as tree:
         _run_command(tree, target.command, log, _UPDATE_SECONDS)
@@ -229,9 +226,12 @@ def _update(notes: pathlib.Path, target: Target, at: datetime.datetime, atk: Atk
         _wait_ci(target.repo, commit, atk, log)
         if queued:
             return CommandResult(False, _hand_off(notes, target, at, tree, base, commit))
-        _land(tree, branch, base, commit)
+        # CI中にレーンが進むため、手元を確かめ直してから反映まで同じ排他を取る。 pyfltr: allow-comment(判断の理由)
+        with lane_records.target_locked({"common_dir": lane_records.common(source)}, branch):
+            _check_local(source, branch, base)
+            _land(tree, branch, base, commit)
+            problem = lane_merge_queue.advance_checkout_locked(source, branch)
     _clean_up(source)
-    problem = lane_merge_queue.advance_checkout(source, branch)
     if problem is None:
         problem = _reflect(source, target.reflect, log)
     elif target.reflect is not None:
@@ -320,6 +320,14 @@ def _wait_ci(repo: str, commit: str, atk: Atk, log: pathlib.Path) -> None:
         raise UpdateError(
             f"更新したコミット{commit[:10]}のCIが合格しなかった（wait-ciの終了{result.returncode}）", commit=commit
         )
+
+
+def _check_local(source: pathlib.Path, branch: str, base: str) -> None:
+    local = f"refs/heads/{branch}"
+    if lane_records.git(source, "for-each-ref", "--format=%(objectname)", local):
+        ahead = lane_records.git(source, "rev-list", "--count", f"{base}..{local}")
+        if ahead != "0":
+            raise MovedError(f"公開前の変更が手元に{ahead}件ある")
 
 
 def _land(tree: pathlib.Path, branch: str, base: str, commit: str) -> None:
