@@ -782,3 +782,85 @@ async def test_unreadable_provider_config_stays_an_error_without_switching(tmp_p
     with pytest.raises(ValueError, match="実効接続先設定") as raised:
         await codex_providers.select(Client().request, str(tmp_path))
     assert not isinstance(raised.value, codex.StartCandidateUnavailable)
+
+
+@pytest.mark.parametrize("configured", ["", "credits", "credits,payg"])
+@pytest.mark.asyncio
+async def test_surplus_codex_resume_rejects_api_key_login(monkeypatch, tmp_path, provider_environment, configured):
+    from agent_toolkit._agents_server import api_credits
+
+    del provider_environment
+    if "payg" in configured:
+        set_connections(monkeypatch, "subscription,payg")
+    else:
+        set_connections(monkeypatch, "subscription")
+    if "credits" in configured:
+        monkeypatch.setenv(config._config_env_name("codex_credits_provider"), "paid-a")
+        api_credits.record_shortage("codex")
+    elif not configured:
+        monkeypatch.delenv(config._config_env_name("codex_payg_provider"), raising=False)
+    for name, value in connection_limit.subscription_only("codex", {}).items():
+        monkeypatch.setenv(name, value)
+    client = ProviderClient()
+    client.allowed = True
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.start("余り枠の作業", str(tmp_path))
+        assert session.codex_model_provider == "openai"
+        await complete(backend, session)
+        turns_before = sum(1 for method, _ in client.requests if method == "turn/start")
+        client.account_type = "apiKey"
+        failed = await backend.send_message(session, "続き")
+        assert failed["delivery"] == "reply_failed"
+        assert sum(1 for method, _ in client.requests if method == "turn/start") == turns_before
+        client.account_type = "chatgpt"
+        ok = await backend.send_message(session, "やり直し")
+        assert ok["delivery"] == "reply_started"
+
+
+@pytest.mark.asyncio
+async def test_surplus_codex_credits_session_continues_and_fallback_works(monkeypatch, tmp_path, provider_environment):
+    from agent_toolkit._agents_server import api_credits
+
+    del provider_environment
+    set_connections(monkeypatch, "subscription,payg")
+    monkeypatch.setenv(config._config_env_name("codex_credits_provider"), "paid-a")
+    for name, value in connection_limit.subscription_only("codex", {}).items():
+        monkeypatch.setenv(name, value)
+
+    client = ProviderClient()
+    client.account_type = "apiKey"
+    selected = await codex_providers.select(client.request, str(tmp_path))
+    assert (selected.primary, selected.candidates, selected.subscription) == ("paid-a", (), False)
+
+    class FailingAuthClient(ProviderClient):
+        async def request(self, method, params=None, **kwargs):
+            if method == "account/read":
+                raise RuntimeError("temporary auth error")
+            return await super().request(method, params, **kwargs)
+
+    failing = FailingAuthClient()
+    failing.usage_error = True
+    selected_c = await codex_providers.select(failing.request, str(tmp_path))
+    assert (selected_c.primary, selected_c.candidates, selected_c.subscription) == ("paid-a", (), False)
+
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.start("クレジットの作業", str(tmp_path))
+        assert session.codex_model_provider == "paid-a"
+        await complete(backend, session)
+        continued = await backend.send_message(session, "続き")
+        assert continued["delivery"] == "reply_started"
+
+    with monkeypatch.context() as no_key:
+        no_key.delenv("TEST_PROVIDER_KEY")
+        client.account_type = "chatgpt"
+        selected_a = await codex_providers.select(client.request, str(tmp_path))
+        assert (selected_a.primary, selected_a.candidates, selected_a.subscription) == ("openai", (), True)
+        client.account_type = "apiKey"
+        with pytest.raises(codex_providers.NoAvailableProvider):
+            await codex_providers.select(client.request, str(tmp_path))
+
+    api_credits.record_shortage("codex")
+    client.account_type = "chatgpt"
+    after_shortage = await codex_providers.select(client.request, str(tmp_path))
+    assert (after_shortage.primary, after_shortage.subscription) == ("openai", True)
+    assert "paid-b" not in after_shortage.candidates

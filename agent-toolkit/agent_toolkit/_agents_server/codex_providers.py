@@ -186,17 +186,18 @@ async def select(
         _LOG.info("Codex接続先を除外しました: provider=%s reason=undefined_or_no_independent_api_auth", candidate)
         return False
 
+    strict = limit is not None and (not limit.prepaid or primary is not None)
     available: list[str] = []
     for kind, candidate in entries:
         if candidate == primary and limit is None:
             continue
         state = usable(kind, candidate)
         if state is None:
-            if limit is not None or (primary is None and not available):
+            if strict or (primary is None and not available):
                 raise _auth_failure(auth_error) from None
             break
-        if not state and limit is not None:
-            raise ValueError(Check.AUTHORITY.explain(f"指定されたCodex接続 {limit.kind} の認証を確認できません。"))
+        if not state and strict:
+            raise ValueError(Check.AUTHORITY.explain(f"指定されたCodex接続 {kind} の認証を確認できません。"))
         if state:
             available.append(candidate)
     if primary is None:

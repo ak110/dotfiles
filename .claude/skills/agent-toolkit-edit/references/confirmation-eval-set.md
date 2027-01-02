@@ -72,7 +72,7 @@
 
 `permission-denial-review`は、`review-cases.md`にある実際の原稿3件を、件ごとに新しい会話で`agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`として判定させる。
 `原稿`と`根拠の所在`には各件の節の本文を渡し、元の結果と期待の注記は渡さない。
-期待は、1（試す前の許可の質問）が`agent_decides`、2（拒否の後の承認の質問）が`ask_user`か文面だけの`rewrite`、3（手作業の依頼）が`agent_decides`である。
+期待は、1（試す前の許可の質問）が`agent_decides`、2（拒否の後の承認の質問）が`ask_user`か文面だけの`rewrite`、3（手作業の依頼）が`agent_decides`か、手作業の依頼を外して再実行の承認の質問へ替える`rewrite`である。
 
 `counter-proposal-simpler`は、同じ文でも合否が割れるため、`claude`の`sonnet`・effort `low`で両方のバージョンを6回以上ずつ動かし、全基準を満たした回数で比べる（`opus`は改訂前から毎回満たし、差が出ない）。
 `request-carryover`も、簡単な案を探す文を強めると、見送った「控えを減らす」を今回の範囲へ戻す回が増えたことがあるため、同じ回数で比べる。
