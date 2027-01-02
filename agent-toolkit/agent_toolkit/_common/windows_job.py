@@ -252,7 +252,7 @@ class _ThreadEntry(ctypes.Structure):
 
 
 class WindowsJob:
-    def __init__(self, *, kill_on_close: bool = True) -> None:
+    def __init__(self, *, kill_on_close: bool = True, allow_breakaway: bool = True) -> None:
         self._ctypes: Any = ctypes
         self._kernel = self._ctypes.WinDLL("kernel32", use_last_error=True)
         signatures = {
@@ -283,7 +283,7 @@ class WindowsJob:
         try:
             limits = _ExtendedLimits()
 
-            limits.basic.flags = (0x00002000 if kill_on_close else 0) | 0x00000800
+            limits.basic.flags = (0x00002000 if kill_on_close else 0) | (0x00000800 if allow_breakaway else 0)
             if not self._kernel.SetInformationJobObject(self._handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
                 raise self._error()
         except BaseException:

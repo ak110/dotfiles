@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import dataclasses
 import functools
 import json
@@ -8,10 +9,15 @@ import os
 import pathlib
 import sqlite3
 import subprocess
+import sys
 import time
 from collections.abc import Generator, Mapping, Sequence
 from typing import Any
 from unittest import mock
+
+import psutil
+
+from agent_toolkit._common import process_tree, windows_job
 
 COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_import", "list_proc", "list_entries", "spawn")
 
@@ -152,13 +158,79 @@ def _sitecustomize(directory: pathlib.Path) -> pathlib.Path:
     return folder
 
 
+_PR_SET_CHILD_SUBREAPER = 36
+_PR_GET_CHILD_SUBREAPER = 37
+
+
+@contextlib.contextmanager
+def _adopting_orphans() -> Generator[None]:
+    libc = ctypes.CDLL(None, use_errno=True)
+    previous = ctypes.c_int()
+    if libc.prctl(_PR_GET_CHILD_SUBREAPER, ctypes.byref(previous), 0, 0, 0) or libc.prctl(_PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0):
+        raise OSError(ctypes.get_errno(), "親を失った子孫を引き取る設定にできない")
+    before = set(process_tree.collect_descendants(os.getpid()))
+    try:
+        yield
+    finally:
+        try:
+            while left := [child for child in process_tree.collect_descendants(os.getpid()) if child not in before]:
+                for child in left:
+                    with contextlib.suppress(psutil.NoSuchProcess):
+                        child.kill()
+                for child in left:
+                    # 孫は、親が終わった次の周回で自分の子になってから回収する。 pyfltr: allow-comment(判断の理由)
+                    with contextlib.suppress(ChildProcessError):
+                        os.waitpid(child.pid, 0)
+        finally:
+            libc.prctl(_PR_SET_CHILD_SUBREAPER, previous.value, 0, 0, 0)
+
+
+def run_and_stop_detached(
+    argv: Sequence[str],
+    *,
+    env: Mapping[str, str],
+    cwd: pathlib.Path,
+    stdin: str = "",
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """製品が切り離して始めたプロセスは、計測の後も一時領域へ書き続け、pytestの終了時の回収を失敗させる。
+    pyfltr: allow-comment(判断の理由)
+    """
+    if sys.platform == "win32":
+        with windows_job.WindowsJob(allow_breakaway=False) as job:
+            pipe = subprocess.PIPE
+            with windows_job.start_owned_process(
+                argv, job=job, cwd=cwd, env=env, stdin=pipe, stdout=pipe, stderr=pipe
+            ) as process:
+                try:
+                    stdout, stderr = process.communicate(stdin.encode(), timeout=timeout)
+                finally:
+                    job.terminate()
+        return subprocess.CompletedProcess(
+            argv, process.returncode, stdout.decode(errors="replace"), stderr.decode(errors="replace")
+        )
+    with _adopting_orphans() if sys.platform == "linux" else contextlib.nullcontext():
+        return subprocess.run(  # noqa: S603
+            argv,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            cwd=cwd,
+            check=False,
+            timeout=timeout,
+        )
+
+
 def run(
     argv: Sequence[str],
     *,
     workdir: pathlib.Path,
     env: Mapping[str, str],
     cwd: pathlib.Path,
-    stdin: str | None = None,
+    stdin: str = "",
     timeout: float = 120,
     expect_returncode: int | None = 0,
 ) -> Work:
@@ -169,18 +241,7 @@ def run(
     environment[PROBE_DIR_ENV] = str(output)
     environment["PYTHONPATH"] = os.pathsep.join(filter(None, [str(site), environment.get("PYTHONPATH", "")]))
     started = time.perf_counter()
-    result = subprocess.run(  # noqa: S603
-        list(argv),
-        input=stdin,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=environment,
-        cwd=cwd,
-        check=False,
-        timeout=timeout,
-    )
+    result = run_and_stop_detached(list(argv), env=environment, cwd=cwd, stdin=stdin, timeout=timeout)
     seconds = time.perf_counter() - started
     if expect_returncode is not None and result.returncode != expect_returncode:
         raise MissingMeasurement(

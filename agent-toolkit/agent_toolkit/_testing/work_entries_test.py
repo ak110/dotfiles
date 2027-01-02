@@ -1,8 +1,9 @@
 import pathlib
+import time
 
 import pytest
 
-from agent_toolkit._testing import work_entries, work_probe
+from agent_toolkit._testing import process_state, work_entries, work_probe
 
 _SCRIPT = """
 import json, sys
@@ -67,3 +68,37 @@ def test_scenario_broken_in_candidate_fails(tmp_path: pathlib.Path) -> None:
     (broken / "place.py").unlink()
     with pytest.raises(work_probe.MissingMeasurement):
         work_entries.compare_series(_ENTRY, base, broken, tmp_path)
+
+
+_DETACHING = """
+import json, os, pathlib, subprocess, sys
+sys.path.insert(0, {package!r})
+from agent_toolkit._common import windows_job
+started = pathlib.Path({started!r})
+process = windows_job.start_independent_process(
+    [sys.executable, "-c", "import time; time.sleep(600)"],
+    windows=os.name == "nt", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+)
+with started.open("a") as stream:
+    stream.write(f"{{process.pid}}\\n")
+print(json.dumps({{"counts": {{}}, "checks": {{}}}}))
+"""
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize(
+    ("name", "script"), [("sessionend_body", "_testing/work_scenarios.py"), ("hook_sessionend", "hook.py")]
+)
+def test_detached_processes_do_not_outlive_the_measurement(tmp_path: pathlib.Path, name: str, script: str) -> None:
+    started = tmp_path / "started"
+    package = str(pathlib.Path(__file__).resolve().parents[2])
+    path = tmp_path / "tree" / "agent_toolkit" / script
+    path.parent.mkdir(parents=True)
+    path.write_text(_DETACHING.format(package=package, started=str(started)), encoding="utf-8")
+    entry = next(entry for entry in work_entries.ENTRIES if entry.name == name)
+    entry.measure(tmp_path / "tree", tmp_path / "work", 10)
+    pids = [int(line) for line in started.read_text(encoding="utf-8").split()]
+    assert pids
+    # Windowsは、終わらせたプロセスのPIDを少しの間残す。 pyfltr: allow-comment(外部制約)
+    while not all(map(process_state.stopped, pids)):
+        time.sleep(0.01)
