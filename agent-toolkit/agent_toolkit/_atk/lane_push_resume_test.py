@@ -2,7 +2,6 @@ import json
 import pathlib
 import shutil
 import subprocess
-import time
 from typing import Any
 
 import pytest
@@ -614,23 +613,82 @@ def test_deleting_a_lane_leaves_the_publishers_claim_intact(
     assert entries.entry_path(flow.notes, wi).read_bytes() == before
 
 
-def test_handoff_with_a_returned_wi_is_collectable_until_reassigned(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("restart", ["lane-create", "start-processing"])
+@pytest.mark.parametrize("returned_first", [True, False], ids=["returned-then-submitted", "submitted-then-returned"])
+def test_handoff_with_a_returned_wi_is_collectable_until_the_lane_restarts_it(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, returned_first: bool, restart: str
+) -> None:
+    def put_back() -> None:
+        flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
+
+    def check(stage: lane_stage.Stage, action: str) -> None:
+        assert lane_stage.stage(json.loads(path.read_text(encoding="utf-8"))) is stage
+        assert json.loads(flow.ok("lane", "list", "--summary"))["delete_action"] == action
+
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    with monkeypatch.context() as patch:
-        patch.setenv("GIT_COMMITTER_DATE", f"@{int(time.time()) - 2} +0000")
-        record = _create_lane(flow, "lane-01", first, second)
+    _create_lane(flow, "lane-01", first, second)
+    [row] = lane_records.list_resources()["records"]
+    record, path = row["record"], pathlib.Path(row["record_path"])
+    tree = pathlib.Path(record["worktree"])
     _bare_origin(flow, monkeypatch)
     _use_queue(monkeypatch)
     head = _implement(flow, record, first)
-    flow.ok(*_submit(flow, head, "--continue", second))
-    flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
-    git_repository.run_git(flow.repo, "merge", "--ff-only", head)
-    flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo))
-    assert json.loads(flow.ok("lane", "list", "--summary"))["delete_action"] == "removable"
-    with monkeypatch.context() as patch:
-        patch.setenv("GIT_COMMITTER_DATE", f"@{int(time.time()) - 1} +0000")
+    if returned_first:
+        put_back()
+        flow.ok(*_submit(flow, head))
+    else:
+        flow.ok(*_submit(flow, head, "--continue", second))
+        check(lane_stage.Stage.WORKING, "retained")
+        put_back()
+    assert not lane_records.is_ancestor(flow.repo, head, "main"), "取り込みの前で、手元の統合先も遅れている"
+    check(lane_stage.Stage.SUBMITTED, "removable")
+
+    (tree / "draft").write_text("未コミット", encoding="utf-8")
+    assert "未コミットまたは未追跡" in _delete(flow, record)[1]["retained"][0]["reason"]
+    later = git_repository.commit_all(tree, "feat: 渡した後の変更")
+    assert "統合先へ含まれない変更" in _delete(flow, record)[1]["retained"][0]["reason"]
+
+    if restart == "lane-create":
         _create_lane(flow, "lane-01", first, second)
-    assert _states(flow, [first, second]) == ["adopted", "processing"]
+    else:
+        flow.ok("wi", "start-processing", second, "--target-repo", str(flow.repo))
+    assert _states(flow, [first, second]) == ["inbox", "processing"]
+    git_repository.run_git(tree, "reset", "--hard", head)
+    check(lane_stage.Stage.WORKING, "retained")
     assert _delete(flow, record)[0] == 1
+    if restart == "start-processing":
+        return
+    put_back()
+    check(lane_stage.Stage.SUBMITTED, "removable")
+
+    git_repository.run_git(tree, "reset", "--hard", later)
+    git_repository.run_git(flow.repo, "merge", "--ff-only", later)
+    flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo))
+    assert _delete(flow, record)[1]["removed"] == ["lane-01"], "渡した先端と違っても、統合先に入っていれば回収する"
+
+
+@pytest.mark.parametrize("submitted", ["before-the-other-lane", "after-the-other-lane"])
+@pytest.mark.parametrize("other_lane", ["working", "submitted", "removed"])
+def test_a_returned_wi_taken_by_another_lane_does_not_hold_the_submitted_lane(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, submitted: str, other_lane: str
+) -> None:
+    first, second, record, _ = _queued_lane_with_two_wis(flow, monkeypatch)
     flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
-    assert _delete(flow, record)[0] == 0
+    args = _submit(flow, _implement(flow, record, first))
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: 2)
+    if submitted == "before-the-other-lane":
+        flow.ok(*args)
+    taker = _create_lane(flow, "lane-02", second)
+    if other_lane != "working":
+        other = _submit(flow, _implement(flow, taker, second))
+        other[other.index("lane-01")] = "lane-02"
+        flow.ok(*other)
+    if other_lane == "removed":
+        assert _delete(flow, taker)[1]["removed"] == ["lane-02"]
+    if submitted == "after-the-other-lane":
+        flow.ok(*args)
+
+    saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert lane_stage.stage(saved) is lane_stage.Stage.SUBMITTED
+    assert _delete(flow, record)[1]["removed"] == ["lane-01"]
+    assert _states(flow, [first, second]) == ["inbox", "processing" if other_lane == "working" else "inbox"]

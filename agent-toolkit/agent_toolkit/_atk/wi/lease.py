@@ -296,30 +296,6 @@ def _commit_times(
     return times
 
 
-def starts_since(private_notes: pathlib.Path, since: float) -> dict[str, float] | None:
-    """パスで絞ると、該当するコミットが少ない項目では全履歴の差分を調べて時間切れになるため、期間と件名だけで絞る。
-    pyfltr: allow-comment(判断の理由)
-    """
-    result = _git_command.run(
-        ["log", f"--since=@{int(since)}", "--grep=^chore: start processing ", "--format=%x1e%ct", "--name-only", "-z", "HEAD"],
-        cwd=private_notes,
-        capture_output=True,
-        text=True,
-        timeout=5.0,
-        recover_stale_lock=False,
-    )
-    if result.returncode:
-        return None
-    times: dict[str, float] = {}
-    for block in result.stdout.split("\x1e")[1:]:
-        raw_time, _, files = block.partition("\0")
-        stamp = float(raw_time)
-        for raw in files.strip("\n\0").split("\0"):
-            name = pathlib.PurePosixPath(raw).name
-            times[name] = max(stamp, times.get(name, stamp))
-    return times
-
-
 def _unleased(private_notes: pathlib.Path, entries: _Entries) -> tuple[Unleased, ...]:
     paths = sorted(path for path, data in entries if holder_of(data) is None)
     if not paths:

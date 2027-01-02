@@ -6,7 +6,6 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import wi_entry_files
@@ -58,15 +57,17 @@ def test_return_during_integration_warns_and_keeps_the_return(
     assert [entry["wi"] for entry in json.loads(other.read_text(encoding="utf-8"))[lane_records.RETURNED_KEY]] == [_WORKING]
 
 
-@pytest.mark.parametrize(("started", "settled"), [(None, True), (99.0, True), (100.0, False), (101.0, False)])
-def test_a_start_in_the_second_of_the_return_keeps_the_wi_unsettled(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, started: float | None, settled: bool
+@pytest.mark.parametrize(("state", "settled"), [("inbox", True), ("hold", True), ("processing", False)])
+def test_a_returned_wi_stays_settled_until_it_is_processed_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str, settled: bool
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
-    wi_entry_files.entry_path(tmp_path, _RETURNED, state="inbox").write_text(
-        "---\ntype: awi\nstate: inbox\n---\n\n# 差し戻したWI\n", encoding="utf-8"
+    wi_entry_files.entry_path(tmp_path, _RETURNED, state=state).write_text(
+        f"---\ntype: awi\nstate: {state}\n---\n\n# 差し戻したWI\n", encoding="utf-8"
     )
-    monkeypatch.setattr(lease, "starts_since", lambda *_args: {} if started is None else {_RETURNED: started})
+    path = tmp_path / "lane.json"
+    record = {"common_dir": "/tmp/repo/.git", "base_branch": "main", "record_path": str(path), "wis": [_RETURNED]}
 
-    record = {"wis": [_RETURNED], lane_records.RETURNED_KEY: [{"wi": _RETURNED, "at": 100.7}]}
-    assert lane_records.settled_wis(record, {_RETURNED}) == ({_RETURNED} if settled else set())
+    assert lane_records.settled_wis(record, {_RETURNED}) == set(), "返却の記録がなければ、処置済みとしない"
+    returned = {lane_records.RETURNED_KEY: [{"wi": _RETURNED, "at": 100.7}]}
+    assert lane_records.settled_wis(record | returned, {_RETURNED}) == ({_RETURNED} if settled else set())
