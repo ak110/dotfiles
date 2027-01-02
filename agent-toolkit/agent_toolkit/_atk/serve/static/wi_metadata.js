@@ -1,4 +1,4 @@
-import {formatCliTime, identifierElement, keepEqualNodes} from "./common.js";
+import {formatCliTime, keepEqualNodes} from "./common.js";
 import {linkWiReferences, wiLink} from "./wi_reference.js";
 import {FRONTMATTER_EXCLUDED_KEYS, ownerText, repositoryName} from "./wi_state.js";
 
@@ -46,9 +46,7 @@ function appendMetadataItem(items, label, value, entry) {
     definition.textContent = repositoryName(entry?.target_repo_id || value, value);
     definition.title = value;
   } else {
-    const text = formatMetadataValue(value);
-    if (/^[\x21-\x7e]+$/.test(text)) definition.append(identifierElement(text));
-    else definition.textContent = text;
+    definition.textContent = formatMetadataValue(value);
     if (entry && label !== 'depends_on') linkWiReferences(definition, entry);
   }
   item.append(term, definition);

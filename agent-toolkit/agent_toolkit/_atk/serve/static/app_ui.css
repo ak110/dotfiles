@@ -31,6 +31,10 @@
     font-size: var(--font-size-base);
     line-height: var(--line-height-base);
     letter-spacing: var(--letter-spacing-base);
+    /* 改行の位置は全画面でこの1か所だけが決め、英数字も行末で途中から折る（20270102-122439-784.md）。
+       break-allでも折れない記号の連なりは、overflow-wrapで折る。 pyfltr: allow-comment(ユーザーの要望) */
+    word-break: break-all;
+    overflow-wrap: anywhere;
   }
 
   .screen[hidden] { display: none; }
@@ -111,12 +115,6 @@
   /* 親の端に接して置く部品は、親がはみ出しを隠しても切れないよう、フォーカスの枠を内側に描く。 pyfltr: allow-comment(判断の理由) */
   :is([tabindex="0"], .button-icon, .pane-item, .ui-tabs > [role="tab"], .ui-sidebar-bar input):focus-visible { outline-offset: -3px; }
   .text-clip { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* 識別子（コマンド・日時・ホスト名・キーなど）は途中で折らず、行の残りに入らなければ丸ごと次の行へ送る。
-     1行に収まらない長さの時だけ要素の中で折り、横にはみ出させない。common.jsのidentifierElement・textWithIdentifiersが付ける。
-     pyfltr: allow-comment(判断の理由) */
-  .identifier, .identifier-unit { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; text-indent: 0; }
-  a :is(.identifier, .identifier-unit) { text-decoration: inherit; }
-  h1, h2, h3, p { overflow-wrap: anywhere; }
 }
 
 @layer primitives {
@@ -272,7 +270,6 @@
     pointer-events: none;
     align-self: center;
     padding: var(--space-1) var(--space-5) var(--space-1) var(--space-row);
-    overflow-wrap: anywhere;
   }
 
   /* 画面には出さず、支援技術にだけ読ませる。 pyfltr: allow-comment(判断の理由) */
@@ -302,7 +299,6 @@
     border-radius: var(--radius-small);
     color: var(--color-text);
     background: var(--color-surface);
-    overflow-wrap: anywhere;
   }
   .ui-notice.ui-stack:not(:empty) { display: flex; }
   /* 文の無い通知は枠も出さない。 pyfltr: allow-comment(判断の理由) */
@@ -322,7 +318,7 @@
   .ui-result[data-tone="warning"] { color: var(--color-warning); }
   .ui-result:has(> .ui-notice-dismiss) { display: flex; align-items: flex-start; }
   .ui-result > .ui-notice-dismiss { order: 1; }
-  .ui-result > .ui-notice-dismiss + * { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+  .ui-result > .ui-notice-dismiss + * { flex: 1; min-inline-size: 0; }
   .ui-notice-text { white-space: pre-wrap; }
   .ui-notice-text + .ui-notice-text {
     display: block;
@@ -413,7 +409,7 @@
     padding: var(--space-row) var(--space-4);
     border-block-end: 1px solid var(--color-border);
   }
-  .ui-dialog-header > :first-child { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+  .ui-dialog-header > :first-child { flex: 1 1 auto; min-inline-size: 0; margin: 0; }
   .ui-dialog-header { --font-size-page: var(--font-size-heading); }
   /* 見出しの行のアイコンの操作は塗らずに詰めて並べ、右端のアイコンを本文の右端にそろえる。
      pyfltr: allow-comment(判断の理由) */

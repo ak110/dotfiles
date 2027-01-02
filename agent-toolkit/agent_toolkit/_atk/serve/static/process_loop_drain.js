@@ -1,4 +1,4 @@
-import {BASE_PATH, PRESS_AGAIN, loadingState, renderList, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, PRESS_AGAIN, loadingState, renderList, setBusy} from "./common.js";
 import {createOperation, nameResult, resultElement, showResult, writeResult} from "./operation.js";
 import {askWrite, forgetWrite, settleAnswer, writeRequest} from "./write_request.js";
 import {decorateWiReferences} from "./wi_reference.js";
@@ -49,7 +49,7 @@ function show() {
   if (next !== reason) unusable.replaceChildren(next || (next === null ? "" : loadingState("process-loopの状況を取得中")));
   reason = next;
   if (next !== null) return;
-  placeText.replaceChildren(...textWithIdentifiers(place.label));
+  placeText.textContent = place.label;
   placeText.className = place.name ? "visually-hidden" : "";
   button.textContent = status.drain ? "受け付けを再開" : "受け付けを止めて、終わったら停止";
   button.className = status.drain ? "button-secondary" : "button-danger";
@@ -62,7 +62,7 @@ function showReasons(texts) {
   renderList(reasons, texts, text => text, (text, shown) => {
     if (shown) return shown;
     const item = document.createElement("li");
-    item.append(...textWithIdentifiers(text));
+    item.textContent = text;
     decorateWiReferences(item);
     return item;
   });
@@ -135,12 +135,11 @@ button.addEventListener("click", async () => {
     return;
   }
   confirmed = place;
-  target.replaceChildren(...textWithIdentifiers(place.label));
+  target.textContent = place.label;
   const repos = status.publishes ?? [];
   publisher.hidden = !repos.length;
-  publisher.replaceChildren(...textWithIdentifiers(
-    `この場所は${repos.length}件のリポジトリの公開担当です（${repos.join("、")}）。停止後はほかの場所の成果を取り込めません。設定の publisher で担当を変えられます。`
-  ));
+  publisher.textContent =
+    `この場所は${repos.length}件のリポジトリの公開担当です（${repos.join("、")}）。停止後はほかの場所の成果を取り込めません。設定の publisher で担当を変えられます。`;
   writeResult(alertText, "");
   unknown = "";
   openDialog(dialog, button, closeButtons[0]);

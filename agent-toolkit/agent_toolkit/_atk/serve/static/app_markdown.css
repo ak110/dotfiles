@@ -150,7 +150,6 @@
   font-weight: var(--weight-strong);
   text-align: start;
 }
-.markdown-body .frontmatter th { overflow-wrap: break-word; }
 
 /* 印は`agent-toolkit/agent_toolkit/_atk/serve/markdown_tables.py`が付ける。--space-4はセルの左右の余白の合計。
    pyfltr: allow-comment(連動先) */
@@ -175,10 +174,10 @@
     .table-scroll[data-crowded] tr:has(> :nth-child(3)) > [data-text="long"] { --cell-text: 10em; }
   }
   @container (inline-size >= 30em) and (inline-size < 38em) {
-    .table-scroll[data-wrap~="30"] > table { overflow-wrap: anywhere; }
-    .event-markdown .table-scroll:not([data-wrap~="30"]) [data-fit-30] { --fit-size: auto; }
     .event-markdown .table-scroll[data-scroll~="30"] [data-brief] { white-space: nowrap; }
-    .table-scroll [data-fit-30] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
+    .event-markdown .table-scroll[data-scroll~="30"] :is(th, td):not([data-brief]) { box-sizing: border-box; min-inline-size: calc(var(--cell-text, 4em) + var(--space-4)); }
+    .event-markdown .table-scroll[data-scroll~="30"] [data-text="long"] { --cell-text: 5em; }
+    .table-scroll [data-fit-30] { box-sizing: border-box; inline-size: calc(var(--fit) + 0.5em + var(--space-4)); }
     .table-scroll [data-fit-30="2"] { --fit: 2em; }
     .table-scroll [data-fit-30="3"] { --fit: 3em; }
     .table-scroll [data-fit-30="4"] { --fit: 4em; }
@@ -186,10 +185,10 @@
     .table-scroll [data-fit-30="6"] { --fit: 6em; }
   }
   @container (inline-size >= 38em) and (inline-size < 47em) {
-    .table-scroll[data-wrap~="38"] > table { overflow-wrap: anywhere; }
-    .event-markdown .table-scroll:not([data-wrap~="38"]) [data-fit-38] { --fit-size: auto; }
     .event-markdown .table-scroll[data-scroll~="38"] [data-brief] { white-space: nowrap; }
-    .table-scroll [data-fit-38] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
+    .event-markdown .table-scroll[data-scroll~="38"] :is(th, td):not([data-brief]) { box-sizing: border-box; min-inline-size: calc(var(--cell-text, 4em) + var(--space-4)); }
+    .event-markdown .table-scroll[data-scroll~="38"] [data-text="long"] { --cell-text: 5em; }
+    .table-scroll [data-fit-38] { box-sizing: border-box; inline-size: calc(var(--fit) + 0.5em + var(--space-4)); }
     .table-scroll [data-fit-38="2"] { --fit: 2em; }
     .table-scroll [data-fit-38="3"] { --fit: 3em; }
     .table-scroll [data-fit-38="4"] { --fit: 4em; }
@@ -197,10 +196,10 @@
     .table-scroll [data-fit-38="6"] { --fit: 6em; }
   }
   @container (inline-size >= 47em) {
-    .table-scroll[data-wrap~="47"] > table { overflow-wrap: anywhere; }
-    .event-markdown .table-scroll:not([data-wrap~="47"]) [data-fit-47] { --fit-size: auto; }
     .event-markdown .table-scroll[data-scroll~="47"] [data-brief] { white-space: nowrap; }
-    .table-scroll [data-fit-47] { box-sizing: border-box; inline-size: var(--fit-size, calc(var(--fit) + 0.5em + var(--space-4))); }
+    .event-markdown .table-scroll[data-scroll~="47"] :is(th, td):not([data-brief]) { box-sizing: border-box; min-inline-size: calc(var(--cell-text, 4em) + var(--space-4)); }
+    .event-markdown .table-scroll[data-scroll~="47"] [data-text="long"] { --cell-text: 5em; }
+    .table-scroll [data-fit-47] { box-sizing: border-box; inline-size: calc(var(--fit) + 0.5em + var(--space-4)); }
     .table-scroll [data-fit-47="2"] { --fit: 2em; }
     .table-scroll [data-fit-47="3"] { --fit: 3em; }
     .table-scroll [data-fit-47="4"] { --fit: 4em; }
@@ -264,11 +263,9 @@
 }
 .review-table th { white-space: nowrap; }
 .review-table td {
-  overflow-wrap: anywhere;
   line-height: var(--line-height-body);
   white-space: pre-wrap;
 }
-.review-table td:not(:first-child) { overflow-wrap: break-word; }
 @media (width <= 48rem) {
   .review-table, .review-table > tbody, .review-table > tbody > tr, .review-table > tbody > tr > td { display: block; inline-size: auto; }
   .review-table > thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }

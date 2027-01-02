@@ -86,44 +86,6 @@ def assert_aligned(
     assert not misaligned, f"{context}: 左端か幅がそろわない: " + "; ".join(misaligned)
 
 
-# 行は文字の矩形だけで数える（要素の枠の矩形は文字と上端が違い、同じ行を別の行とみなすため）。
-# pyfltr: allow-comment(外部制約)
-_IDENTIFIER_LINES_SCRIPT = """elements => elements.filter(element => element.checkVisibility()).map(element => {
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  const rects = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    rects.push(...range.getClientRects());
-  }
-  const tops = rects.filter(rect => rect.width > 0).map(rect => rect.top).sort((a, b) => a - b);
-  const lines = tops.filter((top, index) => index === 0 || top - tops[index - 1] > 2).length;
-  let block = element.parentElement;
-  while (block && ["inline", "contents"].includes(getComputedStyle(block).display)) block = block.parentElement;
-  const style = getComputedStyle(block);
-  const available = block.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  return {text: element.textContent, lines, width: element.getBoundingClientRect().width, available};
-})"""
-
-
-async def assert_identifiers_unbroken(
-    page: playwright.async_api.Page, *, context: str, required: typing.Iterable[str] = (), minimum: int = 0
-) -> None:
-    found = await measure_all(page.locator(".identifier"), _IDENTIFIER_LINES_SCRIPT)
-    assert len(found) >= minimum, f"{context}: 識別子が{minimum}件未満です（{[item['text'] for item in found]}）"
-    texts = {item["text"] for item in found}
-    symbols = sorted(text for text in texts if not any(char.isalnum() for char in text))
-    assert not symbols, f"{context}: 英数字を含まない識別子がある: {symbols}"
-    missing = [text for text in required if text not in texts]
-    assert not missing, f"{context}: 識別子として描かれていない: {missing}（識別子: {sorted(texts)}）"
-    broken = [
-        f"{item['text']!r}: {item['lines']}行（幅{item['width']:.1f}、使える幅{item['available']:.1f}）"
-        for item in found
-        if item["lines"] > 1 and item["width"] < item["available"] - TOLERANCE
-    ]
-    assert not broken, f"{context}: 識別子が途中で折れた: " + "; ".join(broken)
-
-
 def _rect(box: dict[str, typing.Any]) -> str:
     return f"x={box['left']:.1f} y={box['top']:.1f} w={box['width']:.1f} h={box['height']:.1f}"
 

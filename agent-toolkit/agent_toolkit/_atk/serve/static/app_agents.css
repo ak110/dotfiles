@@ -48,7 +48,6 @@
   vertical-align: bottom;
 }
 .agent-action-detail > div {
-  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .agents-workspace:has(.agents-host .loading-state) .agents-host ~ .loading-state { display: none; }
@@ -67,7 +66,6 @@ body[data-screen="agents"] .screen > main { scrollbar-gutter: auto; }
 .agent-name {
   min-inline-size: 0;
   font-weight: var(--weight-button);
-  overflow-wrap: anywhere;
 }
 .agent-row[data-depth="0"] .agent-name { font-weight: var(--weight-label); }
 .agent-engine { color: var(--color-hint-text); font-weight: normal; }

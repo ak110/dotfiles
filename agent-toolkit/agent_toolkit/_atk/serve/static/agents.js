@@ -106,7 +106,7 @@ function agentRow(agent) {
   target.className = "agent-name";
   const name = agent.name || agent.engine || "エージェント";
   const [, label, engine] = name.match(/^(.*\S) (\([^()]+\))$/) ?? [];
-  if (engine) target.append(`${label} `, agentText("agent-engine identifier", engine));
+  if (engine) target.append(`${label} `, agentText("agent-engine", engine));
   else target.textContent = name;
   const caption = document.createElement("div");
   caption.className = "agent-caption ui-cluster";

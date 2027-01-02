@@ -16,7 +16,6 @@ from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_layout_support import (
     TOLERANCE,
     assert_aligned,
-    assert_identifiers_unbroken,
     assert_unmoved,
     element_boxes,
     measure,
@@ -69,7 +68,7 @@ async def _rebuild(page: playwright.async_api.Page, body: str) -> None:
 async def test_measurements_see_elements_on_screen_while_they_are_rebuilt(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.set_content("<body></body>")
-    body = '<p style="width:50px;height:20px"><span class="identifier">wi-1</span></p>' * 2
+    body = '<p style="width:50px;height:20px"><span>wi-1</span></p>' * 2
     items = page.locator("#rebuilt p")
     for _ in range(5):
         await _rebuild(page, body)
@@ -81,18 +80,6 @@ async def test_measurements_see_elements_on_screen_while_they_are_rebuilt(screen
         await _rebuild(page, body)
         box = await measured_box(items.first)
         assert box is not None and (box["width"], box["height"]) == (50, 20)
-        await _rebuild(page, body)
-        await assert_identifiers_unbroken(page, context="作り直し中", minimum=2)
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_broken_identifier_is_found_while_it_is_rebuilt(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-    await page.set_content("<body></body>")
-    for _ in range(20):
-        await _rebuild(page, '<p style="width:400px"><span class="identifier">wi-<br>1</span></p>')
-        with pytest.raises(AssertionError, match="識別子が途中で折れた"):
-            await assert_identifiers_unbroken(page, context="作り直し中", minimum=1)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -502,54 +489,31 @@ async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _
             }, (width, placements)
 
 
-_IDENTIFIER_SCREENS = (
-    ("/wi-processing-lists", "#screen-plans .file", 2),
-    ("/sessions", "#screen-sessions .session-item", 2),
-    ("/process-loop", "#process-loop-status-at .identifier", 1),
-    ("/agents", "#agents-hosts .agent-host-heading", 0),
-    ("/usage", "#usage-refresh:enabled", 0),
-    ("/settings", "#settings-content section", 0),
-    ("/", "#entry-list .entry-select", 0),
+_LINE_BREAK_SCREENS = (
+    ("/wi-processing-lists", "#screen-plans .file"),
+    ("/sessions", "#screen-sessions .session-item"),
+    ("/process-loop", "#process-loop-status-tools, .process-loop-status-tools"),
+    ("/agents", "#agents-hosts .agent-host-heading"),
+    ("/usage", "#usage-refresh:enabled"),
+    ("/settings", "#settings-content section"),
+    ("/", "#entry-list .entry-select"),
 )
 
 
 @routed_responses
-@pytest.mark.cpu_limit(2.0, reason="7画面を順に読み込み、識別子の行数を実ブラウザーで測る")
+@pytest.mark.cpu_limit(2.0, reason="7画面を順に読み込み、文字を持つ要素の改行の指定を実ブラウザーで調べる")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenHarness) -> None:
+async def test_every_screen_breaks_lines_the_same_way(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-
-    async def stale_status(route: playwright.async_api.Route) -> None:
-        response = await route.fetch()
-        await route.fulfill(response=response, json={**await response.json(), "stale": True})
-
-    await page.route("**/api/process-loop/status*", stale_status)
-    for width in _WIDTHS:
-        async with _at_viewport(page, width, 900):
-            for path, ready, minimum in _IDENTIFIER_SCREENS:
-                await page.goto(screen_harness.base_url + path)
-                await page.locator(ready).first.wait_for(state="visible")
-                await assert_identifiers_unbroken(page, context=f"{path}（幅{width}）", minimum=minimum)
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_symbol_only_runs_are_not_identifiers(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/process-loop")
-    parts = await page.evaluate(
-        """async () => {
-          const {textWithIdentifiers} = await import("./static/common.js");
-          return textWithIdentifiers("未確認: Claudeの停止、要因 - なし（2026-12-09 20:53から）").map(node =>
-            typeof node === "string" ? ["text", node] : [node.className, node.textContent]);
-        }"""
-    )
-    assert parts == [
-        ["text", "未確認: "],
-        ["identifier", "Claude"],
-        ["text", "の停止、要因 - なし"],
-        ["identifier-unit", "（2026-12-09 20:53"],
-        ["text", "から）"],
-    ], parts
+    for path, ready in _LINE_BREAK_SCREENS:
+        await page.goto(screen_harness.base_url + path)
+        await page.locator(ready).first.wait_for(state="visible")
+        others = await page.evaluate(
+            """() => [...document.body.querySelectorAll("*")]
+              .filter(element => getComputedStyle(element).wordBreak !== "break-all")
+              .map(element => `${element.tagName}.${element.getAttribute("class")}`)"""
+        )
+        assert not others, f"{path}: 改行の指定が違う要素がある: {others}"
 
 
 _TOGGLE_SCRIPT = """events => events.map((event, index) => {

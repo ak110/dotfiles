@@ -1,7 +1,5 @@
 @layer components {
 .process-loop-repositories { grid-template-columns: minmax(min(14rem, 100cqi - 34.5rem), max-content) repeat(3, 6rem) auto minmax(11rem, 1fr); }
-.process-loop-repositories > tbody th { overflow-wrap: anywhere; }
-.process-loop-repositories > tbody th > * { display: inline; }
 .process-loop-repository-lanes { grid-column: 5 / -1; }
 .process-loop-lane-usage, .process-loop-lane-states > * { white-space: nowrap; }
 .process-loop-lane-usage[data-idle] { color: var(--color-secondary-text); }
@@ -55,10 +53,9 @@
   .process-loop-status-tools > .process-loop-summary { align-self: center; }
   .process-loop-summary dd { font-size: inherit; }
 }
-.process-loop-panel { overflow-wrap: anywhere; min-block-size: 0; }
+.process-loop-panel { min-block-size: 0; }
 .process-loop-directive-text {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 /* 狭い画面では要点の文字（操作を除く）を小さくし、最初の表示で発話の本文を読める高さに抑える。
    pyfltr: allow-comment(判断の理由) */

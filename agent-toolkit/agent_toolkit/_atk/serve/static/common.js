@@ -230,35 +230,6 @@ export function formatDisplayTime(value, {weekday = false, seconds = false, unkn
   return `${part.year}-${part.month}-${part.day}${day} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""}`;
 }
 
-export function identifierElement(text, tag = "span") {
-  const element = document.createElement(tag);
-  element.className = "identifier";
-  element.textContent = text;
-  return element;
-}
-
-const IDENTIFIER_RUN = /([（「『【〔［｛〈《]*)((?![:;,.!?)\]}])[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?)([）」』】〕］｝〉》、。，．：；！？]*)/g;
-
-export function textWithIdentifiers(text) {
-  const source = String(text ?? "");
-  const nodes = [];
-  let last = 0;
-  for (const match of source.matchAll(IDENTIFIER_RUN)) {
-    const [whole, opening, identifier, closing] = match;
-    if (!/[0-9A-Za-z]/.test(identifier)) continue;
-    if (match.index > last) nodes.push(source.slice(last, match.index));
-    if (opening || closing) {
-      const unit = document.createElement("span");
-      unit.className = "identifier-unit";
-      unit.append(opening, identifierElement(identifier), closing);
-      nodes.push(unit);
-    } else nodes.push(identifierElement(identifier));
-    last = match.index + whole.length;
-  }
-  if (last < source.length) nodes.push(source.slice(last));
-  return nodes;
-}
-
 export function diagnostic(screen, host, target, reason) {
   return `［${screen} / ${host} / ${target}］${reason}`;
 }
