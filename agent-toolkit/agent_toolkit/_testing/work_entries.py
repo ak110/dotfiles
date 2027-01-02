@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Generator, Mapping
 
+from agent_toolkit import hook
 from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing import wi_entry_files, work_probe
 
@@ -69,15 +70,10 @@ def scenario(
     tree: pathlib.Path, name: str, workdir: pathlib.Path, size: int, *, script: pathlib.Path = SCENARIOS
 ) -> dict[str, object]:
     workdir.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(  # noqa: S603
+    result = work_probe.run_and_stop_detached(
         [sys.executable, str(script), str(tree), name, str(workdir), str(size)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         env=isolated_environment(workdir),
         cwd=workdir,
-        check=False,
         timeout=120,
     )
     if result.returncode == 3:
@@ -170,6 +166,10 @@ def _unrelated_processes(count: int) -> Generator[None]:
 def _hook(
     event: str, payload: Mapping[str, object], *, repeat: int = 1, delegated: bool = False
 ) -> Callable[[pathlib.Path, pathlib.Path, int], dict[str, float]]:
+    # `hook.py`は知らない名前に何もせず0を返すため、名前の誤りが空の計測の合格になる。 pyfltr: allow-comment(判断の理由)
+    if event not in hook._SUBCOMMANDS:  # noqa: SLF001
+        raise ValueError(f"hook.pyに無い名前は計測できない: {event}")
+
     def measure(tree: pathlib.Path, workdir: pathlib.Path, size: int) -> dict[str, float]:
         environment = tree_environment(tree, workdir) | (_DELEGATED if delegated else {})
         _shared_state(workdir / "state" / "agent-toolkit", size)
@@ -181,17 +181,7 @@ def _hook(
         argv = [sys.executable, str(tree / "agent_toolkit" / "hook.py"), event]
         with _unrelated_processes(size // 10):
             for _ in range(repeat - 1):
-                subprocess.run(  # noqa: S603
-                    argv,
-                    input=body,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    env=environment,
-                    cwd=project,
-                    check=False,
-                )
+                work_probe.run_and_stop_detached(argv, env=environment, cwd=project, stdin=body)
             work = work_probe.run(argv, workdir=workdir, env=environment, cwd=project, stdin=body)
         return {**work.counts(), "seconds": work.seconds}
 
@@ -274,7 +264,7 @@ ENTRIES = (
     ),
     Entry(
         "hook_sessionend",
-        _hook("sessionend", {"hook_event_name": "SessionEnd", "reason": "other"}, repeat=2),
+        _hook("session_end_cleanup", {"hook_event_name": "SessionEnd", "reason": "other"}, repeat=2),
         work_probe.judge_constant,
     ),
     in_process("serve_idle", "serve_idle"),

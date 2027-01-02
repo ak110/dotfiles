@@ -11,6 +11,7 @@ import sys
 
 from agent_toolkit._atk import config_keys, outcome
 
+from pytools import update_ssh_config
 from pytools._internal import connect_personal_norms, removal_registry, removed_paths
 from pytools._internal import update_claude_settings as ucs
 
@@ -27,6 +28,7 @@ def tables() -> dict[str, list[removal_registry.HasRegistered]]:
             for entries in removed_paths._REMOVED_PATHS_IF_CONTENT.values()  # noqa: SLF001
             for entry in entries
         ],
+        "update_ssh_config._REMOVED_AUTHORIZED_KEYS": list(update_ssh_config._REMOVED_AUTHORIZED_KEYS),  # noqa: SLF001
         "update_claude_settings._REMOVED_HOOK_COMMAND_SUBSTRINGS": list(ucs._REMOVED_HOOK_COMMAND_SUBSTRINGS),  # noqa: SLF001
         "update_claude_settings._REMOVED_HOOK_REGISTRATIONS": list(ucs._REMOVED_HOOK_REGISTRATIONS),  # noqa: SLF001
         "update_claude_settings._REMOVED_ENV_KEYS": list(ucs._REMOVED_ENV_KEYS),  # noqa: SLF001
@@ -61,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
             "次の操作: 報告された項目をpytools/_internal/removed_paths.pyと"
             "pytools/_internal/update_claude_settings.pyと"
             "pytools/_internal/connect_personal_norms.pyと"
+            "pytools/update_ssh_config.pyと"
             "agent-toolkit/agent_toolkit/_atk/config_keys.pyの表から外してコミットする。"
             "SHARED_COPYは、参照する控えの処理も一緒に外す"
             "（公開担当が未登録の間に端末の値を残す条件は、docs/development/design-session-review.mdに従って残す）",

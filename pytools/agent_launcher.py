@@ -159,7 +159,7 @@ def _run_selected_model(
     environment = dict(os.environ)
     try:
         if inherited := connection_limit.read(environment):
-            inherited.require_match(*selection)
+            inherited.require_match(selection.engine, selection.kind)
         if selection.engine == "claude":
             if not agent_launcher_arguments.claude_conversation(argv):
                 raise ValueError("接続指定はClaudeの会話起動でのみ使用できます。")

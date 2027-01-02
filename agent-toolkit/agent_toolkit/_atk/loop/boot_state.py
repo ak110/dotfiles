@@ -38,7 +38,8 @@ def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: st
     agents = _part("担当", "atk agents list", read_agents)
     parts = [
         f"{HEADING}（{display_time.format_display_time(now)}）\n\n"
-        "スーパーバイザーが次の記録から抜き出した。この時刻より後の変化は伝言で届くので、判断に足りない値だけを元の記録から読む。",
+        "スーパーバイザーが起動時点で抜き出した一覧。起動直後のレーン回収の判断もこれを使い、一覧を取り直さない。"
+        "取り直すのは、下に「読めなかった」とある項目、伝言の担当・レーンが下にない時、伝言と食い違う時、進みが止まって見える時だけで、当たる項目だけを読む。",
         _part("処理量とキュー", "atk wi process-loop snapshot", lambda: _throughput(directory, private_notes, now)),
         _part(
             "保留の見直し",
@@ -62,7 +63,7 @@ def _part(title: str, source: str, read: Any) -> str:
         lines = list(read())
     except Exception as error:  # noqa: BLE001  # 状態の一部を読めなくても後任の起動を止めない
         lines = [f"読めなかった（{type(error).__name__}: {redact_secrets(str(error))}）。`{source}`で読む。"]
-    return f"### {title}（`{source}`）\n\n" + "\n".join(lines or ["なし"])
+    return f"### {title}\n\n" + "\n".join(lines or ["なし"])
 
 
 def _throughput(directory: pathlib.Path, private_notes: pathlib.Path, now: float) -> Iterable[str]:

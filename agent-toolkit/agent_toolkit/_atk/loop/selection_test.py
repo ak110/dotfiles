@@ -511,6 +511,32 @@ def test_surplus_work_is_only_counted_while_no_share_can_run_it(
     assert all(name in everything for name in names)
 
 
+def test_high_priority_surplus_improvement_is_assigned_ordinarily(
+    notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    urgent = _improvement(notes, 1)
+    _change(notes, urgent, "source: surplus-improvement\n", "source: surplus-improvement\npriority: high\n")
+    low = _improvement(notes, 2)
+    _change(notes, low, "source: surplus-improvement\n", "source: surplus-improvement\npriority: low\n")
+    normal = _improvement(notes, 3)
+    _shares(monkeypatch)
+    table = run("candidates")
+    assert "## 次の割り当て:" in table and f"{urgent} " in table
+    assert "通常のレーンへ入れない） 2件" in table
+    assert low not in table and normal not in table
+
+    [snapshot] = cli.listing_candidates.configured_repo_snapshot(notes)
+    assert urgent not in snapshot.surplus_wis
+    assert {low, normal} <= snapshot.surplus_wis
+    assert snapshot.lane_limit == 1
+    assert snapshot.surplus_lane_limit() == 1
+    for number in range(4, 14):
+        _write_awi_file(notes, _name(number))
+    [larger] = cli.listing_candidates.configured_repo_snapshot(notes)
+    assert larger.lane_limit == 2, "highの改善WIは通常のレーン上限に数える"
+    assert larger.surplus_lane_limit() == 1, "highの改善WIは余り枠のレーン上限に数えない"
+
+
 @pytest.mark.parametrize("engine", ["claude", "codex"])
 def test_later_tables_show_only_the_changed_surplus_work(
     notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, engine: str
