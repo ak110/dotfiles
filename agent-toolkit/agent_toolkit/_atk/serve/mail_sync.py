@@ -369,7 +369,7 @@ class MailSync:
                 continue
             self._proceed(mailbox)
             # 返信（reply）では件名を替えられると公式文書にないため、目印が要る問いは新しいメールで送る。 pyfltr: allow-comment(外部制約)
-            mailbox.send(f"{thread.title[:_SUBJECT_LIMIT]} [atk {stem} {ident}]", question_text(post))
+            mailbox.send(f"{thread.shown_title()[:_SUBJECT_LIMIT]} [atk {stem} {ident}]", question_text(post))
             self._state["sent"][key] = time.time()
             self._save()
 
@@ -390,7 +390,7 @@ class MailSync:
                     self._proceed(mailbox)
                     stem = pathlib.PurePath(filename).stem
                     mailbox.send(
-                        f"RE: {thread.title[:_SUBJECT_LIMIT]} [atk {stem} {thread.posts[index].id}]",
+                        f"RE: {thread.shown_title()[:_SUBJECT_LIMIT]} [atk {stem} {thread.posts[index].id}]",
                         f"{_OWN}返事です。\n\n{post.body.strip()}",
                         reply_to=record["message"],
                     )

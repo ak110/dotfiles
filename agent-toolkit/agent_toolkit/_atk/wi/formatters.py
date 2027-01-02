@@ -157,10 +157,18 @@ def uwi_question_line(body: str) -> str:
     return "" if question else legacy
 
 
+def uwi_title_line(body: str) -> str:
+    from agent_toolkit._atk.wi import uwi_thread  # 循環読み込みを避ける。 pyfltr: allow-comment(判断の理由)
+
+    # 投稿が1つなら題名は変わらないため、一覧の全件では解析しない。 pyfltr: allow-comment(判断の理由)
+    thread = uwi_thread.parse_or_none(body) if body.count(uwi_thread.POST_MARKER_PREFIX) > 1 else None
+    return uwi_question_line(body) if thread is None else f"# {thread.shown_title()}"
+
+
 def uwi_body_summary(text: str, available_width: int = _SUMMARY_MAX_LEN) -> str:
     parsed = parse_frontmatter(text)
     body = text.removeprefix("\ufeff") if parsed is None else parsed[1]
-    return _truncate_summary(uwi_question_line(body), available_width)
+    return _truncate_summary(uwi_title_line(body), available_width)
 
 
 def shorten_home(path: pathlib.Path, home: pathlib.Path) -> str:

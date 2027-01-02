@@ -25,7 +25,7 @@ from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_body as wi_uwi_body
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
-from agent_toolkit._atk.wi.formatters import uwi_question_line
+from agent_toolkit._atk.wi.formatters import uwi_title_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common.next_action import ActionableError
@@ -73,7 +73,7 @@ def _without_source_frontmatter(message: str) -> str:
 
 def _summary(body: str, kind: str) -> str:
     if kind == wi_constants.WI_TYPE_UWI:
-        return uwi_question_line(body).removeprefix("# ").strip()[:160]
+        return uwi_title_line(body).removeprefix("# ").strip()[:160]
     lines = [line.strip() for line in body.splitlines() if line.strip() and not line.startswith("## ")]
     return lines[0][:160] if lines else ""
 

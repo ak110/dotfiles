@@ -9,11 +9,16 @@ from agent_toolkit._common import display_time
 
 type _RenderMarkdown = Callable[[str, tuple[user_text.WrittenLines, ...]], str]
 
+_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 _SOURCE_MARK = re.compile(r"^\[出所: なし\]\s*")
 
 _AUTHOR_LABELS = {uwi_thread.AUTHOR_AGENT: "エージェント", uwi_thread.AUTHOR_USER: "あなた"}
 
 LATEST_POST_ID = "uwi-latest-post"
+
+
+def _inline(text: str) -> str:
+    return _CODE.sub(lambda match: f"<code>{match[2].strip()}</code>", html.escape(text))
 
 
 def reason_text(reason: str) -> str:
@@ -28,7 +33,8 @@ def render_html(thread: uwi_thread.Thread, render_markdown: _RenderMarkdown, *, 
     current = thread.latest_question_index() if thread.awaiting_answer() and not closed else None
     agent_indexes = [index for index, post in enumerate(thread.posts) if post.is_agent]
     latest_agent = agent_indexes[-1] if len(thread.posts) >= 2 and agent_indexes else None
-    parts = [f"<h1>{html.escape(thread.title)}</h1>", '<ol class="uwi-thread" aria-label="やりとり">']
+    title = thread.shown_title()
+    parts = [f"<h1>{_inline(title)}</h1>", '<ol class="uwi-thread" aria-label="やりとり">']
     for index, post in enumerate(thread.posts):
         author = _AUTHOR_LABELS.get(post.author, post.author)
         moment = display_time.format_display_iso(post.at)
@@ -41,8 +47,10 @@ def render_html(thread: uwi_thread.Thread, render_markdown: _RenderMarkdown, *, 
             f'<time datetime="{html.escape(post.at)}">{html.escape(moment)}</time>'
             "</p>"
         )
+        lines = [thread.title] if index == 0 and title != thread.title else []
         if post.kind == uwi_thread.KIND_QUESTION and post.question and (index > 0 or post.question != thread.title):
-            parts.append(f'<p class="uwi-post-question-text">{html.escape(post.question)}</p>')
+            lines.append(post.question)
+        parts.extend(f'<p class="uwi-post-question-text">{_inline(line)}</p>' for line in lines)
         if post.body.strip():
             parts.append(f'<div class="uwi-post-body">{render_markdown(post.body, user_text.post_lines(post))}</div>')
         described = any(choice.description for choice in post.choices)
@@ -52,15 +60,13 @@ def render_html(thread: uwi_thread.Thread, render_markdown: _RenderMarkdown, *, 
             parts.append('<ul class="uwi-post-choices" aria-label="選択肢">')
             for choice in post.choices:
                 description = (
-                    f'<span class="uwi-choice-description">{html.escape(choice.description)}</span>'
-                    if choice.description
-                    else ""
+                    f'<span class="uwi-choice-description">{_inline(choice.description)}</span>' if choice.description else ""
                 )
                 parts.append(f'<li><span class="uwi-choice-label">{html.escape(choice.label)}</span>{description}</li>')
             parts.append("</ul>" if index == current else "</ul></details>")
         if post.kind == uwi_thread.KIND_QUESTION:
             if post.reason and post.reason.strip():
-                parts.append(f'<p class="uwi-post-reason"><span>尋ねる理由: </span>{html.escape(reason_text(post.reason))}</p>')
+                parts.append(f'<p class="uwi-post-reason"><span>尋ねる理由: </span>{_inline(reason_text(post.reason))}</p>')
             if verification_shown(post.verification):
                 parts.append(
                     f'<div class="uwi-post-verification"><p>確かめ方:</p>{render_markdown(post.verification or "", ())}</div>'
