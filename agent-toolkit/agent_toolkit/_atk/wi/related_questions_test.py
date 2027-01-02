@@ -93,10 +93,51 @@ def test_confirmed_distinct_question_is_registered(
 
 
 @pytest.mark.parametrize(
-    "fields",
-    [{"state": "adopted"}, {"question_type": "post-approval"}, {"state": "processing", "question_type": "report"}],
+    ("fields", "status"),
+    [
+        ({"state": "adopted"}, "終了済み"),
+        ({"state": "processing"}, "処理中"),
+        ({"state": "adopted", "question_type": "report", "source": "user-reply"}, "終了済み"),
+    ],
 )
-def test_closed_question_or_report_is_only_shown(
+def test_closed_question_and_reply_stop_registration(
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    fields: dict[str, object],
+    status: str,
+) -> None:
+    if fields.get("question_type") == "report":
+        _write(notes, _EXISTING, "\n# ブランチを消してよいですか？\n", type="uwi", origin_awi=[_ROOT], **fields)
+    else:
+        _existing(notes, fields=fields)
+    before = _count(notes)
+    assert _add(tmp_path, "--from-wi", _CHILD) == 1
+    error = capsys.readouterr().err
+    assert all(text in error for text in (_EXISTING, status, "atk wi reply", f"--distinct-from {_EXISTING}"))
+    assert _add(tmp_path, "--from-wi", _CHILD, "--distinct-from", _EXISTING) == 0
+    assert _count(notes) == before + 1
+
+
+def test_question_that_started_the_awi_is_only_shown(
+    tmp_path: pathlib.Path, notes: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _existing(notes, "A", {"state": "adopted", "origin_awi": []})
+    _write(notes, _ROOT, proposal_id=f"answer/{_EXISTING}/1")
+    assert _add(tmp_path, "--from-wi", _CHILD) == 0
+    assert _EXISTING in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"question_type": "post-approval"},
+        {"state": "processing", "question_type": "report"},
+        {"question_type": "report", "source": "daily-notice"},
+        {"question_type": "report", "source": "run-skill", "run_skill_report": "true"},
+    ],
+)
+def test_report_is_only_shown(
     tmp_path: pathlib.Path, notes: pathlib.Path, capsys: pytest.CaptureFixture[str], fields: dict[str, object]
 ) -> None:
     if fields.get("question_type") == "report":
@@ -132,7 +173,7 @@ def test_reports_are_registered_silently(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-def test_question_moved_to_git_history_is_shown(
+def test_question_moved_to_git_history_stops_registration(
     tmp_path: pathlib.Path, notes: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = _existing(notes, fields={"state": "adopted"})
@@ -147,7 +188,7 @@ def test_question_moved_to_git_history_is_shown(
     ledger = wi_archive.ledger_path(notes, _EXISTING[:6])
     ledger.parent.mkdir()
     ledger.write_bytes(wi_archive.encode({_EXISTING: record}))
-    assert _add(tmp_path, "--from-wi", _ROOT) == 0
+    assert _add(tmp_path, "--from-wi", _ROOT) == 1
     error = capsys.readouterr().err
     assert _EXISTING in error and "ブランチを消してよいですか？" in error
 

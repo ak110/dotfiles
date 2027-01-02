@@ -4,7 +4,7 @@ import sys
 from typing import NotRequired, TypedDict
 
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI, normalized_wi_type
-from agent_toolkit._atk.wi.formatters import body_summary, markdown_body_lines, uwi_body_summary, uwi_question_line
+from agent_toolkit._atk.wi.formatters import body_summary, markdown_body_lines, uwi_body_summary, uwi_title_line
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._common.quotation_heading import current_heading
 
@@ -37,7 +37,7 @@ def h2_sections(text: str) -> dict[str, str]:
 def title(text: str) -> str:
     parsed = parse_frontmatter(text)
     if parsed is not None and normalized_wi_type(parsed[0].get("type")) == WI_TYPE_UWI:
-        return uwi_question_line(parsed[1]).removeprefix("# ").strip()
+        return uwi_title_line(parsed[1]).removeprefix("# ").strip()
     for line, outside in markdown_body_lines(parsed[1] if parsed is not None else text):
         if outside and line.startswith("# "):
             return line[2:].strip()

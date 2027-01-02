@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import re
 
@@ -64,13 +65,19 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await detail.locator("#answer-input").fill("次の並びも日付順で。")
     await detail.locator("#save-answer-button").click()
     await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
-    again = uwi_thread.agent_post("", kind=uwi_thread.KIND_QUESTION, question=question)
+    next_question = dataclasses.replace(question, question="次の画面はどう並べますか？")
+    again = uwi_thread.agent_post("", kind=uwi_thread.KIND_QUESTION, question=next_question)
     append_agent_post(path, again)
     await page.goto(harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await playwright.async_api.expect(posts).to_have_count(5)
     await playwright.async_api.expect(posts.nth(3)).to_contain_text("次の並びも日付順で。")
     await playwright.async_api.expect(posts.nth(1)).to_contain_text("日付順")
+    heading = detail.get_by_role("heading", level=1, name="次の画面はどう並べますか？", exact=True)
+    await playwright.async_api.expect(heading).to_be_visible()
+    await playwright.async_api.expect(posts.first.locator(".uwi-post-question-text")).to_have_text(question.question)
+    row = page.locator(f'.entry-row:has([data-key="{filename}"])')
+    await playwright.async_api.expect(row).to_contain_text("次の画面はどう並べますか？")
 
 
 _SAVED_QUESTION = (

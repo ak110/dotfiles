@@ -26,7 +26,8 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
     current = thread.latest_question_index() if thread.awaiting_answer() and not closed else None
     agent_indexes = [index for index, post in enumerate(thread.posts) if post.is_agent]
     latest_agent = agent_indexes[-1] if len(thread.posts) >= 2 and agent_indexes else None
-    parts = [f"<h1>{html.escape(thread.title)}</h1>", '<ol class="uwi-thread" aria-label="やりとり">']
+    title = thread.shown_title()
+    parts = [f"<h1>{html.escape(title)}</h1>", '<ol class="uwi-thread" aria-label="やりとり">']
     for index, post in enumerate(thread.posts):
         author = _AUTHOR_LABELS.get(post.author, post.author)
         moment = display_time.format_display_iso(post.at)
@@ -39,8 +40,10 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
             f'<time datetime="{html.escape(post.at)}">{html.escape(moment)}</time>'
             "</p>"
         )
+        lines = [thread.title] if index == 0 and title != thread.title else []
         if post.kind == uwi_thread.KIND_QUESTION and post.question and (index > 0 or post.question != thread.title):
-            parts.append(f'<p class="uwi-post-question-text">{html.escape(post.question)}</p>')
+            lines.append(post.question)
+        parts.extend(f'<p class="uwi-post-question-text">{html.escape(line)}</p>' for line in lines)
         if post.body.strip():
             parts.append(f'<div class="uwi-post-body">{render_markdown(post.body)}</div>')
         described = any(choice.description for choice in post.choices)

@@ -112,6 +112,13 @@ class Thread:
     def latest_question_index(self) -> int | None:
         return next((index for index in range(len(self.posts) - 1, -1, -1) if self.posts[index].kind == KIND_QUESTION), None)
 
+    def shown_title(self) -> str:
+        """聞き直した後は、最後の問いを題名として見せる。保存する題名は報告の判定に使うため変えない。
+        pyfltr: allow-comment(判断の理由)
+        """
+        index = self.latest_question_index()
+        return " ".join((self.posts[index].question or "").split()) or self.title if index else self.title
+
     def last_agent_index(self) -> int | None:
         return next((index for index in range(len(self.posts) - 1, -1, -1) if self.posts[index].is_agent), None)
 
