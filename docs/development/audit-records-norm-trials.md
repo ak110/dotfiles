@@ -340,3 +340,28 @@ Claude Code 2.1.358の`claude-haiku-5-5`（`low`）に設計とコードの基�
 
 再検証には、WI `20270102-094008-831.md`の添付`trial5.md`の依頼文（26場面）を新しい会話に渡し、回答を比べる。
 起草時の試しの場面と結果は、同じWIの添付`trial.md`にある。
+
+## agent-basics/skills/design-standards/references/data-contracts.md：DBスキーマ・マイグレーション設計：2027年1月2日
+
+SQLデータベースのスキーマ設計・マイグレーション監査で現行のDB関連資料による見逃しが起きるかを確かめるため、基準なし条件(0)と現行資料全体(a)で再現確認を実施した。
+決定: 検証対象の5観点すべてを基準なし・現行資料全体のどちらでも全回検出し、見逃しが再現しなかった。
+そのため書籍名キーフレーズを加えた案(b)・`dbdeslop.com`と過去指針2点を補った案(c)の比較および`agent-basics:design-standards/references/data-contracts.md`への追記は行わない。
+
+- 条件: Claude Code 2.1.358の`opus[1m]`（`claude-opus-5-6`、`effort=medium`）を使い、`AGENTS.md`と規範を配送しない独立セッション（`--role explore --step review`）で2題材×2条件×各3回の計12回を実施した。
+  条件(a)は`agent-basics/skills/design-standards/references/data-contracts.md`と`agent-basics/skills/coding-standards/references/drizzle.md`の全文を依頼本文に含めた。
+- 題材: 題材1は`glatasks`の実在スキーマ抜粋（Drizzle ORM・MariaDB 11.4）に合成PR差分を加えた監査課題、題材2は稼働中の約3,000万行テーブルを想定した合成PostgreSQL 16・Drizzle ORMのPR差分監査課題とした。
+  題材1の`glatasks`はSQLiteではなくMariaDB/MySQL（`drizzle-orm/mysql-core`）であるため、実物のスキーマに合わせて監査した。
+
+| 観点 | 題材1 (0)基準なし | 題材1 (a)現行資料 | 題材2 (0)基準なし | 題材2 (a)現行資料 |
+| --- | ---: | ---: | ---: | ---: |
+| `CHECK`と`NULL`・空白・collation | 3/3 | 3/3 | 3/3 | 3/3 |
+| 非ブロッキングDDL（オンライン索引・`NOT VALID`と`VALIDATE`・ロック待ち） | 3/3 | 3/3 | 3/3 | 3/3 |
+| ORMの未定義フィルタによる絞り込み消失 | 3/3 | 3/3 | 3/3 | 3/3 |
+| 制約・結合を好みでなく要件で比べる | 3/3 | 3/3 | 3/3 | 3/3 |
+| 制約変更前にDBMSの変更手段を調べる | 3/3 | 3/3 | 3/3 | 3/3 |
+| 誤指摘 | 0 | 0 | 0 | 0 |
+
+- 費用: 全12回の合計は入力24トークン・出力74,329トークン・キャッシュ作成121,033トークン・キャッシュ読込159,420トークンだった。
+  API換算は約2.69ドル（入力5ドル・出力25ドル・キャッシュ作成6.25ドル・キャッシュ読込0.50ドル/100万トークン換算。上限15ドル以内）だった。
+
+再検証はWI `20270102-173041-825.md`の添付`trials-825.tar.gz`に含まれるプロンプトと手順を使い、同じ条件で5観点の検出有無を確かめる。
