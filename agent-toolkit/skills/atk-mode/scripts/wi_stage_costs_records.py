@@ -259,6 +259,7 @@ class _Usage:
     historical: bool = False
     unread: bool = False
     """読めない記録があった。次の実行では読めることがあるため、索引に残さない。 pyfltr: allow-comment(判断の理由)"""
+    zero_cost_responses: bool = False
 
     def settle_handoffs(self, adoptions: Adoptions) -> None:
         """統合先に入った変更を取り込みへ移す。
@@ -662,6 +663,12 @@ def _read_files(
         complete = (orchestrator or detailed) and (subagent_paths or len(paths) > 1)
         records = whole(path) if complete else load(path, lane=is_lane)
         usage.responses.extend(_responses(runtime, records, nested=False, since=since))
+        if (
+            runtime == "claude"
+            and not usage.zero_cost_responses
+            and session_cost.has_zero_cost_synthetic_responses(runtime, [record.entry for record in records])
+        ):
+            usage.zero_cost_responses = True
         if runtime not in {"codex", "claude"}:
             continue
         if not since or is_lane:
@@ -727,6 +734,10 @@ def _read_files(
     for path in subagent_paths:
         records = whole(path) if detailed else load(path)
         usage.responses.extend(_responses("claude", records, nested=True, since=since))
+        if not usage.zero_cost_responses and session_cost.has_zero_cost_synthetic_responses(
+            "claude", [record.entry for record in records]
+        ):
+            usage.zero_cost_responses = True
         if since and not detailed:
             continue
         for record, tokens in _latest_claude_usages(records):

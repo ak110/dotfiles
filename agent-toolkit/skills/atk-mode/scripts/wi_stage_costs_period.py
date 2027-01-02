@@ -205,7 +205,7 @@ def period_price(
         shares = method_shares(top, merge_shares)
         kinds = kind_shares(top, surplus)
         models_seen: set[str] = set()
-        if not usage.responses and (started is None or started >= since):
+        if not usage.responses and not usage.zero_cost_responses and (started is None or started >= since):
             missing.add(sid)
         context = responses = 0
         for response, nested, uses, reads in usage.responses:
