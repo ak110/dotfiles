@@ -617,6 +617,7 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
     returned = returned_at(record)
     settled = taken_elsewhere(record) & names
     inbox: list[pathlib.Path] = []
+    processing: set[str] = set()
     for name in names:
         path = _lease.unique_dated_entry_path(notes, name)
         try:
@@ -628,6 +629,12 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
             settled.add(name)
         elif state == "inbox" and name in returned and path is not None:
             inbox.append(path)
+        elif state == "processing" and name in returned:
+            processing.add(name)
+    if processing:
+        settled |= held_elsewhere(
+            record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), processing
+        ).keys()
     starts = _lease.starts_since(notes, min(returned[path.name] for path in inbox)) if inbox else None
     if starts is not None:
         # Gitの時刻は秒未満がなく、返却と同じ秒の着手は前後を決められないため、返却のままと見なさない。 pyfltr: allow-comment(外部制約)

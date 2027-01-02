@@ -8,6 +8,7 @@ from __future__ import annotations
 import enum
 from typing import Any
 
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import assignments, entries
 from agent_toolkit._common import private_notes
 lazy from agent_toolkit._atk import lane_merge_queue
@@ -42,13 +43,15 @@ def suspendable(record: dict[str, Any]) -> bool:
 
 
 def handed_over(record: dict[str, Any]) -> bool:
-    """残りのWIの全部を最後の受け渡しで手放したか。
+    """残りのWIの全部を、最後の受け渡しで手放したか、渡す前に処置したか。
     手放したWIにこのレーンが着手し直すと、`atk lane create`が受け渡しの`unfinished`から外す。
     WIの状態では、ほかの場所の着手と区別できない。 pyfltr: allow-comment(判断の理由)
     """
-    handoff = _part(record, "handoff")
+    if not (handoff := _part(record, "handoff")):
+        return False
     remaining = set(assignments.allocation(dict(record))["remaining_wis"])
-    return bool(handoff) and remaining <= {*handoff.get("finished", ()), *handoff.get("unfinished", ())}
+    kept = remaining - {*handoff.get("finished", ()), *handoff.get("unfinished", ())}
+    return not kept or kept <= lane_records.settled_wis(record, kept)
 
 
 def returned_entries(record: dict[str, Any]) -> list[entries.EntryRecord]:

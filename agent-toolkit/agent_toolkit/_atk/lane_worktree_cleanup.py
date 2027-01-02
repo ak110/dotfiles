@@ -753,12 +753,8 @@ def eligibility(
             data.reasons.insert(0, str(error))
             return data
     remaining = set(_lane_records.allocation(dict(record))["remaining_wis"])
-    stage = None if handed_off else lane_stage.stage(record)
-    settled = handed_off or stage is lane_stage.Stage.INTEGRATED
-    returned_with_handoff = (
-        stage is lane_stage.Stage.WORKING and record.get("handoff") and remaining & _lane_records.returned_at(record).keys()
-    )
-    if not settled and remaining and (lane_stage.finalized(record) or returned_with_handoff):
+    settled = handed_off or lane_stage.stage(record) is lane_stage.Stage.INTEGRATED
+    if not settled and remaining and (lane_stage.finalized(record) or record.get("handoff")):
         # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みとして扱う。
         # pyfltr: allow-comment(判断の理由)
         remaining -= _lane_records.settled_wis(record, remaining)
