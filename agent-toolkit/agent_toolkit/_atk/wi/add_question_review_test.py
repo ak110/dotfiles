@@ -290,13 +290,14 @@ def test_closing_reply_to_free_text_answer_requires_review(tmp_path, monkeypatch
     assert "6点へ広げたAWIを登録しました。" in closed and "question_review" not in closed
 
 
-def test_report_now_understanding_exception_and_rejects_acknowledgment_prose(tmp_path, monkeypatch):
+@pytest.mark.parametrize("quote", ["2026-12-27 12:50の発話:\n\n> 集計日を出してほしい\n\n", ""], ids=["quoted", "unquoted"])
+def test_report_now_understanding_exception_and_rejects_acknowledgment_prose(tmp_path, monkeypatch, quote):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CODEX_CI", "1")
     understanding_file = tmp_path / "understanding.md"
     understanding_file.write_text(
-        "# 報告: 週報に集計日を添えるご提案\n\n2026-12-27 12:50の発話:\n\n> 集計日を出してほしい\n\n"
+        f"# 報告: 週報に集計日を添えるご提案\n\n{quote}"
         "## 発話の理解\n\n- 週報の本文へ集計日を載せる要望と読んだ。\n\n発話の元: msg-1\n",
         encoding="utf-8",
     )
