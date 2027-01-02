@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime
+import functools
 import json
 import pathlib
 import subprocess
@@ -311,8 +312,9 @@ def _judge(
             "wis", sorted({*previous["finished"], *previous["unfinished"]})
         ):
             lane_judgment.require_owned(record, callers)
-            lane_judgment.require_continuable(record, previous.get("chosen", []), callers)
-            return _Judged(handed=previous)
+            handed = _effective_handoff(record, previous, request.chosen)
+            lane_judgment.require_continuable(record, handed.get("chosen", []), callers)
+            return _Judged(handed=handed)
         if previous["merge_branch"] and not lane_records.is_ancestor(tree, previous["head"], request.base):
             unlanded = previous
     resumed = pending if pending and _same_request(pending, request, head) else None
@@ -432,6 +434,23 @@ def _hand_off(
     return _finish(path, record)
 
 
+def _effective_handoff(
+    record: dict[str, typing.Any],
+    previous: dict[str, typing.Any],
+    chosen: typing.Mapping[str, lane_treatments.Row],
+) -> dict[str, typing.Any]:
+    dropped = lane_judgment.dropped_continued(record, previous.get("chosen", []), chosen)
+    if not dropped:
+        return previous
+    return {
+        **previous,
+        "chosen": [row for row in previous.get("chosen", []) if row["treatment"] != "continue" or row["name"] not in dropped],
+        "treatments": [
+            line for line in previous.get("treatments", []) if not any(line.startswith(f"{name}: ") for name in dropped)
+        ],
+    }
+
+
 def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any], completed: tuple[str, ...]) -> _Judged:
     """渡せない理由で終わると続きの変更の誤りに気付くのがレビューの後になるため、全部の判定を集めてから返す。
     pyfltr: allow-comment(判断の理由)
@@ -450,9 +469,11 @@ def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any],
     carries = lane_records.git(
         subject.tree, "rev-list", "-n1", "--no-merges", subject.head, f"^{range_base}", f"^{subject.target_head}"
     )
-    settles = not (carries or judgment.finished) and any(row["treatment"] != "continue" for row in judgment.rows)
+    without_commits = not (carries or judgment.finished)
+    settles = without_commits and any(row["treatment"] != "continue" for row in judgment.rows)
     if judgment.problems:
-        waits = [] if settles else [ActionableError(waiting.reason, next_action="取り込まれるまで待つ")]
+        ending = without_commits and (settles or any(row["treatment"] != "continue" for row in subject.chosen.values()))
+        waits = [] if ending else [ActionableError(waiting.reason, next_action="取り込まれるまで待つ")]
         lane_judgment.require([*judgment.problems, *waits])
     if settles:
         return _Judged(judgment, completed, kept=previous)
@@ -461,7 +482,8 @@ def _judge_next(subject: lane_judgment.Subject, previous: dict[str, typing.Any],
 
 def _continue(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:
     names = lane_treatments.of(rows, {"continue"})
-    resumed = set(names) & lane_records.returned_at(record).keys()
+    returned = frozenset(lane_records.returned_at(record))
+    resumed = set(names) & returned
     path = pathlib.Path(record["record_path"])
     previous = record.get(lane_records.RETURNED_KEY, [])
     if resumed:
@@ -473,7 +495,12 @@ def _continue(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row]
             record[lane_records.RETURNED_KEY] = [entry for entry in previous if entry["wi"] not in resumed]
             lane_records.save(path, record)
     try:
-        lane_claims.claim(names, callers, handed=lane_claims.handed_off(record), validate=lane_judgment.require_claimed)
+        lane_claims.claim(
+            names,
+            callers,
+            handed=lane_claims.handed_off(record),
+            validate=functools.partial(lane_judgment.require_claimed, returned=returned),
+        )
     except BaseException:
         if resumed:
             record[lane_records.RETURNED_KEY] = previous

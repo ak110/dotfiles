@@ -434,8 +434,10 @@ def _judge(
         names = [name for name in names if name not in closing]
     if (saved := settled(record, head, request.chosen, allocation["remaining_wis"])) is not None:
         lane_judgment.require_owned(record, callers)
-        rows = saved["input"]["wis"]
-        return _Judged(target, worktree, target_head, rows, lane_treatments.describe(rows), settled=saved), []
+        dropped = lane_judgment.dropped_continued(record, saved["input"]["wis"], request.chosen)
+        rows = [row for row in saved["input"]["wis"] if row["treatment"] != "continue" or row["name"] not in dropped]
+        effective = {**saved, "input": {**saved["input"], "wis": rows}} if dropped else saved
+        return _Judged(target, worktree, target_head, rows, lane_treatments.describe(rows), settled=effective), []
     unverified = unprepared = False
     interrupted = state if state is not None and state["phase"] not in {"git-integrated", "finalized"} else None
     if interrupted is not None:

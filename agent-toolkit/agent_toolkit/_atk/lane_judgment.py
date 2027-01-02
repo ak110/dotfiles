@@ -31,7 +31,7 @@ from agent_toolkit._atk import (
     outcome,
     worktree_usage,
 )
-from agent_toolkit._atk.wi import defect_origin, frontmatter, partial_record
+from agent_toolkit._atk.wi import defect_origin, entries, frontmatter, partial_record
 from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
@@ -672,20 +672,64 @@ def _precheck(subject: Subject, _judgment: Judgment) -> None:
         lane_merge_queue.verify(subject.tree, list(config.precheck), subject.head)
 
 
+def dropped_continued(
+    record: dict[str, typing.Any],
+    rows: Iterable[lane_treatments.Row],
+    chosen: Mapping[str, lane_treatments.Row],
+) -> set[str]:
+    """前回の履歴に残る`continue`のうち、今回の明示指定がなく、今は別の状態へ移ったWIを返す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    explicit = set(lane_treatments.of(chosen.values(), {"continue"}))
+    candidates = set(lane_treatments.of(rows, {"continue"})) - explicit
+    if not candidates:
+        return set()
+    remaining = set(lane_records.allocation(dict(record))["remaining_wis"])
+    dropped = candidates - remaining
+    active_candidates = candidates - dropped
+    if not active_candidates:
+        return dropped
+    notes = locations.private_notes_root()
+    if not notes.is_dir():
+        return dropped | (active_candidates & lane_records.returned_at(record).keys())
+    found, _ = entries.read_named_entries(notes, [(name, name) for name in sorted(active_candidates)], target_repo=None)
+    states = {path.name: state for path, _, _, state, _ in found}
+    dropped |= {name for name in active_candidates if states.get(name) != WI_STATE_PROCESSING}
+    still_processing = active_candidates - dropped
+    if still_processing:
+        dropped |= lane_records.held_elsewhere(
+            record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), still_processing
+        ).keys()
+        dropped |= lane_records.taken_elsewhere(record) & still_processing
+        dropped |= lane_claims.waiting(record).keys() & still_processing
+    return dropped
+
+
 def require_continuable(record: dict[str, typing.Any], rows: Iterable[lane_treatments.Row], callers: frozenset[str]) -> None:
     names = lane_treatments.of(rows, {"continue"})
-    if set(names) & lane_records.returned_at(record).keys():
+    returned = lane_records.returned_at(record).keys()
+    if set(names) & returned:
         lane_records.require_unshared_wis(
             record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), names
         )
-    require_claimed(lane_claims.preview(names, callers, handed=lane_claims.handed_off(record)))
+    require_claimed(lane_claims.preview(names, callers, handed=lane_claims.handed_off(record)), returned=returned)
 
 
-def require_claimed(claims: lane_claims.Claims) -> None:
+def require_claimed(claims: lane_claims.Claims, *, returned: Collection[str] = ()) -> None:
     if blocked := [*(reason for _, reason in claims.taken), *(f"{name}（{reason}）" for name, reason in claims.not_started)]:
-        raise ValueError(
-            Check.OWNER.explain(f"`--continue`のWIをこのレーンで続けられない: {'、'.join(blocked)}。`--leave <WI>`へ替える")
-        )
+        blocked_names = list(dict.fromkeys(name for name, _ in (*claims.taken, *claims.not_started)))
+        returned_names = [name for name in blocked_names if name in returned]
+        unreturned_names = [name for name in blocked_names if name not in returned]
+        if returned_names and unreturned_names:
+            fix = (
+                f"{'、'.join(returned_names)}は既に`inbox`へ戻してあるので`--continue`の指定を外し、"
+                f"{'、'.join(unreturned_names)}は`--leave <WI>`へ替える"
+            )
+        elif returned_names:
+            fix = "既に`inbox`へ戻してあるので`--continue`の指定を外す"
+        else:
+            fix = "`--leave <WI>`へ替える"
+        raise ValueError(Check.OWNER.explain(f"`--continue`のWIをこのレーンで続けられない: {'、'.join(blocked)}。{fix}"))
 
 
 def _continuable(subject: Subject, judgment: Judgment) -> None:
@@ -754,7 +798,18 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
     carried = lane_treatments.carried(
         row for row in subject.interrupted if row["name"] in names and lane_treatments.applies(row, facts[row["name"]])
     )
-    given = {name: row for name, row in subject.chosen.items() if name not in taken}
+    returned_set = lane_records.returned_at(record).keys()
+    already_returned = {
+        name
+        for name, row in subject.chosen.items()
+        if name not in taken
+        and name not in names
+        and name in returned_set
+        and name in facts
+        and facts[name].state == WI_STATE_INBOX
+        and row["treatment"] in {"untouched", "return"}
+    }
+    given = {name: row for name, row in subject.chosen.items() if name not in taken and name not in already_returned}
     chosen = lane_treatments.combined(carried, given)
     # ブランチはまだ統合先に入らないため、採用の根拠に示せるのは公開済みのコミットだけである。
     # pyfltr: allow-comment(判断の理由)
@@ -774,6 +829,7 @@ def _decide(subject: Subject, landed: bool, judgment: Judgment, foreign: Collect
     # 割当から外すWIへ扱いの指定も案内すると、外した後にその指定で断られる。 pyfltr: allow-comment(判断の理由)
     decided = _Decided(subject, landed, judgment, facts, decision, {*foreign, *taken})
     problems = list(_awaiting_commits(decided, taken))
+    problems += [f"{name}: 既に`inbox`へ戻してあるので指定を外して再実行する" for name in sorted(already_returned)]
     problems += [problem for problem in decision.problems if problem.partition(": ")[0] not in foreign]
     for check, only in _TREATMENT_CHECKS:
         if only is None or only.route is subject.route:
