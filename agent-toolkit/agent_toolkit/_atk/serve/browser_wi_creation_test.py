@@ -187,11 +187,11 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     assert harness.operations.add_calls[-1]["target_repo"] == wi_constants.UNDECIDED_REPO
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail).to_be_hidden()
-    await page.locator("#entry-list .entry-row").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
     assert len(harness.operations.add_calls) == 1
-    await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
-    await playwright.async_api.expect(page.locator("#kind-filter")).to_have_value("all")
-    await playwright.async_api.expect(page.locator("#search-input")).to_have_value("")
+    await playwright.async_api.expect(page.locator("#kind-filter")).to_have_value("uwi")
+    await playwright.async_api.expect(page.locator("#search-input")).to_have_value("新しい項目を隠す条件")
+    await page.get_by_role("button", name="条件をクリア").first.click()
+    await page.locator("#entry-list .entry-row").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
 
 
 @pytest.mark.asyncio(loop_scope="session")

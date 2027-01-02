@@ -462,20 +462,20 @@ export async function reloadListInPlace({timing} = {}) {
   }
 }
 
-export async function clearFilters({timing, mode = 'normal'} = {}) {
+export async function clearFilters() {
   const origin = document.activeElement;
   const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
   const visibleClearOrigin = scrollArea && listViewportShift(origin, scrollArea) === 0 ? origin : null;
   cancelSearchTimer();
   const operation = beginUserListOperation();
   resetConditions();
-  setDisplayMode(mode);
+  setDisplayMode('search');
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
   writeListUrl();
   try {
-    const listed = loadEntries({announce: true, timing, visibleClearOrigin});
-    void loadTargetRepos({timing});
+    const listed = loadEntries({announce: true, visibleClearOrigin});
+    void loadTargetRepos();
     await listed;
   } finally {
     endUserListOperation(operation);
