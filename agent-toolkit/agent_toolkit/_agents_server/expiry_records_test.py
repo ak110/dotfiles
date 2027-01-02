@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import shutil
@@ -89,7 +90,8 @@ def test_sweep_keeps_busy_locks_in_old_roots_and_compaction(tmp_path: pathlib.Pa
 
 
 @pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
-def test_only_unused_checkout_expires(tmp_path: pathlib.Path, directory: str) -> None:
+def test_only_unused_checkout_expires(tmp_path: pathlib.Path, directory: str, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger=expiry_sweep._LOG.name)
     notes = private_notes.default_private_notes()
     _init_local_notes(notes)
     relative = pathlib.Path("2026/08/30-再実装.md")
@@ -123,12 +125,19 @@ def test_only_unused_checkout_expires(tmp_path: pathlib.Path, directory: str) ->
         assert (record / "files" / main.name).exists()
     metadata.write_bytes(original)
     _age(metadata)
+    caplog.clear()
     with git_sync.repo_lock(notes):
         assert not expiry_sweep.sweep(None)
         assert record.exists()
+    _assert_only_info(caplog)
     assert expiry_sweep.sweep(None)
     assert not record.exists()
     assert (notes / directory / relative).is_file()
+
+
+def _assert_only_info(caplog: pytest.LogCaptureFixture) -> None:
+    records = [record for record in caplog.records if record.name == expiry_sweep._LOG.name]
+    assert [(record.levelno, record.exc_info) for record in records] == [(logging.INFO, None)]
 
 
 class _Stopped(BaseException):
@@ -254,15 +263,18 @@ def test_only_the_completed_rerun_is_forgotten(prefix: str) -> None:
     assert not marker.exists()
 
 
-def test_retry_busy_ci_sweep_after_one_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retry_busy_ci_sweep_after_one_hour(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger=expiry_sweep._LOG.name)
     now = time.time()
     monkeypatch.setattr(expiry_sweep.steward, "spawn", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(expiry_sweep.time, "time", lambda: now)
     path = _old(state_paths.state_dir() / "ci-first-failures" / ("e" * 64 + ".json"), 31)
     for lock in (ci_cache.in_use(), git_sync.repo_lock(private_notes.default_private_notes())):
         assert expiry_sweep.launch(None)
+        caplog.clear()
         with lock:
             assert not expiry_sweep.sweep(None)
+        _assert_only_info(caplog)
         record = expiry_sweep.read()
         assert record and not record.finished and "Timeout" in record.error and path.exists()
         now += expiry_sweep.RETRY_SECONDS - 1

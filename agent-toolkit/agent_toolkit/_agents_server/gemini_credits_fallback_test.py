@@ -396,15 +396,24 @@ async def test_without_usable_credits_exhausted_candidate_is_still_excluded(
 @_EXHAUSTIONS
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_subscription_only_never_moves_to_credits(
+async def test_subscription_only_uses_credits_and_never_moves_to_payg(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
     agy = _Agy(tmp_path, monkeypatch)
     _register_key()
+    config_settings.save_config(
+        {**config_settings.load_config(), "gemini_payg_api_key": "payg-key", "gemini_payg_weekly_budget_usd": "unlimited"}
+    )
     _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium")
     _exhaust(agy, how)
     for name, value in connection_limit.subscription_only("agy", {}).items():
         monkeypatch.setenv(name, value)
+    async with _manager() as manager:
+        session = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
+        assert session.status == "completed" and session.gemini_connection == "credits"
+    assert [launch["api"] for launch in agy.launches()] == [True]
+
+    _reject_credits()
     async with _manager() as manager:
         if how == "observation":
             with pytest.raises((session_errors.CandidatesQuotaExhausted, session_errors.ActionableRuntimeError)):
@@ -412,7 +421,7 @@ async def test_subscription_only_never_moves_to_credits(
         else:
             session = await _finished(manager, await manager.start("execute", "作業", str(tmp_path)))
             assert session.status == "failed" and session.gemini_connection is None
-    assert not any(launch["api"] for launch in agy.launches())
+    assert [launch["api"] for launch in agy.launches()] == [True] or all(not launch["api"] for launch in agy.launches()[1:])
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

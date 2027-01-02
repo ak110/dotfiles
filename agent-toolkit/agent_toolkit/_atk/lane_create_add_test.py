@@ -292,6 +292,13 @@ def test_changing_the_product_keeps_pending_work_after_a_partial_integration_and
     assert git_repository.git_output(worktree, "rev-parse", "HEAD").strip() == head
     assert (worktree / "draft.txt").is_file()
 
+    clear = ("create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE)
+    clear += ("--wi", _DONE, "--wi", _PENDING, "--subscription-only", "none")
+    code, cleared, stderr = _invoke(capsys, *clear)
+    assert code == 0 and "subscription_only" not in cleared and "subscription_only" not in _stored(created), stderr
+    assert git_repository.git_output(worktree, "rev-parse", "HEAD").strip() == head
+    assert (worktree / "draft.txt").is_file()
+
 
 def test_adding_a_wi_during_a_submission_ends_at_once_and_works_afterwards(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

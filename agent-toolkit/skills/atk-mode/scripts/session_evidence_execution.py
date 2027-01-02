@@ -98,7 +98,19 @@ def read_operands(item: BashInvocation) -> list[str] | None:
         ] or None
     if name not in _READ_COMMANDS and tokens[:2] != ("sed", "-n"):
         return None
-    operands = [word for word in tokens[1:] if not word.startswith("-")][name == "sed" :]
+    operands: list[str] = []
+    skip_next = False
+    for word in tokens[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if name in {"head", "tail"} and word in {"-n", "-c", "--lines", "--bytes"}:
+            skip_next = True
+            continue
+        if not word.startswith("-"):
+            operands.append(word)
+    if name == "sed":
+        operands = operands[1:]
     paths = [word for word in operands if _PATH_WORD.search(word) or "$" in word]
     return None if not paths and any(stage for _, stage in item.pipelines) else paths
 

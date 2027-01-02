@@ -123,14 +123,21 @@ class ClaudeServerManager(ClaudeStream):
         limit = connection_limit.current()
         if limit is not None:
             limit.require_match("claude", limit.kind)
-            choice = claude_connection.configured_connection(limit.kind, env=inherited_env)
-            choices = claude_connection.Candidates((choice,), role=role)
+            if limit.prepaid:
+                if claude_connection.managed():
+                    choices = claude_connection.candidates(role, env=inherited_env, payg_mode="exclude")
+                else:
+                    choice = claude_connection.configured_connection("subscription", env=inherited_env)
+                    choices = claude_connection.Candidates((choice,), role=role)
+            else:
+                choice = claude_connection.configured_connection(limit.kind, env=inherited_env)
+                choices = claude_connection.Candidates((choice,), role=role)
         else:
             choices = claude_connection.candidates(role, env=inherited_env)
         failures = list(choices.diagnostics)
         blocks = connection_plan.STARTING_BLOCKS.get() or {}
         connections, excluded = choices.connections, ""
-        if limit is None:
+        if limit is None or limit.prepaid:
             connections, excluded = await run_file_operation(connection_plan.startable, choices.connections, blocks)
         if excluded:
             _LOG.info("claude_connection_excluded order=%s", ",".join(item.kind for item in connections))
@@ -244,7 +251,24 @@ class ClaudeServerManager(ClaudeStream):
         try:
             if limit is not None:
                 limit.require_match("claude", prior_kind)
-                selected_connection = claude_connection.configured_connection(limit.kind, env=child_environment.inherited())
+                if limit.prepaid:
+                    if claude_connection.managed():
+                        selected_connection = claude_connection.apply_current_settings(
+                            connection_settings.Connection(
+                                cast(connection_settings.ConnectionKind, prior_kind),
+                                api_env_file or (existing_session.claude_api_env_file if existing_session else None),
+                                isolation_env_files,
+                            ),
+                            role=(existing_session.claude_role if existing_session else None)
+                            or engine_types.claude_session_role(model_type),
+                            env=child_environment.inherited(),
+                        )
+                    else:
+                        selected_connection = claude_connection.configured_connection(
+                            "subscription", env=child_environment.inherited()
+                        )
+                else:
+                    selected_connection = claude_connection.configured_connection(limit.kind, env=child_environment.inherited())
             else:
                 selected_connection = claude_connection.apply_current_settings(
                     connection_settings.Connection(
@@ -671,7 +695,7 @@ class ClaudeServerManager(ClaudeStream):
             and not repeated
             and used is not None
             and used.kind == "credits"
-            and connection_limit.current() is None
+            and ((limit := connection_limit.current()) is None or limit.prepaid)
         ):
             following = await run_file_operation(connection_plan.connection_for_turn, session, used)
             if following.kind != used.kind:
@@ -783,7 +807,7 @@ class ClaudeServerManager(ClaudeStream):
             raise RuntimeError(f"Claude effort設定を確認できない: {delivery}")
 
     async def connection_change(self, session: SessionState) -> str | None:
-        if connection_limit.current() is not None:
+        if (limit := connection_limit.current()) is not None and not limit.prepaid:
             return None
         decision = await run_file_operation(connection_plan.plan, session)
         if not isinstance(decision, claude_connection_plan.Move) or decision.last_resort:

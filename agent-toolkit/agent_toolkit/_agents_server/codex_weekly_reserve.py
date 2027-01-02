@@ -65,10 +65,10 @@ def _subscription_applies(model_type: str | None, *, direct: bool) -> bool:
         _check_providers(codex_connection.role_of(model_type))
         return True
     limit = connection_limit.current()
-    if limit is None:
+    if limit is None or (limit.engine == "codex" and limit.prepaid):
         if not _check_providers(codex_connection.role_of(model_type)):
             return False
-    elif limit != ("codex", "subscription"):
+    elif not (limit.engine == "codex" and limit.kind == "subscription"):
         return False
     return config_resolution.PAYG_MODE.get() != "only"
 

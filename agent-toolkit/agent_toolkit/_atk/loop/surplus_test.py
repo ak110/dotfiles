@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit._atk import config, config_settings
 from agent_toolkit._atk.loop import surplus
 from agent_toolkit._common import antigravity_cli, usage_observation, usage_settings
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -76,6 +77,8 @@ def test_codex_leaves_five_percent(percent: int, monkeypatch: pytest.MonkeyPatch
     usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro"})
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_k: [("codex", "gpt-6.3-astra", "medium")])
     _observe("codex", "codex:primary", percent, elapsed=0.1, contract="pro")
+    assert surplus.find("sup", idle=True) == [], "課金先が不明な観測では余り枠として出さない"
+    observe_stopping_subscriptions()
     for idle in (True, False):
         found = surplus.find("sup", idle=idle)
         assert [item.percent for item in found] == ([percent] if percent < 95 else [])

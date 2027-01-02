@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE
 from agent_toolkit._common import atomic_file
 from wi_stage_costs_records import _Usage
+from wi_stage_costs_use import has_control_or_sentinel, sanitize_item_name
 
 KINDS = {"normal": "通常のWI", "surplus": "余り枠のWI", "shared": "WIに付かない仕事", "unknown": "WIを特定できないレーン"}
 """費用を分ける種類と見出し。通常と余り枠は、それぞれの採用で割り、残りは全部の採用で割る。
@@ -124,6 +125,33 @@ def _load(state_dir: pathlib.Path) -> dict[str, Any]:
     return value
 
 
+def _reads_need_refresh(record: dict[str, Any]) -> bool:
+    if record.get("read_format") != _READ_FORMAT or "reads" not in record:
+        return True
+    return any(has_control_or_sentinel(str(row[0])) for row in record.get("reads") or () if row)
+
+
+def _sanitize_read_items(read_items: dict[str, Any]) -> list[list[Any]]:
+    sanitized: dict[str, list[Any]] = {}
+    for raw_name, (usd, cnt, total_c, max_c) in read_items.items():
+        if usd <= 0 and cnt <= 0:
+            continue
+        name = sanitize_item_name(str(raw_name))
+        entry = sanitized.get(name)
+        if entry is None:
+            sanitized[name] = [float(usd), int(cnt), int(total_c), int(max_c)]
+        else:
+            entry[0] += float(usd)
+            entry[1] += int(cnt)
+            entry[2] += int(total_c)
+            if int(max_c) > entry[3]:
+                entry[3] = int(max_c)
+    return [
+        [name, round(usd, 4), cnt, total_c, max_c]
+        for name, (usd, cnt, total_c, max_c) in sorted(sanitized.items(), key=lambda item: -item[1][0])[:_READ_SAVED_LIMIT]
+    ]
+
+
 def saved_days(
     state_dir: pathlib.Path, until: datetime.datetime, price: Callable[[datetime.date], dict[str, Any]]
 ) -> dict[str, Any]:
@@ -135,19 +163,13 @@ def saved_days(
     for back in reversed(range(_KEPT_RECORDS)):
         day = last - datetime.timedelta(days=back)
         key = day.isoformat()
-        if key in days and days[key].get("read_format") == _READ_FORMAT and "reads" in days[key]:
+        if key in days and not _reads_need_refresh(days[key]):
             continue
         value = price(day)
         if value["pruned"] or value.get("registration_gap"):
             continue
         cells = [[*row_key, round(usd, 4), round(count, 3)] for *row_key, usd, count in value["usd_by_role_model_kind"]]
-        reads = [
-            [name, round(usd, 4), int(cnt), int(total_c), int(max_c)]
-            for name, (usd, cnt, total_c, max_c) in sorted(value.get("read_items", {}).items(), key=lambda item: -item[1][0])[
-                :_READ_SAVED_LIMIT
-            ]
-            if usd > 0 or cnt > 0
-        ]
+        reads = _sanitize_read_items(value.get("read_items", {}))
         added[key] = {"cells": cells, "missing": len(value["missing_sessions"]), "reads": reads, "read_format": _READ_FORMAT}
     if added:
         # 集計の間に別の実行が足した日を消さず、古い区分の既存日には保存済みのcellsとmissingを保ったままreadsだけを足す。
@@ -157,7 +179,7 @@ def saved_days(
         for key, record in added.items():
             if key not in merged:
                 merged[key] = record
-            elif merged[key].get("read_format") != _READ_FORMAT or "reads" not in merged[key]:
+            elif _reads_need_refresh(merged[key]):
                 merged[key] = {**merged[key], "reads": record["reads"], "read_format": _READ_FORMAT}
         days = dict(sorted(merged.items()))
         atomic_file.atomic_write(_path(state_dir), json.dumps(days, ensure_ascii=False))
@@ -258,7 +280,8 @@ def _aggregate_reads(places: list[dict[str, Any]], day_key: str) -> dict[str, li
     merged: dict[str, list[Any]] = {}
     for place in places:
         for row in place.get(day_key, {}).get("reads") or ():
-            name, usd, cnt, total_c, max_c = row
+            raw_name, usd, cnt, total_c, max_c = row
+            name = sanitize_item_name(str(raw_name))
             entry = merged.get(name)
             if entry is None:
                 merged[name] = [float(usd), int(cnt), int(total_c), int(max_c)]

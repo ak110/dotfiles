@@ -1,3 +1,4 @@
+import datetime
 import sys
 from pathlib import Path
 
@@ -5,7 +6,7 @@ import pytest
 
 from pytools import update_ssh_config
 from pytools._internal import common as _common
-from pytools._internal import post_apply_outcome
+from pytools._internal import post_apply_outcome, removal_registry
 
 
 @pytest.mark.parametrize(("argv", "exit_code"), [(["--help"], 0), (["--unknown"], 2)])
@@ -122,6 +123,7 @@ def test_merge_authorized_keys_preserves_order_and_first_occurrences() -> None:
     assert update_ssh_config._merge_authorized_keys(existing, sources) == (
         f"{existing}\n{first}\n{fallback}\n{last_key} last\n",
         3,
+        0,
     )
 
 
@@ -130,6 +132,7 @@ def test_merge_authorized_keys_does_not_emit_content_without_additions() -> None
 
     assert update_ssh_config._merge_authorized_keys(existing, (f"{existing} duplicate\n",)) == (
         None,
+        0,
         0,
     )
 
@@ -237,3 +240,91 @@ def test_public_update_writes_through_link(tmp_path: Path, monkeypatch: pytest.M
     assert update_ssh_config.run().changed
     assert (ssh_dir / name).is_symlink()
     assert target.read_text(encoding="utf-8") == {"config": "Host a\n", "authorized_keys": "local entry\n"}[name]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_update_removes_retired_keys_adds_new_keys_once_and_is_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, newline: str
+) -> None:
+    ssh_dir = tmp_path / ".ssh"
+    conf_d = ssh_dir / "conf.d"
+    conf_d.mkdir(parents=True)
+    retired = ["A" * 44, "B" * 44, "C" * 44, "D" * 44]
+    monkeypatch.setattr(
+        update_ssh_config,
+        "_REMOVED_AUTHORIZED_KEYS",
+        tuple(removal_registry.Registered(key, datetime.date(2027, 1, 2)) for key in retired),
+    )
+    manual_before = "ssh-ed25519 " + "M" * 44 + " manual@before"
+    manual_after = "ssh-ed25519 " + "N" * 44 + " manual@after"
+    new_keys = [
+        "ecdsa-sha2-nistp384 " + "P" * 44 + " ms@stheno",
+        "ecdsa-sha2-nistp384 " + "Q" * 44 + " aki@euryale",
+        "ssh-rsa " + "R" * 44 + " ssh-term",
+    ]
+    existing_lines = [
+        "# header comment",
+        f"ssh-ed25519 {retired[0]} ms@stheno",
+        manual_before,
+        f"ssh-ed25519 {retired[1]} renamed-comment",
+        "",
+        f'command="/usr/bin/false" ssh-ed25519 {retired[2]} aki@erinyes',
+        "# middle comment",
+        f"ssh-ed25519 {retired[3]} SSHTerm",
+        manual_after,
+    ]
+    ak_path = ssh_dir / "authorized_keys"
+    ak_path.write_bytes((newline.join(existing_lines) + newline).encode("utf-8"))
+    (conf_d / "authorized_keys").write_bytes((newline.join(new_keys) + newline).encode("utf-8"))
+
+    writes = 0
+    original_write = _common.write_settings_text
+
+    def counting_write(path: Path, content: str, *, source: str | None = None, mode: int | None = None) -> bool:
+        nonlocal writes
+        if path == ak_path:
+            writes += 1
+        return original_write(path, content, source=source, mode=mode)
+
+    monkeypatch.setattr(_common, "write_settings_text", counting_write)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    assert update_ssh_config.run().changed is True
+    assert writes == 1
+    assert sorted(p.name for p in ssh_dir.iterdir()) == ["authorized_keys", "conf.d", "config"]
+    expected_lines = [
+        "# header comment",
+        manual_before,
+        "",
+        "# middle comment",
+        manual_after,
+        *new_keys,
+    ]
+    first_bytes = ak_path.read_bytes()
+    assert ak_path.read_text(encoding="utf-8").splitlines() == expected_lines
+
+    assert update_ssh_config.run().changed is False
+    assert writes == 1
+    assert ak_path.read_bytes() == first_bytes
+
+
+@pytest.mark.parametrize("source_rel", ["conf.d/authorized_keys", "local_authorized_keys"])
+def test_retired_key_present_in_active_source_is_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_rel: str) -> None:
+    ssh_dir = tmp_path / ".ssh"
+    (ssh_dir / "conf.d").mkdir(parents=True)
+    retired = ["A" * 44, "B" * 44]
+    monkeypatch.setattr(
+        update_ssh_config,
+        "_REMOVED_AUTHORIZED_KEYS",
+        tuple(removal_registry.Registered(key, datetime.date(2027, 1, 2)) for key in retired),
+    )
+    kept_line = f"ssh-ed25519 {retired[0]} ms@stheno"
+    removed_line = f"ssh-ed25519 {retired[1]} aki@euryale"
+    ak_path = ssh_dir / "authorized_keys"
+    ak_path.write_text(f"{kept_line}\n{removed_line}\n", encoding="utf-8")
+    (ssh_dir / source_rel).write_text(f"{kept_line}\n", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    assert update_ssh_config.run().changed is True
+    assert ak_path.read_text(encoding="utf-8").splitlines() == [kept_line]
+    assert update_ssh_config.run().changed is False
