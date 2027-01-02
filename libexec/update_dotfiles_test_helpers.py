@@ -452,8 +452,12 @@ def _real_stash_runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path)
 class _UnreadableGitProcess:
     info = {"name": "git", "cmdline": ["git", "status"]}
 
-    def __init__(self, *, pid: int) -> None:
+    def __init__(self, *, pid: int, owner: str | None = None) -> None:
         self.pid = pid
+        self._owner = owner or psutil.Process().username()
+
+    def username(self) -> str:
+        return self._owner
 
     def environ(self) -> dict[str, str]:
         raise psutil.AccessDenied(self.pid)

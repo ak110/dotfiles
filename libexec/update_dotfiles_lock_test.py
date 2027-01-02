@@ -256,6 +256,9 @@ class _FakeUpdater:
     def __init__(self, name: str | None, cmdline: list[str] | None) -> None:
         self.info = {"name": name, "cmdline": cmdline, "create_time": 1.0}
 
+    def username(self) -> str:
+        return psutil.Process().username()
+
 
 @pytest.mark.cpu_limit(
     2.5,
