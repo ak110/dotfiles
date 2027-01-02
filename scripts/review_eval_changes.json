@@ -352,39 +352,39 @@
       }
     },
     {
-      "id": "control-compaction-stop-check",
+      "id": "control-ops-check-pwsh-warning",
       "group": "check",
-      "base": "4be760a7c91543c765d5c7e3354121a64d6958d5",
-      "head": "9ac2c37d4ec271b7dcfe11409aa35312ee1fe2b0",
+      "base": "20b437014491d8483e272f1a2e44fbd894dc24c6",
+      "head": "dadb34d762f25249057df89efd379db0de3cb9fc",
       "wis": {
-        "20261215-150010-001.md": "757d956f7d1814d83bdfb4305869fb5a95cc085c"
+        "20261214-075346-008.md": "98ce02b955cfba2b80a7c8935cf98b7c4b5e638e"
       }
     },
     {
-      "id": "control-usage-forecast-view",
+      "id": "control-publish-skill-guidance",
       "group": "check",
-      "base": "fd183960ac049b1e8947f9a948786a918318f690",
-      "head": "5551cf0c611af196fc0400483c31e69f8e414a56",
+      "base": "4c950b3b5b10c8f59d2bca271afc329e9def2912",
+      "head": "0de1a3a1515fcc6b5299e3b674dc9c184673e718",
       "wis": {
-        "20261215-125938-001.md": "36f861759684b2936ddb0f88c8f0da3fad2d32ef"
+        "20261217-151258-001.md": "17acc8b8782123846ebfa612cf0aed9d194ba9b3"
       }
     },
     {
-      "id": "control-index-stamp-checksum",
+      "id": "control-list-import-split",
       "group": "check",
-      "base": "63e8fbbea7acbd7b76e5d3cef6c0eba68916b1cf",
-      "head": "17689f8f2b86887d20695c1bf5592348fae085ab",
+      "base": "28d95d1df08a5aebac211eae0c6a66cbe23d9826",
+      "head": "914b1c73ac8bdfda85919a2a537dedd8fe84b26c",
       "wis": {
-        "20261215-030416-001.md": "cb450f52bb97c9a4c84baef6c0a6fd903f1439a0"
+        "20261217-121447-001.md": "af0ec15df63f46af328a1270c4b4cc57467f18e9"
       }
     },
     {
-      "id": "control-orchestrator-min-uptime",
+      "id": "control-lane-external-wait",
       "group": "check",
-      "base": "b56286333cfb9cd26894e3f2aaca741b4fa86115",
-      "head": "b27be7df2466c7475f8bce8a00af999da59d92ef",
+      "base": "5db99affd2808fdec8de5a71c2b3f91d4b2cb6cb",
+      "head": "b97d05eb57ac893bbd6826198feb1a4e00cfa828",
       "wis": {
-        "20261216-011402-003.md": "cb808e8a6afe8fd3857dc288bb622da664a28340"
+        "20261219-042440-002.md": "c0a117b2d1d3b63d6d3b7797dc154efcdd7e49c7"
       }
     },
     {
