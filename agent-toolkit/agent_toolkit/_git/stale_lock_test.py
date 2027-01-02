@@ -134,6 +134,9 @@ class _FakeProcess:
         self.pid = pid
         self.info = {"name": name, "cmdline": cmdline, "create_time": 1.0}
 
+    def username(self) -> str:
+        return psutil.Process().username()
+
     def environ(self) -> dict[str, str]:
         return {}
 
@@ -162,6 +165,34 @@ def test_updater_scan_understands_windows_command_lines(
 
     assert bool(scan.processes) == detected
     assert not scan.indeterminate
+
+
+@pytest.mark.parametrize(
+    "cmdline", [["python", "/home/b/dotfiles/libexec/update_dotfiles.py"], None], ids=["running", "unreadable"]
+)
+@pytest.mark.parametrize(
+    ("owner", "verdict"),
+    [("another-user", "orphan"), (psutil.AccessDenied(4321), "orphan"), (None, "kept")],
+    ids=["another-user", "hidden-owner", "own"],
+)
+def test_only_own_updater_keeps_lock(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    cmdline: list[str] | None,
+    owner: str | psutil.Error | None,
+    verdict: str,
+) -> None:
+    lock = tmp_path / "index.lock"
+    lock.touch()
+    process = mock.Mock(pid=4321, info={"name": "python", "cmdline": cmdline, "create_time": 1.0})
+    process.username.side_effect = [owner or psutil.Process().username()]
+    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([process]))
+
+    assessment = stale_lock.assess(lock, stale_lock.LockContext(lambda: False, stale_lock.ProcessScan))
+
+    own_verdict = "scan-unknown" if cmdline is None else "updater-active"
+    assert assessment.verdict == (own_verdict if verdict == "kept" else verdict)
+    assert assessment.reclaimable == (verdict == "orphan")
 
 
 @pytest.mark.real_host
@@ -301,14 +332,26 @@ def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize(
-    ("remaining", "indeterminate"),
-    [([], False), (psutil.ZombieProcess(4321), False), (["git", "gc"], True), (psutil.AccessDenied(4321), True)],
-    ids=["exiting", "ended", "owned-by-another-user", "unreadable"],
+    ("owner", "remaining", "indeterminate"),
+    [
+        (None, [], False),
+        (None, psutil.ZombieProcess(4321), False),
+        (None, ["git", "gc"], True),
+        (None, psutil.AccessDenied(4321), True),
+        ("another-user", ["git", "gc"], False),
+        (psutil.AccessDenied(4321), ["git", "gc"], False),
+    ],
+    ids=["exiting", "ended", "own-running", "own-unreadable", "another-user", "hidden-owner"],
 )
-def test_git_scan_skips_only_processes_that_are_ending(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, remaining: list[str] | psutil.Error, indeterminate: bool
+def test_git_scan_is_unsure_only_about_own_running_process(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    owner: str | psutil.Error | None,
+    remaining: list[str] | psutil.Error,
+    indeterminate: bool,
 ) -> None:
     process = mock.Mock(pid=4321, info={"name": "git", "cmdline": ["git", "gc"]})
+    process.username.side_effect = [owner or psutil.Process().username()]
     process.cwd.return_value = str(tmp_path)
     process.environ.side_effect = psutil.AccessDenied(4321)
     process.cmdline.side_effect = [remaining]

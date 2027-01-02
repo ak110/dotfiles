@@ -90,6 +90,18 @@ class Record:
     lock_ino: int
 
 
+def _owned_by_other(process: psutil.Process) -> bool:
+    """各ユーザーのリポジトリは別々なので、他者のプロセスは数えない。他者の作業場所は読めず、関係の有無も見分けられない。
+    Windowsは、他者のプロセスの所有者の照会を拒否する。
+    pyfltr: allow-comment(外部制約)
+    """
+    own = psutil.Process().username()
+    try:
+        return process.username() != own
+    except psutil.AccessDenied:
+        return True
+
+
 def scan_update_dotfiles_processes() -> ProcessScan:
     excluded: set[tuple[int, float]] = set()
     indeterminate = False
@@ -112,7 +124,7 @@ def scan_update_dotfiles_processes() -> ProcessScan:
             if not name:
                 indeterminate = True
                 continue
-            if not name.lower().startswith(_UPDATER_EXECUTABLE_PREFIXES):
+            if not name.lower().startswith(_UPDATER_EXECUTABLE_PREFIXES) or _owned_by_other(process):
                 continue
             cmdline = info.get("cmdline")
             if cmdline is None:
@@ -354,6 +366,8 @@ def scan_git_processes(
             argv = process.info["cmdline"] or []
             if not argv or _basename(argv[0]).lower() not in _GIT_NAMES or argv[1:2] == [_CREDENTIAL_DAEMON]:
                 continue
+            if _owned_by_other(process):
+                continue
 
             env = dict(base_env()) if base_env is not None else dict(os.environ)
             for name in _LOCATION_ENVS:
@@ -373,7 +387,7 @@ def scan_git_processes(
 
 def _exiting(process: psutil.Process) -> bool:
     """Linuxは、終了の途中でメモリを手放したプロセスの環境変数を、権限がない時と同じ失敗で返す。
-    そのプロセスはもうファイルを変えず、コマンドラインも空になる。他者のプロセスのコマンドラインは空にならない。
+    そのプロセスはもうファイルを変えず、コマンドラインも空になる。
     pyfltr: allow-comment(外部制約)
     """
     try:

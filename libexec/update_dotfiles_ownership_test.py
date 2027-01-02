@@ -56,6 +56,20 @@ def test_update_skips_when_git_process_scan_is_denied(monkeypatch: pytest.Monkey
     assert not _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
 
 
+def test_update_completes_while_git_of_another_user_runs(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    latest = _push_upstream_change(local, seed)
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    monkeypatch.setattr(
+        stale_lock.psutil,
+        "process_iter",
+        lambda *_args, **_kwargs: iter([_UnreadableGitProcess(pid=os.getpid(), owner="another-user")]),
+    )
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30) == 0
+    assert _git(local, "rev-parse", "HEAD") == latest
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="使用中cwdの削除はPOSIX上で検証する")
 def test_update_ignores_unrelated_git_with_removed_cwd(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     local, _seed, _remote = _create_git_pair(tmp_path)
