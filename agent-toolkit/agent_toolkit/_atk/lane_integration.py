@@ -424,9 +424,11 @@ def _judge(
     if state is not None and state["phase"] == "git-integrated":
         lane_judgment.require_owned(record, callers)
         state["input"]["target"] = str(target)
-        state["input"]["wis"], _ = _amended(state, dict(request.chosen), record, worktree)
+        amended, _ = _amended(state, dict(request.chosen), record, worktree)
+        dropped = lane_judgment.dropped_continued(record, amended, request.chosen, callers)
+        rows = [row for row in amended if row["treatment"] != "continue" or row["name"] not in dropped]
+        state["input"]["wis"] = rows
         _check_finalization(request, record, state, target)
-        rows = state["input"]["wis"]
         if not request.check_only or _lane_records.is_ancestor(worktree, head, target_head):
             return _Judged(target, worktree, target_head, rows, lane_treatments.describe(rows), landed=state), []
         # 本実行は、入った変更の採否を終えてから、その後に足したコミットを判定する。 pyfltr: allow-comment(判断の理由)
@@ -434,7 +436,7 @@ def _judge(
         names = [name for name in names if name not in closing]
     if (saved := settled(record, head, request.chosen, allocation["remaining_wis"])) is not None:
         lane_judgment.require_owned(record, callers)
-        dropped = lane_judgment.dropped_continued(record, saved["input"]["wis"], request.chosen)
+        dropped = lane_judgment.dropped_continued(record, saved["input"]["wis"], request.chosen, callers)
         rows = [row for row in saved["input"]["wis"] if row["treatment"] != "continue" or row["name"] not in dropped]
         effective = {**saved, "input": {**saved["input"], "wis": rows}} if dropped else saved
         return _Judged(target, worktree, target_head, rows, lane_treatments.describe(rows), settled=effective), []

@@ -312,17 +312,20 @@ def _judge(
             "wis", sorted({*previous["finished"], *previous["unfinished"]})
         ):
             lane_judgment.require_owned(record, callers)
-            handed = _effective_handoff(record, previous, request.chosen)
+            handed = _effective_handoff(record, previous, request.chosen, callers)
             lane_judgment.require_continuable(record, handed.get("chosen", []), callers)
             return _Judged(handed=handed)
         if previous["merge_branch"] and not lane_records.is_ancestor(tree, previous["head"], request.base):
             unlanded = previous
     resumed = pending if pending and _same_request(pending, request, head) else None
     if resumed is not None and _completed(resumed, notes):
-        return _Judged(returned=resumed)
+        return _Judged(returned=_effective_handoff(record, resumed, request.chosen, callers))
     if resumed is not None and resumed.get("completed"):
         # 採否の一部を終えた後の再実行では、変わった状態から扱いを決め直さない。 pyfltr: allow-comment(判断の理由)
-        decided = lane_judgment.Judgment(resumed["rows"], resumed["treatments"], resumed["finished"], resumed["unfinished"])
+        dropped = lane_judgment.dropped_continued(record, resumed["rows"], request.chosen, callers)
+        rows = [row for row in resumed["rows"] if row["treatment"] != "continue" or row["name"] not in dropped]
+        treatments = [line for line in resumed["treatments"] if not any(line.startswith(f"{name}: ") for name in dropped)]
+        decided = lane_judgment.Judgment(rows, treatments, resumed["finished"], resumed["unfinished"])
         subject = dataclasses.replace(subject, decided=decided)
     completed = tuple(resumed.get("completed", [])) if resumed is not None else ()
     if unlanded is not None:
@@ -354,7 +357,7 @@ def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typi
         _continue(record, judged.handed.get("chosen", []), callers)
         return judged.handed
     if judged.returned is not None:
-        return _finish(path, record)
+        return _effective_handoff(record, _finish(path, record), request.chosen, callers)
     assert judged.judgment is not None
     # 判定の後に足されたコミットは、WIの扱いに反映していない。 pyfltr: allow-comment(判断の理由)
     lane_records.require_head(tree, head)
@@ -438,8 +441,9 @@ def _effective_handoff(
     record: dict[str, typing.Any],
     previous: dict[str, typing.Any],
     chosen: typing.Mapping[str, lane_treatments.Row],
+    callers: frozenset[str],
 ) -> dict[str, typing.Any]:
-    dropped = lane_judgment.dropped_continued(record, previous.get("chosen", []), chosen)
+    dropped = lane_judgment.dropped_continued(record, previous.get("chosen", []), chosen, callers)
     if not dropped:
         return previous
     return {

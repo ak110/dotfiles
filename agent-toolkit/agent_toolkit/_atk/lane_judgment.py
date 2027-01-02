@@ -676,6 +676,7 @@ def dropped_continued(
     record: dict[str, typing.Any],
     rows: Iterable[lane_treatments.Row],
     chosen: Mapping[str, lane_treatments.Row],
+    callers: frozenset[str],
 ) -> set[str]:
     """前回の履歴に残る`continue`のうち、今回の明示指定がなく、今は別の状態へ移ったWIを返す。
     pyfltr: allow-comment(判断の理由)
@@ -700,6 +701,7 @@ def dropped_continued(
         dropped |= lane_records.held_elsewhere(
             record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), still_processing
         ).keys()
+        dropped |= lane_records.foreign_holders(still_processing, callers).keys()
         dropped |= lane_records.taken_elsewhere(record) & still_processing
         dropped |= lane_claims.waiting(record).keys() & still_processing
     return dropped
