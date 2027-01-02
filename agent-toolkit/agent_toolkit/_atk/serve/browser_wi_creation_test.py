@@ -587,3 +587,32 @@ async def test_create_dialog_hands_focus_to_search_when_its_button_disappeared(b
             await page.keyboard.press("Escape")
             await expect(page.locator("#create-dialog")).to_be_hidden()
             await expect(page.locator("#search-input")).to_be_focused()
+
+
+@pytest.mark.parametrize("query", ["/?view=waiting", "/?view=search&status=adopted&period=all&q=%E9%A0%85%E7%9B%AE"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_creation_keeps_the_shown_list_conditions(browser_harness: _BrowserHarness, query: str) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + query)
+    await _wait_connected(page)
+    mode = await page.locator('input[name="wi-display-mode"]:checked').input_value()
+    conditions = await page.locator("#wi-effective-conditions").inner_text()
+    before = page.url
+
+    await page.locator("#create-button").click()
+    await page.locator("#create-content").fill("# 条件を保って追加する項目")
+    await page.locator("#create-submit-button").click()
+
+    await expect(page.locator("#operation-notice-message")).to_contain_text("を追加しました。")
+    await expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "false")
+    assert page.url == before
+    await expect(page.locator('input[name="wi-display-mode"]:checked')).to_have_value(mode)
+    await expect(page.locator("#wi-effective-conditions")).to_have_text(conditions)
+    await expect(page.locator("#entry-list")).not_to_contain_text("条件を保って追加する項目")
+    saved = [
+        path
+        for path in browser_harness.root.glob("2*/*/*.md")
+        if "条件を保って追加する項目" in path.read_text("utf-8", errors="replace")
+    ]
+    assert len(saved) == 1
