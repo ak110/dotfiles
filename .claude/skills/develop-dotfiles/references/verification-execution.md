@@ -76,7 +76,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 以下の「試験」は、`scripts/interleaving_checks.py`の`CHECKS`に載る、順序などを列挙する試験を指す。
 対象に固有の追従は各スキルに、変異の定義は試験のファイルの`MUTANTS`だけに置く。
 性質は、守ることと破れた時の害を、判定する処理のすぐ上に`Property`（`agent-toolkit/agent_toolkit/_testing/interleaving_properties.py`）で定義し、名前で呼ぶ。
-番号は並行するレーンで取り合いになり、スキルの文書への写しは合成のたびに手で直すことになるため、どちらも付けない。
+番号は付けず（並行するレーンで取り合いになる）、スキルの文書へも定義を写さない（合成のたびに手で直すことになる）。
 試験の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
 
 - 対象の順序・ロック・保存の仕方か、試験を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる（全部の変異は毎日のAuditが確かめる）。
