@@ -1,4 +1,4 @@
-import {SERVE_HOST, contentShown, formatDisplayTime, identifierElement, recoverRead, resyncWhenVisible, setUpdateError, textWithIdentifiers} from "./common.js";
+import {SERVE_HOST, contentShown, formatDisplayTime, recoverRead, resyncWhenVisible, setUpdateError} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen, replaceUrl} from "./shell.js";
 import {failDrain} from "./process_loop_drain.js";
@@ -40,7 +40,7 @@ function statusPairs(rows) {
     const term = document.createElement("dt");
     const description = document.createElement("dd");
     term.textContent = label;
-    description.replaceChildren(...textWithIdentifiers(value));
+    description.textContent = value;
     pair.append(term, description);
     return pair;
   });
@@ -186,7 +186,7 @@ function showSampleTime(unavailable) {
   statusAtText.hidden = !unavailable && !stale;
   if (statusAtText.hidden) return;
   if (sampleTime === null) statusAtText.textContent = "集計できません";
-  else statusAtText.replaceChildren("前回集計 ", identifierElement(formatDisplayTime(sampleTime)));
+  else statusAtText.replaceChildren("前回集計 ", formatDisplayTime(sampleTime));
 }
 
 let activeTab = "overview";

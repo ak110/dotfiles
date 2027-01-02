@@ -1,4 +1,4 @@
-import {formatDisplayTime, keepEqualNodes, textWithIdentifiers, loadingState} from "./common.js";
+import {formatDisplayTime, keepEqualNodes, loadingState} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {createCurrentRead} from "./current_read.js";
 import {isReading, keptFor, keptLoading, readPlace, tabTops, view} from "./process_loop_places.js";
@@ -37,7 +37,7 @@ function directiveRow(meta, text) {
   header.append(...meta);
   const body = document.createElement("p");
   body.className = "process-loop-directive-text";
-  body.replaceChildren(...textWithIdentifiers(text));
+  body.textContent = text;
   item.append(header, body);
   return item;
 }
@@ -45,7 +45,7 @@ function directiveRow(meta, text) {
 function secondaryText(text) {
   const element = document.createElement("span");
   element.className = "secondary-text";
-  element.append(...textWithIdentifiers(text));
+  element.textContent = text;
   return element;
 }
 

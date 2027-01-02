@@ -622,7 +622,7 @@ async def test_closing_while_the_attachment_is_read_does_not_drop_the_save(
             await detail.locator(".dialog-close").first.click()
             await _expect(detail).to_be_hidden()
             await _expect(page.locator(".ui-toast-item").filter(has_text="target.md")).to_be_visible()
-            await page.locator(".ui-toast-item .identifier, .ui-toast-item a, .ui-toast-item .ui-toast-text").last.evaluate(
+            await page.locator(".ui-toast-item a, .ui-toast-item .ui-toast-text").last.evaluate(
                 "node => { node.textContent = node.textContent.replace('target.md', '20261229-174418-015.md'); }"
             )
             assert not await clipped()

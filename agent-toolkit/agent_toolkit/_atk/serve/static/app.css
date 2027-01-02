@@ -247,7 +247,6 @@ button.choice-button[aria-current="page"] {
   box-sizing: border-box;
   padding: var(--space-6) var(--page-gutter);
   color: var(--color-secondary-text);
-  overflow-wrap: anywhere;
 }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
 :is(.inline-loading, .loading-state, button[aria-busy="true"])::before {

@@ -1,4 +1,4 @@
-import {identifierElement, keepEqualNodes, orderedRepositories, repositoryShortName, loadingState} from "./common.js";
+import {keepEqualNodes, orderedRepositories, repositoryShortName, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {UNKNOWN, keptFor, keptLoading, readPlace, tabTops} from "./process_loop_places.js";
 
@@ -73,7 +73,7 @@ function renderRepositories(rows) {
     line.setAttribute("role", "row");
     const shared = listed.some(other => other.repo !== row.repo && shortName(other) === shortName(row));
     const name = shared ? row.repo : shortName(row);
-    const heading = tableCell("th", "rowheader", identifierElement(row.branch === null ? name : `${name}（${row.branch}）`));
+    const heading = tableCell("th", "rowheader", row.branch === null ? name : `${name}（${row.branch}）`);
     heading.scope = "row";
     heading.title = row.name;
     if (heading.textContent.length > 9) heading.dataset.long = "";

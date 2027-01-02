@@ -30,7 +30,6 @@
 .settings-work,
 .settings-content {
   min-inline-size: 0;
-  overflow-wrap: anywhere;
 }
 .settings-content > section > a {
   font-size: var(--font-size-secondary);
@@ -52,9 +51,6 @@
 .settings-screen .settings-index {
   align-content: start;
   min-inline-size: 0;
-}
-.settings-screen :is(.settings-work, .settings-group-links) {
-  overflow-wrap: anywhere;
 }
 .settings-screen .settings-group-links button { text-align: start; }
 
@@ -94,17 +90,12 @@
   flex: 1 1 0;
   min-inline-size: 0;
   white-space: pre-line;
-  overflow-wrap: anywhere;
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
 .settings-content details[open]:not([data-temporary-host]) > summary > .settings-current-values { display: none; }
 .settings-content details.settings-row[open] > summary > .settings-row-label {
   white-space: normal;
-  overflow-wrap: anywhere;
-}
-.settings-content .settings-repository-url {
-  overflow-wrap: anywhere;
 }
 .settings-content .settings-draft-state[hidden] { display: block; visibility: hidden; }
 .settings-content .settings-draft-state {
@@ -157,7 +148,6 @@
   }
   .settings-content .settings-row-label {
     flex: 1 1 0;
-    overflow-wrap: anywhere;
   }
   .settings-content .settings-current-values {
     box-sizing: border-box;

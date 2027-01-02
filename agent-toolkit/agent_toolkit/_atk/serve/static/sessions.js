@@ -1,4 +1,4 @@
-import {appIcon, bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, identifierElement, keepEqualNodes, readFailure} from "./common.js";
+import {appIcon, bindSearchScopeTooltip, contentShown, equalNodes, formatDisplayTime, holdWhilePressed, keepEqualNodes, readFailure} from "./common.js";
 import {
   BASE_PATH, diagnostic, connectEvents, handleSseMessage, isSelected, placeNodes, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, setUpdateError, createReadRecovery
@@ -153,7 +153,7 @@ function renderSessions() {
     const meta = document.createElement("div");
     meta.className = "session-meta pane-item-meta";
     const host = document.createElement("span");
-    host.className = "session-host identifier";
+    host.className = "session-host";
     const hostName = entry.host ?? "";
     if (compact && hostName.length > 4) {
       const head = document.createElement("span");
@@ -162,7 +162,8 @@ function renderSessions() {
       tail.textContent = hostName.slice(-4);
       host.append(head, tail);
     } else host.textContent = hostName;
-    const startedAt = identifierElement(time);
+    const startedAt = document.createElement("span");
+    startedAt.textContent = time;
     meta.append(host, startedAt);
     const rest = [meta];
     if (entry.warning) {

@@ -1,4 +1,4 @@
-import {RESENDING, setBusy, textWithIdentifiers} from "./common.js";
+import {RESENDING, setBusy} from "./common.js";
 import {clearSuccess, dismissButton, followFailure, notifySuccess} from "./notice.js";
 import {firstControl} from "./focus_keeper.js";
 
@@ -21,7 +21,7 @@ export function writeResult(output, message, tone = "") {
     }
     const text = document.createElement("span");
     if (output.id) text.id = resultTextId(output);
-    text.append(...textWithIdentifiers(message));
+    text.textContent = message;
     output.replaceChildren(...(message !== RESENDING ? [closeButton(output)] : []), text);
     return;
   }
