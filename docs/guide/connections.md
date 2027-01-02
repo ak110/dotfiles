@@ -8,7 +8,7 @@ Xの認証（`x_api_env`）は、[外部情報の調査でXを読む](settings.m
 
 ```mermaid
 flowchart TD
-    start["新しい作業"] --> credits["登録したAPIクレジット（前払いの残高から引かれる。run-skillでは使わない）"]
+    start["新しい作業"] --> credits["登録したAPIクレジット（前払いの残高から引かれる。Claudeのrun-skillでは使わない）"]
     credits -->|"使えない"| sub["サブスクリプション（追加の料金なし）"]
     sub -->|"全候補のモデルで使えない"| payg["従量課金API（週予算が残る時だけ・使った分の請求）"]
     payg -->|"週予算なし"| stop["解除を待つか、起動を止めて理由を表示する"]

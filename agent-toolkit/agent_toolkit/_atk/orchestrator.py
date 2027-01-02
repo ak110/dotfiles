@@ -71,6 +71,7 @@ class ProbeContext:
     record_connection: Callable[[str, str, tuple[str, ...]], None] | None = None
 
     codex_providers: tuple[str, ...] = ()
+    codex_credits_spent: bool = False
 
     validate_environment: Callable[[Mapping[str, str], Mapping[str, str]], None] | None = None
 
@@ -263,7 +264,7 @@ def select_available_with_provider(
             return ()
         if _codex_connection.managed():
             entries, _ = _codex_connection.orchestrator_providers(env, role=role, payg_mode=payg_mode)
-            providers = tuple(provider for _, provider in entries)
+            providers = tuple(provider for kind, provider in entries if kind != "credits" or not context.codex_credits_spent)
             if context.codex_providers:
                 return tuple(provider for provider in context.codex_providers if provider in providers)
             return providers
@@ -349,6 +350,9 @@ def select_available_with_provider(
                             _report_connection("selected", "available", (connection.kind,))
                         return orchestrator, model, effort, provider, connection
                     usage_limit, failure = outcome
+                    if usage_limit is not None and provider is not None and _codex_connection.prepaid(provider):
+                        # 残高は時間がたっても戻らないため、解除を待つ対象にしない。 pyfltr: allow-comment(判断の理由)
+                        usage_limit, failure = None, (orchestrator, 1, "APIクレジットの残高不足")
                     if connection is not None:
                         _report_connection(
                             "excluded", "usage_limit" if usage_limit is not None else "unavailable", (connection.kind,)

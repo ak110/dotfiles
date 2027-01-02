@@ -393,9 +393,14 @@ Claude SDKの初期化応答がMCP接続失敗を示す時は、新規起動・�
 秘匿値は診断へ保存しない。
 組み合わせで意味が決まっていた旧キーは廃止し、旧キーからの自動移行は2026年11月に撤去した。
 旧キーを互換入力として残す案は、組み合わせの判定が設定と実装を複雑にしていたため採らない。
-CLIで動く会話（`atk run-skill`と対話の起動）は`credits`を除き、委譲先とprocess-loopのオーケストレーターは使う（理由は[接続の方針](concepts-connections.md)）。
+Claudeの`atk run-skill`と対話の起動は`credits`を除き、Codexの`atk run-skill`、委譲先、process-loopのオーケストレーターは使う（理由は[接続の方針](concepts-connections.md)）。
 対話の起動は役割の名前（`cli`・`orchestrator`）で除く。
-`run-skill`はオーケストレーターと同じ名前`orchestrate`で接続とモデルの候補を選ぶため、`cli`の引数で除く。
+`run-skill`はオーケストレーターと同じ名前`orchestrate`で接続とモデルの候補を選ぶため、Claudeの分は`cli`の引数で除く。
+
+Codexの`run-skill`がクレジットの残高不足で止まると、`codex exec`は終了1、会話の記録の`codex_error_info`はサブスクリプションの上限と同じ`usage_limit_exceeded`になる。
+別の接続で同じ会話を再開すると「Cannot change this thread's model provider」で断られるため、同じモデルの新しい会話へ引き継ぐ（2027年1月2日、codex-cli 0.180.0と残高不足を返す合成サーバーで確認）。
+`--resume`では前の会話の接続を先に試し、使えなければ同じ形で引き継ぐ（従量課金の会話は、枠が戻っていれば新しい会話で戻す）。
+残高は時間がたっても戻らないため、残高不足は解除を待つ対象にしない。
 
 API失敗は種別・HTTPステータス・再試行時刻だけを共有状態へ写し、生のエラー本文と、Claudeの接続別の失敗理由の応答原文は保存しない。
 

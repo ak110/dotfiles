@@ -51,6 +51,7 @@ class RunRecord(pydantic.BaseModel):
     effort: str
     session_id: str | None
     connection: claude_connection.Connection | None
+    codex_provider: str | None = None
     remaining: Annotated[float, pydantic.Field(ge=0)]
     deadline: float | None = None
     weekly_slot: str | None = None
@@ -91,6 +92,8 @@ def save(record: RunRecord) -> None:
     exclude = set()
     if record.isolated_private_notes is None:
         exclude.add("isolated_private_notes")
+    if record.codex_provider is None:
+        exclude.add("codex_provider")
     if not record.launch_deferred:
         exclude.add("launch_deferred")
     atomic_write(path, record.model_dump_json(exclude=exclude) + "\n", fsync=True)

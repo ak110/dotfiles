@@ -18,7 +18,7 @@ from agent_toolkit._atk import (
     run_skill_execution,
     run_skill_state,
 )
-from agent_toolkit._common import claude_usage_limit, payg_spending
+from agent_toolkit._common import claude_usage_limit, codex_usage_limit, payg_spending
 from agent_toolkit._testing import fixed_responses, limit_policies
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.run_skill_support import (
@@ -479,3 +479,139 @@ def test_codex_subscription_probe_launch_and_resume_use_same_provider(engine_env
     assert len(probes) == 1
     assert len(sessions) == (1 if revoke else 2)
     assert all('model_provider="openai"' in record["argv"] for record in [*probes, *sessions])
+
+
+@pytest.fixture(name="codex_credits")
+def _codex_credits(engine_env: _Env, monkeypatch: pytest.MonkeyPatch) -> _Env:
+    from agent_toolkit._atk import codex_connection
+
+    set_orchestrate_environment(monkeypatch, "codex:test-model/high")
+    limit_policies.use(monkeypatch, "codex", wait="always")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "prepaid")
+    monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
+    monkeypatch.setattr(codex_connection, "chatgpt_login", lambda _env: True)
+    return engine_env
+
+
+def _providers(records: list[dict]) -> list[str]:
+    return [value for record in records for value in ("prepaid", "openai") if f'model_provider="{value}"' in record["argv"]]
+
+
+def test_codex_credits_shortage_continues_on_the_subscription_in_a_new_session(
+    codex_credits: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
+    sleeps = _advancing_clock(monkeypatch, run_skill)
+    code, _out, err = _run(["--target-repo", str(codex_credits.repo), "resume-skill"], capsys)
+    assert code == 0, err
+    sessions = _records(codex_credits, "session")
+    assert _providers(_records(codex_credits, "probe")) == _providers(sessions) == ["prepaid", "openai"]
+    assert "resume" not in sessions[1]["argv"], "Codexは会話の途中で接続先を替えられない"
+    assert "01234567-89ab-cdef-0123-456789abcdef" in sessions[1]["argv"][-1]
+    assert not sleeps
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "recorded", "expected"),
+    [
+        ("prepaid", "prepaid", True, ["prepaid", "prepaid"]),
+        ("prepaid", "", True, ["prepaid", "openai"]),
+        ("", "prepaid", True, ["openai", "openai"]),
+        ("", "prepaid", False, ["openai", "openai"]),
+    ],
+)
+def test_resumed_codex_keeps_its_connection_or_starts_a_new_session(
+    codex_credits: _Env,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    before: str,
+    after: str,
+    recorded: bool,
+    expected: list[str],
+) -> None:
+    monkeypatch.setenv("FAKE_RECORD_THREAD", "1")
+    monkeypatch.setenv("FAKE_SESSION_EXIT", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", before)
+    assert _run(["--target-repo", str(codex_credits.repo), "resume-skill"], capsys)[0] == 1
+    run_id = _records(codex_credits, "session")[0]["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
+    if not recorded:
+        run_skill_state.save(run_skill_state.load(run_id).model_copy(update={"codex_provider": None}))
+    monkeypatch.setenv("FAKE_SESSION_EXIT", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", after)
+
+    code, _out, err = _run(["--resume", run_id], capsys)
+
+    assert code == 0, err
+    sessions = _records(codex_credits, "session")
+    assert _providers(sessions) == expected
+    assert ("resume" in sessions[1]["argv"]) is (expected[0] == expected[1])
+    assert "01234567-89ab-cdef-0123-456789abcdef" in " ".join(sessions[1]["argv"])
+
+
+def test_credits_shortage_without_another_connection_tells_how_to_continue(
+    codex_credits: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_toolkit._atk import codex_connection
+
+    monkeypatch.setattr(codex_connection, "chatgpt_login", lambda _env: False)
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
+    code, _out, err = _run(["--target-repo", str(codex_credits.repo), "resume-skill"], capsys)
+    run_id = _records(codex_credits, "session")[0]["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
+    log = _log_files(codex_credits)[0].read_text(encoding="utf-8")
+    assert code == 1 and "PATH" not in err
+    for text in (err, log):
+        assert "APIクレジットを使い切り" in text and f"--resume {run_id}" in text
+        assert "codex login" in text and "利用上限なら解除" not in text
+
+    code, _out, err = _run(["--resume", run_id], capsys)
+    assert code == 0, err
+    assert "resume" in _records(codex_credits, "session")[1]["argv"], "入金した後は同じ会話を続ける"
+
+
+def test_credits_and_subscription_both_spent_tells_the_limit_and_to_wait_for_it(
+    codex_credits: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
+    limit = codex_usage_limit.UsageLimitState(int(time.time()) + 86400, "seven_day")
+
+    def probe(*_args, codex_provider: str | None, **_kwargs):
+        return (None, ("codex", 1, limit.describe())) if codex_provider == "openai" else None
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    code, _out, err = _run(["--target-repo", str(codex_credits.repo), "resume-skill"], capsys)
+    run_id = _records(codex_credits, "session")[0]["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
+    log = _log_files(codex_credits)[0].read_text(encoding="utf-8")
+    assert code == 1
+    for text in (err, log):
+        assert limit.describe() in text and "利用上限なら解除" in text and f"--resume {run_id}" in text
+        assert "codex login" not in text
+
+    monkeypatch.setattr(
+        orchestrator,
+        "_probe_candidate",
+        lambda *_args, codex_provider, **_kwargs: (
+            None if codex_provider == "openai" else (codex_usage_limit.UsageLimitState(None), None)
+        ),
+    )
+    code, _out, err = _run(["--resume", run_id], capsys)
+    assert code == 0, err
+    assert _providers(_records(codex_credits, "session")) == ["prepaid", "openai"], "枠が戻れば入金なしで続く"
+
+
+def test_codex_probe_waits_for_the_subscription_reset_and_not_for_the_credit_balance(
+    codex_credits: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeps = _advancing_clock(monkeypatch, orchestrator)
+    resets_at = int(time.time()) + 7200
+
+    def probe(*_args, codex_provider: str | None, **_kwargs):
+        if sleeps and codex_provider == "openai":
+            return None
+        return codex_usage_limit.UsageLimitState(None if codex_provider == "prepaid" else resets_at), None
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    code, _out, err = _run(["--target-repo", str(codex_credits.repo), "resume-skill"], capsys)
+    assert code == 0, err
+    assert sleeps == [pytest.approx(7200, abs=30)]
+    assert _providers(_records(codex_credits, "session")) == ["openai"]
