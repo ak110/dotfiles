@@ -69,15 +69,10 @@ def scenario(
     tree: pathlib.Path, name: str, workdir: pathlib.Path, size: int, *, script: pathlib.Path = SCENARIOS
 ) -> dict[str, object]:
     workdir.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(  # noqa: S603
+    result = work_probe.run_and_stop_detached(
         [sys.executable, str(script), str(tree), name, str(workdir), str(size)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         env=isolated_environment(workdir),
         cwd=workdir,
-        check=False,
         timeout=120,
     )
     if result.returncode == 3:
@@ -181,17 +176,7 @@ def _hook(
         argv = [sys.executable, str(tree / "agent_toolkit" / "hook.py"), event]
         with _unrelated_processes(size // 10):
             for _ in range(repeat - 1):
-                subprocess.run(  # noqa: S603
-                    argv,
-                    input=body,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    env=environment,
-                    cwd=project,
-                    check=False,
-                )
+                work_probe.run_and_stop_detached(argv, env=environment, cwd=project, stdin=body)
             work = work_probe.run(argv, workdir=workdir, env=environment, cwd=project, stdin=body)
         return {**work.counts(), "seconds": work.seconds}
 

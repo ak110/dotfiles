@@ -1,4 +1,3 @@
-import ctypes
 import os
 import pathlib
 import subprocess
@@ -123,15 +122,7 @@ def test_processes_start_inside_a_job_that_refuses_breakaway(tmp_path: pathlib.P
         "assert child.wait() == 0 and not left\n"
         "while process.poll() is None: time.sleep(0.01)\n"
     )
-    with WindowsJob() as job:
-        limits = windows_job._ExtendedLimits()  # noqa: SLF001
-        limits.basic.flags = 0x00002000
-        assert job._kernel.SetInformationJobObject(  # noqa: SLF001
-            job._handle,  # noqa: SLF001
-            9,
-            ctypes.byref(limits),
-            ctypes.sizeof(limits),
-        )
+    with WindowsJob(allow_breakaway=False) as job:
         # venvのpython.exeが作るJobは子を自動で離脱させるため、拒否が起きる元のPythonで始める。
         # pyfltr: allow-comment(外部制約)
         environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))}
