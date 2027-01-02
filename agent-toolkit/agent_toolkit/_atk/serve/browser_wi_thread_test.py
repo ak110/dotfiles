@@ -62,7 +62,7 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await playwright.async_api.expect(detail.locator("#answer-input")).to_have_value("")
     await playwright.async_api.expect(detail.locator("#answer-clear-hint")).to_be_hidden()
 
-    await detail.locator("#answer-input").fill("次の並びも日付順で。")
+    await detail.locator("#answer-input").fill("次の並びも\n日付順で。")
     await detail.locator("#save-answer-button").click()
     await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
     next_question = dataclasses.replace(question, question="次の`serve`の画面はどう並べますか？")
@@ -71,7 +71,9 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await page.goto(harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await playwright.async_api.expect(posts).to_have_count(5)
-    await playwright.async_api.expect(posts.nth(3)).to_contain_text("次の並びも日付順で。")
+    await playwright.async_api.expect(posts.nth(3).locator(".uwi-post-body")).to_have_text(
+        re.compile(r"^\s*次の並びも\n日付順で。\s*$"), use_inner_text=True
+    )
     await playwright.async_api.expect(posts.nth(1)).to_contain_text("日付順")
     heading = detail.get_by_role("heading", level=1, name="次のserveの画面はどう並べますか？", exact=True)
     await playwright.async_api.expect(heading.locator("code")).to_have_text("serve")

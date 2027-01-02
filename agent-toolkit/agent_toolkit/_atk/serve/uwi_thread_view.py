@@ -4,8 +4,10 @@ import html
 import re
 from collections.abc import Callable
 
-from agent_toolkit._atk.wi import partial_record, uwi_thread
+from agent_toolkit._atk.wi import partial_record, user_text, uwi_thread
 from agent_toolkit._common import display_time
+
+type _RenderMarkdown = Callable[[str, tuple[user_text.WrittenLines, ...]], str]
 
 _CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 _SOURCE_MARK = re.compile(r"^\[出所: なし\]\s*")
@@ -27,7 +29,7 @@ def verification_shown(verification: str | None) -> bool:
     return bool(verification and verification.strip() and not verification.strip().startswith("不要"))
 
 
-def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str], *, closed: bool = False) -> str:
+def render_html(thread: uwi_thread.Thread, render_markdown: _RenderMarkdown, *, closed: bool = False) -> str:
     current = thread.latest_question_index() if thread.awaiting_answer() and not closed else None
     agent_indexes = [index for index, post in enumerate(thread.posts) if post.is_agent]
     latest_agent = agent_indexes[-1] if len(thread.posts) >= 2 and agent_indexes else None
@@ -50,7 +52,7 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
             lines.append(post.question)
         parts.extend(f'<p class="uwi-post-question-text">{_inline(line)}</p>' for line in lines)
         if post.body.strip():
-            parts.append(f'<div class="uwi-post-body">{render_markdown(post.body)}</div>')
+            parts.append(f'<div class="uwi-post-body">{render_markdown(post.body, user_text.post_lines(post))}</div>')
         described = any(choice.description for choice in post.choices)
         if post.kind == uwi_thread.KIND_QUESTION and post.choices and (index != current or described):
             if index != current:
@@ -67,16 +69,17 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
                 parts.append(f'<p class="uwi-post-reason"><span>尋ねる理由: </span>{_inline(reason_text(post.reason))}</p>')
             if verification_shown(post.verification):
                 parts.append(
-                    f'<div class="uwi-post-verification"><p>確かめ方:</p>{render_markdown(post.verification or "")}</div>'
+                    f'<div class="uwi-post-verification"><p>確かめ方:</p>{render_markdown(post.verification or "", ())}</div>'
                 )
         parts.append("</li>")
     parts.append("</ol>")
     if closed and thread.posts and not thread.posts[-1].is_agent:
-        parts.append(render_markdown(partial_record.without_records(thread.tail)))
+        tail = partial_record.without_records(thread.tail)
+        parts.append(render_markdown(tail, user_text.written_lines(tail)))
     return "".join(parts)
 
 
-def detail_fields(body: str, render_markdown: Callable[[str], str], *, closed: bool = False) -> dict[str, object] | None:
+def detail_fields(body: str, render_markdown: _RenderMarkdown, *, closed: bool = False) -> dict[str, object] | None:
     if not uwi_thread.is_thread(body):
         return None
     thread = uwi_thread.parse_or_none(body)
