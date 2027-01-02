@@ -93,6 +93,14 @@ _REMOVED_AUTHORIZED_KEYS: tuple[removal_registry.Registered[str], ...] = (
         "RaJZUTMeYEUFfD1hUVOTiVb02Fw6XRtnegb/CQmHfgE=",
         datetime.date(2027, 1, 2),
     ),
+    removal_registry.Registered(
+        "AAAAC3NzaC1lZDI1NTE5AAAAID8TXY4w94MhY1tDw3BsVwbxQz1xx58MB9C8nMgXxi/R",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAC3NzaC1lZDI1NTE5AAAAIPyQbA8DKRQZFI5oK9z3OCfkOWTS1Si2XYcJ30SqBLQM",
+        datetime.date(2027, 1, 2),
+    ),
 )
 
 
