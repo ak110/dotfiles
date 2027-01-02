@@ -102,4 +102,3 @@ async cmd=>{let r=await tools.exec_command({cmd,yield_time_ms:30000,max_output_t
 
 process-loopのオーケストレーターは容量の通知かスーパーバイザーの伝言を受けて交代する。
 それ以外はホストの自動圧縮後も同じ会話で続ける。
-圧縮のために別のApp Serverを起動して現在の会話へつなぎ直さない。

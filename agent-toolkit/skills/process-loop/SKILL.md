@@ -126,7 +126,7 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
 
 - 伝言は全文を読み、1件ごとに処置の結果か、残工程・担当・再開条件を残して処理済みにする。
 - 起動は`atk agents start --role <役割名> --param <名前>=<値>`、追送は`atk agents send-message <ID> '<本文>'`を使う。
-  よく使う役割は次の形で起動し、入力を調べ直さない（ほかの役割と任意の入力は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる）。
+  よく使う役割は次の形で起動する（ほかの役割と任意の入力は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる）。
   - レーン担当: `atk agents start --role exec -C <レーンの作業ツリー> --param 担当種別=レーン担当 --param 所有登録=<登録> --param 統合先worktree=<主作業ツリー> --param 統合先branch=<ブランチ>`。
     登録は`atk lane create`の`record_path`とする。
     その仕事だけの事情があれば`--param 固有指示=<本文>`を足す。
@@ -147,7 +147,7 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
 - 起動・指示・記録を済ませたら、`atk agents wait`で待たずにターンを終える。
 - `atk wi process-loop handoff`は受付だけで、交代はターンとバックグラウンドの処理が終わってから始まるため、残る処理を止めるか回収してから終える。
   終えた後に同じセッションへ伝言が届いたら、処置し、`status --local`の「交代の求め」になければ求め直す。
-- 容量や枠による交代はスーパーバイザーに任せ、自分で終了しない。
+- 容量や枠による交代の時機はスーパーバイザーが決めるので、自分の判断で終えずに仕事を続ける。
 
 ## 注意点
 
