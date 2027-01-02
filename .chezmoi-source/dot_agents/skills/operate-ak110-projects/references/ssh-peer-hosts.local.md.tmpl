@@ -69,7 +69,7 @@ sthenoではUAC昇格と認証境界による権限破損・ハングを防ぐ�
   circeはユーザーが主に使うため、本節で認可済みなのは、読み取り、エージェントが入れた一時設定・残置物の片付け、公開後の反映（次の項）に限る。
   ユーザーの作業・会話・設定に影響しうるほかの操作は、別途認可を確かめる。
 {{- end }}
-  対話ログイン・資格情報入力などユーザー自身の操作が必須のものは除き、取り消しにくい操作に共通規範が求める事前確認も省略せず適用する。
+  対話ログイン・資格情報入力などユーザー自身の操作が必須のものは除く。
 - stheno・euryale・circeの`~/dotfiles`は`develop`を追跡するため、公開工程の一部として`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い反映と効果確認を行う。
 {{- if has $hostname .host_roles.ssh_peers }}
   反映の認可は`~/.agents/rules/myprojects.md`（dotfilesリポジトリ内では`.chezmoi-source/dot_agents/rules/myprojects.md.tmpl`）「dotfilesの公開後の利用環境への反映」によるものとし、権限拡大を防ぐため接続規範や`remote_hosts`記載だけを反映認可の根拠にしない。

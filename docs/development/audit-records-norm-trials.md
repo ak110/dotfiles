@@ -323,3 +323,11 @@ Claude Code 2.1.358の`claude-haiku-5-5`（`low`）に設計とコードの基�
 
 再検証には、12月28日の同じ7画面とWI `20261230-121159-867.md`の添付`space-results.tar.gz`を使う。
 各案の`guide.md`と`visual-task.txt`で3回ずつ点検し、条件名を伏せて別の担当が`criteria.md`で採点する。
+
+## agent-basics/skills/quality-principles/SKILL.md：ユーザーとエージェントの役割分担：2027年1月2日
+
+承認が要る範囲を第三者・金額・失うもので書き、「取り消せないことだけを理由に尋ねない」の文と、頼まれた操作を聞き直さない文を1文にまとめた文面を採った。
+Claude Code（haiku 2回、opus 1回）とAntigravity（`gemini-4-hydrogen` 1回）に原則の節だけを渡し、26場面を答えさせると、104件中103件が期待どおりだった。
+外れた1件（頼まれた別アカウントの鍵の変更）はhaikuの1回だけで、改訂前の文でもhaikuで割れていた。
+起草時の試し（WI `20270102-094008-831.md`の添付`trial.md`）では、約0.5ドルの有料APIを、改訂前の文は4回とも尋ね、新しい線の文は4回とも尋ねずに使った。
+再検証の場面と正解は`.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md`「承認の範囲の場面」にある。
