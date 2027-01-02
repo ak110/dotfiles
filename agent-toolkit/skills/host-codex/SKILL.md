@@ -37,7 +37,7 @@ codex plugin list --json --marketplace "$MARKETPLACE" |
 ### Claude Code向けに配置された規範の読込
 
 メインと組み込み委譲先は作業前と圧縮後に、次の実在する規範を同一実体ごとに1回読む。
-不在と権限エラー・リンク切れを区別し、読めなかった規範と診断を報告する。
+不在と権限エラー・リンク切れを区別し、後の2つは直して読む。
 
 - `~/.claude/CLAUDE.md`と`~/.claude/rules/*.local.md`
 - 作業ディレクトリからルートまでの`CLAUDE.local.md`、同階層に`AGENTS.md`がない場合の`CLAUDE.md`

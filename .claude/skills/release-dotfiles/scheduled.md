@@ -56,15 +56,6 @@ uv run --frozen python scripts/release_dotfiles.py notices --pr <PRのURL>
 atk run-script merge-release -- --target-worktree <統合先> --release-head <マージ後のorigin/master> --upstream-head <origin/develop>
 ```
 
-## developへの取り込みの範囲
-
-採番を`develop`へ戻す時（`merge-pr`手順5の2）は、`git fetch origin develop` の直後の `origin/develop` を `--upstream-head` に渡す。
-`develop`へはマージキューだけが取り込むので、手元の統合先に未プッシュの取り込みはない。
-統合先が上流より先行しているか分岐していれば、取り込みとプッシュをせず、両方の完全OIDを返す。
-委譲元が先行分を確かめて含めると決めた時は、その統合先HEADの完全OIDを追送で受け、`--accepted-head` に渡して再開する。
-取り込みの後に止まった時は、記録した `merged_head` の未完了の工程から進める。
-その間に上流が進んでいれば、`merge-pr`手順5の2の再開の手順で、新しい上流を合わせてから進める。
-
 ## 結末の記録
 
 結末を記録先の `result.json` に次の形式で保存する。

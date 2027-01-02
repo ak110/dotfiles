@@ -2,14 +2,6 @@
 
 守る結果: 変更する契約に合わせて案内と生成物をそろえ、配布先環境だけで完結して判断・利用できる状態を保つ。
 
-## 付帯作業の扱い
-
-配布する文書もユーザーが使う成果物である。
-改訂そのものが目的なら主作業とし、機能の完成に必要な追従は機能とまとめて検証・公開する。
-独立して検収・公開できる変更は、見つけた時期によらず実装単位を分ける。
-独立した要求を同じWIへ入れるかは`agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」で決める。
-別件にするなら関連を示す。
-
 ## スキルとサブエージェントの編集
 
 - `実行レビュー`の契約を変えるときは、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:implement/SKILL.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
@@ -50,8 +42,6 @@ basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で
 3. agent-toolkitの判断に今も使う内容は、agent-toolkitの側の同名のスキルの参照資料へ移す。
 
 参照先の実在とagent-toolkitの名前空間・コマンドへの依存は`agent_basics_standalone_invariant_test.py`が検出するが、新しく持ち込んだ未定義の用語はこの確認で捉える。
-
-`agent-basics/skills/bugfix/`へ文章を足す変更では、`agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」に従い、肥大化を防ぐため同じ変更で消すか統合する文章を示す。
 
 ## エージェント向け文書の技術的条文
 
