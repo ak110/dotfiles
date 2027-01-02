@@ -13,7 +13,8 @@
 ### 公開鍵を削除する
 
 共有の鍵は、配布元`.chezmoi-source/private_dot_ssh/conf.d/private_authorized_keys`から消し、`pytools/update_ssh_config.py`の`_REMOVED_AUTHORIZED_KEYS`へ鍵本体を登録日とともに足す。
-各端末で`update-dotfiles`（`chezmoi apply`）を実行すると、`~/.ssh/authorized_keys`から自動で消えるため、端末ごとに手で編集する必要はない。
+各端末で変更を取り込んで`update-dotfiles`を実行すると、`~/.ssh/authorized_keys`から自動で消える。
+同じ鍵を`~/.ssh/local_authorized_keys`にも書いている端末では、先にそちらの行を消してから更新する。
 
 端末固有の鍵は、その端末の`~/.ssh/local_authorized_keys`と`~/.ssh/authorized_keys`から対象の行を消す（先に`local_authorized_keys`から消さないと、次の更新で戻る）。
 

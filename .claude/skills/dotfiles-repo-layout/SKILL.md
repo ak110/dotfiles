@@ -2,9 +2,10 @@
 name: dotfiles-repo-layout
 user-invocable: false
 description: >
-  dotfilesリポジトリで`.chezmoi-source/`配下と配布先（`~/.claude/`、`~/.agents/`、`~/.codex/`、`~/.gemini/`、`~/.config/`）の
+  dotfilesリポジトリで`.chezmoi-source/`配下と配布先（`~/.claude/`、`~/.agents/`、`~/.codex/`、`~/.gemini/`、`~/.config/`、`~/.ssh/`）の
   対応関係を判定するとき、ファイルの削除や改名に伴い`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS_IF_CONTENT`・`_REMOVED_PATHS`や
-  `setup_codex_links.py`の`_LINKS`を更新するとき、および対象ファイルがどのロール向けのものかを判定するときに起動する。
+  `setup_codex_links.py`の`_LINKS`を更新するとき、共有のSSH公開鍵を`private_authorized_keys`から外すとき、
+  および対象ファイルがどのロール向けのものかを判定するときに起動する。
 ---
 
 # dotfilesのロールとファイル配置

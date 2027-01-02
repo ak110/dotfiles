@@ -1,3 +1,4 @@
+import datetime
 import sys
 from pathlib import Path
 
@@ -5,7 +6,7 @@ import pytest
 
 from pytools import update_ssh_config
 from pytools._internal import common as _common
-from pytools._internal import post_apply_outcome
+from pytools._internal import post_apply_outcome, removal_registry
 
 
 @pytest.mark.parametrize(("argv", "exit_code"), [(["--help"], 0), (["--unknown"], 2)])
@@ -248,8 +249,12 @@ def test_update_removes_retired_keys_adds_new_keys_once_and_is_idempotent(
     ssh_dir = tmp_path / ".ssh"
     conf_d = ssh_dir / "conf.d"
     conf_d.mkdir(parents=True)
-    retired = [entry.value for entry in update_ssh_config._REMOVED_AUTHORIZED_KEYS]  # noqa: SLF001
-    assert len(retired) == 4
+    retired = ["A" * 44, "B" * 44, "C" * 44, "D" * 44]
+    monkeypatch.setattr(
+        update_ssh_config,
+        "_REMOVED_AUTHORIZED_KEYS",
+        tuple(removal_registry.Registered(key, datetime.date(2027, 1, 2)) for key in retired),
+    )
     manual_before = "ssh-ed25519 " + "M" * 44 + " manual@before"
     manual_after = "ssh-ed25519 " + "N" * 44 + " manual@after"
     new_keys = [
@@ -307,7 +312,12 @@ def test_update_removes_retired_keys_adds_new_keys_once_and_is_idempotent(
 def test_retired_key_present_in_active_source_is_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_rel: str) -> None:
     ssh_dir = tmp_path / ".ssh"
     (ssh_dir / "conf.d").mkdir(parents=True)
-    retired = [entry.value for entry in update_ssh_config._REMOVED_AUTHORIZED_KEYS]  # noqa: SLF001
+    retired = ["A" * 44, "B" * 44]
+    monkeypatch.setattr(
+        update_ssh_config,
+        "_REMOVED_AUTHORIZED_KEYS",
+        tuple(removal_registry.Registered(key, datetime.date(2027, 1, 2)) for key in retired),
+    )
     kept_line = f"ssh-ed25519 {retired[0]} ms@stheno"
     removed_line = f"ssh-ed25519 {retired[1]} aki@euryale"
     ak_path = ssh_dir / "authorized_keys"
