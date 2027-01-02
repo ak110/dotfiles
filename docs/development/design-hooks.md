@@ -286,7 +286,7 @@ CodexとAntigravityでも、`atk run-script verification -- run`の標準出力�
   猶予通知の「実行中サブエージェント」は同じ会話のAgentを指し、agents_serverの委譲先の解除待ちへは当てはめない。
 - ホスト挙動の典拠は[mods API](https://code.claude.com/docs/en/plugins/mods/api)と[reference](https://code.claude.com/docs/en/plugins/mods/reference)で、2026年10月14日にClaude Code 2.1.299で確かめた。
   実上限時の`percentUsed`と、猶予後にターンが打ち切られたときのStopFailureの発火は観測しておらず、予約の永続化は検証の範囲に含めない。
-  Remote Controlでの猶予通知と解除後のターンの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「agent-toolkit/skills/report-to-user/SKILL.md：利用上限の猶予通知を受けたときの続行と再開：2026年10月14日」にある。
+  Remote Controlでの猶予通知と解除後のターンの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「docs/development/design-hooks.md：利用上限後のメインの再開予約：2026年10月14日」にある。
 - 旧再開方式には解除から約8分の遅れなどの報告があり、解除を待つ正当な時間とは区別する。
   予約が働かない場合は、正規の解除を待って同じ会話を明示的に続ける。
   予約を整理する場合は、同じ解除条件での所要と再開の成功で比べる。
