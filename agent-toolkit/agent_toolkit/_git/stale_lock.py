@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 import psutil
 
-from agent_toolkit._common import atomic_file, display_time, file_lock
+from agent_toolkit._common import atomic_file, display_time, file_lock, process_scan
 from agent_toolkit._common.git_options import GLOBAL_OPTIONS_WITH_VALUE
 from agent_toolkit._git import command
 
@@ -102,12 +102,22 @@ def _owned_by_other(process: psutil.Process) -> bool:
         return True
 
 
+def _readable_ancestors(process: psutil.Process) -> Generator[psutil.Process]:
+    """他者の`/proc/<pid>`を読めないLinux（`hidepid=1`）では、他者の祖先で照会が拒否される。その先は除かなくても、回収を控える側に倒れる。
+    pyfltr: allow-comment(外部制約)
+    """
+    with contextlib.suppress(psutil.AccessDenied):
+        while (parent := process.parent()) is not None:
+            yield parent
+            process = parent
+
+
 def scan_update_dotfiles_processes() -> ProcessScan:
     excluded: set[tuple[int, float]] = set()
     indeterminate = False
     try:
         current = psutil.Process()
-        for related in (current, *current.parents(), *current.children(recursive=True)):
+        for related in (current, *_readable_ancestors(current), *process_scan.descendants_of(current)):
             try:
                 excluded.add((related.pid, related.create_time()))
             except psutil.NoSuchProcess:
@@ -121,10 +131,10 @@ def scan_update_dotfiles_processes() -> ProcessScan:
             name = info.get("name")
             if (process.pid, info.get("create_time")) in excluded:
                 continue
+            if (name and not name.lower().startswith(_UPDATER_EXECUTABLE_PREFIXES)) or _owned_by_other(process):
+                continue
             if not name:
                 indeterminate = True
-                continue
-            if not name.lower().startswith(_UPDATER_EXECUTABLE_PREFIXES) or _owned_by_other(process):
                 continue
             cmdline = info.get("cmdline")
             if cmdline is None:

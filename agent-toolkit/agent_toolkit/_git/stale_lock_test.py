@@ -168,7 +168,9 @@ def test_updater_scan_understands_windows_command_lines(
 
 
 @pytest.mark.parametrize(
-    "cmdline", [["python", "/home/b/dotfiles/libexec/update_dotfiles.py"], None], ids=["running", "unreadable"]
+    ("name", "cmdline"),
+    [("python", ["python", "/home/b/dotfiles/libexec/update_dotfiles.py"]), ("python", None), (None, None)],
+    ids=["running", "unreadable", "hidden-name"],
 )
 @pytest.mark.parametrize(
     ("owner", "verdict"),
@@ -178,14 +180,16 @@ def test_updater_scan_understands_windows_command_lines(
 def test_only_own_updater_keeps_lock(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
+    name: str | None,
     cmdline: list[str] | None,
     owner: str | psutil.Error | None,
     verdict: str,
 ) -> None:
     lock = tmp_path / "index.lock"
     lock.touch()
-    process = mock.Mock(pid=4321, info={"name": "python", "cmdline": cmdline, "create_time": 1.0})
+    process = mock.Mock(pid=4321, info={"name": name, "cmdline": cmdline, "create_time": 1.0})
     process.username.side_effect = [owner or psutil.Process().username()]
+    monkeypatch.setattr(stale_lock.psutil.Process, "parent", mock.Mock(side_effect=psutil.AccessDenied(1)))
     monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([process]))
 
     assessment = stale_lock.assess(lock, stale_lock.LockContext(lambda: False, stale_lock.ProcessScan))
