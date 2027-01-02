@@ -77,6 +77,8 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
   配布元を指すと確認できたリンクは、リンク先の中身にかかわらずリンクだけを削除する。
   改名では`setup_codex_links.py`の`_LINKS`も新しい名前に直す。
   個人の規範とスキルは`~/.agents`の項目へ足す（各CLI向けのリンク・区間・写しは、元がなくなれば更新で消える）。
+  共有のSSH公開鍵を`private_authorized_keys`から外す時は、同じ変更で`pytools/update_ssh_config.py`の`_REMOVED_AUTHORIZED_KEYS`へ鍵本体と登録日を足す。
+  登録した鍵は`update-ssh-config`が各端末の`~/.ssh/authorized_keys`から消す。
   登録日から6か月を過ぎた項目は一覧から削除する（運用は`pytools/_internal/removal_registry.py`）。
 - `AGENTS.md`（リポジトリ直下）: dotfiles編集者向けの案内で、Claude CodeとCodexの両方が読む。
   指示の二重管理を防ぐため本リポジトリには`CLAUDE.md`を置かず、ホスト共通で`AGENTS.md`に従う。
