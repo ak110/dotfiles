@@ -156,10 +156,7 @@ def test_inputs_accepts_all_launchable_roles(capsys: pytest.CaptureFixture[str])
             assert guidance["optional_inputs"] == []
             assert guidance["input_contracts"] == []
             assert "名前付き入力はなく" in guidance["note"]
-            if role == "shell":
-                assert "--command" in guidance["note"]
-            else:
-                assert "依頼本文だけを渡す" in guidance["note"]
+            assert "依頼本文だけを渡す" in guidance["note"]
         else:
             assert "note" not in guidance
     assert _dispatch(["--kind", "inputs", "missing-role"]) == 1

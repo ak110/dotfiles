@@ -30,7 +30,7 @@ description: >
 ### 選定
 
 1. 通常枠も余り枠も、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で使い終えたレーンを回収してから、`atk wi process-loop candidates --pull`で候補を見る。
-   起動直後は「起動時点の状態」（回収判断も含む）と候補の表（余り枠の人数も含む）を使い、以後は伝言で追う。
+   担当・レーン・処理量・公開は、起動直後は起動依頼の「起動時点の状態」（回収判断も含む）と候補の表（余り枠の人数も含む）を使い、その後のターンは伝言と足りない時だけの一覧で見る。
    読んだ量は以後の全応答で読み直されるため、`atk wi list`の全文と内部の記録は開かず、WIの本文は判断に要るものだけを読む。
 2. 表の「次の割り当て」のコマンドを順に実行し、外したWIの判断を`atk wi process-loop judgment selection --file <JSON>`で記録する。
    この場所だけの段取り（`lane_reason`）が変わったら、同じ応答で次の操作と一緒に`atk wi process-loop judgment lane-reason --part <名前> --text <段取り>`を実行する。
@@ -46,8 +46,7 @@ description: >
 ### レーンの進め方
 
 - 詰まっている工程（レビュー・取り込み・公開の待ち）を先に解く。
-  状態に「読めなかった」がある・伝言の担当かレーンがない・食い違う・止まって見える時だけ、当たる項目を一覧で確かめる。
-  使うのは`atk agents list`・`atk lane delete --list --summary`・`atk wi process-loop status --local`・`atk wi process-loop snapshot`とする。
+  伝言どうしが食い違う時と、進みが止まって見える時は、`atk wi process-loop status --local`と`atk wi process-loop snapshot`で確かめる。
   止まったレーンは工程別の所要と待ちから原因を特定し、直しても止まるなら`agent-basics:bugfix`で分析する。
   放置されたWIには、同じターンで担当を付けるか、待つ条件を付けるか、閉じる。
   原因分析と起票は自分の場所のレーンだけについて行う。

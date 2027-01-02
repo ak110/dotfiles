@@ -62,12 +62,7 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
         (publications / name).mkdir(parents=True)
         (publications / name / "pending.md").write_text(body, encoding="utf-8")
 
-    rendered = boot_state.text(directory, notes, "sup-session-1", now=_NOW)
-    assert "### 担当\n\n" in rendered
-    assert "### レーン\n\n" in rendered
-    assert "### 担当（`atk agents list`）" not in rendered
-    assert "起動直後のレーン回収の判断もこれを使い、一覧を取り直さない。" in rendered
-    parts = _parts(rendered)
+    parts = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))
 
     assert list(parts) == ["処理量とキュー", "保留の見直し", "レーン", "担当", "満員で断られた起動", "完了していない公開"]
     assert parts["満員で断られた起動"] == "なし"

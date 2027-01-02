@@ -497,7 +497,7 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
 def task_document_inputs(subagent_md_path: str) -> manager_types.TaskInputs:
     if subagent_md_path in LIGHT_ROLES:
         note = (
-            "役割文書のない組み込み役割のため名前付き入力はなく、本文の代わりに`--command`（任意で`--summary-policy`）を渡す。"
+            "役割文書のない組み込み役割のため名前付き入力はなく、依頼本文だけを渡す（本文に実行するコマンドを書く）。"
             if subagent_md_path == "shell"
             else "役割文書のない組み込み役割のため名前付き入力はなく、依頼本文だけを渡す。"
         )
