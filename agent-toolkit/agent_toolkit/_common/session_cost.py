@@ -118,9 +118,17 @@ def _snapshot(entries: list[dict[str, Any]]) -> _Snapshot | None:
     return _Snapshot(line, amount, timestamp, start)
 
 
-def _claude_usages(
+def _is_zero_usage_synthetic(model: str | None, usage: Mapping[str, Any]) -> bool:
+    return (
+        model == "<synthetic>"
+        and any(key in usage for key in model_pricing.TOKEN_COMPONENTS)
+        and all(type(usage.get(key, 0)) is int and usage.get(key, 0) == 0 for key in model_pricing.TOKEN_COMPONENTS)
+    )
+
+
+def _claude_latest_usages(
     entries: list[dict[str, Any]], *, include_missing: bool = False
-) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
+) -> dict[str, tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
     latest: dict[str, tuple[int, dict[str, Any], str | None, dict[str, Any]]] = {}
     for line, entry in enumerate(entries):
         if entry.get("type") != "assistant" or original_id(entry) is not None:
@@ -137,11 +145,23 @@ def _claude_usages(
                 continue
             usage = {}
         latest[key] = (line, entry, model if isinstance(model, str) else None, usage)
+    return latest
+
+
+def _claude_usages(
+    entries: list[dict[str, Any]], *, include_missing: bool = False
+) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
     return [
         sample
-        for sample in latest.values()
-        if sample[2] != "<synthetic>" or any(sample[3].get(key, 0) != 0 for key in model_pricing.TOKEN_COMPONENTS)
+        for sample in _claude_latest_usages(entries, include_missing=include_missing).values()
+        if not _is_zero_usage_synthetic(sample[2], sample[3])
     ]
+
+
+def has_zero_cost_synthetic_responses(engine: str, entries: list[dict[str, Any]]) -> bool:
+    return engine == "claude" and any(
+        _is_zero_usage_synthetic(sample[2], sample[3]) for sample in _claude_latest_usages(entries).values()
+    )
 
 
 class _NormalizedUsage(TypedDict):
