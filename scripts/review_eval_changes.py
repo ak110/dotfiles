@@ -23,9 +23,11 @@ from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.process_tree import process_scope
 from agent_toolkit._git.environment import repository_environment
 
+CHANGES_PATH = pathlib.Path(__file__).resolve().with_suffix(".json")
 _INPUT = pathlib.PurePosixPath("/mnt/review")
 _API_KEYS = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
 _TOOLS = "Bash,Read,Grep,Glob"
+_JUDGE_EFFORT = "medium"
 _HISTORY_DEPTH = 200
 _MAX_USD = 6.0
 AGY = "agy:"
@@ -37,6 +39,9 @@ _WI = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 EXEC_REVIEW = "exec-review"
 ORDER_REVIEW = "order-review"
 ROLES = (EXEC_REVIEW, ORDER_REVIEW)
+TUNE = "tune"
+CHECK = "check"
+GROUPS = (TUNE, CHECK)
 _SKILLS = "agent-toolkit/skills"
 _NORMS = _INPUT / "norms"
 _ENVIRONMENT = f"""比較の環境の条件:
@@ -113,16 +118,19 @@ exec "$@"
 @dataclasses.dataclass(frozen=True)
 class Defect:
     """後で分かった不具合。`text`は壊れる条件と結果、`source`は直したコミットか観測したWI。
+    `severe`はデータの消失、秘密の流出、作業の停止を起こすもの。
     pyfltr: allow-comment(判断の理由)
     """
 
     text: str
     source: str
+    severe: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
 class Change:
     """1件の題材。`role`は読ませる役割で、`defects`は対照にはない。`wis`は実行レビューだけに渡す。
+    `group`は、直しの案作りに使う`tune`か、案を作る担当に見せない`check`。
     pyfltr: allow-comment(判断の理由)
     """
 
@@ -130,6 +138,7 @@ class Change:
     base: str
     head: str
     role: str = EXEC_REVIEW
+    group: str = TUNE
     wis: dict[str, str] = dataclasses.field(default_factory=dict)
     defects: tuple[Defect, ...] = ()
 
@@ -155,6 +164,8 @@ def load_changes(path: pathlib.Path) -> list[Change]:
     for change in changes:
         if change.role not in ROLES or bool(change.wis) != (change.role == EXEC_REVIEW):
             raise ValueError(f"{change.id}: roleは{'か'.join(ROLES)}で、wisは{EXEC_REVIEW}だけに要る")
+        if change.group not in GROUPS:
+            raise ValueError(f"{change.id}: groupは{'か'.join(GROUPS)}で書く")
         if not all(_OID.fullmatch(oid) for oid in (change.base, change.head, *change.wis.values())):
             raise ValueError(f"{change.id}: base・head・wisは完全なコミットのOIDで書く")
         if not all(item.text and (_OID.fullmatch(item.source) or _WI.fullmatch(item.source)) for item in change.defects):
@@ -279,9 +290,10 @@ def _isolated(directory: pathlib.Path, name: str, command: Sequence[str]) -> tup
 def _claude(
     directory: pathlib.Path, name: str, prompt: str, schema: dict[str, Any], reviewer: Reviewer, *, tools: str, system: str = ""
 ) -> dict[str, Any]:
-    model = reviewer.judge_model if name.startswith("judge") else reviewer.model
+    judging = name.startswith("judge")
+    model, effort = (reviewer.judge_model, _JUDGE_EFFORT) if judging else (reviewer.model, reviewer.effort)
     command = [
-        *("claude", "-p", prompt, "--model", model, "--effort", reviewer.effort),
+        *("claude", "-p", prompt, "--model", model, "--effort", effort),
         *("--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools", tools),
         *("--allowedTools", tools, "--output-format", "stream-json", "--verbose"),
         *("--max-budget-usd", str(_MAX_USD), "--json-schema", json.dumps(schema)),
@@ -401,6 +413,7 @@ def evaluate(change: Change, reviewer: Reviewer, repo: pathlib.Path, out: pathli
         result |= {
             **_matches([verdict["same"] for verdict in verdicts], len(findings)),
             "defects": len(verdicts),
+            "severe": any(defect.severe for defect in change.defects),
             "reasons": [verdict["reason"] for verdict in verdicts],
         }
     atomic_write(
@@ -418,6 +431,7 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "found": sum(item["found"] for item in defects),
         "defects": sum(item["defects"] for item in defects),
         "missed": [item["case"] for item in defects if item["found"] < item["defects"]],
+        "severe_missed": [item["case"] for item in defects if item["severe"] and item["found"] < item["defects"]],
         "control_findings": sum(item["findings"] for item in controls),
         "controls": len(controls),
         "usd": round(sum(item["usd"] for item in results), 2),

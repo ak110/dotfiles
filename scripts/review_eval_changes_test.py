@@ -12,15 +12,17 @@ _REPO = pathlib.Path(__file__).resolve().parent.parent
 
 
 def test_bundled_changes_have_defects_and_controls() -> None:
-    changes = review_eval_changes.load_changes(review_eval.CASES_PATH)
+    changes = review_eval_changes.load_changes(review_eval_changes.CHANGES_PATH)
     executed = [change for change in changes if change.role == review_eval_changes.EXEC_REVIEW]
-    assert sum(bool(change.defects) for change in executed) == 10
-    assert sum(not change.defects for change in executed) == 5
+    for group in review_eval_changes.GROUPS:
+        members = [change for change in executed if change.group == group]
+        assert sum(bool(change.defects) for change in members) == 10
+        assert sum(not change.defects for change in members) == 5
     assert sum(len(change.defects) for change in changes if change.role == review_eval_changes.ORDER_REVIEW) == 3
 
 
 def test_reviewer_input_does_not_tell_the_answer() -> None:
-    for change in review_eval_changes.load_changes(review_eval.CASES_PATH):
+    for change in review_eval_changes.load_changes(review_eval_changes.CHANGES_PATH):
         prompt = review_eval_changes.review_prompt(change, _REPO)
         assert change.head in prompt
         assert change.id not in prompt
@@ -35,6 +37,7 @@ def test_reviewer_input_does_not_tell_the_answer() -> None:
         {"wis": {}},
         {"role": "order-review"},
         {"role": "unknown"},
+        {"group": "unknown"},
     ],
 )
 def test_load_rejects_incomplete_change(tmp_path, broken) -> None:
@@ -87,14 +90,15 @@ def test_later_commits_are_not_in_the_copy_given_to_the_reviewer(tmp_path) -> No
 
 def test_summary_counts_found_and_control_findings() -> None:
     results = [
-        {"case": "a", "findings": 3, "usd": 1.0, "found": 1, "defects": 1},
-        {"case": "b", "findings": 2, "usd": 1.5, "found": 1, "defects": 2},
+        {"case": "a", "findings": 3, "usd": 1.0, "found": 0, "defects": 1, "severe": True},
+        {"case": "b", "findings": 2, "usd": 1.5, "found": 1, "defects": 2, "severe": False},
         {"case": "c", "findings": 1, "usd": 0.5},
     ]
     assert review_eval_changes.summarize(results) == {
-        "found": 2,
+        "found": 1,
         "defects": 3,
-        "missed": ["b"],
+        "missed": ["a", "b"],
+        "severe_missed": ["a"],
         "control_findings": 1,
         "controls": 1,
         "usd": 3.0,
@@ -123,6 +127,20 @@ def test_agy_findings_and_cost_come_from_the_final_event(tmp_path, monkeypatch) 
     assert final["total_cost_usd"] == pytest.approx(0.2 * 1.5 + 2 * 0.075 + 0.02 * 7.5)
     assert commands[0][commands[0].index("--model") + 1] == "gemini-4-hydrogen"
     assert "--no-server" in commands[0]
+
+
+def test_judge_conditions_do_not_follow_the_reviewer(tmp_path, monkeypatch) -> None:
+    used = {}
+
+    def isolated(_directory: pathlib.Path, name: str, command: list[str]) -> tuple[list[dict], str]:
+        used[name] = [command[command.index(option) + 1] for option in ("--model", "--effort")]
+        return [{"type": "result", "structured_output": {}}], ""
+
+    monkeypatch.setattr(review_eval_changes, "_isolated", isolated)
+    reviewer = review_eval_changes.Reviewer("opus", "high", _REPO, tmp_path, "sonnet")
+    for name in ("review", "judge-1"):
+        review_eval_changes._claude(tmp_path, name, "依頼", {}, reviewer, tools="")
+    assert used == {"review": ["opus", "high"], "judge-1": ["sonnet", "medium"]}
 
 
 def test_agy_failure_is_not_counted_as_a_review_without_findings(tmp_path, monkeypatch) -> None:
