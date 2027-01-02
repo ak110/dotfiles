@@ -14,7 +14,7 @@ from agent_toolkit._atk import (
     lane_records,
     merge_queue_settings,
 )
-from agent_toolkit._atk.wi import entries, frontmatter
+from agent_toolkit._atk.wi import entries, frontmatter, partial_record
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _create_lane, _Flow, _implement
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -334,3 +334,60 @@ def test_interrupted_direct_submit_at_git_integrated_drops_returned_continued_wi
     _assert_ended_without_continue(flow, head, second, record_path, pushes=False)
     assert _state(flow, first) == "adopted"
     assert calls.count(f"wis:{first}:0") == 1, calls
+
+
+def test_interrupted_direct_submit_keeps_other_continued_wi_across_reruns(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    (first, second, third), _record, head = _setup_lane(flow, monkeypatch, "first", "second", "third", pushes=False)
+    original_cmd = lane_integration_steps.integration_command
+    failed_once = False
+
+    def fail_on_adopt(
+        rec: dict[str, Any], state: dict[str, Any], key: str, argv: list[str], cwd: pathlib.Path, **kwargs: Any
+    ) -> None:
+        nonlocal failed_once
+        if not failed_once and key == f"wis:{first}:0":
+            failed_once = True
+            raise OSError("採否コマンドで停止")
+        original_cmd(rec, state, key, argv, cwd, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_integration_steps, "integration_command", fail_on_adopt)
+        assert _submit(flow, head, "--continue", second, "--continue", third, pushes=False)[0] == 2
+
+    flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
+    for _ in range(2):
+        code, out, err = _submit(flow, head, pushes=False)
+        assert code == 0, err
+        result = json.loads(out)
+        assert any(line.startswith(f"{third}: 続ける") for line in result["treatments"]), result
+        assert not any(line.startswith(f"{second}: ") for line in result["treatments"]), result
+        assert third in result["next_action"] and second not in result["next_action"], result
+    assert _state(flow, first) == "adopted" and _state(flow, second) == "inbox" and _state(flow, third) == "processing"
+
+
+def test_interrupted_direct_submit_records_partial_result_for_returned_continued_wi(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (first, second), record, _first_head = _setup_lane(flow, monkeypatch, "first", "second", pushes=False)
+    head = _implement(flow, record, second)
+    original_cmd = lane_integration_steps.integration_command
+    failed_once = False
+
+    def fail_on_partial(
+        rec: dict[str, Any], state: dict[str, Any], key: str, argv: list[str], cwd: pathlib.Path, **kwargs: Any
+    ) -> None:
+        nonlocal failed_once
+        if not failed_once and key == f"partial-record:{second}":
+            failed_once = True
+            raise OSError("途中成果の記録で停止")
+        original_cmd(rec, state, key, argv, cwd, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_integration_steps, "integration_command", fail_on_partial)
+        assert _submit(flow, head, "--continue", second, pushes=False)[0] == 2
+
+    flow.ok("wi", "return-to-inbox", second, "--target-repo", str(flow.repo))
+    record_path = pathlib.Path(str(record["record_path"]))
+    _assert_ended_without_continue(flow, head, second, record_path, pushes=False)
+    assert head in partial_record.heads(entries.entry_path(flow.notes, second).read_text(encoding="utf-8"))
+    assert _state(flow, first) == "adopted"

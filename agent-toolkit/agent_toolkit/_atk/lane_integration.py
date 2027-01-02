@@ -424,13 +424,13 @@ def _judge(
     if state is not None and state["phase"] == "git-integrated":
         lane_judgment.require_owned(record, callers)
         state["input"]["target"] = str(target)
-        amended, _ = _amended(state, dict(request.chosen), record, worktree)
-        dropped = lane_judgment.dropped_continued(record, amended, request.chosen, callers)
-        rows = [row for row in amended if row["treatment"] != "continue" or row["name"] not in dropped]
-        state["input"]["wis"] = rows
+        state["input"]["wis"], _ = _amended(state, dict(request.chosen), record, worktree)
         _check_finalization(request, record, state, target)
+        rows = state["input"]["wis"]
         if not request.check_only or _lane_records.is_ancestor(worktree, head, target_head):
-            return _Judged(target, worktree, target_head, rows, lane_treatments.describe(rows), landed=state), []
+            dropped = lane_judgment.dropped_continued(record, rows, request.chosen, callers)
+            shown = [row for row in rows if row["treatment"] != "continue" or row["name"] not in dropped]
+            return _Judged(target, worktree, target_head, shown, lane_treatments.describe(shown), landed=state), []
         # 本実行は、入った変更の採否を終えてから、その後に足したコミットを判定する。 pyfltr: allow-comment(判断の理由)
         closing = {row["name"]: row for row in rows if row["treatment"] in _lane_records.SETTLED_TREATMENTS}
         names = [name for name in names if name not in closing]
@@ -506,7 +506,12 @@ def integrate(request: Request, callers: frozenset[str], head: str) -> dict[str,
         return _output(request, record, judged.settled, bypass_warnings)
     if judged.landed is not None:
         _finalize(request, record, judged.landed, judged.target)
-        return _output(request, record, judged.landed, bypass_warnings)
+        effective = (
+            {**judged.landed, "input": {**judged.landed["input"], "wis": judged.rows}}
+            if len(judged.rows) != len(judged.landed["input"]["wis"])
+            else judged.landed
+        )
+        return _output(request, record, effective, bypass_warnings)
     # 判定の後に足されたコミットは、WIの扱いに反映していない。 pyfltr: allow-comment(判断の理由)
     _lane_records.require_head(judged.worktree, head)
     return _land(request, record, judged, head, bypass_warnings)
