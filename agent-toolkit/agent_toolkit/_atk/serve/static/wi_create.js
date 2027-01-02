@@ -9,7 +9,7 @@ import {
   PRESS_AGAIN, RESENDING, SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, markRestored, unansweredText
 } from "./common.js";
 import {
-  clearFilters
+  reloadListInPlace
 } from "./wi_list.js";
 import {
   createAttachmentInput, maskedNotice
@@ -326,7 +326,7 @@ export async function createEntry(event) {
       {...payload, ...await createAttachments.payload()}, operation.timing)));
     sent.forget();
     closeDialog(byId('create-dialog'));
-    await (clearFilters({timing: operation.timing}));
+    await reloadListInPlace({timing: operation.timing});
     const filenames = Array.isArray(result.filenames) ? result.filenames : [];
     const skipped = Array.isArray(result.skipped) ? result.skipped : [];
     notifySuccess({key: 'create', ...createResultMessage(isBatch, result, filenames, skipped), filenames: [...filenames, ...skipped]});
@@ -336,7 +336,7 @@ export async function createEntry(event) {
       outcome = 'sync-incomplete';
       sent.forget();
       refreshCreateOffer();
-      await clearFilters({timing: operation.timing});
+      await reloadListInPlace({timing: operation.timing});
       deliverOperationFailure(error, {key: 'create', target: '', place});
       return;
     }

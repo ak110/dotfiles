@@ -450,20 +450,32 @@ export function loadTargetRepos({timing} = {}) {
   return reposRead.target === state ? reposRead.refresh({timing}) : reposRead.open(state, {timing});
 }
 
-export async function clearFilters({timing, mode = 'normal'} = {}) {
+// 表示モード・条件・ページを保ったまま読み直す。 pyfltr: allow-comment(判断の理由)
+export async function reloadListInPlace({timing} = {}) {
+  const operation = beginUserListOperation();
+  try {
+    const listed = loadEntries({announce: true, timing});
+    void loadTargetRepos({timing});
+    await listed;
+  } finally {
+    endUserListOperation(operation);
+  }
+}
+
+export async function clearFilters() {
   const origin = document.activeElement;
   const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
   const visibleClearOrigin = scrollArea && listViewportShift(origin, scrollArea) === 0 ? origin : null;
   cancelSearchTimer();
   const operation = beginUserListOperation();
   resetConditions();
-  setDisplayMode(mode);
+  setDisplayMode('search');
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
   writeListUrl();
   try {
-    const listed = loadEntries({announce: true, timing, visibleClearOrigin});
-    void loadTargetRepos({timing});
+    const listed = loadEntries({announce: true, visibleClearOrigin});
+    void loadTargetRepos();
     await listed;
   } finally {
     endUserListOperation(operation);
