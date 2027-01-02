@@ -111,9 +111,8 @@ UWIは並べ直さない。
      利用枠の発表は`agent-toolkit:usage-planning/SKILL.md`で確かめる。
 
    不満が残る間とキーフレーズでは、「すでにある」を見送る理由にしない。
-3. 案は`agent-toolkit:draft-wi/references/review.md`「資料起点の比較」の順で作り、`agent-toolkit:draft-wi/SKILL.md`「詳細化と方針確認」に従って過去の発話と了承に照らす。
+3. 案は`agent-toolkit:draft-wi/references/review.md`「資料起点の比較」の順で作り、`agent-toolkit:draft-wi/SKILL.md`「詳細化と方針確認」に従って過去の発話に照らす。
    案は`投入前レビュー`を受けて、対象リポジトリと不満かテーマごとのUWI（`source: glatasks`）にする。
-   `agent-basics`に入れる案も、製品の案と同じUWIに書く。
    本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」の資料起点の基準に沿って、元の内容と提案（何がどう良くなるかと確かめ方）または見送り理由を対応させて書き、タスク全文を添付し、末尾にタスクの識別行を置く。
    1タスクは1件へ載せ、使えない投稿は、同じ基準で投稿ごとの内容と見送り理由を付けてリポジトリごとにまとめる。
    - 役割分担の原則でユーザーが決める事項を含む案は質問型にし、回答を待つ。
@@ -128,5 +127,3 @@ UWIは並べ直さない。
    資料が足りないか権限で拒まれたタスクも、同じ資料起点の基準に沿って未取得部分を推測せず、分かる内容・足りない資料・理由をUWI（`source: process-loop`、識別行付き）に書いてから完了にする。
    ユーザーにしか取れない資料と、`agent-toolkit:handle-permission-denial/SKILL.md`で再実行の承認を尋ねると決めた拒否は質問UWI、ほかは報告用UWIにする。
    答えが届いたら、続きを行う担当が、承認なら取得を1回実行して手順2から続け、手順3のUWIができたら元のUWIを閉じる。
-
-方針確認UWIへの回答の後のAWIは、レーン担当が作る。

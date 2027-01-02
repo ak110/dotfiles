@@ -12,7 +12,6 @@ description: >
 
 原要求と現物の調査からWI（AWI・UWI）を簡潔に起草・`投入前レビュー`・保存し、後続の担当とユーザーが本文だけで目的・対象・完成条件を判断できるようにする。
 UWIは`agent-toolkit:draft-wi/references/draft-uwi.md`に従い、書く前に同書「載せる情報」を読む。
-`投入前レビュー`は`agent-toolkit:draft-wi/references/review.md`に従う。
 UWIは、答えを求める「質問UWI」、結果を報告する「報告用UWI」、返事の要らない「通知UWI」、ユーザーの操作を待つ「操作依頼UWI」の4つの名前で呼ぶ。
 
 ## 主な手順
@@ -31,18 +30,18 @@ UWIは、答えを求める「質問UWI」、結果を報告する「報告用UW
 - 方針の根拠に指定された外部資料は、案を作る前に`agent-basics:fetch-sources`で本文を確かめる。
   本文を取得できなければ、例や見出しだけで判断せず、残る記録と別の取得手段（取得を拒否された時を除く）で補う。
   それでも足りない時は、資料が要る作業を止め、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」に従う。
-- ユーザーに示す方針の案は、変える案でも足す案でも、`agent-toolkit:delegate/references/neutral-investigation.md`の`要求の全文`の集め方で、同じ話題の過去の発話と了承に照らす。
-  ユーザーの目的・要件・選好・認可か、使う人に見える動作に食い違いがあれば、どれをどう変えるかを案に書く。
+- ユーザーに示す方針の案は、変える案でも足す案でも、`agent-toolkit:delegate/references/neutral-investigation.md`の`要求の全文`の集め方で、同じ話題の過去の発話に照らす。
+  照らすのは、ユーザー自身が求めた目的・要件・選好・認可とし、了承は題名か選択肢の名前で分かる大筋だけに照らす（細目は比べ直して決める）。
+  それらか使う人に見える動作に食い違いがあれば、どれをどう変えるかを案に書く。
 - `方針確認`の対象のAWI（本書「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
   未合意なら、同じ話題の元のUWIで聞き直し、なければ方針確認UWIを作る（`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」）。
   `agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、判断に関わる前提を示し、尋ねたUWIをAWIの`depends_on`へ加える。
   本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変更と理由を会話の文章で示す。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ、保存済みの追記も含む本文全体の原稿を作り、`atk wi edit <ファイル名> --body-file <全文> --detail`で更新する。
-  数行を加えるだけでも同じにする（`--detail`は本文を置き換えるため、追加分だけの`--append`とは併用できない）。
+  数行を加えるだけでも同じにする（`--detail`は本文を置き換え、`--append`と併用できない）。
   詳細化の印を付けずに別の要件を足すだけなら、追加分だけの原稿を`--append`で保存する（本書「追記」）。
 - 全作業が成功しても目的に届かない例を探し、足りない対応を補う。
-- 元AWIがあれば回答をそこへ反映し、重複起票しない。
 - GLATasksの`方針確認`など回答後に新規起票する場合は、レーン担当が調査の添付と回答から宛先ごとにAWIを作り、そのinboxへ投入する。
   `confirm_plan`を付けず、`proposal_id`を`answer/<UWIのファイル名>`（複数なら末尾に`/<連番>`）として重複を防ぐ。
 
@@ -173,10 +172,10 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 ### 保存前の確認
 
 新規登録と設定の承認依頼には、元のAWIか、そのAWIから作ったUWIごとに`--from-wi <WI名>`を付ける。
-元のAWIがない時は`--from-wi none`とし、回答から作るAWIでは上記の`proposal_id`でUWIと結ぶ。
+元のAWIがない時は`--from-wi none`とする。
 回答を待つAWIには別に`--depends-on <UWI名>`を付ける。
 
-既存WIを更新する時は保存直前に`atk wi show --pull <ファイル名>`で競合がないか確かめ、関連する回答済みUWIとの整合を確認する。
+既存WIを更新する時は保存直前に`atk wi show --pull <ファイル名>`で競合がないか確かめ、関連するUWIの新しい回答を反映する。
 
 #### 確定の判定
 
@@ -197,7 +196,6 @@ atk wi add --from-wi <WI名かnone> --body-file=<原稿の絶対パス> --source
 atk wi edit <ファイル名> --body-file=<原稿の絶対パス>
 ```
 
-詳細化した本文の保存には、本文全体の原稿を渡す`atk wi edit`へ`--detail`を足す。
 新規AWIは、「方針確認の印」に当たれば`--confirm-plan`を付ける。
 調査基点を固定した新規AWIは`--target-repo <宛先worktree> --draft-base <ブランチ> <完全OID>`を付ける。
 宛先を調べ直した本文置換では宛先で`--draft-base`を指定し、保存後に`target_repo`と`target_commit`が期待した値と一致するかを確かめる。
