@@ -69,6 +69,11 @@ _UPDATE_GAP = datetime.timedelta(hours=3)
 """ユーザーが示した頻度のため、短くする時はユーザーに確かめる（`20261216-103332-001.md`）。 pyfltr: allow-comment(判断の理由)"""
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
 _LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "stage")
+_SURPLUS_BUNDLE_SECONDS = 2 * 3600
+"""余り枠のWIだけの取り込みを、1回の公開にまとめる時間。2026年12月31日〜2027年1月2日の姉妹リポジトリ5件の取り込み202件に
+当てはめると、公開は1時間で122回、2時間で101回、3時間で97回になり、2時間より延ばしてもほとんど減らない。
+pyfltr: allow-comment(判断の理由)
+"""
 _VOLATILE_FACTS = frozenset(
     {
         "commit_age_seconds",
@@ -263,6 +268,24 @@ def _ahead_refs(published: dict[str, tuple[pathlib.Path, str]], unknown: dict[st
     return ahead_refs
 
 
+def _bundled_wis(worktree: pathlib.Path, branch: str, context: Context) -> set[str]:
+    """公開をまとめて待っているWIを返す。通常の変更を含むか、分からないものがあれば待たせず、空を返す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    unpublished = f"{branch}@{{upstream}}..{branch}"
+    mainline = _git_text(worktree, "log", "--first-parent", "--format=%ct", unpublished)
+    changes = _git_text(worktree, "log", "--no-merges", "--format=WI:%(trailers:key=WI,valueonly,separator=%x20)", unpublished)
+    if not mainline or not changes or context.now - min(map(int, mainline.split())) >= _SURPLUS_BUNDLE_SECONDS:
+        return set()
+    commits = [set(_WI_NAME.findall(row)) for row in changes.splitlines()]
+    names = set().union(*commits)
+    rows = snapshot.scan_entries(context.notes) or []
+    surplus = {
+        row.path.name for row in rows if row.path.name in names and listing_candidates.is_surplus_candidate(row.text, row.kind)
+    }
+    return names if all(commits) and names == surplus else set()
+
+
 def _publication(context: Context) -> CommandResult:
     report = _Report()
     publishers = _running_publishers(context, report)
@@ -272,11 +295,19 @@ def _publication(context: Context) -> CommandResult:
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
     failed = bool(report.reasons)
     refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covering(publishers, published[name][0])}
+    bundled = {name: _bundled_wis(worktree, branch, context) for name, (worktree, branch) in refs.items()}
+    refs = {name: ref for name, ref in refs.items() if not bundled[name]}
+    waiting = set().union(*bundled.values())
     unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs if name in refs]
     if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
     records = boot_state.publication_records(context.directory.parent)
-    unfinished = [path for path in records if not publication_workers.holds(publishers, path)]
+    unfinished = [
+        path
+        for path in records
+        if not publication_workers.holds(publishers, path)
+        and waiting.isdisjoint(_WI_NAME.findall(path.read_text(encoding="utf-8", errors="replace")))
+    ]
     if unfinished:
         report.reasons.append(f"前回の反映が終わっていない公開が{len(unfinished)}件ある")
         report.outputs += boot_state.publications(unfinished)

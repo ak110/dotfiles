@@ -28,7 +28,7 @@ from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
 from agent_toolkit._common import agents_db, session_registry, state_paths
 from agent_toolkit._git import command
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
-from agent_toolkit._testing.process_loop_snapshot_support import git
+from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 
 
 def _publishing(tree: pathlib.Path, session: str) -> None:
@@ -211,3 +211,37 @@ def test_the_subject_follows_what_is_left_and_not_the_judgment_written_in_the_re
     assert subject("反映待ち") != second, "公開の後に入った同じ件数の別の変更を、変化と分からない"
     atk.reply("lane delete --list", "", 1)
     assert periodic_commands.execute("publication", context).subject is None, "失敗を毎回渡せない"
+
+
+@pytest.mark.parametrize(
+    ("source", "age", "extra", "handoff"),
+    [
+        ("surplus-improvement", 3600, None, False),
+        ("surplus-improvement", 2 * 3600, None, True),
+        ("process-wi", 3600, None, True),
+        ("surplus-improvement", 3600, "WIの行がない変更", True),
+        ("surplus-improvement", 3600, "照会できないWI\n\nWI: 20990101-000000-001.md", True),
+    ],
+)
+def test_surplus_improvements_wait_to_be_published_together(
+    context: periodic_commands.Context,
+    atk: _Atk,
+    worktree: pathlib.Path,
+    source: str,
+    age: int,
+    extra: str | None,
+    handoff: bool,
+) -> None:
+    name = "20270101-000000-001.md"
+    fields = f"target_repo: {REPO}\ntype: awi\nstate: adopted\npriority: low\nsource: {source}"
+    write_wi(context.notes / "2027" / "01" / name, frontmatter=fields, body="# 改善")
+    date = {"GIT_COMMITTER_DATE": f"@{int(context.now) - age}"}
+    for message in filter(None, (f"改善\n\nWI: {name}", extra)):
+        git(worktree, "commit", "--allow-empty", "-m", message, env=date)
+    pending = context.directory.parent / "publications" / "app" / "pending.md"
+    pending.parent.mkdir(parents=True)
+    pending.write_text(f"公開先: app\n対象: {name}", encoding="utf-8")
+    _publication(atk)
+    result = periodic_commands.execute("publication", context)
+    assert result.handoff is handoff, result.text
+    assert ("公開の担当がいない" in result.text) is handoff
