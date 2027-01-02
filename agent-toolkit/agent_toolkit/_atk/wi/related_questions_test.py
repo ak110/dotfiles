@@ -3,7 +3,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import background_sync, entries, frontmatter, uwi_thread
+from agent_toolkit._atk.wi import add_question_review, background_sync, entries, frontmatter, uwi_thread
 from agent_toolkit._common import wi_archive
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
@@ -79,6 +79,18 @@ def test_open_question_from_same_origin_stops_registration(
     error = capsys.readouterr().err
     assert all(text in error for text in (_EXISTING, "ブランチを消してよいですか？", status, f"--distinct-from {_EXISTING}"))
     assert _count(notes) == before
+
+
+def test_dry_run_shows_the_question_to_continue_before_the_review_is_required(
+    tmp_path: pathlib.Path, notes: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(add_question_review, "is_agent_environment", lambda: True)
+    assert _add(tmp_path, "--from-wi", _CHILD, "--dry-run") == 1
+    assert "uwi-question-review" in capsys.readouterr().err
+    _existing(notes)
+    assert _add(tmp_path, "--from-wi", _CHILD, "--dry-run") == 1
+    error = capsys.readouterr().err
+    assert _EXISTING in error and "uwi-question-review" not in error
 
 
 def test_confirmed_distinct_question_is_registered(

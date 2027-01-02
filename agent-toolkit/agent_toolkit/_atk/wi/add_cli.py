@@ -374,6 +374,18 @@ def _cmd_add(
     except WebInputError as error:
         reject_add(error)
     _take_dependencies_from_bodies(args, messages)
+    asks_choice = bool(question_files) and args.question_type == QUESTION_TYPE_CHOICE
+    distinct_from = tuple(getattr(args, "distinct_from", None) or ()) if asks_choice else None
+    if args.dry_run and distinct_from is not None:
+        # 送信前レビューへ続ける先の有無を渡せるように、判定の有無より先に調べる。 pyfltr: allow-comment(判断の理由)
+        try:
+            related_questions.check(
+                private_notes,
+                [parse_frontmatter(message) or ({}, message) for message in messages],
+                distinct_from=distinct_from,
+            )
+        except WebInputError as error:
+            reject_add(error)
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
     bodies: list[str] = []
@@ -486,8 +498,6 @@ def _cmd_add(
     owner = _lease.acquire(now) if start and not args.dry_run else None
     detailed = bool(getattr(args, "detailed", False))
     confirm_plan = bool(getattr(args, "confirm_plan", False))
-    asks_choice = bool(question_files) and args.question_type == QUESTION_TYPE_CHOICE
-    distinct_from = tuple(getattr(args, "distinct_from", None) or ()) if asks_choice else None
     default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
     sources = _draft_sources(body_files) if body_files else ["エディター入力"]
     try:
@@ -518,8 +528,6 @@ def _cmd_add(
                 depends_on=canonical_dependencies,
                 now=now,
             )
-            if distinct_from is not None:
-                related_questions.check(private_notes, parsed_messages, distinct_from=distinct_from)
             if draft_basis is not None and basis_mismatch is None:
                 try:
                     draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
