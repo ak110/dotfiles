@@ -248,9 +248,8 @@ def write_wi(notes: pathlib.Path, name: str, state: str, owner: lease.Owner | No
     wi_entry_files.entry_path(notes, name).write_text(serialize_frontmatter(data, "\n# WI\n"), encoding="utf-8")
 
 
-def _returned(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+def _returned(notes: pathlib.Path, name: str) -> None:
     write_wi(notes, name, "inbox")
-    monkeypatch.setattr(lease, "starts_since", lambda _notes, _since: {})
     assert lane_records.record_returns({name}, time.time()) == [LANE_X]
 
 
@@ -343,7 +342,7 @@ def prepare_world(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scena
                     world.integrated_report = (stamp, "integrated", report)
                 lane_records.save(path, record)
             if "returned" in scenario.prepared:
-                _returned(notes, monkeypatch, WI_Y)
+                _returned(notes, WI_Y)
             if "ahead" in scenario.prepared:
                 (worktree / "pending").write_text("取り込みを待つ成果\n", encoding="utf-8")
                 world.head = git_repository.commit_all(worktree, "取り込みを待つ成果")

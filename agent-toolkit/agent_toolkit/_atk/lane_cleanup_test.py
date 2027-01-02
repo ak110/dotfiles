@@ -742,7 +742,7 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
 
 @pytest.mark.parametrize(
     "case",
-    ("返却の記録なし", "返却の後に着手し直した", "元のレーンにだけ成果がある", "WIを読めない", "履歴を読めない"),
+    ("返却の記録なし", "返却の後に着手し直した", "元のレーンにだけ成果がある", "WIを読めない"),
 )
 def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, case: str
@@ -752,15 +752,13 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
         lane_records.record_returns({_RETURNED}, time.time() - 100)
     if case == "返却の後に着手し直した":
         path = wi_entry_files.entry_path(notes, _RETURNED)
-        path.write_text(path.read_text(encoding="utf-8") + "\n再着手\n", encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
         _notes_commit(notes, "chore: start processing 1 entry", int(time.time()))
     elif case == "元のレーンにだけ成果がある":
         (worktree / "later.txt").write_text("返したWIの未取り込みの成果", encoding="utf-8")
         git_repository.commit_all(worktree, "取り込み後の追加成果")
     elif case == "WIを読めない":
         wi_entry_files.entry_path(notes, _RETURNED).unlink()
-    elif case == "履歴を読めない":
-        (notes / ".git" / "HEAD").write_text("ref: refs/heads/missing\n", encoding="utf-8")
 
     code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 

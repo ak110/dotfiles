@@ -613,10 +613,13 @@ def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
 
 
 def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
+    """採否を終えたか、このレーンが返したままのWIを返す。
+    返した後の着手の履歴では、このレーンと別のレーンを区別できない。割当か継続の指定で着手し直すと返却の印が消え、
+    WIだけを着手し直すと`processing`になるため、印と今の状態で決める。 pyfltr: allow-comment(判断の理由)
+    """
     notes = private_notes.default_private_notes()
     returned = returned_at(record)
     settled = taken_elsewhere(record) & names
-    inbox: list[pathlib.Path] = []
     processing: set[str] = set()
     for name in names:
         path = _lease.unique_dated_entry_path(notes, name)
@@ -627,18 +630,12 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
         state = None if parsed is None else parsed[0].get("state")
         if state in _SETTLED_STATES:
             settled.add(name)
-        elif state == "inbox" and name in returned and path is not None:
-            inbox.append(path)
-        elif state == "processing" and name in returned:
-            processing.add(name)
+        elif state is not None and name in returned:
+            (processing if state == "processing" else settled).add(name)
     if processing:
         settled |= held_elsewhere(
             record["common_dir"], record["base_branch"], pathlib.Path(record["record_path"]), processing
         ).keys()
-    starts = _lease.starts_since(notes, min(returned[path.name] for path in inbox)) if inbox else None
-    if starts is not None:
-        # Gitの時刻は秒未満がなく、返却と同じ秒の着手は前後を決められないため、返却のままと見なさない。 pyfltr: allow-comment(外部制約)
-        settled.update(path.name for path in inbox if starts.get(path.name, 0.0) < int(returned[path.name]))
     return settled
 
 

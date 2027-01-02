@@ -110,7 +110,6 @@ uv run --frozen python scripts/run_interleaving_mutants.py --list --file lane_al
 次は、値を固定するか単純な操作へ替えたため、範囲の外である。
 
 - 上限の算出とブランチの解決（`lane_records.registered_branch`）: 上限は固定値へ差し替える。
-- 着手時刻の履歴の読み取り: `returned-reuse-vs-delete`で取得を差し替える（返却時刻との比較は実行する）。
 - WIの採用に伴うprivate-notesの同期: 採用は状態の書き換えだけで表す。
 
 次はどのシナリオも通らず、対象の関数の試験が直接確かめる。
