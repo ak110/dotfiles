@@ -145,7 +145,13 @@ class JsonRpcProcess:
         self._initialization_stage = "starting_process"
         try:
             environment = plugin_environment.cli_environment(plugin_roots.SERVER_PLUGIN_ROOT, child_environment.inherited())
-            if connection_limit.current() == ("codex", "subscription"):
+            limit = connection_limit.current()
+            if (
+                limit is not None
+                and limit.engine == "codex"
+                and limit.kind == "subscription"
+                and (not limit.prepaid or not config_resolution.resolve_mutable_setting("codex_credits_provider"))
+            ):
                 environment = codex_connection.subscription_environment(environment)
             environment.pop(_delegated_session.DELEGATED_SESSION_ENV, None)
 

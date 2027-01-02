@@ -76,9 +76,15 @@ def plan(session: SessionState, *, current: str | None = None, observe: bool = T
     role = engine_types.claude_connection_role(session.model_type)
     now = time.time()
     limit = connection_limit.current()
-    if limit is not None:
+    if limit is not None and not limit.prepaid:
         fixed = (claude_connection.Connection("subscription"),) if limit.kind == "subscription" else ()
         found = claude_connection.Candidates(fixed)
+    elif limit is not None and limit.prepaid:
+        found = (
+            connection_choices(role, payg_mode="exclude")
+            if claude_connection.managed()
+            else claude_connection.Candidates((claude_connection.Connection("subscription"),))
+        )
     elif kind == "inherit":
         found = claude_connection.Candidates((claude_connection.Connection("inherit"),))
     else:
@@ -110,7 +116,12 @@ def plan(session: SessionState, *, current: str | None = None, observe: bool = T
         )
     )
     if limit is not None and isinstance(decision, claude_connection_plan.Wait):
-        return dataclasses.replace(decision, payg_reason="接続をサブスクリプションに固定した会話のため、解除を待つ")
+        reason = (
+            "従量課金を使わない会話のため、解除を待つ"
+            if limit.prepaid
+            else "接続をサブスクリプションに固定した会話のため、解除を待つ"
+        )
+        return dataclasses.replace(decision, payg_reason=reason)
     return decision
 
 

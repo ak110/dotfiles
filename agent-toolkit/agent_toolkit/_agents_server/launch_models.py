@@ -30,7 +30,7 @@ _VERSION = re.compile(r"([a-z-]+)-(\d+)(?:\.(\d+))?(-[a-z-]+)?")
 def connection(engine: str, stage: str, model: str, effort: str | None) -> claude_connection.ConnectionKind:
     if engine == "agy" and (kinds := gemini.start_order(model, effort)):
         return kinds[0]
-    if limit := connection_limit.current():
+    if (limit := connection_limit.current()) is not None and not limit.prepaid:
         return limit.kind
     if config_resolution.PAYG_MODE.get() == "only":
         return "payg"

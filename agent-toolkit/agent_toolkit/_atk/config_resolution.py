@@ -104,7 +104,13 @@ def payg_budget_status(
     return payg_spending.default().with_reservations(status, refresh=not _BUDGET_PREVIEW.get())
 
 
+def _limit_engine(engine: str) -> str:
+    return "agy" if engine == "gemini" else engine
+
+
 def payg_turn_fits(engine: str, *, model: str | None, role: str, refresh_peers: bool = True) -> bool:
+    if (limit := connection_limit.current()) is not None and not limit.allows(_limit_engine(engine), "payg"):
+        return False
     status = payg_budget_status(engine, refresh_peers=refresh_peers, include_reservations=False)
     return payg_spending.default().fits(status, model, role)
 
@@ -112,6 +118,8 @@ def payg_turn_fits(engine: str, *, model: str | None, role: str, refresh_peers: 
 def open_payg_turn(
     engine: str, *, launch: str, turn: str, model: str | None, role: str, session_id: str | None = None, priority: bool = False
 ) -> payg_spending.Turn:
+    if (limit := connection_limit.current()) is not None and not limit.allows(_limit_engine(engine), "payg"):
+        raise payg_spending.Refused("従量課金を使わない会話のため、従量課金では起動できない")
     return payg_spending.default().open(
         payg_budget_status(engine, refresh_peers=True, include_reservations=False),
         reserve_shared=payg_remote.reserve,
@@ -215,7 +223,7 @@ def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissio
         if resolve_mutable_setting(CREDITS_CONNECTION_KEYS[engine]):
             kinds |= {"credits"}
         if limit is not None:
-            kinds &= {limit.kind}
+            kinds &= limit.allowed_kinds()
         subject = usage_permissions.Account(engine, identity)
         permission = usage_permissions.Permissions(subject, subscription=True, credits="credits" in kinds)
         route = usage_permissions.Route(
@@ -573,7 +581,8 @@ def in_connection_order(engine: str, kind: str | None, role: str) -> bool:
 
 
 def agy_credits_ready(model: str | None) -> bool:
-    if connection_limit.current() is not None or not model or not model.startswith("gemini-"):
+    limit = connection_limit.current()
+    if (limit is not None and not limit.allows("agy", "credits")) or not model or not model.startswith("gemini-"):
         return False
     from agent_toolkit._atk import usage_materials
 
@@ -581,8 +590,9 @@ def agy_credits_ready(model: str | None) -> bool:
 
 
 def agy_payg_ready(model: str | None) -> bool:
+    limit = connection_limit.current()
     return (
-        connection_limit.current() is None
+        (limit is None or limit.allows("agy", "payg"))
         and model is not None
         and bool(resolve_mutable_setting("gemini_payg_api_key"))
         and model in payg_budget.gemini_models()[0]
@@ -591,8 +601,13 @@ def agy_payg_ready(model: str | None) -> bool:
 
 
 def agy_payments(model: str | None) -> tuple[ConnectionKind, ...]:
-    if connection_limit.current() is not None:
-        return ("subscription",)
+    limit = connection_limit.current()
+    if limit is not None:
+        if limit.engine != "agy":
+            return ()
+        if not limit.prepaid:
+            return (limit.kind,)
+        return tuple(kind for kind in PREPAID_ORDER if kind != "credits" or agy_credits_ready(model))
     mode = PAYG_MODE.get()
     payg: tuple[ConnectionKind, ...] = ("payg",) if mode != "exclude" and agy_payg_ready(model) else ()
     if mode == "only":

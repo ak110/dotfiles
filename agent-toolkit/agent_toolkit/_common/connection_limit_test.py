@@ -27,6 +27,8 @@ _RESET = "AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET"
 def test_the_kept_reset_credit_returns_after_the_environment_is_lost(tmp_path: pathlib.Path) -> None:
     chosen = connection_limit.subscription_only("codex", {})
     assert chosen[_RESET] == "false"
+    assert chosen[connection_limit.NO_PAYG_ENV] == "1"
+    assert connection_limit.NO_PAYG_ENV in mcp_environment.environment_variable_names(())
     assert connection_limit.bind_session("surplus", chosen, tmp_path) == chosen
     assert connection_limit.bind_session("surplus", {}, tmp_path) == chosen
     assert connection_limit.bind_session("surplus", {_RESET: "true"}, tmp_path) == chosen
