@@ -73,7 +73,7 @@ Codex CLIを直接起動する時は、`< /dev/null`等で標準入力を閉じ�
    やり方が決まっているなら手順も短く書き、決まっていなければ進め方は担当に任せる。
 3. 軽いモデル（Haikuなど、`review_fast`・`chores_fast`の候補）に調査や判断を頼む時は、確かめる項目、返す形、迷った時の扱い。
 
-担当に届く共通の手順（役割文書、`agent-toolkit:delegate/references/subagent.md`）にあることは書かない。
+担当に届く共通の手順（役割文書、`agent-toolkit:delegate/references/subagent.md`）にあることは、重複するので省く。
 発話を受けた中立な調査だけは、この順によらず、`agent-toolkit:delegate/references/neutral-investigation.md`が渡すと定めたものだけを書く。
 
 #### 送信
@@ -85,12 +85,12 @@ Codex CLIを直接起動する時は、`< /dev/null`等で標準入力を閉じ�
 #### `<役割名>.parent.md`を持つ委譲の起動
 
 起動の準備では、`<役割名>.parent.md`か契約を載せた手順書（または`atk run-script delegation-prompt -- --kind inputs <役割名>`）で入力を確かめる。
-相手の`<役割名>.subagent.md`は先に読まない。
+相手の`<役割名>.subagent.md`は、起動時に相手へ届くので読まずに進む。
 `--role <役割名>`に役割名を、`--param <名前>=<値>`に契約の一覧にある役割固有の入力を渡す。
 入力に収まらない事情は依頼本文（位置引数か`--prompt-file`）に書く。
 全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合だけ、その絶対パスを`--whole-contract-path`に渡す。
 
-定型の継続指示がない役割への再依頼は、変えた点だけを`atk agents send-message`の本文で送り、初回の入力を再掲しない。
+定型の継続指示がない役割への再依頼は、変えた点だけを`atk agents send-message`の本文で送る。
 
 #### 軽量の起動
 
@@ -137,7 +137,7 @@ Codex CLIを直接起動する時は、`< /dev/null`等で標準入力を閉じ�
 
 - 修正は書き込み権限のある元の担当に任せ、入力や分担の誤りは委譲元が直す。
   正しい入力で対処を変えても同じ失敗が続き、別の視点で案を探す利点が読み直しや重複の費用を上回るときは、調査だけを分ける。
-  調査担当には事実と問いを渡し、委譲元の仮説へ誘導しない。
+  調査担当には、委譲元の仮説を除いて事実と問いを渡す。
 
 ### 作業ツリーの保護
 
