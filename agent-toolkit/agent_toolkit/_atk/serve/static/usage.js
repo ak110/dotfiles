@@ -1,4 +1,4 @@
-import {contentShown, keepEqualNodes, orderedHosts, textWithIdentifiers, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead} from "./common.js";
+import {contentShown, keepEqualNodes, orderedHosts, loadingState, setBusy, BASE_PATH, SERVE_HOST, recentlyObserved, hurryReads, recoverRead} from "./common.js";
 import {sendWhenConnected} from "./connection_recovery.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptResponse} from "./kept_reads.js";
@@ -172,7 +172,7 @@ function render(payload) {
         Number.isFinite(window.observed_at) ? Math.max(stamp, window.observed_at) : stamp, -Infinity);
       const observed = Number.isFinite(latest) ? `最後の観測: ${displayTimeFromSeconds(latest)}` : "";
       const notice = element("p", "", "secondary-text");
-      notice.append(...textWithIdentifiers(`${hostName(entry.host)}: SSH先のatkを更新してください。${observed}`));
+      notice.textContent = `${hostName(entry.host)}: SSH先のatkを更新してください。${observed}`;
       notices.append(notice);
     }
   }

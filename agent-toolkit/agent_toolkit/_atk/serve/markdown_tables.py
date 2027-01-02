@@ -29,10 +29,9 @@ _KEPT_EM = 9.0
 # 英大文字・数字とコードの書体は、半角でも0.5文字分より広い。 pyfltr: allow-comment(外部制約)
 _LATIN_EXTRA_EM = 0.05
 _ESTIMATE_SLACK = 1.1
-_FITTING = 0.8
-_OVERFLOWING = 1.1
+# セッションの画面では、列をこれより細くせず、収まらない表を横へ送って読む。 pyfltr: allow-comment(判断の理由)
+_SCROLLED_EM = 4.0
 _LATIN = re.compile(r"[!-~]")
-_WORD = re.compile(r"[!-,.-~]+")
 
 
 def plugin(md: markdown_it.MarkdownIt) -> None:
@@ -48,12 +47,11 @@ def _mark_widths(state: markdown_it.rules_core.StateCore) -> None:
     table: markdown_it.token.Token | None = None
     columns: list[float] = []
     longest: list[float] = []
-    words: list[float] = []
     cells: list[tuple[int, markdown_it.token.Token]] = []
     column = 0
     for index, token in enumerate(state.tokens):
         if token.type == "table_open":
-            table, columns, longest, words, cells = token, [], [], [], []
+            table, columns, longest, cells = token, [], [], []
         elif token.type == "tr_open":
             column = 0
         elif token.type in {"th_open", "td_open"}:
@@ -65,30 +63,22 @@ def _mark_widths(state: markdown_it.rules_core.StateCore) -> None:
             if column == len(columns):
                 columns.append(0.0)
                 longest.append(0.0)
-                words.append(1.0)
             columns[column] = max(columns[column], width)
             longest[column] = max(longest[column], width + _LATIN_EXTRA_EM * len(_LATIN.findall(text)))
-            words[column] = max(words[column], *(len(word) * (0.5 + _LATIN_EXTRA_EM) for word in _WORD.findall(text)), 0.0)
             cells.append((column, token))
             column += 1
         elif token.type == "table_close" and table is not None:
             table.meta["crowded"] = sum(columns) > _CROWDED_LINES * (_PHONE_EM - _CELL_PADDING_EM * len(columns))
-            wrapped, scrolled = [], []
+            scrolled = []
             for frame in _FRAME_EMS:
                 available = frame - _CELL_PADDING_EM * len(columns)
                 reserved = _reserved_widths(longest, available)
-                laid = _laid_out(longest, available, reserved)
-                if reserved and (
-                    sum(words) <= _FITTING * available
-                    or _readable_when_wrapped(longest, laid, _laid_out(longest, available, {}, words))
-                ):
-                    wrapped.append(str(frame))
-                elif sum(words) > _OVERFLOWING * available:
+                if sum(min(width, _SCROLLED_EM) for width in longest) > available:
                     scrolled.append(str(frame))
                 for number, cell in cells:
                     if number in reserved:
                         cell.attrSet(f"data-fit-{frame}", str(reserved[number]))
-            table.meta["frames"] = {"wrap": " ".join(wrapped), "scroll": " ".join(scrolled)}
+            table.meta["scroll"] = " ".join(scrolled)
 
 
 def _reserved_widths(columns: list[float], available: float) -> dict[int, int]:
@@ -114,31 +104,9 @@ def _reserved_widths(columns: list[float], available: float) -> dict[int, int]:
     return reserved
 
 
-def _readable_when_wrapped(columns: list[float], laid: list[float], scrolled: list[float]) -> bool:
-    """長い英数字を折らずに横スクロールさせていた表は、折ると、読めていた長い列が細くなり、表が何倍にも伸びることがある。
-    pyfltr: allow-comment(判断の理由)
-    """
-    taller = _line_count(columns, laid) / _line_count(columns, scrolled)
-
-    def keeps(readable: float) -> bool:
-        return all(
-            given >= min(width, readable, 0.8 * before) for width, given, before in zip(columns, laid, scrolled, strict=True)
-        )
-
-    return keeps(3.0) and taller <= 1.2 or keeps(5.0) and taller <= 1.85
-
-
-def _line_count(columns: list[float], laid: list[float]) -> float:
-    return max(1.0, *(width / given for width, given in zip(columns, laid, strict=True)))
-
-
-def _laid_out(
-    columns: list[float], available: float, reserved: dict[int, int], words: list[float] | None = None
-) -> list[float]:
+def _laid_out(columns: list[float], available: float, reserved: dict[int, int]) -> list[float]:
     """ブラウザーの表と同じく、最小の幅を配った残りを文字数の比で分ける。 pyfltr: allow-comment(外部制約)"""
-    least = [
-        reserved[number] + 0.5 if number in reserved else words[number] if words else 1.0 for number in range(len(columns))
-    ]
+    least = [reserved[number] + 0.5 if number in reserved else 1.0 for number in range(len(columns))]
     growth = [0.0 if number in reserved else max(0.0, width - least[number]) for number, width in enumerate(columns)]
     share = max(0.0, available - sum(least)) / (sum(growth) or 1.0)
     return [low + more * share for low, more in zip(least, growth, strict=True)]
@@ -152,8 +120,8 @@ def _open(
     _env: collections.abc.MutableMapping[str, typing.Any],
 ) -> str:
     crowded = " data-crowded" if tokens[index].meta.get("crowded") else ""
-    frames = "".join(f' data-{name}="{value}"' for name, value in tokens[index].meta["frames"].items() if value)
-    return f'<div class="table-scroll"{crowded}{frames}>{renderer.renderToken(tokens, index, options, _env)}'
+    scroll = f' data-scroll="{value}"' if (value := tokens[index].meta["scroll"]) else ""
+    return f'<div class="table-scroll"{crowded}{scroll}>{renderer.renderToken(tokens, index, options, _env)}'
 
 
 def _close(

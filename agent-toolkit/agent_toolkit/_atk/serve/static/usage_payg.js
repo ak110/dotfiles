@@ -1,4 +1,4 @@
-import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, keepEqualNodes, placeNodes, textWithIdentifiers} from "./common.js";
+import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, keepEqualNodes, placeNodes} from "./common.js";
 import {holdFocus, itemsWith} from "./focus_keeper.js";
 import {hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, meterRow, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -110,7 +110,7 @@ function weekEnd(budget) {
 
 function note(text) {
   const paragraph = Object.assign(document.createElement("p"), {className: "secondary-text payg-share-note"});
-  paragraph.append(...textWithIdentifiers(text));
+  paragraph.textContent = text;
   return paragraph;
 }
 

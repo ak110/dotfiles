@@ -162,7 +162,7 @@ def test_partial_record_stays_out_of_the_conversation(notes: pathlib.Path) -> No
     assert _operate(notes, "adopt", last.id) == 0
     text = path.read_text(encoding="utf-8")
     assert partial_record.heads(text) == set(heads)
-    shown = uwi_thread_view.detail_fields(uwi_thread.body_of(text), lambda markdown: markdown, closed=True)
+    shown = uwi_thread_view.detail_fields(uwi_thread.body_of(text), lambda markdown, _written: markdown, closed=True)
     assert "- 採否: adopted" in str(shown) and "a" * 40 not in str(shown) and "途中成果の統合記録" not in str(shown)
 
 

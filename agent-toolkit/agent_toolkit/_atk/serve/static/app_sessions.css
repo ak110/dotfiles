@@ -24,7 +24,6 @@
 .session-tree-row > .session-cwd {
   grid-column: 1;
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 .session-tree-row:has(> .session-cwd) > .session-item { grid-column: 1; }
 .session-tree-row:has(> .session-cwd) > :is(.session-tree-toggle, .session-tree-leaf) {
@@ -61,7 +60,6 @@
 }
 .session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item { min-block-size: 0; }
 
-.session-detail-meta { overflow-wrap: anywhere; }
 /* 値の間は、レビューの記録の見出しと同じ「·」で区切る。前の値から離さず、折り返した行の先頭には出さない。
    狭い幅では1つの値を1行に置き、区切りを出さない。 pyfltr: allow-comment(判断の理由) */
 @media (width > 48rem) {
@@ -106,7 +104,6 @@
 .subagent-reference-row > .subagent-description {
   min-inline-size: 0;
   color: var(--color-secondary-text);
-  overflow-wrap: anywhere;
 }
 .subagent-item .subagent-type {
   flex: none;

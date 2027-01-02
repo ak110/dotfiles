@@ -43,9 +43,6 @@
 
 .monitor-toolbar { flex-wrap: nowrap; }
 
-.metric-row h4,
-.metric-recovery p { overflow-wrap: anywhere; }
-
 .metric-row-head > :is(h5, h6) { font-size: var(--font-size-base); font-weight: normal; }
 .metric-row > :is(.metric-details, p) { font-size: var(--font-size-secondary); }
 .metric-percent {
@@ -55,11 +52,9 @@
 .usage-host-notices { grid-column: 1 / -1; }
 .metric-quota-group > h4,
 .metric-section h4.section-heading { font-size: var(--font-size-base); font-weight: var(--weight-label); }
-.usage-payg .payg-remote-status { overflow-wrap: anywhere; }
 .usage-payg :is(.payg-remote-status, .usage-payg-budget-status, .usage-payg-remote-host-status):empty,
 .usage-payg .payg-host-rows:empty,
 .usage-payg .payg-remote-statuses:not(:has(> :not(:empty))) { display: none; }
-.usage-payg .payg-host-row .metric-row-head > h6 { overflow-wrap: anywhere; }
 
 .metric-row .metric-warning { font-weight: var(--weight-label); }
 

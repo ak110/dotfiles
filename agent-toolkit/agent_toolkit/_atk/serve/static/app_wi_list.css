@@ -33,7 +33,6 @@
 .wi-screen .filter-field:has(select[hidden]) { display: none; }
 .wi-screen .entry-pane { position: relative; }
 .wi-screen .list-context { flex: 1 1 10rem; flex-wrap: nowrap; min-inline-size: 0; }
-.wi-screen #wi-effective-conditions { overflow-wrap: anywhere; }
 .wi-screen .loading-indicator {
   display: inline-flex;
   flex: 0 0 auto;
@@ -107,7 +106,6 @@
   max-inline-size: min(80vw, 100%);
   background: var(--color-surface);
   white-space: normal;
-  overflow-wrap: anywhere;
   z-index: var(--layer-raised);
 }
 .wi-screen :is(.filename-cell, .status-cell) {
@@ -147,19 +145,18 @@
   .wi-screen .summary-cell a.clipped-reference:focus-visible { inset: auto auto var(--space-2) 0; translate: none; max-inline-size: 100%; }
   .wi-screen .entry-row > * { min-inline-size: 0; max-inline-size: 100%; }
   .wi-screen .entry-row > :not(.filename-cell, .row-copy-cell) { order: 1; }
-  .wi-screen .entry-row > .filename-cell { flex: 1 1 calc(100% - var(--control-height)); white-space: normal; overflow-wrap: anywhere; }
+  .wi-screen .entry-row > .filename-cell { flex: 1 1 calc(100% - var(--control-height)); white-space: normal; }
   .wi-screen .entry-row > .status-cell { flex-wrap: wrap; white-space: normal; }
-  .wi-screen .entry-row > .target-repo-cell { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  .wi-screen .entry-row > .target-repo-cell { white-space: normal; }
   .wi-screen .entry-row > .summary-cell {
     display: -webkit-box;
     flex: 1 1 100%;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-height: var(--line-height-compact);
-    overflow-wrap: anywhere;
     white-space: normal;
   }
-  .wi-screen .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
+  .wi-screen .status-cell > .status-chip { max-inline-size: 100%; white-space: normal; }
   .wi-screen .pagination { flex-wrap: nowrap; }
   .wi-screen .pagination > .pagination-status { flex: 1 1 0; min-inline-size: 0; min-block-size: 2lh; align-content: center; }
 }

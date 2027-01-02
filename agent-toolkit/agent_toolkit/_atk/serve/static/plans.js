@@ -126,11 +126,11 @@ function createFileItem(file) {
   const meta = document.createElement("div");
   meta.className = "meta pane-item-meta";
   const hostSpan = document.createElement("span");
-  hostSpan.className = "host identifier";
+  hostSpan.className = "host";
   const originSpan = document.createElement("span");
   originSpan.className = "file-origin";
   const ctimeSpan = document.createElement("span");
-  ctimeSpan.className = "ctime identifier";
+  ctimeSpan.className = "ctime";
   meta.append(hostSpan, originSpan, ctimeSpan);
   item.appendChild(name);
   item.appendChild(meta);
