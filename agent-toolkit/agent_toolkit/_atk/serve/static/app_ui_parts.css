@@ -382,7 +382,7 @@
     font-size: var(--font-size-secondary);
   }
   .ui-meta dt { color: var(--color-hint-text); font-weight: normal; }
-  .ui-meta dd { margin: 0; overflow-wrap: anywhere; }
+  .ui-meta dd { margin: 0; }
   /* 実行前の確認で対象を示す表。取り違えないよう、値を補足でなく本文の大きさにする。
      pyfltr: allow-comment(判断の理由) */
   .ui-meta[data-target] { align-items: baseline; }
@@ -404,7 +404,7 @@
   @media (width > 48rem) {
     .ui-composer.ui-stack { flex-flow: row wrap; align-items: flex-end; }
     .ui-composer > * { flex: 1 0 100%; }
-    .ui-composer > [data-grow] { flex: 1 1 20rem; }
+    .ui-composer > [data-grow] { flex: 1 1 20rem; min-inline-size: 0; }
     .ui-composer > [data-tail] { flex: none; }
   }
   /* 数の多い操作群は、狭い幅でボタンを小さくして段数を減らす。 pyfltr: allow-comment(判断の理由) */
@@ -450,7 +450,6 @@
     padding: var(--space-3) var(--space-4);
     max-block-size: 30svh;
     overflow-y: auto;
-    overflow-wrap: anywhere;
     scrollbar-color: currentcolor transparent;
   }
   @media (width <= 24rem) {

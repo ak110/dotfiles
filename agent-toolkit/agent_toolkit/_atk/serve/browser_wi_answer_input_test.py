@@ -4,7 +4,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.wi import attachments, uwi_thread
-from agent_toolkit._testing.serve_browser_layout_support import measure
+from agent_toolkit._testing.serve_browser_layout_support import measure, measured_box
 from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _hold_route
 from agent_toolkit._testing.serve_browser_transport import (
     SEND_ATTEMPTS,
@@ -334,3 +334,78 @@ async def test_choosing_after_writing_keeps_the_written_text(browser_harness: _B
     await _expect(answer).to_have_value("B\n\nAだと遅いと思う。\n理由は後で書く")
     await first.click()
     await _expect(answer).to_have_value("A\n\nAだと遅いと思う。\n理由は後で書く")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_long_unbroken_text_wraps_inside_the_answer_box_and_body(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    name = "identifier_" * 24
+    table = f"| 短い語 | 値 |\n| --- | --- |\n| 短い語 | 配る{name} |"
+    path = _write(harness.root)
+    body = f"配る`{name}`には入れない。\n\n配る{name}\n\n{table}\n\n```text\n配る {name}\n```\n"
+    append_agent_post(path, uwi_thread.agent_post(body, kind="reply"))
+    detail = await _open(harness)
+    answer = detail.locator("#answer-input")
+    for width in (1280, 390):
+        await page.set_viewport_size({"width": width, "height": 800})
+        for text in ("!" * 300, name):
+            await answer.fill("")
+            empty = await measured_box(answer)
+            await answer.fill(text)
+            filled = await measured_box(answer)
+            assert empty is not None and filled is not None and abs(filled["width"] - empty["width"]) < 1
+            assert await measure(detail, "dialog => dialog.scrollWidth <= dialog.clientWidth")
+        blocks = await measure(
+            detail,
+            """(dialog, name) => {
+              const post = [...dialog.querySelectorAll(".uwi-post")].filter(item => item.textContent.includes(name)).at(-1);
+              return [...post.querySelectorAll("p, td, pre")].filter(item => item.textContent.includes(name)).map(block => {
+                const range = document.createRange();
+                range.selectNodeContents(block);
+                const rects = [...range.getClientRects()].filter(rect => rect.width > 0);
+                const first = Math.min(...rects.map(rect => rect.top));
+                const style = getComputedStyle(block);
+                const right = block.getBoundingClientRect().right - parseFloat(style.paddingRight);
+                const end = Math.max(...rects.filter(rect => rect.top < first + 8).map(rect => rect.right));
+                return {tag: block.tagName, gap: (right - end) / parseFloat(style.fontSize),
+                  fits: block.scrollWidth <= block.clientWidth + 1};
+              });
+            }""",
+            name,
+        )
+        assert sorted(item["tag"] for item in blocks) == ["P", "P", "PRE", "TD"]
+        assert all(item["gap"] < 2 and item["fits"] for item in blocks), (width, blocks)
+        short = detail.locator(".uwi-post td", has_text="短い語").last
+        box = await measured_box(short)
+        assert box is not None and box["width"] > 40
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_long_unbroken_text_keeps_the_width_of_the_other_inputs(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    name = "20261222-010203-002.md"
+    _entry_path(harness.root, name).write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\n---\n\n# 件名\n", encoding="utf-8"
+    )
+    detail = page.locator("#detail-dialog")
+    await page.goto(harness.base_url + "/")
+    await page.locator(f'.entry-select[data-key="{name}"]').click()
+    for opener, field, cancel in (
+        ("#edit-button", "#edit-content", "#cancel-detail-edit-button"),
+        ("#user-comment-button", "#user-comment-input", "#cancel-detail-comment-button"),
+        ("#adopt-button", "#decision-note", "#cancel-decision-button"),
+    ):
+        await detail.locator(opener).click()
+        box = detail.locator(field)
+        written = await box.input_value()
+        for width in (1280, 390):
+            await page.set_viewport_size({"width": width, "height": 800})
+            await box.fill("")
+            empty = await measured_box(box)
+            await box.fill("!" * 300)
+            filled = await measured_box(box)
+            assert empty is not None and filled is not None
+            assert abs(filled["width"] - empty["width"]) < 1, (width, field)
+            assert await measure(detail, "dialog => dialog.scrollWidth <= dialog.clientWidth"), (width, field)
+        await box.fill(written)
+        await detail.locator(cancel).click()

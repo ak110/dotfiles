@@ -451,7 +451,7 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None, *, c
         else:
             kinds = agy_payments(model) if engine == "agy" else ("subscription",)
         for kind in kinds:
-            if cli and kind == "credits" and engine in CREDITS_CONNECTION_KEYS:
+            if cli and kind == "credits" and engine == "claude":
                 continue
             if kind == "subscription" and engine in CREDITS_CONNECTION_KEYS and not subscription_covers_model(engine, model):
                 continue

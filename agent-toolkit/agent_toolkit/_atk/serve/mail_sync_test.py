@@ -248,6 +248,7 @@ def test_reply_to_a_replaced_question_is_returned_instead_of_answering_the_new_o
     asked, returned = microsoft.received[1:]
     assert "新しい問い" in returned["text"] and returned["reply_to"]
     assert "消してよいですか？" in asked["text"]
+    assert asked["subject"].startswith("消してよいですか？ [atk ")
 
 
 def test_reading_again_from_the_start_does_not_repeat_what_was_taken_in(

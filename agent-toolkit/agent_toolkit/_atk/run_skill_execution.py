@@ -133,9 +133,36 @@ def _predecessor_notice(engine: str, session_id: str | None) -> str:
     record = session_record_paths.find_session_record(session_id) if session_id is not None else None
     where = "、".join(f"`{path}`" for path in record.paths) if record is not None else "見つからない"
     return (
-        f"この工程は{engine}のセッション`{session_id or '不明'}`が始めたが、利用上限で止まったため、あなたが引き継いだ。"
+        f"この工程は{engine}のセッション`{session_id or '不明'}`が始めたが、途中で止まり同じ会話では続けられないため、"
+        "あなたが引き継いだ。"
         f"前のセッションは終了している。セッション記録（{where}）と残っている成果物から進み具合を確かめ、残る作業だけを続ける。"
     )
+
+
+def _select(
+    record: _run_state.RunRecord | None,
+    candidates: list[tuple[str, str, str]],
+    env: dict[str, str],
+    cwd: pathlib.Path,
+    context: _orchestrator.ProbeContext,
+) -> tuple[str, str, str, str | None, _claude_settings.Connection | None]:
+    """Codexは会話の途中で接続先を替えられないため、再開では前の会話の接続を先に試す。
+    従量課金で始めた会話だけは、サブスクリプションの枠が戻っていれば新しい会話で戻す。
+    pyfltr: allow-comment(外部制約)
+    """
+    if record is not None and record.engine == "codex" and record.session_id is not None:
+        previous = _previous_provider(record)
+        subscription = codex_connection.subscription_provider_for(previous)
+        if codex_connection.provider_kind(previous, subscription_provider=subscription) in {"subscription", "credits"}:
+            with contextlib.suppress(_orchestrator.NoAvailableCandidateError):
+                return _orchestrator.select_available_with_provider(
+                    candidates, env, cwd, dataclasses.replace(context, codex_providers=(previous,), wait_for_limits=False)
+                )
+    return _orchestrator.select_available_with_provider(candidates, env, cwd, context)
+
+
+def _previous_provider(record: _run_state.RunRecord) -> str:
+    return record.codex_provider or codex_connection.SUBSCRIPTION_PROVIDER
 
 
 def run_locked(
@@ -226,17 +253,30 @@ def run_locked(
         record_wait=record_wait,
         notify=notify,
         claude_connection=record.connection if record is not None else None,
+        codex_credits_spent=getattr(args, "codex_credits_spent", False),
         validate_environment=run_skill_isolation.check_launch_environment if notes is not None else None,
     )
     if record is not None and record.engine == "claude" and getattr(args, "resume_usage_limited", False):
         orchestrator, model, effort, provider, connection = record.engine, record.model, record.effort, None, record.connection
     else:
         try:
-            orchestrator, model, effort, provider, connection = _orchestrator.select_available_with_provider(
-                candidates, env, repo_root, context
+            orchestrator, model, effort, provider, connection = _select(
+                record if resume_cli else None, candidates, env, repo_root, context
             )
         except _orchestrator.NoAvailableCandidateError as error:
             args.batch_failure = f"availability-{error.orchestrator}-{error.returncode}: {error.detail}"
+            if context.codex_credits_spent:
+                message = "APIクレジットを使い切り、ほかに続けられる接続がない"
+                ways = ["入金する"]
+                if error.detail:
+                    message += f"（{error.orchestrator}: {error.detail}）"
+                    ways.insert(0, "上の理由の解消（利用上限なら解除）を待つ")
+                if not codex_connection.chatgpt_login(env):
+                    ways.append("`codex login`でChatGPTにログインする")
+                action = f"{'か、'.join(ways)}。その後、`atk run-skill --resume {run_id}`で続ける"
+                log_line(log, f"終了状態: {message}（次の操作: {action}）")
+                _outcome.report_failure(f"{message}（ログ: {log_path}）", next_action=action)
+                return error.returncode or 1
             log_line(log, f"終了状態: 全てのモデル候補の可用性判定に失敗した（{error.orchestrator}: {error.detail}）")
             _outcome.report_failure(
                 f"全てのモデル候補の可用性判定に失敗したため起動しなかった（ログ: {log_path}）",
@@ -249,6 +289,15 @@ def run_locked(
         observe_start("launched", {"candidate": candidate, "log_path": str(log_path.resolve())})
     batch_run_id = run_id if manifest else None
     session_id: str | None = record.session_id if record is not None else None
+    if (
+        resume_cli
+        and record is not None
+        and orchestrator == record.engine == "codex"
+        and provider != _previous_provider(record)
+    ):
+        log_line(log, "前の会話の接続を使えないため、新しい会話で引き継ぐ")
+        args.predecessor = _predecessor_notice(orchestrator, session_id)
+        session_id, resume_cli = None, False
     if orchestrator == "claude":
         session_id = session_id or str(uuid.uuid4())
     goal = _automated_prompt.wrap(
@@ -346,6 +395,7 @@ def run_locked(
                 "effort": effort,
                 "session_id": session_id,
                 "connection": connection,
+                "codex_provider": provider if orchestrator == "codex" else None,
                 "remaining": remaining,
                 "weekly_slot": slot,
                 "isolated_private_notes": notes,
@@ -364,6 +414,9 @@ def run_locked(
         except _orchestrator.NoAvailableCandidateError:
             return None
         log_line(log, f"利用上限のため別の候補へ引き継ぐ: {candidate} → {successor[0]}:{successor[1]}/{successor[2]}")
+        return start_successor([successor])
+
+    def start_successor(following: list[tuple[str, str, str]]) -> int:
         args.resume_record = None
         args.resume_usage_limited = False
         args.run_id = run_id
@@ -372,7 +425,7 @@ def run_locked(
         return run_locked(
             args,
             repo_root=repo_root,
-            candidates=[successor],
+            candidates=following,
             log=log,
             log_path=log_path,
             progress=progress,
@@ -385,6 +438,11 @@ def run_locked(
             observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
 
     def follow_codex_limit(usage_limit: _orchestrator.UsageLimitState, returncode: int) -> int | None:
+        if provider is not None and codex_connection.prepaid(provider):
+            log_line(log, "APIクレジットを使い切ったため、同じモデルをほかの接続の新しい会話で続ける")
+            args.codex_credits_spent = True
+            current = (orchestrator, model, effort)
+            return start_successor([current, *(item for item in candidates if item != current)])
         for route in usage_limit_policy.routes(orchestrator, usage_limit.limit_type):
             if route == "candidate" and any(item[0] != orchestrator for item in candidates):
                 if (exit_code := hand_off()) is not None:
@@ -490,7 +548,6 @@ def run_locked(
                 provider,
                 "orchestrate",
                 subscription_provider=codex_connection.subscription_provider_for(provider),
-                cli=True,
             ):
                 raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
         except ValueError as error:

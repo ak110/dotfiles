@@ -67,6 +67,8 @@ GitHubの単回実行の選定前と常駐の監査通知時は、`agent-toolkit
 
 単回実行は選定分のレーン完了後に公開する。
 常駐は、`取り込み完了`の返却か公開待ちの知らせを受けたら`publication`で統合先へプッシュする。
+ただし、未公開の変更が余り枠のWI（`source`が`surplus-improvement`で`priority`が`high`でないもの）だけの間は、担当を起動せず、リポジトリごとに1つの`pending.md`へ報告とWI名を足して待つ。
+待った分は、通常の変更を取り込んだ時、公開待ちの知らせがそのリポジトリの未公開の変更を挙げた時（最初の取り込みから2時間たつと、次の点検で挙がる）、リリースの締切、終了待ちのうち、最初に来た時に1回で公開する。
 公開担当の場所の常駐は、`pyproject.toml`に`[tool.agent-toolkit.scheduled-release]`がある最初の担当リポジトリの定時便を自動で始める。
 その便には担当を重ねず、`atk wi process-loop status --local`の「記録:」のディレクトリにある`scheduled-releases.json`で未処理の原因を確認する。
 それ以外のリリースは締切の伝言ごとに（巡回先に上の設定がなく伝言が来ない場所では公開時に）未反映分とCI成功を確かめ、プロジェクトの公開規範で決めて、リポジトリごとの結果か見送りの理由を記録へ残す。
@@ -89,7 +91,6 @@ CIの失敗は`agent-toolkit:publish-changes/SKILL.md`「CI修正」に従う。
   担当中のWIへの追加は追送する。
 - 単回実行でWIを別の担当へ移す時は、旧担当の終了と、新担当が引き受けたことを確かめるまで移管を終えたと扱わない。
 - ユーザー確認が必要な事項は質問UWIを登録して該当WIに依存を設定し、`atk wi return-to-inbox`で戻して他レーンの進行を止めない。
-- `all-repos`の対象別の結果は、完了報告へ直接まとめる。
 - セッション終了時は起動した委譲先を`atk agents wait`と`atk agents stop`で回収する。
   公開を通らなかった時も、`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」の手順2で登録外の資源を片付ける。
   通常の`run-skill`セッションは`atk agents-exit-session`で終える（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。

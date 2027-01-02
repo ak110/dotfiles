@@ -49,18 +49,52 @@ async def test_session_assistant_markdown_rendered(
             assert await page.locator("#detail .event.kind-assistant > pre").count() == 0
 
 
+_MANY_MEDIUM_COLUMNS = (
+    "\n".join(
+        f"| {' | '.join(cells)} |"
+        for cells in (
+            ["columns"] * 9,
+            ["----"] * 9,
+            ["2027-01-02 13:19", "claude-opus-5-6", "word-break: break-all", "全部の画面で途中から改行する", "process-loop"]
+            + ["20270102-122439-784.md", "37bbc2e19f", "レビューの記録とセッション", "adopted/rejected"],
+        )
+    )
+    + "\n"
+)
+
+_SENTENCE_COLUMNS = (
+    "| 案 | 品質 | 費用と保守 | 書く人 | 残る問題 |\n| --- | --- | --- | --- | --- |\n"
+    + f"| {' | '.join(['列の幅を文字数から割り当てて、長い文を枠の中で読めるようにする'] * 5)} |\n"
+)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_tables_keep_short_columns_on_one_line_and_long_columns_readable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: playwright.async_api.Browser
 ) -> None:
-    path = _write_local_session(tmp_path, "tables", _assistant_record(f"{SHORT_COLUMN_TABLES}\n段落\n\n{LONG_COLUMN_TABLE}"))
+    path = _write_local_session(
+        tmp_path,
+        "tables",
+        _assistant_record("\n段落\n\n".join((SHORT_COLUMN_TABLES, _MANY_MEDIUM_COLUMNS, _SENTENCE_COLUMNS, LONG_COLUMN_TABLE))),
+    )
     async with _markdown_sessions_page(tmp_path, monkeypatch, browser) as (page, base_url):
         await _open_session(page, base_url, "browser-test", path)
         for width in (1280, 853):
             await page.set_viewport_size({"width": width, "height": 800})
-            assert await short_cell_lines(page.locator("#detail")) == [(word, 1) for word in [*SHORT_CELLS, "残す", "原文照合"]]
+            lines = await short_cell_lines(page.locator("#detail"))
+            assert [word for word, _count in lines] == [*SHORT_CELLS, "残す", "原文照合"]
+            assert {word for word, count in lines if count > 1} <= (set() if width == 1280 else {"dd9e975b"}), (width, lines)
             long_cells = page.locator("#detail .table-scroll").last.locator("[data-text=long]")
             assert min(await measure_all(long_cells, "cells => cells.map(cell => cell.clientWidth)")) >= 100
+            medium_cells = page.locator("#detail .table-scroll").nth(-3).locator("td:not([data-brief])")
+            assert await medium_cells.count() == 7
+            assert min(await measure_all(medium_cells, "cells => cells.map(cell => cell.clientWidth)")) >= 90
+        for width in (1280, 1000):
+            await page.set_viewport_size({"width": width, "height": 800})
+            sentences = page.locator("#detail .table-scroll > table").nth(-2)
+            assert await sentences.locator("td").count() == 5
+            widths = await measure(sentences, "table => [table.scrollWidth, table.clientWidth]")
+            assert widths[0] <= widths[1], (width, widths)
 
 
 @pytest.mark.asyncio(loop_scope="session")

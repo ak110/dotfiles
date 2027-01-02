@@ -41,7 +41,7 @@ _SUBJECT_WORD_CONTEXT = 10
 _ATTRIBUTION_TERM = "ユーザーの決定などの帰属の注記"
 _VERSION_TERM = "バージョンの直訳"
 _NON_VERSION_USES = (
-    *("Windows", "Windows ", "Linux", "Linux ", "macOS", "Cygwin", "英語", "日本語", "対話", "ネイティブ", "無料"),
+    *("Windows", "Windows ", "Linux", "Linux ", "macOS", "Cygwin", "英語", "日本語", "対話", "Web", "ネイティブ", "無料"),
     *("安定", "試験", "正式", "配布", "保存", "全履歴", "前回確認", "改訂", "初", "図", "出", "簡易", "簡略", "ラフ"),
 )
 _DENIED_PATTERNS = {

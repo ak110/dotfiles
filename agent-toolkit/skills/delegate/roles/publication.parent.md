@@ -31,7 +31,7 @@
 
 ## 直接実行
 
-メインが直接公開する場合も`agent-toolkit:publish-changes/SKILL.md`の認可の確認・送信・CIの待機・片付けを同じに行い、同書「公開状態の4項目」とCI通過を検収する。
+メインが直接公開する場合も`agent-toolkit:publish-changes/SKILL.md`の認可の確認・送信・CIの待機・片付けを同じに行い、公開先refと送信したOIDの一致とCI通過を検収する。
 公開記録は`agent-toolkit:delegate/roles/publication.subagent.md`「公開記録の完了」に従って改名する。
 
 ## 受領時に確かめること

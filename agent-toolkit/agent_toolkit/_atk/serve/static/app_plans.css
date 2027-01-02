@@ -1,5 +1,5 @@
 @layer screens {
-.plans-screen { overflow-wrap: anywhere; text-autospace: normal; }
+.plans-screen { text-autospace: normal; }
 /* ヘッダーの実際の高さへ追随させるため、残りの高さをflexで割り当てる。固定値の高さ変数は用いない。
    pyfltr: allow-comment(判断の理由) */
 .browse-workspace { flex: 1 1 auto; min-block-size: 0; }
@@ -9,7 +9,6 @@
 /* 名前のどこで記録を見分けるかは記録ごとに違うため、一部を省かず全部を出す。 pyfltr: allow-comment(判断の理由) */
 .plans-screen .file .name { white-space: normal; }
 .files-sentinel { block-size: 1px; }
-.plans-screen .meta .host { overflow-wrap: anywhere; }
 .plans-screen .meta .ctime { white-space: nowrap; }
 .plans-screen .file[data-duplicate] .meta {
   flex-wrap: wrap;
@@ -17,11 +16,9 @@
 }
 .plans-screen .file[data-duplicate] .meta :is(.host, .file-origin) {
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 .plans-selection-status {
   background: var(--color-primary-quiet);
-  overflow-wrap: anywhere;
 }
 @media (width > 48rem) {
   .plans-selection-status { display: none; }
@@ -34,7 +31,6 @@
   overflow: auto;
   box-sizing: border-box;
 }
-.browse-masthead { overflow-wrap: anywhere; }
 .plan-heading > h2 {
   min-inline-size: 0;
   font-size: var(--font-size-heading);
@@ -57,6 +53,6 @@
 @media (width <= 48rem) {
   .plan-heading { display: contents; }
   .plan-heading > h2 { flex: 1 1 0; }
-  .plan-source-identity:not(:empty) { display: block; order: 1; flex-basis: 100%; overflow-wrap: anywhere; }
+  .plan-source-identity:not(:empty) { display: block; order: 1; flex-basis: 100%; }
 }
 }

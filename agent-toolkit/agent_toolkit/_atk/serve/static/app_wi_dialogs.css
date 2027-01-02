@@ -81,14 +81,14 @@ dialog.detail-dialog:has(> .update-status:not([hidden])) { --question-room: clam
 }
 :is(.answer-row, .user-comment-panel, .decision-panel) textarea {
   display: block;
+  inline-size: 100%;
   min-block-size: auto;
   max-block-size: 30svh;
   field-sizing: content;
   resize: vertical;
 }
-.detail-metadata dt { overflow-wrap: anywhere; }
 .detail-metadata dd { white-space: pre-wrap; }
-.entry-content { max-inline-size: var(--reading-width); overflow-wrap: anywhere; }
+.entry-content { max-inline-size: var(--reading-width); }
 .edit-content { min-block-size: clamp(14rem, 38svh, 30rem); }
 .create-content { min-block-size: clamp(9rem, 28svh, 20rem); }
 .create-choices { min-block-size: clamp(6rem, 16svh, 11rem); }
@@ -105,9 +105,8 @@ dialog.detail-dialog:has(> .update-status:not([hidden])) { --question-room: clam
   display: grid;
   flex: 1;
   min-inline-size: 0;
-  overflow-wrap: anywhere;
 }
-.attachment-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-family-code); }
+.attachment-text { white-space: pre-wrap; font-family: var(--font-family-code); }
 .attachment-error { white-space: pre-wrap; }
 .answer-attachment-list { max-block-size: 20svh; overflow-y: auto; }
 .answer-attachment-list .attachment-preview { inline-size: 3rem; block-size: 2.5rem; }

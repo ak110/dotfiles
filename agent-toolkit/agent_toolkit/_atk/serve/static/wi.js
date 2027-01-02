@@ -186,7 +186,7 @@ function handleSearchInput(event) {
 function handleClearFilters(event) {
   const button = event.currentTarget;
   const wasFocused = button === document.activeElement;
-  void clearFilters({mode: 'search'});
+  void clearFilters();
   if (wasFocused && button.getClientRects().length === 0) {
     byId('search-input').focus();
   }
@@ -283,7 +283,7 @@ function bindEvents() {
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);
-  byId('empty-clear-button').addEventListener('click', () => clearFilters({mode: 'search'}));
+  byId('empty-clear-button').addEventListener('click', () => clearFilters());
   byId('wi-mode-normal').addEventListener('change', () => {
     byId('search-input').value = '';
     void handleFilterChange({mode: 'normal'});

@@ -1,5 +1,6 @@
 import html
 import pathlib
+import re
 import typing
 
 import pytest
@@ -99,7 +100,8 @@ def test_saved_question_shows_grounds_after_choices_and_hides_its_review(tmp_pat
     _write_detail_entry(tmp_path, content)
     detail = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")
     rendered = detail["content_html"]
-    past, latest = rendered.split("今は更新済みですか？")
+    before, past, latest = rendered.split("今は更新済みですか？")
+    assert before.endswith("<h1>")
     order = ["背景の説明。", "手順を案内します。", "尋ねる理由: </span>接続できるのは", "確かめ方:", "atk --version"]
     assert [past.count(text) for text in order] == [1] * len(order)
     assert sorted(order, key=past.index) == order
@@ -139,7 +141,8 @@ def test_uwi_preview_hides_answer_separator_and_preserves_raw_content(
         assert "<script>" not in rendered
         assert "&lt;script&gt;" in rendered
         if answer:
-            assert answer in rendered
+            assert re.sub(r"<br ?/?>", "", rendered).count(answer) == 1
+            assert len(re.findall(r"<br ?/?>", rendered)) == answer.count("\n")
 
 
 @pytest.mark.parametrize("kind", ["uwi", "awi"])

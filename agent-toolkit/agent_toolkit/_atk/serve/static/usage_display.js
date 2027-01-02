@@ -1,4 +1,4 @@
-import {formatDisplayTime, textWithIdentifiers} from "./common.js";
+import {formatDisplayTime} from "./common.js";
 
 export const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 0});
 
@@ -121,7 +121,7 @@ export function values(parent, pairs) {
     if (value == null) continue;
     const row = element("div");
     const description = element("dd");
-    description.append(...textWithIdentifiers(String(value)));
+    description.textContent = value;
     row.append(element("dt", label), description);
     list.append(row);
   }
@@ -230,7 +230,7 @@ export function appendForecast(row, id, prediction, measured) {
   if (!forecastLabel) return;
   const warning = warned(prediction);
   const forecastNote = element("p", "", warning ? "metric-warning" : "");
-  forecastNote.append(...textWithIdentifiers(forecastLabel));
+  forecastNote.textContent = forecastLabel;
   if (warning) {
     forecastNote.id = `${id}-forecast`;
     forecastNote.tabIndex = -1;

@@ -62,14 +62,11 @@ process-loopは「一括更新コマンド」と「手元への反映コマン�
 
 ### 公開とリリースの認可
 
-- 対象プロジェクトの開発運用ルール（ブランチ運用、プッシュ、取り込み・リリースの段取り、CI構成など）は、技術手段の確認でユーザーを煩わせないようエージェントがQCDで決める。
-  目的・要件・選好を保つ範囲で判断し、同じ変更で規範へ反映する。
 - 公開範囲の指定がない協調モードの変更は、`ak110/.github`を除き、恒常認可に基づき`agent-toolkit:commit-changes`と`agent-toolkit:publish-changes`でプッシュとCI成功まで検収する。
   dotfilesは`release-dotfiles`の条件でリリースPR検収まで、smprはプッシュとCI成功までとする。
 - リリースワークフロー対象では、手動`process-wi`・`process-loop`・公開認可済み協調モードの担当が要否とパッチ・マイナーを自律決定して確認やUWIを省き、破壊的影響の大きいメジャーだけをユーザー明示時に限定する。
   ワークフロー有無が変わったら属性表を更新する。
-- 個人プロジェクト（「前提」の表にない`aws-www`などの作者のリポジトリも含む）は、本番環境への反映と運用（確認と失敗時の復旧を含む）までエージェントが担当する。
-  配備先と手順は`operate-ak110-projects/references/release-operations.md`「本番の配備先」にあり、CI成功・安全確認・応答の確認と報告を保つ。
+- 本番の配備先と反映の手順は`operate-ak110-projects/references/release-operations.md`「本番の配備先」にある。
 
 ### 要否の判定と実施
 
@@ -90,17 +87,14 @@ process-loopは「一括更新コマンド」と「手元への反映コマン�
 
 - 送信側は既定ブランチと検収済み完全SHAを固定して`ref`と`expected_sha`を渡し、run IDの`headSha`一致を確かめる（応答不明時は二重公開を防ぐため自動再発行せず既存runを照会する）。
 - 受信側は既定ブランチ以外と不正・不一致SHAを開始時に拒否し、イベントSHAへのチェックアウト直後もHEADを確かめて不一致時は後続（別ジョブ・別チェックアウトを含み`always()`等を付けない）を止める。
-- タグ再利用は同一SHAまたはその親からの正規採番差分と実証できる場面に限定し、lc・gvのタグ補完では旧タグを、既定ブランチの側がSHAの一致を確かめるという理由で保護済みとみなさず、タグ側がSHAの一致を確かめるかと検収SHAを個別に確かめる。
-- ワークフロー切替中は不整合公開を防ぐため実公開と旧run再実行を止め、新ワークフロー反映と新クライアント一致を確認してから再開する。
-  旧バージョン切戻しでもSHAの一致の確認は外さず、旧SHAは、その確認を持つ既定ブランチ先端と一致する時だけ新規起動し、不一致なら未補完と記録して新先端を別検収する。
+- タグ再利用は、同一SHAか、その親からの正規の採番差分と実証できる場面に限る。
 
 ## 足回りの編集と追従
 
 足回り（`pyproject.toml`、`.textlintrc.yaml`、`.markdownlint-cli2.yaml`、`.pre-commit-config.yaml`、`.github/workflows/`）を、推奨ガイドと共有ファイルへそろえる。
 推奨ガイドは`~/pyfltr/docs/guide/recommended.md`と`~/pyfltr/docs/guide/recommended-nonpython.md`である。
 未公開設定の参照失敗を防ぐため追随先が取得する公開済みバージョンに設定が含まれることを先に実行確認する。
-スコープ混在を防ぐため追従計画は現行内容に限定し、追従元自体の改善は所有者宛てAWIに分ける。
-lint違反は根本修正か必要行除外を基本とし、誤検出反復時は設定変更もQCDで比べ、推奨から外す設定には理由を残したうえで確認したバージョン・除外理由・波及判定を報告する。
+lint違反は根本修正か必要行除外を基本とし、誤検出反復時は設定変更もQCDで比べ、推奨から外す設定には理由を残す。
 
 ## 依存の一括更新
 
@@ -115,7 +109,7 @@ process-loopの定期の仕事`dependency-update`が、処理するAWIのある�
 | --- | --- |
 | この仕事が、失敗が続いた時に登録したAWI | 一括更新コマンド（実体は`Makefile`の`update`か、`mise.toml`の`[tasks.update]`） |
 | ユーザーの要求か採用済みのAWIが、依存を名指しした更新 | その依存を含む最も小さいコマンド |
-| 提供元の既知の不具合の修正を取り込む更新（`agent-basics:bugfix/references/diagnosis.md`「前回の対策を調べる」） | 同上 |
+| 提供元の既知の不具合の修正を取り込む更新（`agent-basics:bugfix/SKILL.md`「`再発:`の行」） | 同上 |
 
 1. ほかの編集より前に、上の表のコマンドを1回だけ実行する。
 2. 生成差分の全体を確かめて検証し、同じコミットへ含める。
@@ -187,14 +181,12 @@ process-loopの定期の仕事`dependency-update`が、処理するAWIのある�
 
 dotfilesではmaster宛て全PR（ベース変更を含む）を対象にライセンス・Scorecard表示を無効化して全スコープの既知脆弱性を調べる。
 依存変更なしや警告ヘッダー空は成功とし、比較API失敗・`x-github-dependency-graph-snapshot-warnings`非空・要約取得不能は失敗とする。
-新設や定義変更時だけ検証PRで実比較結果を確認し（検出の抜けを防ぐためSBOM掲載で代用せず、比較外定義は除外理由と代替監査を記録して定期監査を保つ）、通常PR成功後に`master-release-pr`必須チェックへ加える。
-追従先はルールセットを新設せず検知と比較不能時の非成功を確認する。
+比較の対象にならない定義は、除外の理由と代わりの監査を`operate-ak110-projects/references/ci-and-tooling.md`「依存差分チェックの対象」に書く。
 
 ## ドキュメントの構成
 
 `README.md`・`docs/development/development.md`の章順と、`AGENTS.md`に書く内容は`operate-ak110-projects/references/doc-structure.md`にそろえる。
 `ak110/.github`のファイルからコピーした文面は一字一句一致させる。
-探しやすさや保守に影響しない言い回し差だけで波及を広げず、1リポジトリだけで`README.md`か`development.md`の章順を変えることは避けて「同期の手順」で扱う。
 
 - READMEを配布物へ同梱する製品はリンク切れ防止のためGitHub表示で代用せず展開物から相対リンクを実確認し、CI・Release・Deployバッジは参照形式`ci-url`・`release-url`・`deploy-url`にそろえる。
 - `AGENTS.md`はClaude CodeとCodexの共有指示とし、`CLAUDE.local.md`併用時は`# CLAUDE.md`と`@AGENTS.md`の2行アダプターを`.git/info/exclude`の`/CLAUDE.md`で未追跡配置する。

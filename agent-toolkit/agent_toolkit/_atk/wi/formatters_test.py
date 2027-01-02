@@ -1,6 +1,8 @@
 import pytest
 
 from agent_toolkit._atk.wi import formatters as _formatters  # noqa: E402
+from agent_toolkit._atk.wi import sections, uwi_thread
+from agent_toolkit._testing.wi_bodies import question_json
 
 
 @pytest.mark.parametrize("kind", ["awi", "uwi"])
@@ -25,3 +27,32 @@ def test_summary_accepts_leading_bom_and_preserves_body_character(kind: str) -> 
 def test_uwi_summary_skips_comments_and_code_outside_first_question(body: str, expected: str) -> None:
     text = "---\ntype: uwi\n---\n\n" + body
     assert _formatters.uwi_body_summary(text, 500) == expected
+
+
+def _asked_again(first: uwi_thread.Thread, *, answered: bool) -> str:
+    posts = [
+        *first.posts,
+        uwi_thread.user_post("A"),
+        uwi_thread.agent_post("", kind="question", question=_question("次はどうしますか？")),
+    ]
+    thread = first.with_posts([*posts, uwi_thread.user_post("B")] if answered else posts)
+    return f"---\ntype: uwi\n---\n{thread.render()}"
+
+
+def _question(text: str) -> uwi_thread.QuestionInput:
+    return uwi_thread.question_input_from_json(question_json(text), source_name="q")[0]
+
+
+@pytest.mark.parametrize("answered", [True, False])
+@pytest.mark.parametrize("report", [True, False])
+def test_uwi_asked_again_is_titled_by_the_current_question(report: bool, answered: bool) -> None:
+    first = (
+        uwi_thread.new_report_thread("# 報告: 調べた")
+        if report
+        else uwi_thread.new_question_thread(_question("最初の問いですか？"))
+    )
+    text = _asked_again(first, answered=answered)
+    assert _formatters.uwi_body_summary(text, 500) == "# 次はどうしますか？"
+    assert sections.title(text) == "次はどうしますか？"
+    single = f"---\ntype: uwi\n---\n{first.render()}"
+    assert sections.title(single) == first.title

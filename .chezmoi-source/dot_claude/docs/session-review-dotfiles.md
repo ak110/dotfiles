@@ -26,7 +26,7 @@
 - 2026年11月22日以降は`git -C <dotfilesの作業ツリー> log -E --grep='^再発: ' --format='%h%n%b'`で列挙し、元の対策コミットを原因単位とする。
   それ以前の再発は、削除した`docs/development/incidents.md`の履歴にある。
 - 二重計上を防ぐため削除前記録済みの再発は新形式へ書き直さず、効果確認が`insufficient`の採用済みAWIも件数には加えず是正AWIと元AWIの対応確認だけに使う。
-- 偶然の単発事象への過剰投資を防ぐため2回以上の再発（または単発でも損害大・同条件継続見込み高の事例）を候補とし、`agent-basics:bugfix/references/diagnosis.md`「対策を選び直す」で維持・修正・撤去を比べる。
+- 再発した原因ごとに、害と続く見込みを費用と比べ、`agent-basics:bugfix/references/diagnosis.md`「対策を選び直す」で維持・修正・撤去を決める。
 - 新たに再発と判定した不具合は`.claude/skills/edit-dotfiles-norms/SKILL.md`「再発の記録」に従って記録する。
 
 ## pyfltr

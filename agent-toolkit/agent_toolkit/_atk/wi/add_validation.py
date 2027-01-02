@@ -373,7 +373,8 @@ def _validate_add_entries(
         raise WebInputError(
             Check.MISTAKE.explain(f"UWIの回答形式が不正か未指定です: {question_type}"),
             next_action=(
-                "問いごとに個別のUWIとし、`--question-file`のJSONで問いと選択肢を渡す（回答形式は既定でchoice）。"
+                "同じ話題のUWIがなければ、`--question-file`のJSONで問いと選択肢を1問ずつ渡す（回答形式は既定でchoice）。"
+                "同じ話題のUWIがあれば、`atk wi reply <UWI> --question-file <JSON>`でそこに尋ねる。"
                 "報告は`--question-type=report`か`--question-type=post-approval`と`--body-file`で投入する。選択肢に無い回答は自由記入で受ける"
             ),
         )

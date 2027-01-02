@@ -643,7 +643,7 @@ _RETIRED_TERMS = (
     ),
     _RetiredTerm(
         term="拡張原因分析",
-        replacement="`agent-basics:bugfix/references/diagnosis.md`の「書き出す場面」と「確認観点」の条件",
+        replacement="`agent-basics:bugfix/references/diagnosis.md`の「書き出す場面」の条件",
         allowed=(
             _AllowedLocation("docs/development/audit-*.json"),
             _AllowedLocation("docs/development/concepts*.md"),

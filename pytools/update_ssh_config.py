@@ -33,6 +33,74 @@ _REMOVED_AUTHORIZED_KEYS: tuple[removal_registry.Registered[str], ...] = (
         "AAAAC3NzaC1lZDI1NTE5AAAAIArh8y84FdMTqnk3/HL69J/R0bjW64HrA2IaTfmcvaXn",
         datetime.date(2027, 1, 2),
     ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAABJQAAAQEAn7QVaFjgFfNed9oKr11AIr5M8OtNZ+oZkhW1TY0szsRdF6mJgRtjcoiTRL82INtroVnXfuEb"
+        "YAk3yf6jjvyp9ADIBQuvDG3MsIvyVeLZF1TEfLRTLHnc9sxEQBkHjh3zu7yoffVm6Ont4ne8Tgc5KjH3/bBBtWuBs68HaCv45Mns"
+        "TxHDGQuVqt+SMPSowrHNPi5VGBNtGfvlQxTEjSdYssjWv2cxeNci0VIqTWJSs1mcZ+OCIBSC88gVHMeaATLqsas0ZvRxp+Mvd1Jj"
+        "I58hYxmp2Z0rsF5Peuci9ScUASkEo9yhQcbUS+If/6Cwox8NIgb4+JBDpwzpEC9exggxgw==",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAABJQAAAQEA0VnLXrR/rYZigx4oUPnmNg2yPQBptYx8/KxoT6uotGB7yKVvwT/pLiKTNbNVLRsCqPF+j1Tl"
+        "tzJhY2g7ohtZvzf+1/BFz5u78hZvlJ0QMzIXrZCqtHNkM/ERq1lcNqihI8ODNMKY8sbhqmv2vVNDaEj14ex+tqpT13p80XMMjaij"
+        "ayEzj4tys2rNPjQY0OX06f1XHV0/gNz3GpHV5bcgDFqYN53dZfQKcXuXPVUqd/SaTBXf9p8ePsj1mQUn1vTlQKTSEl5IYItebLDG"
+        "0BGEN7pZTmjQrCaiySAXTq0ZvHkN/6Ddjzf5sUnzew4uV+O6af0WlZYdvX4/drAcTTkw/Q==",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAADAQABAAABAQC+TnpIGLcDcAukmZvJs+KVHOnZNLotc268lYfPZL0DpTjU2AkgKlq9vfgJDaWLbE1M2GBa"
+        "CE7m742Yme9vKXEd7cg2x4nio+sSnyRjvtthKRZqrAtRIgeetmzETZUEDKG5PPKK6Jy3DC0h4gHSTf+xwQHoBrzgUE0OAebWyfmu"
+        "yMKU99Vizq49EeUqmW95z8J6qA5NtsTJ4AMdFIE81fjWlQIUEzDoofFeZPNsO6vOF2SqIpoHhDsiDtXzirNtJveKOH+ST8FrB8NT"
+        "hYUBOW0mTQioA52qPUUJydKoQmN0NatgXCfcsbr7vQJrly+ZUnok9Itd+fA9QlzPQLtrRc7P",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAADAQABAAABAQC0k+ZFDB8zhQ9qM3zPgNGCQQyDFjVBXsb/sLaAn4OxAw3eQwws1ZNxOYWCZZzI2x6yDqjq"
+        "ET+dXI5lY4Mhao5JeGREC/pHRU6hGwg3hU3RqUgYIjTQq9er7NKvRV6PZ8oXqOqhJ01dC56+yxA9cbtkkOOr6AlAvTEegBclGahk"
+        "Yk8MVhjpPbl+Z7mbVMISUZ9iOb6vavijz4Ew9BgqrA9Pm+XLPvI3Dh9mKFp+SX8K2wFwh7AlcUIZPatOq7UQkuzqFMrz+7FaSlSt"
+        "RfyGVYsTK2pN/COHIhHs7g6M5vlJChm6Nt1PsHEK+PT9cMjX7eXl9VEC6MFDPlzAUcw8ETNp",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAADAQABAAABgQCwvLkkgvBTF6rkrw2sy+/betRQiepkbrdxJ9eo2ungjiZoOtOOae2R89uCcXQthBsWgiMY"
+        "D2thOD0kXWe1hhaQYkQ1gdhFB1nf97ftmLqRqTNDXGMSKvo4I0cZ6pjvTEMq5ZDCa3EmXkCpiv3D5lHc3zNVX8Q3JN7E7KppW/zs"
+        "4pNi6BGBIga9LFgXzcTWTIAGEcScTgcXg1/0HibpFZdwYswQSqYtLZ3m035vgY16gxfPtQgXXJdNGaYi2P/C+0sBk5tSiSbhNfJA"
+        "FSU4lc38vRh70Jr2DUuYa04BcD9XRB8Oo+5bBp3/HXHnwQgj2tQheTM8l18lba12TvzvpzvwW6tVpJscMfMhKBGgWgfWnlhABVSG"
+        "rMDyCYm1RxPNJEE/mcjYVQ4m4nX2b4shUReYCmdA2kp48MEfoh0GczCLi8nzTrbrbkfr5TZ5D+hHYWiy3oK03UqzAHTpGgyq96Vn"
+        "NedVyL7iylR1U9MyZD143JsCVh07MvU/FJGgkf/cibE=",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAADAQABAAABAQC+l1aYPuiJVqJYwqwCWd+KhSwhg7VmZykDZh3tjJKonZYwyuJ593/L7bZDjZ5RkC2pvNX3"
+        "gcRgCP4B+tKqru+Bl/kcL4o+UpeL/CzQJnCs/MKtSgVW7dTmgmOW8/Y13SIJoHWzjW50im63i4ezMV//CYHc/DxBMMzCb16wtrV4"
+        "0yqXFDzWi7U8pFZZi4vIBwTODtuYxFiKxSO91bpS2NScDTHbAgIA2APGYnOESAa+AoVdqNWhbov39Q+xKgjkHoFLURXLwxcgSgHy"
+        "meBZlZPxoQgy93uAGHJcmA/dSTCttHu81bl7qzMOG9Oc2wGmB1jTQoclRJ0OC3fIJTY9n3VD",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAADAQABAAABAQCozrx7x9UdSQhVjPIgeBn7Rh4Ey05jHgvlnk4+bEp2Uuconwt66SAHaf7P102WlXfx/ajj"
+        "JXHn5fQ+D44KudF584UCdKtP+yLrKHqGVWCo0zd96/MPybD8Z9FPb0h24ucYWI8oFMElB1fe2Zsa3vBpIvCHmyTC0wMJ+h/tTsuB"
+        "OXN4diHV6Dnu+6yPlzx0X5Hgg+qx8rDWNCp8Bqn46bj377aNgc6gpGomw9iD8eMMy+Mx9YQ9yCVAZ8NIN1t7yprslucVuKHnpttZ"
+        "9Tbba6xKu15MBWmkp2rwu2vtn4/8JM76ZkApC9eOgsu3nb1jexuE0BwnMGJt7M+uu2fbqnkn",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAB3NzaC1yc2EAAAADAQABAAABgQDDYnO5D4Picb3NN0HDnHGdvLesPP484gUSSXn86dAO/VQ33rR8uv4qJWy+jMyk18VF0Z6d"
+        "zsLQUw76kNWTU3KacQd8Ko/jWbnRhTLjNYDoVPYGk1h+laVZ0LrMgsbOG0TkHOlyzQL9iifNg4nKUahi9oVQl6tdZAt3mpsVqBi8"
+        "fJ+vooKndCJDoup+FdY1vR1DXJQAhYp2W8UPPTXlWMxvWZsLMdt2N0HbxgTZ4xCxApe8nJ+GOC4nlzPTkX+zDP0cHC8bcdKu6p0o"
+        "+oY24sU6sfP48OTMiHrAp7zF3tc4EcjF1EF/Aizjiqo0w7dlS6AY2Gw3ADhsKy3AviMTvn3fH/kS82OANefYkFoOUhSrUnqcgo4p"
+        "OWigoWUmD5Kym0OwW2CFBPCQnazQnwh830XMbbgL4B/J7zucYvJEcD7a5hqNTLrxxZOR1bRq9kobWMwdueaxobARLRr+iS2l75A+"
+        "RaJZUTMeYEUFfD1hUVOTiVb02Fw6XRtnegb/CQmHfgE=",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAC3NzaC1lZDI1NTE5AAAAID8TXY4w94MhY1tDw3BsVwbxQz1xx58MB9C8nMgXxi/R",
+        datetime.date(2027, 1, 2),
+    ),
+    removal_registry.Registered(
+        "AAAAC3NzaC1lZDI1NTE5AAAAIPyQbA8DKRQZFI5oK9z3OCfkOWTS1Si2XYcJ30SqBLQM",
+        datetime.date(2027, 1, 2),
+    ),
 )
 
 

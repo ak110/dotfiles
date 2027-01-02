@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import typing
 
 from agent_toolkit._atk.wi import filters, uwi_thread
 from agent_toolkit._atk.wi.constants import DETAILED_KEY, WI_TYPE_AWI, WI_TYPE_UWI
@@ -46,6 +47,31 @@ class Utterance:
         return "\n".join([heading, *question, self.text, ""])
 
 
+class WrittenLines(typing.NamedTuple):
+    start: int
+    end: int
+    quotes_only: bool
+
+
+def written_lines(
+    body: str, entry_type: str | None = None, metadata: dict[str, typing.Any] | None = None
+) -> tuple[WrittenLines, ...]:
+    body = normalize_newlines(body)
+    found = [
+        WrittenLines(section.content, section.end, section.kind == QUOTATION)
+        for section in _user_sections(body, answers=entry_type == WI_TYPE_UWI)
+    ]
+    if _is_as_submitted(entry_type, metadata or {}):
+        found.append(WrittenLines(0, _submitted_line_count(body), False))
+    return tuple(found)
+
+
+def post_lines(post: uwi_thread.Post) -> tuple[WrittenLines, ...]:
+    if post.author != uwi_thread.AUTHOR_USER:
+        return written_lines(post.body)
+    return (WrittenLines(0, len(normalize_newlines(post.body).split("\n")), False),)
+
+
 def extract(text: str, entry_type: str | None) -> list[Utterance]:
     parsed = parse_frontmatter(text)
     metadata, body = parsed if parsed is not None else ({}, text)
@@ -54,9 +80,8 @@ def extract(text: str, entry_type: str | None) -> list[Utterance]:
         found = _from_thread(thread)
     else:
         found, rest = _from_sections(body, answers=entry_type == WI_TYPE_UWI)
-        unwritten = filters.normalized_source(metadata.get("source")) is None and not metadata.get(DETAILED_KEY)
-        if entry_type == WI_TYPE_AWI and unwritten:
-            found.append(Utterance(UNCONFIRMED, _as_submitted(rest)))
+        if _is_as_submitted(entry_type, metadata):
+            found.append(Utterance(UNCONFIRMED, "\n".join(rest.split("\n")[: _submitted_line_count(rest)]).strip()))
     return [utterance for utterance in found if utterance.text]
 
 
@@ -76,25 +101,41 @@ def _from_thread(thread: uwi_thread.Thread) -> list[Utterance]:
     return found + _from_sections(thread.tail)[0]
 
 
-def _from_sections(body: str, *, answers: bool = False) -> tuple[list[Utterance], str]:
+class _Section(typing.NamedTuple):
+    kind: str
+    start: int
+    content: int
+    end: int
+
+
+def _user_sections(body: str, *, answers: bool) -> list[_Section]:
     if not answers and "逐語引用" not in body and COMMENT_HEADING not in body:
-        return [], body
-    lines = body.split("\n")
-    found: list[Utterance] = []
-    rest: list[str] = []
+        return []
+    found: list[_Section] = []
     cursor = 0
     for level, name, start, content, end in markdown_headings.atx_sections(body):
         if start < cursor:
             continue
-        question = None
         if level == 2 and name == COMMENT_HEADING:
             kind = COMMENT
         elif level >= 2 and _QUOTATION_HEADING.search(name):
             kind = QUOTATION
         elif answers and level == 2 and name == _ANSWER_HEADING:
-            kind, question = POST, _legacy_question(lines[:start])
+            kind = POST
         else:
             continue
+        found.append(_Section(kind, start, content, end))
+        cursor = end
+    return found
+
+
+def _from_sections(body: str, *, answers: bool = False) -> tuple[list[Utterance], str]:
+    lines = body.split("\n")
+    found: list[Utterance] = []
+    rest: list[str] = []
+    cursor = 0
+    for kind, start, content, end in _user_sections(body, answers=answers):
+        question = _legacy_question(lines[:start]) if kind == POST else None
         written = [line for line in lines[content:end] if not (kind == POST and _COMMENT_LINE.match(line))]
         found.append(Utterance(kind, "\n".join(written).strip(), question=question))
         rest += lines[cursor:start]
@@ -107,13 +148,17 @@ def _legacy_question(lines: list[str]) -> str | None:
     return next((text for text in texts if text not in {"", _QUESTION_HEADING}), None)
 
 
-def _as_submitted(body: str) -> str:
-    end = next(
+def _is_as_submitted(entry_type: str | None, metadata: dict[str, typing.Any]) -> bool:
+    unwritten = filters.normalized_source(metadata.get("source")) is None and not metadata.get(DETAILED_KEY)
+    return entry_type == WI_TYPE_AWI and unwritten
+
+
+def _submitted_line_count(body: str) -> int:
+    return next(
         (
             start
             for level, name, start, _content, _end in markdown_headings.atx_sections(body)
             if level == 2 and _ADDED_AFTER_SUBMISSION.match(name)
         ),
-        None,
+        len(body.split("\n")),
     )
-    return "\n".join(body.split("\n")[:end]).strip()

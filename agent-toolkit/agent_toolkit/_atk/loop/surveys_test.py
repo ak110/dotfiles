@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.loop import cli, surveys
-from agent_toolkit._common import agents_db
+from agent_toolkit._common import agents_db, display_time
 
 
 def _insert_survey(
@@ -197,4 +197,32 @@ def test_numbered_surveys_share_the_latest_result_before_partial_matches(tmp_pat
         assert len(rows) == 2
         if query:
             assert rows[0].startswith("ci | repo |")
-        assert any(row.startswith("ci | repo |") and row.endswith("| 9回") for row in rows)
+        assert any(row.startswith("ci | repo |") and "| 9回 |" in row for row in rows)
+
+
+@pytest.mark.parametrize(
+    ("results", "elapsed", "misses", "waits"),
+    [
+        (["0件", "x.md 題"], 60, 0, False),
+        (["x.md 題", "0件", "0件"], 60, 2, True),
+        (["0件"], 2 * 3600, 1, False),
+    ],
+)
+def test_a_topic_without_findings_is_offered_again_after_two_hours(
+    tmp_path: pathlib.Path, results: list[str], elapsed: int, misses: int, waits: bool
+) -> None:
+    ended = datetime.datetime(2027, 1, 2, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=9))).timestamp()
+    for index, created in enumerate(results):
+        _insert_survey(
+            tmp_path,
+            agent_id=f"session-{index}",
+            created_at=ended - 60,
+            ended_at=ended - (len(results) - 1 - index) * 60,
+            label=f"survey-ci-{index}",
+            cwd="/repo",
+            message=f"起票・追記したWI: {created}\n読み残し: あり" + ("\n最初の回だけの語" if index == 0 else ""),
+        )
+    summary = surveys.format_summary(state_root=tmp_path, now=ended + elapsed)
+    following = f"{display_time.format_display_time(ended + 2 * 3600)}以降" if waits else "可"
+    assert summary.splitlines()[1].endswith(f"| {misses}回 | {following}")
+    assert surveys.format_summary(query="最初の回だけの語", state_root=tmp_path, now=ended + elapsed) == summary
