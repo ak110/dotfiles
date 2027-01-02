@@ -27,6 +27,7 @@ CHANGES_PATH = pathlib.Path(__file__).resolve().with_suffix(".json")
 _INPUT = pathlib.PurePosixPath("/mnt/review")
 _API_KEYS = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
 _TOOLS = "Bash,Read,Grep,Glob"
+_JUDGE_EFFORT = "medium"
 _HISTORY_DEPTH = 200
 _MAX_USD = 6.0
 AGY = "agy:"
@@ -289,9 +290,10 @@ def _isolated(directory: pathlib.Path, name: str, command: Sequence[str]) -> tup
 def _claude(
     directory: pathlib.Path, name: str, prompt: str, schema: dict[str, Any], reviewer: Reviewer, *, tools: str, system: str = ""
 ) -> dict[str, Any]:
-    model = reviewer.judge_model if name.startswith("judge") else reviewer.model
+    judging = name.startswith("judge")
+    model, effort = (reviewer.judge_model, _JUDGE_EFFORT) if judging else (reviewer.model, reviewer.effort)
     command = [
-        *("claude", "-p", prompt, "--model", model, "--effort", reviewer.effort),
+        *("claude", "-p", prompt, "--model", model, "--effort", effort),
         *("--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools", tools),
         *("--allowedTools", tools, "--output-format", "stream-json", "--verbose"),
         *("--max-budget-usd", str(_MAX_USD), "--json-schema", json.dumps(schema)),

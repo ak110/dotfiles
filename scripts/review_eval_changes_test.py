@@ -129,6 +129,20 @@ def test_agy_findings_and_cost_come_from_the_final_event(tmp_path, monkeypatch) 
     assert "--no-server" in commands[0]
 
 
+def test_judge_conditions_do_not_follow_the_reviewer(tmp_path, monkeypatch) -> None:
+    used = {}
+
+    def isolated(_directory: pathlib.Path, name: str, command: list[str]) -> tuple[list[dict], str]:
+        used[name] = [command[command.index(option) + 1] for option in ("--model", "--effort")]
+        return [{"type": "result", "structured_output": {}}], ""
+
+    monkeypatch.setattr(review_eval_changes, "_isolated", isolated)
+    reviewer = review_eval_changes.Reviewer("opus", "high", _REPO, tmp_path, "sonnet")
+    for name in ("review", "judge-1"):
+        review_eval_changes._claude(tmp_path, name, "依頼", {}, reviewer, tools="")
+    assert used == {"review": ["opus", "high"], "judge-1": ["sonnet", "medium"]}
+
+
 def test_agy_failure_is_not_counted_as_a_review_without_findings(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(review_eval_changes, "_isolated", lambda *_: (_agy_events("ERROR"), ""))
     reviewer = review_eval_changes.Reviewer("agy:gemini-4-hydrogen", "medium", _REPO, tmp_path, "m")
