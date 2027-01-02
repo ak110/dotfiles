@@ -8,15 +8,23 @@ pyfltr: allow-comment(判断の理由)
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import pathlib
 import re
+import time
 from typing import Any, NamedTuple
 
 from agent_toolkit._common import agents_db_storage, display_time, task_documents
 
 _LEGACY_SURVEY_SINCE = datetime.datetime(2026, 12, 26, 0, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=9))).timestamp()
 """役割`improvement-survey`を導入する前に、役割を指定せず起動した調査を対象にする開始時刻。 pyfltr: allow-comment(判断の理由)"""
+
+_REPEAT_AFTER_SECONDS = 2 * 3600
+"""0件の後に同じ題材を調べ直すまでの時間。2026年12月26日〜2027年1月2日の調査1,053件では、0件の返却から2時間以内に始めた
+調べ直し（111件）で起票があったのは約5%、2時間より後（57件）では約14%、初めての題材では約20%だった。
+pyfltr: allow-comment(判断の理由)
+"""
 
 _SURVEY_LABEL = re.compile(r"(?:^survey[-_]|survey|調査)", re.IGNORECASE)
 _TOPIC_PREFIX = re.compile(r"^(?:surplus-)?survey\d*[-_]+", re.IGNORECASE)
@@ -172,21 +180,29 @@ def format_summary(
     query: str | None = None,
     limit: int = 60,
     state_root: pathlib.Path | None = None,
+    now: float | None = None,
 ) -> str:
+    current = time.time() if now is None else now
     records = collect(state_root=state_root)
-    if query:
-        records = _matched(records, query)
     grouped: dict[tuple[str, str], list[SurveyRecord]] = {}
     for record in records:
         grouped.setdefault((record.topic, record.repo), []).append(record)
+    if query:
+        grouped = {(record.topic, record.repo): grouped[record.topic, record.repo] for record in _matched(records, query)}
     if not grouped:
         return "該当する調査の返却はない。"
-    lines = ["主題 | リポジトリ | 最終返却 | 起票 | 読み残し | 回数"]
+    lines = ["主題 | リポジトリ | 最終返却 | 起票 | 読み残し | 回数 | 続けて0件 | 次の調査"]
     shown = list(grouped.values())[: max(limit, 1)]
     for items in shown:
-        latest = max(items, key=lambda item: item.ended_at)
+        latest = items[0]
+        misses = len(list(itertools.takewhile(lambda item: item.created_wis == "0件", items)))
+        again = latest.ended_at + _REPEAT_AFTER_SECONDS
+        following = f"{display_time.format_display_time(again)}以降" if misses and current < again else "可"
         stamp = display_time.format_display_time(latest.ended_at)
-        lines.append(f"{latest.topic} | {latest.repo} | {stamp} | {latest.created_wis} | {latest.remaining} | {len(items)}回")
+        lines.append(
+            f"{latest.topic} | {latest.repo} | {stamp} | {latest.created_wis} | {latest.remaining} | {len(items)}回"
+            f" | {misses}回 | {following}"
+        )
     if len(grouped) > len(shown):
         lines.append(f"（ほか{len(grouped) - len(shown)}主題。--query <語> か --limit で絞る）")
     return "\n".join(lines)
