@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Generator, Mapping
 
+from agent_toolkit import hook
 from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing import wi_entry_files, work_probe
 
@@ -165,6 +166,10 @@ def _unrelated_processes(count: int) -> Generator[None]:
 def _hook(
     event: str, payload: Mapping[str, object], *, repeat: int = 1, delegated: bool = False
 ) -> Callable[[pathlib.Path, pathlib.Path, int], dict[str, float]]:
+    # `hook.py`は知らない名前に何もせず0を返すため、名前の誤りが空の計測の合格になる。 pyfltr: allow-comment(判断の理由)
+    if event not in hook._SUBCOMMANDS:  # noqa: SLF001
+        raise ValueError(f"hook.pyに無い名前は計測できない: {event}")
+
     def measure(tree: pathlib.Path, workdir: pathlib.Path, size: int) -> dict[str, float]:
         environment = tree_environment(tree, workdir) | (_DELEGATED if delegated else {})
         _shared_state(workdir / "state" / "agent-toolkit", size)
@@ -259,7 +264,7 @@ ENTRIES = (
     ),
     Entry(
         "hook_sessionend",
-        _hook("sessionend", {"hook_event_name": "SessionEnd", "reason": "other"}, repeat=2),
+        _hook("session_end_cleanup", {"hook_event_name": "SessionEnd", "reason": "other"}, repeat=2),
         work_probe.judge_constant,
     ),
     in_process("serve_idle", "serve_idle"),
