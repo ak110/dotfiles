@@ -13,7 +13,7 @@ def routes(engine: str, limit_type: str | None) -> tuple[Route, ...]:
         raise ValueError(f"利用上限の待機方針がないエンジン: {engine}")
     if engine == "claude" and limit_type not in claude_usage_limit.WAIT_LIMIT_TYPES:
         return ()
-    if connection_limit.current() == (engine, "subscription"):
+    if (limit := connection_limit.current()) is not None and limit.engine == engine and limit.waits_on_exhaustion():
         return ("wait",)
     policy, origin = config_resolution.limit_policy_with_origin(engine)
     if policy.wait == "always" or (policy.wait == "five-hour" and limit_type == "five_hour"):

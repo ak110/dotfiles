@@ -64,7 +64,7 @@ atk wi add --type=uwi --from-wi <元のWI名かnone> --question-type=report --no
   `方針確認`では、技術的な手段の選択をユーザーに委ねず、エージェントが決めた方針を1つだけ示して追加の希望を聞く。
   問いだけを読んでも何のために何を変えるかが分かるように書き、細部への合意は求めない。
   ユーザーが決める事項は、1文で直接問う。
-  権限で拒否された操作の承認を尋ねる時は、先頭に、誤検出という判断・止まった操作・根拠の1行を置く（`agent-toolkit:handle-permission-denial/SKILL.md`「拒否を伝える文」）。
+  権限で拒否された操作の承認を尋ねる時は、`agent-toolkit:handle-permission-denial/SKILL.md`「拒否を伝える文」の形で先頭の1行を書く。
 - 既存の表示を指して「同じ」と言われた時は、同じコンポーネント・位置・出し方を使う案だけを示す。
 - 画面の見た目の良し悪しは尋ねない（`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」）。
   使い方の大きな変更など、尋ねると決まった画面の方針で、文では優劣を判断できない時は、確認用の試作をユーザーが開ける環境（選び方は`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」）に置き、見せてから尋ねる。

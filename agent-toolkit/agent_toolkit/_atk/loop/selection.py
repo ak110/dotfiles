@@ -26,9 +26,8 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop_state import drain, state_file
 from agent_toolkit._atk.wi import assignments, filters, listing_candidates, provisional, sections, sync, uwi_answers, uwi_scan
-from agent_toolkit._atk.wi.constants import SURPLUS_SOURCE, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
-from agent_toolkit._atk.wi.formatters import parse_source
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import claude_quota_guard, display_time, file_lock, user_utterance
@@ -500,7 +499,9 @@ def _queue(
     prerequisites = {name: names for item in snapshots for name, names in item.readiness.internal_prerequisites}
     checks = {entry[0].name for _snapshot, entry in entries if _is_check(entry)}
     immediate |= checks - prerequisites.keys()
-    surplus = {entry[0].name for _snapshot, entry in entries if parse_source(entry[2]) == SURPLUS_SOURCE} - immediate
+    surplus = {
+        entry[0].name for _snapshot, entry in entries if listing_candidates.is_surplus_candidate(entry[2], entry[4])
+    } - immediate
     deadlines = _deadlines()
     own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id, deadlines) for item in snapshots}
     targets = [

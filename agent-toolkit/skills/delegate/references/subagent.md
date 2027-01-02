@@ -105,7 +105,7 @@
 | `authorization` | 役割分担の原則で承認が要る操作に承認がない |
 | `owner_input` | 委譲元だけが持つ入力・割当・判断が要る |
 | `inaccessible_input` | 許可された手段を尽くしても外部入力を取得できない |
-| `permission_denied` | ホスト・サービス・リポジトリが権限を実際に拒否した（理由の先頭に、誤検出・正当な拒否・判断できないのどれかと、止まった操作と根拠を書く。決め方は`agent-toolkit:handle-permission-denial/SKILL.md`） |
+| `permission_denied` | ホスト・サービス・リポジトリが権限を実際に拒否した（理由の先頭に、止まった操作と根拠、誤検出ならその旨を書く。決め方は`agent-toolkit:handle-permission-denial/SKILL.md`） |
 | `external_wait` | 担当が変えられない外部状態か時間経過を待つ |
 | `runtime_unavailable` | 規定の回復手段を実施しても実行機能へ到達できない |
 | `context_handoff` | Claude Codeの容量の区切りで後任へ渡す |

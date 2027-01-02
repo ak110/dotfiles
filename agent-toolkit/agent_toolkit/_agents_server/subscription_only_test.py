@@ -111,10 +111,13 @@ async def test_the_limit_survives_followup_handoff_and_reaches_descendants(
         await agent_operations.send_message(agent_id, "後任への指示")
         await ended(agent_id)
     assert _limits(seen) == ["claude:subscription"] * 5
+    assert [environment.get(connection_limit.NO_PAYG_ENV) for environment in seen] == ["1"] * 5
     with agents_db.connect() as connection:
         saved = agents_db.agent(connection, agent_id)
         assert saved is not None
-        assert connection_limit.read(json.loads(saved["caller"])["environment"]) == ("claude", "subscription")
+        assert connection_limit.read(json.loads(saved["caller"])["environment"]) == connection_limit.ConnectionLimit(
+            "claude", "subscription", prepaid=True
+        )
 
     for _generation in range(2):
         inherited = {name: seen[-1][name] for name in seen[-1] if name.startswith("AGENT_TOOLKIT_CON")}
@@ -175,18 +178,79 @@ def test_paid_connections_are_never_offered(paid: pathlib.Path, engine: str) -> 
         assert "payg" in config_resolution.connection_order(engine, role), "固定しなければ使える前提"
     with _bound(engine, paid):
         for role in ("delegate", "orchestrate", "cli"):
-            assert config_resolution.connection_order(engine, role) == ("subscription",)
+            expected = ("subscription",) if role == "cli" else ("credits", "subscription")
+            assert config_resolution.connection_order(engine, role) == expected
             assert config_resolution.connection_order(engine, role, payg_mode="only") == ()
             assert config_resolution.connection_order(other, role) == ()
         assert [item.kind for item in claude_connection.candidates("delegate").connections] == (
-            ["subscription"] if engine == "claude" else []
+            ["credits", "subscription"] if engine == "claude" else []
         )
         assert [kind for kind, _ in codex_connection.provider_entries("delegate")] == (
-            ["subscription"] if engine == "codex" else []
+            ["credits", "subscription"] if engine == "codex" else []
         )
         assert not payg_launch.available("claude", "execute") and not payg_launch.available("codex", "execute")
+        assert not config_resolution.payg_turn_fits(engine, model=None, role="delegate")
         for limit_type in ("five_hour", "seven_day"):
             assert usage_limit_policy.routes(engine, limit_type) == ("wait",)
+
+
+def test_agy_surplus_uses_credits_then_subscription_and_forbids_payg(
+    paid: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._common import payg_budget, payg_spending
+
+    config.save_mutable_settings(
+        {
+            "gemini_credits_api_key": "credits-key",
+            "gemini_payg_api_key": "payg-key",
+            "gemini_payg_weekly_budget_usd": "unlimited",
+        }
+    )
+    monkeypatch.setattr(payg_budget, "gemini_models", lambda: ({"gemini-2.5-pro": (1.0, 2.0)}, None))
+    assert config_resolution.agy_payments("gemini-2.5-pro") == ("credits", "subscription", "payg")
+    with _bound("agy", paid):
+        assert config_resolution.agy_payments("gemini-2.5-pro") == ("credits", "subscription")
+        assert not config_resolution.agy_payg_ready("gemini-2.5-pro")
+        with pytest.raises(payg_spending.Refused, match="従量課金を使わない"):
+            config_resolution.open_payg_turn("gemini", launch="l1", turn="1", model="gemini-2.5-pro", role="delegate")
+
+
+def test_claude_surplus_falls_back_from_credits_to_subscription_then_waits(paid: pathlib.Path) -> None:
+    from agent_toolkit._agents_server import api_credits, connection_plan
+    from agent_toolkit._atk import claude_connection_plan
+    from agent_toolkit._common import claude_usage_limit
+
+    with _bound("claude", paid):
+        session = state.SessionState(
+            "s1", str(paid), engine="claude", model="haiku", model_type="execute", claude_connection="credits"
+        )
+        credit_file = claude_connection.configured_connection("credits").api_env_file
+        assert credit_file is not None
+        api_credits.record_shortage("claude", source=api_credits.credit_source(credit_file))
+        decision = connection_plan.plan(session, observe=False)
+        assert isinstance(decision, claude_connection_plan.Move)
+        assert decision.connection.kind == "subscription"
+
+        session.claude_connection = "subscription"
+        limit = claude_usage_limit.UsageLimitState("rejected", "seven_day", int(time.time()) + 3600)
+        session.claude_blocks["subscription"] = claude_connection_plan.Block(
+            "usage_limit", time.time(), time.time() + 3600, limit=limit
+        )
+        waiting = connection_plan.plan(session, observe=False)
+        assert isinstance(waiting, claude_connection_plan.Wait)
+        assert "従量課金を使わない" in (waiting.payg_reason or "")
+
+
+def test_unconfigured_claude_surplus_does_not_inherit_api_key(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    observe_stopping_subscriptions()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-unconfigured-payg")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-subscription")
+    assert not claude_connection.managed(), "未登録環境の前提"
+    with _bound("claude", tmp_path):
+        selected = claude_connection.configured_connection("subscription")
+        assert selected.kind == "subscription"
+        prepared = claude_connection.connection_environment(runtime_environment.environment(), selected)
+        assert "ANTHROPIC_API_KEY" not in prepared
 
 
 def test_codex_that_would_continue_on_purchased_credits_does_not_start(paid: pathlib.Path) -> None:
@@ -194,6 +258,9 @@ def test_codex_that_would_continue_on_purchased_credits_does_not_start(paid: pat
     profile = {"account": "fixture", "billing_account": "fixture", "billing_observed_at": now, "individual_limit": None}
     usage_settings.record_metadata("codex", {**profile, "credits": {"unlimited": False, "hasCredits": True, "balance": "10"}})
     assert "subscription" in config_resolution.allocation_kinds("codex"), "固定しなければ使える前提"
+    with _bound("codex", paid):
+        assert config_resolution.allocation_kinds("codex") == frozenset({"credits", "subscription"})
+    config.save_mutable_settings({"codex_credits_provider": ""})
     with _bound("codex", paid):
         assert config_resolution.allocation_kinds("codex") == frozenset()
         with pytest.raises(ValueError, match="許可していない"):
