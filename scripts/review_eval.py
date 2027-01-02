@@ -769,7 +769,9 @@ def _select(cases: list[_Case], ids: list[str]) -> list[_Case]:
 
 
 def _run_changes(args: argparse.Namespace) -> int:
-    changes = [change for change in review_eval_changes.load_changes(CASES_PATH) if change.role == args.role]
+    changes = [
+        change for change in review_eval_changes.load_changes(review_eval_changes.CHANGES_PATH) if change.role == args.role
+    ]
     if unknown := sorted(set(args.case) - {change.id for change in changes}):
         raise _invalid_input(f"評価セットのchangesに、{args.role}の題材として無いID: {', '.join(unknown)}")
     if (args.judge_model or args.model).startswith(review_eval_changes.AGY):
@@ -777,7 +779,11 @@ def _run_changes(args: argparse.Namespace) -> int:
     reviewer = review_eval_changes.Reviewer(
         args.model, args.effort, args.norms, args.private_notes, args.judge_model or args.model
     )
-    selected = [change for change in changes if not args.case or change.id in args.case]
+    selected = [
+        change
+        for change in changes
+        if (not args.case or change.id in args.case) and (args.group is None or change.group == args.group)
+    ]
     results, failures = review_eval_changes.run(selected, reviewer, _REPO, args.out, args.parallel)
     for result in results:
         print(json.dumps(result, ensure_ascii=False))
@@ -819,6 +825,9 @@ def main(argv: list[str] | None = None) -> int:
     ch.add_argument("--case", action="append", default=[], help="対象の題材ID（反復指定。省略時は全件）")
     ch.add_argument(
         "--role", choices=review_eval_changes.ROLES, default=review_eval_changes.EXEC_REVIEW, help="読ませるレビューの役割"
+    )
+    ch.add_argument(
+        "--group", choices=review_eval_changes.GROUPS, help="直しの案作りに使う題材か、案を確かめる題材（省略時は両方）"
     )
     ch.add_argument("--norms", type=pathlib.Path, default=_REPO, help="レビューの手順書を読む作業ツリー")
     ch.add_argument("--model", required=True, help="Claudeのモデル名か、agy:<agyのモデル名>")

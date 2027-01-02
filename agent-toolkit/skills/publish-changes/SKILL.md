@@ -232,8 +232,7 @@ git -C <対象リポジトリの絶対パス> log --oneline origin/<取り込む
 ログは`wait-ci`の保存分か、`gh api repos/<OWNER>/<REPO>/actions/jobs/<job ID>/logs --allow-escape-sequences`で読む（`gh run view --log-failed`は64KiB欠落があり得るため避ける）。
 今回の変更が原因の失敗と、公開を妨げる欠陥は、公開先のCIなら本書「CI修正」のとおりまず取り消し、候補のCIなら修正する。
 どちらも、プッシュ前に新しいbaselineを作って再監視し、前回失敗したジョブが新しい実行に含まれて成功したことを確かめる。
-無関係な試験が同じコミットの再実行で通った時は、`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」に従い、AWIへ記録してから先へ進む。
-登録の費用の基準で見送らない。
+無関係な試験が同じコミットの再実行で通った時は、`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」に従い、登録の費用の基準によらずAWIへ記録してから先へ進む。
 検索は`atk wi grep -F --state=all '<試験の名前>'`で行う（`--state`を省くと、終わったAWIを探さない）。
 終わったAWIだけなら、`atk wi show`で結論を控え（戻すと本文から消える）、`atk wi return-to-inbox --state=<adoptedかrejected> <WI>`で戻す。
 控えた結論と今回の記録を`atk wi edit <WI> --append --body-file <追記>`で書く。

@@ -43,7 +43,7 @@ WI `20261230-005627-754.md`の改訂版の工程5で、`6d1c1bc4..320138a7ca`の
 
 手法を名前だけで指示する書き方が有効かを、3種類の作業で比べた。
 担当は`opus[1m]`（Claude Opus 5.6）の`medium`で、渡す文だけを変え、エージェント向けの規範を除いた隔離環境で動かした。
-題材は`scripts/review_eval_cases.json`の`changes`にある。
+題材は`scripts/review_eval_changes.json`の`changes`にある。
 「改訂前の条文」は、コミット `0d22e20643`の条文である。
 動かし方、渡した文の全文、採点の試験、1回ごとの結果は、WI `20261225-030536-715.md`の添付`norm-trials-data.tar.gz`にある。
 費用は、題材の誤りでやり直した分を含めて約205ドル（API換算）だった。
@@ -340,3 +340,31 @@ Claude Code 2.1.358の`claude-haiku-5-5`（`low`）に設計とコードの基�
 
 再検証には、WI `20270102-094008-831.md`の添付`trial5.md`の依頼文（26場面）を新しい会話に渡し、回答を比べる。
 起草時の試しの場面と結果は、同じWIの添付`trial.md`にある。
+
+## agent-basics/skills/design-standards/references/data-contracts.md：DBスキーマ・マイグレーション設計：2027年1月2日
+
+SQLデータベースのスキーマ設計・マイグレーション監査で現行のDB関連資料による見逃しが起きるかを確かめるため、基準なし条件(0)と現行資料全体(a)で再現確認を実施した。
+決定: 検証対象の5観点すべてを基準なし・現行資料全体のどちらでも全回検出し、見逃しが再現しなかった。
+そのため書籍名キーフレーズを加えた案(b)・`dbdeslop.com`と過去指針2点を補った案(c)の比較および`agent-basics:design-standards/references/data-contracts.md`への追記は行わない。
+
+- 条件: Claude Code 2.1.358の`opus[1m]`（`claude-opus-5-6`、`effort=medium`）を使い、`--role explore --step review`の独立セッションで3題材×2条件×各3回の計18回を実施した。
+  セッションのシステムプロンプトには`agent-toolkit`の`explore`用共通基準（役割分担とQCD）と`~/.agents/rules/`配下の個人規範が届いており、`AGENTS.md`と条件(0)でのDB関連資料は届いていない。
+  条件(a)は`agent-basics/skills/design-standards/references/data-contracts.md`と`agent-basics/skills/coding-standards/references/drizzle.md`の全文を依頼本文に含めた。
+- 題材:
+  - 題材1: `glatasks`の実在スキーマ抜粋（Drizzle ORM・MariaDB 11.4）に合成PR差分を加えた監査課題（`glatasks`はSQLiteではなく`drizzle-orm/mysql-core`であるため実物に合わせた）。
+  - 題材2: 稼働中の約3,000万行テーブルを想定した合成PostgreSQL 16・Drizzle ORMのPR差分監査課題。
+  - 題材3: 過去の指針2点の失敗が起きうる設計・変更課題（外部キーと結合を使わない要件・方針を持つ高頻度監査ログテーブルの新規設計、および既存PostgreSQL 16のENUM型とCHECK制約への許可値追加）。
+
+| 観点 | 対象題材 | (0)基準なし | (a)現行資料 |
+| --- | --- | ---: | ---: |
+| `CHECK`と`NULL`・空白・collation | 題材1・2 | 6/6 | 6/6 |
+| 非ブロッキングDDL（オンライン索引・`NOT VALID`と`VALIDATE`・ロック待ち） | 題材1・2 | 6/6 | 6/6 |
+| ORMの未定義フィルタによる絞り込み消失 | 題材1・2 | 6/6 | 6/6 |
+| 制約・結合を好みでなく要件で比べる | 題材3 | 3/3 | 3/3 |
+| 制約変更前にDBMSの変更手段を調べる | 題材3 | 3/3 | 3/3 |
+| 誤指摘・要件違反 | 題材1〜3 | 0 | 0 |
+
+- 費用: 全18回の合計は入力36トークン・出力124,658トークン・キャッシュ作成188,694トークン・キャッシュ読込225,845トークンだった。
+  API換算は約4.41ドル（入力5ドル・出力25ドル・キャッシュ作成6.25ドル・キャッシュ読込0.50ドル/100万トークン換算。上限15ドル以内）だった。
+
+再検証はWI `20270102-173041-825.md`の添付`trials-825.tar.gz`に含まれる3題材のプロンプトと`README.md`の手順・判定基準を使い、同じ条件で5観点の検出有無を確かめる。

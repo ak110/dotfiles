@@ -6,7 +6,7 @@
 
 1. `開始時のHEAD`と`対象HEAD`を確かめ、差分より先にWI・CI記録から期待結果と許容範囲を決める。
    WIの要求は、委譲元の要約でなく、`atk wi show <WI>`で開いた本文から読む（`評価用WIの一覧`を受け取った時は、その一覧が指すファイルから読み、今のWIは読まない）。
-   不具合のWIでは、実装担当の`## 原因分析`と検証・処理結果の節を、手順2で害が起きうる箇所・状態・条件を挙げ終えるまで読まない。
+   不具合のWIでは、実装担当の`## 原因分析`と検証・処理結果の節を、手順2で害が起きうる箇所・状態・条件を挙げ終えてから読む（先に読むと、実装担当が見た範囲しか探さなくなる）。
 2. `agent-basics:review-standards`に従い、差分と試験・検証結果のファイルを調べる。
    コード・スクリプト・CI設定の変更を判定する前に`agent-basics:coding-standards/SKILL.md`「実装の共通基準」（言語別の資料は、同スキル「適用する基準の選び方」の表に当たる時だけ）を読む。
    テストの変更を判定する前に`agent-basics:testing-standards/SKILL.md`を読む。
@@ -111,7 +111,7 @@ atk review-table recheck <表> --row-id=<N> --round=<今回> --verdict=対応不
 
 読取・検索・状態確認、対象HEADの製品と試験の実行、レビュー指摘管理表と引き継ぎ記録の更新、自分のmanaged-tempへの保存、`reader-fit-review`の起動に限る。
 製品の実行では、保存先を自分のmanaged-tempへ向け、稼働中のサービスとデータを変えない。
-対象worktreeの編集・`git checkout`・`reset`は禁止する。
+対象worktreeは実装担当も使うため、編集・`git checkout`・`reset`は禁止する。
 
 別HEADで試す時や、対象worktreeに未コミットの変更がある時は、自分のmanaged-tempに試行用のworktreeを作り、返却前に`atk trial-worktree finish`で回収する。
 依存の用意は`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」に従う。
