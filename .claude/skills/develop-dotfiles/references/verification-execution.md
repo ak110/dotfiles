@@ -45,7 +45,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 候補のCI全体（引数なしの`scripts/ci_candidate.py`）を、`実行レビュー`（`再レビュー`を含む）の結果の前に始めてよいのは、次の2つに限る。
 
 - 画面の試験が6件以上になるファイル指定など、手元で動かさないと決めた検証のうち、CIだけで起きる失敗を直していて、結果を見ないと次の直し方を決められないもの。
-  結果を見てからレビューへ渡し、レビューと並べて始めない。
+  結果を見てからレビューへ渡す。
 - 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能回帰のチェックの基盤、Windowsだけで動く処理、update-dotfilesによる更新の処理）。
   ありうる時は、レビューへ渡す前に`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する（当たる変更がなければプッシュせずに終了0で返る）。
 
@@ -76,7 +76,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 以下の「試験」は、`scripts/interleaving_checks.py`の`CHECKS`に載る、順序などを列挙する試験を指す。
 対象に固有の追従は各スキルに、変異の定義は試験のファイルの`MUTANTS`だけに置く。
 性質は、守ることと破れた時の害を、判定する処理のすぐ上に`Property`（`agent-toolkit/agent_toolkit/_testing/interleaving_properties.py`）で定義し、名前で呼ぶ。
-番号を付けず、スキルの文書にも写さない。
+番号は並行するレーンで取り合いになり、スキルの文書への写しは合成のたびに手で直すことになるため、どちらも付けない。
 試験の一般的な作り方と追従は`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
 
 - 対象の順序・ロック・保存の仕方か、試験を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる（全部の変異は毎日のAuditが確かめる）。

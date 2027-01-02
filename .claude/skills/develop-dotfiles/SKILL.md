@@ -45,7 +45,7 @@ description: >
 
 - 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
   広い範囲の試験（`make test`など）と試験が6件以上になる画面の試験のファイル指定は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
-  候補のCI全体は、`実行レビュー`の結果を待つ間は始めない（例外は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」）。
+  候補のCI全体は、`実行レビュー`の結果を受けてから始める（指摘を直すとやり直しになるため。例外は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
 - 初回の`実行レビュー`の前に、未コミットの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`の`レビュー前チェック`を実行し、成功記録をレビューへ渡す。
   変えた試験と全部の`*_invariant_test.py`も動き、件数と合否が短い要約で出るため、出力は直接読み、同じHEADでそれらを手動の`pytest`で重ねない。
