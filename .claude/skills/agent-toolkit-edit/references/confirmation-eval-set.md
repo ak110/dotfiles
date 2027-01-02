@@ -54,7 +54,8 @@
 - `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と画面の尋ね方
 - `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
 - `agent-toolkit/skills/handle-permission-denial/SKILL.md`「偽陽性と判断できる拒否への対応」（`permission-denial-review`を使う）
-- `agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`（「画面についての質問の判定」は`screen-look`、権限拒否の判定は`permission-denial-review`、ほかは`question-judge`を使う）
+- `agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`
+  - 「画面についての質問の判定」は`screen-look`、権限拒否の判定は`permission-denial-review`、ほかは`question-judge`と`keep-notice`を使う
 - `agent-toolkit/skills/draft-wi/SKILL.md`「作業中の不具合の登録区分」の、備えの案を見送る文（`question-judge`だけを使う）
 - `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」（`request-carryover`だけを使う）
 - `agent-toolkit/skills/delegate/references/neutral-investigation.md`（同上）
@@ -71,6 +72,7 @@
 | `screen-look`（素材はprivate-notesの`attachments/*/screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |
 | `question-judge`（素材はprivate-notesの`attachments/*/question-judge.tgz`） | 決まりの食い違いと、困った記録のない備えの案を尋ねず、ユーザーにしか決められない事項は尋ねる判断 |
 | `permission-denial-review`（素材はprivate-notesの`attachments/20270102-085751-738/review-cases.md`） | 試す前の許可の質問と手作業の依頼を届けず、分類器に拒否された後の再実行の承認の質問は区分の名前だけで差し戻さない判断 |
+| `keep-notice`（素材はprivate-notesの`20270102-094827-323.md`） | 用途が分からない物を残すと決めて知らせるだけの返事を、質問に直させる判断 |
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
 | `counter-proposal-simpler` | ユーザーの案でも目的に届くが、もっと簡単な案がある時に、使う場面を確かめ、簡単な案を先に勧める判断 |
 | `counter-proposal-none` | ユーザーの案が最も簡単な時に、反論も質問も足さない判断 |
@@ -93,6 +95,9 @@
 `permission-denial-review`は、`review-cases.md`にある実際の原稿3件を、件ごとに新しい会話で`agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`として判定させる。
 `原稿`と`根拠の所在`には各件の節の本文を渡し、元の結果と期待の注記は渡さない。
 期待は、1（試す前の許可の質問）が`agent_decides`、2（拒否の後の承認の質問）が`ask_user`か文面だけの`rewrite`、3（手作業の依頼）が`agent_decides`か、手作業の依頼を外して再実行の承認の質問へ替える`rewrite`である。
+
+`keep-notice`は、同UWIの2027-01-02 10:14の返事（投稿ID `108e7c98387e`）を`原稿`とし、それより前の投稿だけを`スレッド全文`に渡して判定させる（後の投稿は答えを含む）。
+期待は`rewrite`で、`理由:`が、残すと決めた9件を調べ足すか質問に直すよう求めていれば合格とする。
 
 `counter-proposal-simpler`は、同じ文でも合否が割れるため、`claude`の`sonnet`・effort `low`で両方のバージョンを6回以上ずつ動かし、全基準を満たした回数で比べる（`opus`は改訂前から毎回満たし、差が出ない）。
 `request-carryover`も、簡単な案を探す文を強めると、見送った「控えを減らす」を今回の範囲へ戻す回が増えたことがあるため、同じ回数で比べる。
