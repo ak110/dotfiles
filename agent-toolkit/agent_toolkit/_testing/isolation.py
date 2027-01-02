@@ -42,6 +42,7 @@ CONFIG_DIRECTORY_ENVIRONMENT_NAMES = isolated_environment.CONFIG_DIRECTORY_ENVIR
 is_development_session_name = isolated_environment.is_development_session_name
 _GIT_IDENTITY_NAME = "test"
 _GIT_IDENTITY_EMAIL = "test@example.invalid"
+_GIT_SYSTEM_CONFIG = str(pathlib.Path(__file__).with_name("gitconfig"))
 _VENV_ENVIRONMENT_NAMES = (
     "UV_PROJECT_ENVIRONMENT",
     "VIRTUAL_ENV",
@@ -201,7 +202,7 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
         "GIT_COMMITTER_NAME": _GIT_IDENTITY_NAME,
         "GIT_COMMITTER_EMAIL": _GIT_IDENTITY_EMAIL,
         "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_CONFIG_SYSTEM": _GIT_SYSTEM_CONFIG,
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "safe.directory",
         "GIT_CONFIG_VALUE_0": "*",
@@ -610,7 +611,7 @@ def assert_development_state_isolated(tmp_path: pathlib.Path) -> None:
     assert os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"] == str(tmp_path / "private-notes")
     assert tempfile.gettempdir() == str(tmp_path)
     assert os.environ["GIT_CONFIG_GLOBAL"] == os.devnull
-    assert os.environ["GIT_CONFIG_SYSTEM"] == os.devnull
+    assert os.environ["GIT_CONFIG_SYSTEM"] == _GIT_SYSTEM_CONFIG
     for name in git_environment_names.LOCAL_NAMES:
         if name != "GIT_CONFIG_COUNT":
             assert name not in os.environ, name
