@@ -316,6 +316,11 @@ def test_only_zero_usage_synthetic_responses_are_free() -> None:
     record = session_cost.CostRecord("root", "claude", entries)
     assert session_cost.estimate_family([record])["estimated_usd"] == 0
     assert _weekly_cost(record, start, end) == 0
+    assert session_cost.has_zero_cost_synthetic_responses("claude", entries)
+    assert not session_cost.has_zero_cost_synthetic_responses("codex", entries)
+    missing_usage = [{"type": "assistant", "timestamp": "2026-10-20T00:00:00Z", "message": {"id": "m", "model": "<synthetic>"}}]
+    assert not session_cost.has_zero_cost_synthetic_responses("claude", missing_usage)
+    assert [price.usd for price in session_cost.response_prices("claude", missing_usage)] == [None]
     entries.extend([_claude("paid", "<synthetic>", {"cache_read_input_tokens": 1}), _claude("other", "future", {})])
     assert session_cost.estimate_family([record])["unknown_models"] == {"<synthetic>": 1, "future": 1}
 

@@ -53,7 +53,7 @@ def historical_records(path: pathlib.Path, runtime: str, since: datetime.datetim
                         price = next(session_cost.response_prices(runtime, [entry]), None)
                         if price and (price.moment is None or price.moment >= since):
                             return None
-                        if price and not sampled:
+                        if (price or session_cost.has_zero_cost_synthetic_responses(runtime, [entry])) and not sampled:
                             sampled = True
                             result.append(_Record(number, raw.decode(), entry))
                             continue

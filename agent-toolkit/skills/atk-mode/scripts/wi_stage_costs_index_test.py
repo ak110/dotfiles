@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import os
 import pathlib
 import shutil
+import sqlite3
 from typing import Any
 
 import pytest
 import wi_stage_costs_records as records
+from agent_toolkit._common import usage_observation
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 
@@ -230,3 +233,75 @@ def test_detail_skips_old_bodies_but_keeps_undated_and_updated_records(
     with monkeypatch.context() as patch:
         patch.setattr(records, "historical_records", lambda *_args, **_options: None)
         assert moved == place.without_index(4, 8, "", *extra)
+
+
+def test_zero_usage_synthetic_only_session_is_not_missing(place: _Place) -> None:
+    place.wi("adopted")
+    place.record(LANE, _response("lane", 1, 1_000_000))
+    place.register(ADDED, "exec", SUPERVISOR, hour=2)
+    synthetic = {
+        "type": "assistant",
+        "timestamp": _at(2),
+        "message": {
+            "id": "syn",
+            "model": "<synthetic>",
+            "usage": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+            },
+        },
+    }
+    place.record(ADDED, [synthetic])
+
+    reset = datetime.datetime(2026, 12, 13, tzinfo=datetime.UTC).timestamp()
+    identity = json.dumps(["claude", "acct", "weekly_all", "all"])
+    with contextlib.closing(sqlite3.connect(place.state / "usage-observations.sqlite3")) as db, db:
+        for command in usage_observation._SCHEMA.split(";"):  # noqa: SLF001
+            if command.strip():
+                db.execute(command)
+        for seq, (hour, used) in enumerate(((0, 10.0), (5, 11.0)), 1):
+            stamp = datetime.datetime(2026, 12, 6, hour, tzinfo=datetime.UTC).timestamp()
+            window = {
+                "engine": "claude",
+                "account": "acct",
+                "window_id": "weekly_all",
+                "scope": "all",
+                "contract": "pro",
+                "duration_seconds": 604800.0,
+                "resets_at": reset,
+                "used_percent": used,
+                "observed_at": stamp,
+            }
+            db.execute(
+                "INSERT INTO history VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (seq, identity, "claude", stamp, 1, seq, None, json.dumps({"window": window})),
+            )
+
+    api = json.loads(place.table(0, 6, ""))["api_cost"]
+    assert api["missing_sessions"] == []
+    assert api["total_usd"] is not None
+    assert "<synthetic>" not in api["by_model"]
+
+    table = place.table(0, 6)
+    assert table == place.without_index(0, 6)
+    assert "欠測" not in table
+    expected_usd = api["known_usd"]
+    expected_limit = expected_usd / 1.0 * 100 / 900
+    assert f"| 合計 |  | {expected_usd:.2f} | {expected_limit:.2f} | {expected_usd:.2f} | 9.0倍 |" in table
+
+    lost = "40000000-0000-4000-8000-000000000001"
+    empty = "40000000-0000-4000-8000-000000000002"
+    no_usage = "40000000-0000-4000-8000-000000000003"
+    for sid in (lost, empty, no_usage):
+        place.register(sid, "exec", SUPERVISOR, hour=2)
+    place.record(empty, [{"type": "user", "timestamp": _at(2), "message": {"content": "hello"}}])
+    place.record(no_usage, [{"type": "assistant", "timestamp": _at(2), "message": {"id": "no-usage", "model": "<synthetic>"}}])
+
+    with_missing = json.loads(place.table(0, 6, ""))["api_cost"]
+    assert with_missing["missing_sessions"] == [lost, empty, no_usage]
+    assert with_missing["total_usd"] is None
+    missing_table = place.table(0, 6)
+    assert "欠測: 費用を読めない会話3件" in missing_table
+    assert f"| 合計 |  | {expected_usd:.2f} | 不明 | 不明 | 不明 |" in missing_table
