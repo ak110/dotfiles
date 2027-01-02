@@ -139,6 +139,35 @@ def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, cap
     assert guidance["continuations"] == []
 
 
+def test_inputs_accepts_all_launchable_roles(capsys: pytest.CaptureFixture[str]) -> None:
+    from agent_toolkit._common.agents_server_tools import LIGHT_ROLES
+
+    all_roles = [*sorted(LIGHT_ROLES), *launch_requests._accepted_role_names()]
+    assert len(all_roles) > len(LIGHT_ROLES)
+    for role in all_roles:
+        assert _dispatch(["--kind", "inputs", role]) == 0
+        captured = capsys.readouterr()
+        assert not captured.err
+        guidance = json.loads(captured.out)
+        assert guidance["kind"] == "inputs"
+        assert guidance["role"] == role
+        if role in LIGHT_ROLES:
+            assert guidance["required_inputs"] == []
+            assert guidance["optional_inputs"] == []
+            assert guidance["input_contracts"] == []
+            assert "名前付き入力はなく" in guidance["note"]
+            if role == "shell":
+                assert "--command" in guidance["note"]
+            else:
+                assert "依頼本文だけを渡す" in guidance["note"]
+        else:
+            assert "note" not in guidance
+    assert _dispatch(["--kind", "inputs", "missing-role"]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "役割名に対応する文書が無い" in json.loads(captured.err)["error"]
+
+
 def test_inputs_uses_the_requested_version_and_returns_conditions(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

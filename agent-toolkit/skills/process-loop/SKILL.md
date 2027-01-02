@@ -30,7 +30,7 @@ description: >
 ### 選定
 
 1. 通常枠も余り枠も、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」で使い終えたレーンを回収してから、`atk wi process-loop candidates --pull`で候補を見る。
-   担当・レーン・処理量・公開は、起動直後は起動依頼の「起動時点の状態」、その後は伝言で分かる変化を使い、足りない時だけ`atk agents list`と`atk lane delete --list --summary`で見る。
+   起動直後は「起動時点の状態」（回収判断も含む）と候補の表（余り枠の人数も含む）を使い、以後は伝言で追う。
    読んだ量は以後の全応答で読み直されるため、`atk wi list`の全文と内部の記録は開かず、WIの本文は判断に要るものだけを読む。
 2. 表の「次の割り当て」のコマンドを順に実行し、外したWIの判断を`atk wi process-loop judgment selection --file <JSON>`で記録する。
    この場所だけの段取り（`lane_reason`）が変わったら、同じ応答で次の操作と一緒に`atk wi process-loop judgment lane-reason --part <名前> --text <段取り>`を実行する。
@@ -46,7 +46,8 @@ description: >
 ### レーンの進め方
 
 - 詰まっている工程（レビュー・取り込み・公開の待ち）を先に解く。
-  伝言どうしが食い違う時と、進みが止まって見える時は、`atk wi process-loop status --local`と`atk wi process-loop snapshot`で確かめる。
+  状態に「読めなかった」がある・伝言の担当かレーンがない・食い違う・止まって見える時だけ、当たる項目を一覧で確かめる。
+  使うのは`atk agents list`・`atk lane delete --list --summary`・`atk wi process-loop status --local`・`atk wi process-loop snapshot`とする。
   止まったレーンは工程別の所要と待ちから原因を特定し、直しても止まるなら`agent-basics:bugfix`で分析する。
   放置されたWIには、同じターンで担当を付けるか、待つ条件を付けるか、閉じる。
   原因分析と起票は自分の場所のレーンだけについて行う。
@@ -88,7 +89,6 @@ description: >
   - 始めるWIは`agent-toolkit:process-wi/references/selection.md`「余り枠のレーン」で割り当てる。
     調査の担当は、レーンの外で、役割`improvement-survey`に`--subscription-only <余る製品>`を付けて起動する（本書「交代とターンの返却」）。
     agyの余りは、クレジットの鍵がある場所でも調査に使う（この指定ではAPIクレジットとサブスクリプションの枠を使い、従量課金は使わない）。
-    調査・起票・実装は`execute`に任せ、レビューと検証は通常と同じに行う。
   - 調査は、最新の週次の報告（`atk wi grep -l --type=uwi --state=all --target-repo=all '^weekly_slot: meta@'`の最後の名前）の`## 次に直すこと`の順に、まだ扱うWIのない不満の原因から選ぶ。
     見出しがないか、残りがなければ、記録に残ったエージェントの無駄と誤り（ユーザーの是正、手戻り、失敗してやり直したコマンド、待ち時間、費用の大きい工程）から損失の大きい順に題材を選ぶ。
     その後に、通常の使い方で起きる不具合、遅いか不安定なCI、規範の食い違いや重複などの保守性の改善から選ぶ。
@@ -141,6 +141,7 @@ UWIの返信に続けて守る指示があれば、返信を扱う担当が`agen
     採否の基準と記録・返却の形は担当に届くので、`調査範囲`には、題材、対象のリポジトリ、今回の期間、ほかの担当との分担、今回だけの対象外、前回の返却から引けない保存済みのCIのジョブ一覧とログの絶対パスのうち、あるものだけを書く。
     前回の範囲・基点・読み残し・記録先は、担当自身が`atk wi process-loop surveys --show <主題や語>`で引く。
     `記録先`は、自分のmanaged-tempに調査ごとに別のファイルを指定し、絶対パスで渡す（担当のmanaged-tempは、担当の終了後に回収される）。
+  - 公開後の確認: `atk agents start -C <主作業ツリー> --label check-after-release '<対象WIとagent-toolkit:process-wi/references/integration.md「公開後の確認」に従う旨>'`（役割は省く）。
   - 返事: 伝言か候補の表に出たコマンドをそのまま使う。
   レーン担当を自由本文で起動する時は`所有登録: <絶対パス>`の行を置く。
   動いている担当がいるレーンでは、その担当を待つか追送する。

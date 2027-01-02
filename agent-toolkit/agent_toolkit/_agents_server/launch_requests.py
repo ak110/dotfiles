@@ -495,6 +495,21 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
 
 
 def task_document_inputs(subagent_md_path: str) -> manager_types.TaskInputs:
+    if subagent_md_path in LIGHT_ROLES:
+        note = (
+            "役割文書のない組み込み役割のため名前付き入力はなく、本文の代わりに`--command`（任意で`--summary-policy`）を渡す。"
+            if subagent_md_path == "shell"
+            else "役割文書のない組み込み役割のため名前付き入力はなく、依頼本文だけを渡す。"
+        )
+        return {
+            "role": subagent_md_path,
+            "required_inputs": (),
+            "optional_inputs": (),
+            "required_inputs_when": [],
+            "continuations": [],
+            "input_contracts": [],
+            "note": note,
+        }
     document = resolve_task_document_path(subagent_md_path, for_inputs=True).resolve()
     _require_task_document(document, next_action=_INPUTS_PATH_NEXT_ACTION)
     declaration = task_documents.read_declaration_unchecked(document)
