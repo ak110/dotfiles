@@ -122,7 +122,7 @@
 
 完了・成功・不在・件数・互換性を述べる場面では対象と条件が一致する観測を示し、完了は終了状態を決める主体の出力で確かめる。
 網羅性や不在は省略のない取得で確かめるか、未確認範囲を明記する。
-報告対象の選別と事前記録は`agent-basics:quality-principles/SKILL.md`「報告の選別と判断記録」に従う。
+報告対象の選別は`agent-basics:quality-principles/SKILL.md`「報告の選別と判断記録」に従う。
 <!-- quality-principles:result:end -->
 
 <!-- subagent-result-contract:end -->

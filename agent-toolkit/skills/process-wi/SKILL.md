@@ -89,7 +89,6 @@ CIの失敗は`agent-toolkit:publish-changes/SKILL.md`「CI修正」に従う。
   担当中のWIへの追加は追送する。
 - 単回実行でWIを別の担当へ移す時は、旧担当の終了と、新担当が引き受けたことを確かめるまで移管を終えたと扱わない。
 - ユーザー確認が必要な事項は質問UWIを登録して該当WIに依存を設定し、`atk wi return-to-inbox`で戻して他レーンの進行を止めない。
-- `all-repos`の対象別の結果は、完了報告へ直接まとめる。
 - セッション終了時は起動した委譲先を`atk agents wait`と`atk agents stop`で回収する。
   公開を通らなかった時も、`agent-toolkit:publish-changes/SKILL.md`「公開後の片付け」の手順2で登録外の資源を片付ける。
   通常の`run-skill`セッションは`atk agents-exit-session`で終える（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。

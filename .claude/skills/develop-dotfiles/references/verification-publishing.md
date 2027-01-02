@@ -49,10 +49,7 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 `develop`へ送ったCIは、送り方によらず`agent-toolkit:publish-changes/SKILL.md`「CIの待機」のとおり、baselineと`--timeout 1200`で待つ。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
-CIへの対策の効果を確かめる時は、対策の反映の後のプッシュ（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分ける。
-数えるのは、`pytest-linux`の全部の組でpytestのステップが実行されたrunの、初回（`attempts/1`）のジョブとステップである。
-2027年1月1日の統合より前のrunでは、`pytest`と`pytest-toolkit`の全部の組で同じ条件を見る。
-原因不明の失敗か証拠の欠落があれば、無関係な失敗0件を確認済みとしない（公開は止めない）。
+CIへの対策の効果は、再実行の成功で隠れないよう、対策の反映後のrunの初回（`attempts/1`）で確かめる。
 
 ## 一時ブランチの片付け
 
