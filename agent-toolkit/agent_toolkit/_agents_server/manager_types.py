@@ -35,6 +35,7 @@ class TaskInputs(TypedDict):
     required_inputs_when: list[ConditionalInputs]
     continuations: list[Continuation]
     input_contracts: list[InputContract]
+    note: NotRequired[str]
 
 
 class Unresolved(TypedDict):
