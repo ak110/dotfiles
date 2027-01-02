@@ -12,7 +12,7 @@ import typing
 import markdown_it
 import mdit_py_plugins.footnote
 
-from agent_toolkit._atk.serve import markdown_links, markdown_tables, uwi_thread_view
+from agent_toolkit._atk.serve import markdown_links, markdown_tables, markdown_user_breaks, uwi_thread_view
 from agent_toolkit._atk.wi import archive, frontmatter, origin_list, origins
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import rating as wi_rating
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
+from agent_toolkit._atk.wi import user_text as wi_user_text
 from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_body as wi_uwi_body
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
@@ -47,6 +48,7 @@ MARKDOWN = (
     .use(mdit_py_plugins.footnote.footnote_plugin)
     .use(markdown_tables.plugin)
     .use(markdown_links.plugin)
+    .use(markdown_user_breaks.plugin)
 )
 # 規則の表は初回の整形で作られる。複数のスレッドが同時に初回を動かすと、作りかけの表で整形した結果が残る。
 # pyfltr: allow-comment(外部制約)
@@ -347,7 +349,9 @@ def render_content(text: str) -> str:
 @functools.lru_cache(maxsize=128)
 def _render_body(text: str) -> str:
     parsed = frontmatter.parse_frontmatter(text)
-    return MARKDOWN.render(text if parsed is None else parsed[1])
+    metadata, body = parsed if parsed is not None else ({}, text)
+    written = wi_user_text.written_lines(body, wi_constants.normalized_wi_type(metadata.get("type")), metadata)
+    return markdown_user_breaks.render(MARKDOWN, body, written)
 
 
 def _question_metadata(metadata: dict[str, typing.Any], kind: str) -> tuple[str, list[str]]:
@@ -453,7 +457,7 @@ def read_detail(
         thread_fields = (
             uwi_thread_view.detail_fields(
                 body,
-                MARKDOWN.render,
+                functools.partial(markdown_user_breaks.render, MARKDOWN),
                 closed=state in {wi_constants.WI_STATE_ADOPTED, wi_constants.WI_STATE_REJECTED},
             )
             if kind == wi_constants.WI_TYPE_UWI
@@ -471,9 +475,12 @@ def read_detail(
             "confirm_plan": wi_constants.is_confirm_plan(metadata),
             "content": text,
             "content_html": (
-                _render_frontmatter_table(metadata) + str(thread_fields["body_html"])
-                if thread_fields is not None and "body_html" in thread_fields
-                else render_content(display_text)
+                _render_frontmatter_table(metadata)
+                + (
+                    str(thread_fields["body_html"])
+                    if thread_fields is not None and "body_html" in thread_fields
+                    else _render_body(display_text)
+                )
             ),
             "body_html": _render_body(display_text),
             "frontmatter_entries": (

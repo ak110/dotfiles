@@ -1,5 +1,6 @@
 import html
 import pathlib
+import re
 import typing
 
 import pytest
@@ -139,7 +140,8 @@ def test_uwi_preview_hides_answer_separator_and_preserves_raw_content(
         assert "<script>" not in rendered
         assert "&lt;script&gt;" in rendered
         if answer:
-            assert answer in rendered
+            assert re.sub(r"<br ?/?>", "", rendered).count(answer) == 1
+            assert len(re.findall(r"<br ?/?>", rendered)) == answer.count("\n")
 
 
 @pytest.mark.parametrize("kind", ["uwi", "awi"])
