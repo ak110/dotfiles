@@ -139,6 +139,10 @@ class CandidateRecord(TypedDict):
     staleness: Staleness
 
 
+def is_surplus_candidate(text: str, kind: str | None = None) -> bool:
+    return parse_source(text) == SURPLUS_SOURCE and text_priority(text, kind) != "high"
+
+
 @dataclasses.dataclass(frozen=True)
 class RepositorySnapshot:
     repository: _config.ConfiguredRepository
@@ -154,7 +158,7 @@ class RepositorySnapshot:
 
     @property
     def surplus_wis(self) -> frozenset[str]:
-        marked = {path.name for path, _repo, text, _state, _kind in self.entries if parse_source(text) == SURPLUS_SOURCE}
+        marked = {path.name for path, _repo, text, _state, kind in self.entries if is_surplus_candidate(text, kind)}
         return assignments.remaining_wis(surplus_only=True) | marked
 
     def _limit(self, counted: Callable[[str], bool]) -> int:

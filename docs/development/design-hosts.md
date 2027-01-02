@@ -117,7 +117,7 @@ Codexへの配送手段を足す・変える担当は、この対応で届かな
 | 作業ディレクトリからルートまでの各ディレクトリの`CLAUDE.local.md`と、同階層に`AGENTS.md`がない場合の`CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
 
 ユーザー単位の`*.local.md`と`~/.claude/CLAUDE.md`は実行ホストごとにユーザーが置くファイルであり、更新の時にしか書かない`~/.codex/AGENTS.md`へ埋め込むと、直した内容が次の更新まで届かない。
-`ssh-peer-hosts.local.md`の接続元・接続先（`.chezmoidata.toml`の`[ssh_rule]`）を公開後の反映の認可（役割`ssh_peers`）と別に定めるのは、規範を配ったり接続先として案内したりしても反映の認可を広げないためである。
+`ssh-peer-hosts.local.md`の接続元・接続先（`.chezmoidata.toml`の`[ssh_rule]`）を公開後の反映の手順を配る対象（役割`ssh_peers`）と別に定めるのは、接続の規範だけを配るホストへ公開後の反映の手順を重ねないためである。
 2026年10月6日、`agents_server`で起動したCodexの委譲先が、`*.local.md`が使えないと定めたコマンドを実行して失敗した。
 当時の読み込み指示はプロジェクト直下の3種だけを挙げていた。
 `*.local.md`にプロジェクト直下の`.claude/rules/`と同じ読み込み指示を選んだのは、読み込み指示が実行時のファイルの有無によらず共通だからである。

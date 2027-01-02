@@ -135,6 +135,16 @@ async def select(
     limit = connection_limit.current()
     if limit is None:
         entries = ordered_entries(role)
+    elif limit.prepaid:
+        limit.require_match("codex", "subscription")
+        entries = tuple(entry for entry in ordered_entries(role) if entry[0] != "payg")
+        if primary is not None:
+            matched = tuple(entry for entry in entries if entry[1] == primary)
+            if not matched:
+                raise ValueError(Check.AUTHORITY.explain("保存済みのCodex接続先が起点の接続指定と一致しません。"))
+            entries = matched
+        if auth_error is not None and quota_workspace is None and not any(kind == "credits" for kind, _ in entries):
+            raise _auth_failure(auth_error) from None
     else:
         limit.require_match("codex", limit.kind)
         if limit.kind == "subscription" and auth_error is not None and quota_workspace is None:
@@ -176,17 +186,18 @@ async def select(
         _LOG.info("Codex接続先を除外しました: provider=%s reason=undefined_or_no_independent_api_auth", candidate)
         return False
 
+    strict = limit is not None and (not limit.prepaid or primary is not None)
     available: list[str] = []
     for kind, candidate in entries:
         if candidate == primary and limit is None:
             continue
         state = usable(kind, candidate)
         if state is None:
-            if limit is not None or (primary is None and not available):
+            if strict or (primary is None and not available):
                 raise _auth_failure(auth_error) from None
             break
-        if not state and limit is not None:
-            raise ValueError(Check.AUTHORITY.explain(f"指定されたCodex接続 {limit.kind} の認証を確認できません。"))
+        if not state and strict:
+            raise ValueError(Check.AUTHORITY.explain(f"指定されたCodex接続 {kind} の認証を確認できません。"))
         if state:
             available.append(candidate)
     if primary is None:

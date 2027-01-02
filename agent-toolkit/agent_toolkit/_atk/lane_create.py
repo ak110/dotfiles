@@ -306,7 +306,14 @@ def _require_single_creator(project_hook: bool, commands: dict[str, typing.Any])
 
 def _changes_subscription(existing: dict[str, typing.Any], requested: str | None) -> bool:
     current = existing.get("subscription_only")
-    if requested is None or requested == current:
+    if requested is None:
+        return False
+    if requested == "none":
+        if current is None:
+            return False
+        _require_no_unfinished_integration(existing)
+        return True
+    if requested == current:
         return False
     if current is None:
         raise ActionableError(
@@ -390,7 +397,11 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 if set(existing["wis"]) - set(previous_wis):
                     saved[_lane_records.ASSIGNED_BY] = existing[_lane_records.ASSIGNED_BY] = sorted(callers)
                 if moves:
-                    saved["subscription_only"] = existing["subscription_only"] = subscription_only
+                    if subscription_only == "none":
+                        saved.pop("subscription_only", None)
+                        existing.pop("subscription_only", None)
+                    else:
+                        saved["subscription_only"] = existing["subscription_only"] = subscription_only
                 _reopen(saved, reopened)
                 _forget_removed(saved)
                 changed = {"wis"} | {key for key in original | saved if original.get(key) != saved.get(key)}
@@ -452,7 +463,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         if force:
             raise ValueError(Check.MISTAKE.explain("--forceは既存レーンの--wi縮小でのみ指定できる"))
         drain.require_new_lane()
-        prefix, numbers = _slot_range(repo, limit_branch, subscription_only, args.wi)
+        new_subscription_only = None if subscription_only == "none" else subscription_only
+        prefix, numbers = _slot_range(repo, limit_branch, new_subscription_only, args.wi)
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
         commands_source = None if args.commands_file is None else str(args.commands_file)
         if commands_source is None and (tracked := _tracked_commands(repo, initial_head)) is not None:
@@ -460,7 +472,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _require_single_creator(project_hook, commands)
         branch_lane = (
             f"improvement-{args.lane}"
-            if subscription_only is not None and not args.lane.startswith("improvement-")
+            if new_subscription_only is not None and not args.lane.startswith("improvement-")
             else args.lane
         )
         branch = args.branch or _lane_records.resource_name(branch_lane, config_repositories.branch_slug(args.base_branch))
@@ -472,7 +484,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         with _lane_records.placement_locked(common, scope):
             display = args.lane
             occupied = _occupied(common, path)
-            same_kind = _same_kind_held(common, path, surplus=subscription_only is not None, scope=scope)
+            same_kind = _same_kind_held(common, path, surplus=new_subscription_only is not None, scope=scope)
             parts = _lane_records.slot_parts(display)
             if not automatic and (parts is None or parts[0] != prefix or parts[1] not in numbers):
                 if args.worktree is not None:
@@ -532,7 +544,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "teardown_done": False,
                 "project_hook": project_hook,
                 "hook_name": _lane_records.resource_name(display, scope),
-                **({} if subscription_only is None else {"subscription_only": subscription_only}),
+                **({} if new_subscription_only is None else {"subscription_only": new_subscription_only}),
             }
             allocated = _lane_records.allocation(record)["lane_wis"]
             _lane_records.require_unshared_wis(common, args.base_branch, path, allocated)

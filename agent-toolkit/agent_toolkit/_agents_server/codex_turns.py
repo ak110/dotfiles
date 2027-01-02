@@ -207,16 +207,18 @@ class CodexTurnsMixin:
         provider = session.codex_model_provider or session.codex_state_provider
         allocation = await run_file_operation(config_resolution.allocation_kinds, "codex")
         limit = connection_limit.current()
+        subscription: bool | None
         if limit is not None:
             kind = codex_connection.recorded_explicit_kind(provider, session.codex_subscription_provider)
             limit.require_match("codex", kind)
-            if codex_connection.configured_provider(limit.kind) != provider:
+            assert kind is not None
+            if codex_connection.configured_provider(kind) != provider:
                 raise ValueError(Check.AUTHORITY.explain("起動時のCodex接続先と現在の接続設定が一致しません。"))
-        subscription: bool | None = await run_file_operation(codex_connection.subscription_provider_for, provider) is not None
-        if limit is not None:
-            subscription = limit.kind == "subscription"
-        elif not codex_providers.has_provider_configuration() and provider in (None, "openai"):
-            subscription = provider == "openai" if provider is not None else None
+            subscription = kind == "subscription"
+        else:
+            subscription = await run_file_operation(codex_connection.subscription_provider_for, provider) is not None
+            if not codex_providers.has_provider_configuration() and provider in (None, "openai"):
+                subscription = provider == "openai" if provider is not None else None
         if (
             limit is None
             and (subscription or provider is None or provider == session.codex_subscription_provider)
