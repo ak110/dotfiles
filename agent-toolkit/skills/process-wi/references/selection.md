@@ -98,16 +98,23 @@
 
 本書「選定」で回収を済ませた後の候補から選ぶ。
 
-`source`が`surplus-improvement`のWIと、改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIを、サブスクの余った枠だけで進める。
+`source`が`surplus-improvement`で`priority`が`high`でないWIと、急ぎでない改善の仕事（`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」）として始めるWIを、選んだ製品のAPIクレジットとサブスクリプションの枠で進める。
+これらの仕事では従量課金を使わない。
+`priority: high`のWIは、`source`にかかわらず通常の割り当てに出し、通常のレーンの上限で数え、通常の接続（APIクレジット、サブスクリプションの枠、週の上限額の内の従量課金）で進める。
+単回実行でも、`high`の改善WIは枠が余るかによらず残さず始める。
 選ぶ順は、常駐と単回実行のどちらも`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」の着手の順に従う。
 
-- 選ぶのは、ClaudeかCodexの枠が余る見込みの時だけとし、常駐では候補の表の「余る見込みの枠」に従う。
+- 選ぶのは、ClaudeかCodexのサブスクリプションの枠が余る見込みの時だけとし、常駐では候補の表の「余る見込みの枠」に従う。
   単回実行では、通常のWI（`low`を除く）を先に始め、`atk config usage`で週の枠を見る。
   Codexは使用率が95%未満なら、通常のWIが残っていても選び、Claudeは通常のWIを全部割り当てた後、リセット時点の見込みが95%未満なら選ぶ。
-  当たらなければ、`source`が`surplus-improvement`のWIは未着手のまま残し、`low`のWIは通常どおり「次の割り当て」で割り当てる。
+  当たらなければ、`source`が`surplus-improvement`で`priority`が`high`でないWIは未着手のまま残し、`low`のWIは通常どおり「次の割り当て」で割り当てる。
 - 通常のWIと別の新しい`--lane`を、`atk lane create`に`--subscription-only <claude|codex>`を付けて作り、担当をそのレーンの`cwd`で起動する。
   通常のレーンが埋まっていても作る。
-- 着手済みの余り枠のWIが製品の枠切れで止まったら、ほかの製品（ClaudeかCodex）で仕上げる。
+- 登録の後で`priority: high`に上げたWIが余り枠のレーンにある時は、待たせずに次で扱う。
+  - 未着手なら、元のレーンから外して通常のレーンへ移す。
+  - 着手済みで枠が残っているならそのまま進める。
+    枠切れになったら、同じレーンの`low`と`normal`のWIは余り枠に残すか未着手へ戻した上で、担当がいない時に同じ`--lane`へ`atk lane create --subscription-only none`を実行し、`high`のWIだけを通常の接続で続ける。
+- 着手済みの余り枠のWIが製品のクレジットと枠の両方の枯渇で止まったら、ほかの製品（ClaudeかCodex）で仕上げる。
   止まった時だけでなく、元の枠のリセットを待つ間も、別の製品が上の条件で余るようになったら、新しい改善の仕事より先に次を行う。
   余る製品がなければ、作業ツリーと成果を残して待つ。
   1. 担当か、担当が起動した子が枠の回復を待って残っていれば、全部を`atk agents kill`で止める。

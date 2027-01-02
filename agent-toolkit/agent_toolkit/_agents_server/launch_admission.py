@@ -93,7 +93,7 @@ def _claude_role(model_type: str) -> str:
 
 
 def _fetch_claude_quota(role: str) -> None:
-    if connection_limit.current() == ("claude", "subscription"):
+    if (limit := connection_limit.current()) is not None and limit.engine == "claude" and limit.waits_on_exhaustion():
         selected = claude_connection.configured_connection("subscription")
     else:
         selected = next(
@@ -132,7 +132,7 @@ def _claude_subscription_applies(model_type: str, *, try_credits: bool) -> bool:
     limit = connection_limit.current()
     if limit is not None and limit.kind != "subscription":
         return False
-    if limit is None and claude_connection.managed():
+    if (limit is None or limit.prepaid) and claude_connection.managed():
         available = claude_connection.candidates(role).connections
         if available and available[0].kind == "credits":
             if not try_credits:

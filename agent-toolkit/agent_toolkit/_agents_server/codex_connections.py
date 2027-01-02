@@ -270,9 +270,10 @@ class CodexConnectionsMixin:
         if limit := connection_limit.current():
             kind = codex_connection.recorded_explicit_kind(session.codex_model_provider, session.codex_subscription_provider)
             limit.require_match("codex", kind)
-            return await codex_providers.select(
-                client.request, session.cwd, primary=session.codex_model_provider, role=role, client=client
-            )
+            if not limit.prepaid:
+                return await codex_providers.select(
+                    client.request, session.cwd, primary=session.codex_model_provider, role=role, client=client
+                )
         if not codex_connection.outside_order(
             session.codex_model_provider, role, subscription_provider=session.codex_subscription_provider
         ):

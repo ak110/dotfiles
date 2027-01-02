@@ -135,6 +135,16 @@ async def select(
     limit = connection_limit.current()
     if limit is None:
         entries = ordered_entries(role)
+    elif limit.prepaid:
+        limit.require_match("codex", "subscription")
+        entries = tuple(entry for entry in ordered_entries(role) if entry[0] != "payg")
+        if primary is not None:
+            matched = tuple(entry for entry in entries if entry[1] == primary)
+            if not matched:
+                raise ValueError(Check.AUTHORITY.explain("保存済みのCodex接続先が起点の接続指定と一致しません。"))
+            entries = matched
+        if auth_error is not None and quota_workspace is None and not any(kind == "credits" for kind, _ in entries):
+            raise _auth_failure(auth_error) from None
     else:
         limit.require_match("codex", limit.kind)
         if limit.kind == "subscription" and auth_error is not None and quota_workspace is None:
